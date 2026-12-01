@@ -1,3 +1,5 @@
+import { ControlFrame } from './ControlPage.tsx'
+import { FooterLinks, PanelLinks, WorkspaceSidebar } from './SidebarPanels.tsx'
 import { ChevronDown, Cpu, Folder, Terminal } from 'lucide-react'
 import type { ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,8 +15,8 @@ function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Works
   </label>
 }
 
-function ModelContext({ model, demo }: { model: string; demo: boolean }) {
-  return <span className="model-context"><Cpu size={15} />{model}{demo && <span className="model-mode">Local simulation</span>}</span>
+function ModelContext({ model, configured }: { model: string; configured: boolean }) {
+  return <span className="model-context"><Cpu size={15} />{model}{!configured && <span className="model-mode">Configure a provider in Settings</span>}</span>
 }
 
 function ToolCard({ message }: { message: ToolMessage }) {
@@ -32,15 +34,22 @@ function ToolCard({ message }: { message: ToolMessage }) {
 }
 
 function workspacePlugin(ctx: Context) {
-  ctx.effect(() => ctx.uiSlots.register('workspace.picker', 'workspace-picker', WorkspacePicker))
+  ctx.effect(() => ctx.uiSlots.register('workspace.picker', 'Workspaces', WorkspacePicker))
 }
 
 function modelPlugin(ctx: Context) {
-  ctx.effect(() => ctx.uiSlots.register('composer.context', 'model-context', ModelContext))
+  ctx.effect(() => ctx.uiSlots.register('composer.context', 'Model context', ModelContext))
 }
 
 function toolPlugin(ctx: Context) {
-  ctx.effect(() => ctx.uiSlots.register('transcript.tool', 'tool-card', ToolCard))
+  ctx.effect(() => ctx.uiSlots.register('transcript.tool', 'Tool results', ToolCard))
 }
 
-export const builtins = [workspacePlugin, modelPlugin, toolPlugin]
+function controlsPlugin(ctx: Context) {
+  ctx.effect(() => ctx.uiSlots.register('sidebar.panels', 'Management navigation', PanelLinks))
+  ctx.effect(() => ctx.uiSlots.register('sidebar.footer', 'Management navigation', FooterLinks))
+  ctx.effect(() => ctx.uiSlots.register('sidebar.workspaces', 'Workspaces', WorkspaceSidebar))
+  ctx.effect(() => ctx.uiSlots.register('control.page', 'Management pages', ControlFrame))
+}
+
+export const builtins = [workspacePlugin, modelPlugin, toolPlugin, controlsPlugin]

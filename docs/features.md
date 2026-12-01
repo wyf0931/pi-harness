@@ -11,7 +11,7 @@
     "state": "passing",
     "evidence": {
       "command": "npm test",
-      "verifiedAt": "2026-12-01T11:45:35.382Z",
+      "verifiedAt": "2026-12-01T12:16:44.181Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -25,10 +25,10 @@
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-01T11:45:16.663Z",
+      "verifiedAt": "2026-12-01T12:16:53.978Z",
       "exitCode": 0,
-      "tests": 1,
-      "pass": 1,
+      "tests": 2,
+      "pass": 2,
       "fail": 0
     }
   },
@@ -38,6 +38,20 @@
     "verification": "npm run test:approval",
     "state": "pending",
     "evidence": null
+  },
+  {
+    "id": "F04",
+    "behavior": "管理 Pi AI 供应商与默认模型、搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
+    "verification": "npm run test:control",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:control",
+      "verifiedAt": "2026-12-01T12:16:24.155Z",
+      "exitCode": 0,
+      "tests": 3,
+      "pass": 3,
+      "fail": 0
+    }
   }
 ]
 ```

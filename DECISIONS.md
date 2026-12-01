@@ -23,3 +23,7 @@ Web Host 绑定 loopback 并校验 Host 和 Origin，浏览器选择 Host 预先
 ## 2026-12-01 · 首版沿用 DeepSeek Harness Web 样式
 
 首版以其 Web 布局、明暗配色和组件尺寸为视觉基线。主题抽离和独立视觉见 [GitHub issue #1](https://github.com/wyf0931/pi-harness/issues/1)。
+
+## 2026-12-01 · 为 ohmyagent 接入真实 Qwen 和设置
+
+Provider 使用 Pi AI 内置目录。本机 Pi 中的指定千问 Token Plan 配置保留原请求协议，默认模型为 Qwen 3.8 Flash。应用凭据限于 Host，模型设置响应只公开配置状态和目录。自动化验收使用真实 Provider 与单独的测试工作区。

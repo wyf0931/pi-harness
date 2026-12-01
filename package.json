@@ -14,13 +14,15 @@
     "test": "npm run build && node --test tests/durable.test.mjs",
     "test:browser": "npm run build && node --test tests/browser.test.mjs",
     "verify:feature": "node scripts/verify-feature.mjs",
-    "lint": "oxlint apps packages scripts tests vite.config.ts"
+    "lint": "oxlint apps packages scripts tests vite.config.ts",
+    "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-mcp": "1.7.0",
     "@earendil-works/pi-schema": "1.7.0",
     "@fastify/static": "8.3.0",
     "@tailwindcss/vite": "4.3.5",

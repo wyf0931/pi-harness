@@ -1,0 +1,44 @@
+import { randomUUID } from 'node:crypto'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import type { Credential } from '@earendil-works/pi-ai'
+import type { Automation, McpConfig, ModelChoice, WorkspaceDetails } from '../protocol/index.ts'
+
+export type Preferences = {
+  defaultModel?: ModelChoice
+  credentials: Record<string, Credential>
+  workspaces: WorkspaceDetails[]
+  mcp: Record<string, McpConfig>
+  mcpEnabled: string[]
+  automations: Automation[]
+}
+
+export async function openPreferences(path: string) {
+  let value: Preferences = { credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
+  try {
+    value = { ...value, ...JSON.parse(await readFile(path, 'utf8')) }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  let tail: Promise<unknown> = Promise.resolve()
+  return {
+    read: () => value,
+    update<T>(change: (draft: Preferences) => T | Promise<T>): Promise<T> {
+      const operation = tail.then(async () => {
+        const draft = structuredClone(value)
+        const result = await change(draft)
+        const temporary = `${path}.${randomUUID()}.tmp`
+        try {
+          await writeFile(temporary, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
+          await rename(temporary, path)
+        } finally {
+          await rm(temporary, { force: true })
+        }
+        value = draft
+        return result
+      })
+      tail = operation.catch(() => {})
+      return operation
+    },
+  }
+}
+export type PreferenceStore = Awaited<ReturnType<typeof openPreferences>>

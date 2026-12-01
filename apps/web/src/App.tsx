@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Menu, MessageSquare, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, Menu, Plus, Square, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Message, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
+import { errorText } from './control-ui.tsx'
+import type { ControlPage } from './plugins.tsx'
 import { Slot } from './plugins.tsx'
 
 const initialSelection = () => Number(new URLSearchParams(location.search).get('session')) || null
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function App() {
   const [settings, setSettings] = useState<Settings>()
@@ -16,6 +17,8 @@ export function App() {
   const [selected, setSelected] = useState(initialSelection)
   const [workspace, setWorkspace] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [page, setPage] = useState<ControlPage | null>(null)
+  const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
 
@@ -33,6 +36,8 @@ export function App() {
   useEffect(load, [])
 
   function select(session: Session | null) {
+    setPage(null)
+    setPrefill({ text: '', id: '' })
     setSelected(session?.id ?? null)
     if (session) setWorkspace(session.workspace)
     const url = new URL(location.href)
@@ -59,36 +64,53 @@ export function App() {
   const session = sessions.find(item => item.id === selected)
   const currentWorkspace = settings?.workspaces.find(item => item.id === (session?.workspace ?? workspace))
 
+  function reload() {
+    void Promise.all([api.settings(), api.sessions()]).then(([config, existing]) => {
+      setSettings(config)
+      setSessions(existing)
+    }).catch(cause => setError(errorText(cause)))
+  }
+
+  function selectWorkspace(id: string) { setWorkspace(id); select(null) }
+  function openPage(target: ControlPage) { setPage(target); setDrawer(false) }
+
   return <div className="app-shell">
     {drawer && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside id="navigation" className={drawer ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><PiMark /> <span>Pi Harness</span>
+      <div className="brand"><PiMark /> <span>ohmyagent</span>
         <button className="btn btn-ghost icon-button mobile-only" aria-label="Close navigation" onClick={() => setDrawer(false)}><X size={19} /></button>
       </div>
       <button className="btn new-session" onClick={() => void newSession()} disabled={!settings || !workspace || creating}><Plus size={18} /> New session</button>
-      <nav aria-label="Sessions" className="sessions">
-        <h2>Sessions</h2>
-        {sessions.length === 0 && <p className="none">No sessions yet</p>}
-        {sessions.map(item =>
-          <button key={item.id} className={'btn btn-ghost session-item' + (item.id === selected ? ' active' : '')}
-            aria-current={item.id === selected ? 'page' : undefined} title={item.title} onClick={() => select(item)}>
-            <MessageSquare size={15} /><span>{item.title}</span>
-          </button>)}
-      </nav>
-      <div className="host-status"><span />{settings ? 'Local host' : 'Connecting to host'}</div>
+      <Slot name="sidebar.panels" props={{ page, open: openPage }} />
+      <Slot name="sidebar.workspaces" props={{
+        workspaces: settings?.workspaces ?? [], sessions, workspace, selected,
+        selectWorkspace, selectSession: select, added: id => { selectWorkspace(id); reload() },
+      }} />
+      <Slot name="sidebar.footer" props={{ page, open: openPage }} />
     </aside>
 
     <main className="main-pane">
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
-      {settings && <Conversation key={session?.id ?? ('draft-' + workspace)} session={session} settings={settings} enabled={Boolean(currentWorkspace)}
+      {page && <Slot name="control.page" props={{ page, workspace, workspaces: settings?.workspaces ?? [], close: () => setPage(null),
+        changed: reload, openSession: id => {
+          void api.sessions().then(items => {
+            setSessions(items)
+            const target = items.find(item => item.id === id)
+            if (target) select(target)
+          }).catch(cause => setError(errorText(cause)))
+        },
+        useSkill: text => { select(null); setPrefill({ text, id: crypto.randomUUID() }) },
+      }} />}
+      {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
+        session={session} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace && (session || settings.configured))}
         create={create} select={select}
         workspacePicker={<Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: session?.workspace ?? workspace,
-          onSelect: id => { setWorkspace(id); select(null) },
+          onSelect: selectWorkspace,
         }} />}
         navigation={<button className="btn btn-ghost icon-button mobile-only" aria-label="Open navigation" aria-controls="navigation"
           aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={20} /></button>}
-        refresh={() => { void api.sessions().then(setSessions).catch(error => setError(errorText(error))) }} />}
+        refresh={reload} /></div>}
     </main>
   </div>
 }
@@ -97,12 +119,12 @@ function PiMark({ large = false }: { large?: boolean }) {
   return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
 }
 
-function Conversation({ session, settings, enabled, create, select, refresh, navigation, workspacePicker }: {
-  session?: Session; settings: Settings; enabled: boolean; create: () => Promise<Session>; select: (session: Session) => void; refresh: () => void; navigation: ReactNode; workspacePicker: ReactNode
+function Conversation({ session, settings, enabled, create, select, refresh, navigation, workspacePicker, initialDraft }: {
+  session?: Session; settings: Settings; enabled: boolean; create: () => Promise<Session>; select: (session: Session) => void; refresh: () => void; navigation: ReactNode; workspacePicker: ReactNode; initialDraft: string
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
   const [paging, setPaging] = useState(false)
@@ -218,7 +240,7 @@ function Conversation({ session, settings, enabled, create, select, refresh, nav
             }
           }} />
         <div className="composer-toolbar">
-          <Slot name="composer.context" props={{ model: session?.model ?? settings.model, demo: session?.demo ?? settings.demo }} />
+          <Slot name="composer.context" props={{ model: session?.model ?? settings.model, configured: Boolean(session || settings.configured) }} />
           {busy
             ? <button className="btn btn-primary icon-button send" type="button" title="Stop" aria-label="Stop generation" disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
             : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !enabled || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}

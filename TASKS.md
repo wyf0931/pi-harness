@@ -17,3 +17,7 @@
 在工具审批完成后，独立定义文件预览、模型切换和插件管理的授权边界及验收命令。
 
 主题令牌抽离和独立视觉已登记为 [GitHub issue #1](https://github.com/wyf0931/pi-harness/issues/1)。
+
+## Task 4 · 首版工作台控制面（F04）
+
+提供 Provider 配置和默认模型、主题、工作区搜索与创建、插件和技能视图、MCP 连接与自动化。用真实 Qwen 会话与本地 MCP 服务验证。Logo 设计见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。

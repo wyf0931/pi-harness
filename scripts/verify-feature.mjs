@@ -10,6 +10,7 @@ const lock = join(root, 'docs/.feature-verification')
 const checks = new Map([
   ['F01', ['test']],
   ['F02', ['run', 'test:browser']],
+  ['F04', ['run', 'test:control']],
 ])
 
 const [, , id, ...extra] = process.argv

@@ -1,23 +1,34 @@
-import { createHash } from 'node:crypto'
-import { mkdir, realpath, stat } from 'node:fs/promises'
-import { basename, delimiter, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
 import { openPi } from '../../packages/pi-adapter/index.ts'
+import { configureModels } from '../../packages/pi-adapter/models.ts'
+import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
+import { manageAutomations } from './automations.ts'
+import { registerControl } from './control.ts'
+import { manageWorkspaces } from './workspaces.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const port = z.coerce.number().int().min(0).max(65535).parse(process.env.PORT ?? 4317)
 const data = resolve(root, process.env.PI_DATA_DIR ?? '.pi-harness')
-const workspacePaths = process.env.PI_WORKSPACES?.split(delimiter).filter(Boolean) ?? [process.cwd()]
-const directories = [...new Set(await Promise.all(workspacePaths.map(path => realpath(path))))]
-const workspaces = await Promise.all(directories.map(async path => {
-  if (!(await stat(path)).isDirectory()) throw new Error(`Workspace must be a directory: ${path}`)
-  return { id: createHash('sha256').update(path).digest('hex').slice(0, 24), label: basename(path) || path, path }
-}))
-await mkdir(data, { recursive: true })
-const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces, process.env.PI_ENABLE_CODING === '1')
+await mkdir(data, { recursive: true, mode: 0o700 })
+const preferences = await openPreferences(resolve(data, 'preferences.json'))
+const workspaces = await manageWorkspaces(preferences)
+const models = await configureModels(preferences)
+const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, process.env.PI_ENABLE_CODING === '1', models, preferences)
+const automations = manageAutomations(preferences, async item => {
+  const workspace = workspaces.list().find(entry => entry.id === item.workspace)
+  if (!workspace) throw new Error('Workspace not found')
+  const session = await pi.create(workspace)
+  const conversation = await pi.find(session.id)
+  if (!conversation) throw new Error('Session not found')
+  await pi.send(conversation, item.prompt, randomUUID())
+  return session.id
+})
 const server = fastify({ logger: true })
 const streams = new Set<() => void>()
 const dev = process.argv.includes('--dev')
@@ -39,11 +50,12 @@ server.setErrorHandler((error, request, reply) => {
   request.log.error(error)
   return reply.code(500).send({ error: 'The workspace host could not complete the request' })
 })
-server.get('/api/settings', async () => pi.settings)
+server.get('/api/settings', async () => pi.settings())
+registerControl(server, { workspaces, models, mcp: pi.mcp, automations })
 server.get('/api/sessions', async () => pi.list())
 server.post('/api/sessions', async (request, reply) => {
   const body = z.object({ workspace: z.string() }).parse(request.body)
-  const workspace = workspaces.find(item => item.id === body.workspace)
+  const workspace = workspaces.list().find(item => item.id === body.workspace)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
   return reply.code(201).send(await pi.create(workspace))
 })
@@ -130,7 +142,7 @@ if (dev) {
     server: {
       middlewareMode: true,
       hmr: { server: server.server },
-      fs: { allow: [root], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/*.sqlite*', '**/.pi-harness/**'] },
+      fs: { allow: [root], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/*.sqlite*', '**/.pi-harness/**', '**/preferences.json*', '**/mcp.json', '**/auth.json', '**/models.json'] },
     },
   })
   server.setNotFoundHandler((request, reply) => {
@@ -146,7 +158,7 @@ if (dev) {
   await server.register(serveStatic, { root: resolve(root, 'dist/web') })
 }
 
-server.addHook('onClose', () => pi.close())
+server.addHook('onClose', async () => { await automations.close(); await pi.close() })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     for (const close of streams) close()

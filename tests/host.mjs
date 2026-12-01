@@ -12,13 +12,28 @@ export async function fixture() {
   for (const path of paths) await mkdir(path)
   await writeFile(join(paths[0], 'example.txt'), 'A local test fixture\n')
   await writeFile(join(paths[1], 'other.txt'), 'A second local test fixture\n')
+  const projects = join(directory, 'new-projects')
+  await mkdir(projects)
+  await mkdir(join(paths[0], '.pi', 'skills', 'explain-fixture'), { recursive: true })
+  await writeFile(join(paths[0], '.pi', 'skills', 'explain-fixture', 'SKILL.md'),
+    '---\nname: explain-fixture\ndescription: Explain the fixture project\n---\nExplain this project concisely.')
+  const mcpConfig = join(directory, 'mcp.json')
+  const mcpScript = new URL('./fixtures/files-mcp.mjs', import.meta.url).pathname
+  await writeFile(mcpConfig, JSON.stringify({ mcpServers: {
+    installed_files: { command: process.execPath, args: [mcpScript, join(paths[0], 'example.txt')] },
+  } }))
+  const data = join(directory, 'data')
   const processes = []
   return {
+    paths, projects, mcpScript, data,
     async start({ dev = false } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
+      const env = { ...process.env, PORT: '0', PI_ENABLE_CODING: '0',
+        PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: data, PI_MCP_CONFIG: mcpConfig }
+      delete env.PI_MODEL
+      delete env.PI_PROVIDER
       const processHandle = spawn(process.execPath, args, {
-        env: { ...process.env, PORT: '0', PI_PROVIDER: 'faux', PI_MODEL: 'faux-1',
-          PI_ENABLE_CODING: '0', PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: join(directory, 'data') },
+        env,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
       let stderr = ''
@@ -66,20 +81,27 @@ export async function json(host, path, { body, status = 200, headers = {} } = {}
   return result
 }
 
-export async function eventUntil(host, session, predicate) {
-  const response = await fetch(host.url + `/api/sessions/${session}/events`, { signal: AbortSignal.timeout(20_000) })
+export async function eventUntil(host, session, predicate, label = 'expected snapshot') {
+  const response = await fetch(host.url + `/api/sessions/${session}/events`, { signal: AbortSignal.timeout(75_000) })
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type'), /text\/event-stream/)
   let buffer = ''
-  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-    buffer += chunk
-    const frames = buffer.split('\n\n')
-    buffer = frames.pop()
-    for (const frame of frames) {
-      if (!frame.startsWith('data: ')) continue
-      const snapshot = JSON.parse(frame.slice(6))
-      if (predicate(snapshot)) return snapshot
+  let last
+  try {
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk
+      const frames = buffer.split('\n\n')
+      buffer = frames.pop()
+      for (const frame of frames) {
+        if (!frame.startsWith('data: ')) continue
+        const snapshot = JSON.parse(frame.slice(6))
+        last = { busy: snapshot.busy, messages: snapshot.messages.map(message => message.kind),
+          partial: snapshot.partial.length, failure: snapshot.failure?.reason }
+        if (predicate(snapshot)) return snapshot
+      }
     }
+  } catch (error) {
+    if (error.name !== 'TimeoutError' && error.name !== 'AbortError') throw error
   }
-  throw new Error('The stream ended before the expected snapshot')
+  throw new Error(`SSE ended while waiting for ${label}. Last snapshot: ${JSON.stringify(last)}`)
 }

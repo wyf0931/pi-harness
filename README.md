@@ -1,6 +1,6 @@
-# Pi Harness
+# ohmyagent
 
-基于 Pi durable 的本地 Web 编程工作台。使用浏览器管理会话，查看模型流式回答和工具结果。会话与运行状态由 Pi durable 保存在 SQLite 中。
+基于 Pi durable 的本地 Web 编程工作台。会话、模型推理、工具运行和历史保存在 Pi durable 的 SQLite 数据库中。
 
 ## 启动
 
@@ -8,18 +8,22 @@
 
 ```sh
 npm ci
-PI_PROVIDER=faux npm run dev
+npm run dev
 ```
 
-打开 [本地工作台](http://127.0.0.1:4317)。演示模式无需密钥，会运行真实的工作区文件列表工具并返回模拟回答。使用实际模型时，在本地环境或从 [.env.example](.env.example) 复制的 `.env` 中提供 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`。可用 `PI_PROVIDER=deepseek` 或 `PI_PROVIDER=openai` 显式选择。默认模型分别为 `deepseek-flash` 和 `gpt-5.4-mini`，可通过 `PI_MODEL` 覆盖。已经创建的会话保留创建时选定的模型。
+打开 [本地工作台](http://127.0.0.1:4317)。默认模型是 **Qwen 3.8 Flash**。Host 优先读取本机 Pi 的千问 Token Plan 配置 `cc-switch-qianwenai-token-plan`，使用它的 endpoint 和凭据。未安装该配置时，默认采用 Pi AI 内置的 Qwen Token Plan Team CN Provider。在底部 **Settings → Models** 可配置 API key、补充所需字段、刷新可用模型或选择新会话的默认模型。也可以通过 `PI_PROVIDER`、`PI_MODEL` 设置初始选项。设置中保存的默认模型优先于这些初始值。
 
-`PI_WORKSPACES` 可配置多个根目录，macOS 和 Linux 用冒号分隔，Windows 用分号。开发模式默认使用启动时的工作目录。若需要编辑、写入或终端执行工具，将 `PI_ENABLE_CODING=1` 后创建新的模型会话。这些工具以 Host 账户运行，工作区是起始目录。本机对文件和进程的限制由 Host 的运行权限决定。
+- **Workspaces** 支持添加已有目录、创建目录，以及按工作区名和会话标题搜索。启动时也可通过 `PI_WORKSPACES` 预先配置目录。
+- **Plugins** 显示当前内置的 Cordis UI 插件。**Skills** 读取本机 Pi 与工作区的技能文件，可将选中的技能载入新会话输入框。
+- **Automations** 支持定时、暂停、恢复和立即运行。每次执行创建一个独立的耐久会话，本地 Host 进程负责调度。
+- **MCP** 读取 Pi 用户级 `mcp.json`，支持新增 stdio 与 Streamable HTTP 服务器。连接后可在会话中调用已发现的工具。
+- **Settings → Appearance** 支持 DeepSeek Harness、Warm canvas 和系统、明色、暗色模式。主题偏好保存在浏览器内。
 
 ```sh
 npm run build
 npm start
 ```
 
-Host 监听 `127.0.0.1`。默认数据目录为 `.pi-harness/`，可用 `PI_DATA_DIR` 覆盖。更多命令见 [BOOTSTRAP.md](BOOTSTRAP.md)，架构见 [DESIGN.md](DESIGN.md)。
+Host 监听 `127.0.0.1`。默认数据目录为 `.pi-harness/`，可用 `PI_DATA_DIR` 覆盖。应用保存的密钥在 Host 权限为 `0600` 的配置文件中。通用编码工具由 `PI_ENABLE_CODING=1` 启用。选择连接 stdio MCP 时，Host 会启动配置的本地程序。
 
-Web 布局和配色源于 DeepSeek Harness 的开源 Web 实现。相关许可见 [DeepSeek Harness MIT](licenses/deepseek-harness.txt)。
+启动、验收和系统边界见 [BOOTSTRAP.md](BOOTSTRAP.md) 及 [DESIGN.md](DESIGN.md)。默认 UI 布局与配色源于 DeepSeek Harness 的开源 Web 实现。[许可证](licenses/deepseek-harness.txt)
