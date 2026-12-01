@@ -1,0 +1,85 @@
+import { strict as assert } from 'node:assert'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+export async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-harness-test-'))
+  const paths = ['workspace-one', 'workspace-two'].map(name => join(directory, name))
+  for (const path of paths) await mkdir(path)
+  await writeFile(join(paths[0], 'example.txt'), 'A local test fixture\n')
+  await writeFile(join(paths[1], 'other.txt'), 'A second local test fixture\n')
+  const processes = []
+  return {
+    async start({ dev = false } = {}) {
+      const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
+      const processHandle = spawn(process.execPath, args, {
+        env: { ...process.env, PORT: '0', PI_PROVIDER: 'faux', PI_MODEL: 'faux-1',
+          PI_ENABLE_CODING: '0', PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: join(directory, 'data') },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let stderr = ''
+      processHandle.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-5000) })
+      const exited = once(processHandle, 'exit')
+      const stop = async (signal = 'SIGTERM') => {
+        if (processHandle.exitCode === null && processHandle.signalCode === null) processHandle.kill(signal)
+        await exited
+      }
+      processes.push(stop)
+      const logs = createInterface({ input: processHandle.stdout })
+      const url = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Host failed to start: ' + stderr)), 8000)
+        const onLine = line => {
+          const match = line.match(/Server listening at (http:\/\/127\.0\.0\.1:\d+)/)
+          if (!match) return
+          clearTimeout(timer)
+          logs.off('line', onLine)
+          resolve(match[1])
+        }
+        logs.on('line', onLine)
+        void exited.then(([code]) => {
+          clearTimeout(timer)
+          reject(new Error(`Host exited (${code}): ${stderr}`))
+        }, reject)
+      })
+      return { url, stop }
+    },
+    async close() {
+      await Promise.all(processes.map(stop => stop()))
+      await rm(directory, { recursive: true, force: true })
+    },
+  }
+}
+
+export async function json(host, path, { body, status = 200, headers = {} } = {}) {
+  const response = await fetch(host.url + '/api' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  })
+  const result = await response.json()
+  assert.equal(response.status, status, JSON.stringify(result))
+  return result
+}
+
+export async function eventUntil(host, session, predicate) {
+  const response = await fetch(host.url + `/api/sessions/${session}/events`, { signal: AbortSignal.timeout(20_000) })
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-type'), /text\/event-stream/)
+  let buffer = ''
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    buffer += chunk
+    const frames = buffer.split('\n\n')
+    buffer = frames.pop()
+    for (const frame of frames) {
+      if (!frame.startsWith('data: ')) continue
+      const snapshot = JSON.parse(frame.slice(6))
+      if (predicate(snapshot)) return snapshot
+    }
+  }
+  throw new Error('The stream ended before the expected snapshot')
+}

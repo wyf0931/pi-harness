@@ -1,0 +1,13 @@
+import { createRoot } from 'react-dom/client'
+import { App } from './App.tsx'
+import { builtins } from './builtins.tsx'
+import { browserContext } from './plugins.tsx'
+import './styles.css'
+
+const plugins = builtins.map(plugin => browserContext.plugin({ inject: ['uiSlots'], apply: plugin }))
+const root = createRoot(document.getElementById('root')!)
+root.render(<App />)
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  root.unmount()
+  void Promise.all(plugins.map(plugin => plugin.dispose()))
+})

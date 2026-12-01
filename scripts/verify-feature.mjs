@@ -1,0 +1,66 @@
+import { spawn } from 'node:child_process'
+import { readFile, rename, writeFile, mkdir, rm } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const ledger = join(root, 'docs/features.md')
+const lock = join(root, 'docs/.feature-verification')
+const checks = new Map([
+  ['F01', ['test']],
+  ['F02', ['run', 'test:browser']],
+])
+
+const [, , id, ...extra] = process.argv
+const args = checks.get(id)
+if (!args || extra.length > 0) {
+  console.error('Submit one registered feature ID: ' + [...checks.keys()].join(', '))
+  process.exit(2)
+}
+try {
+  await mkdir(lock)
+} catch (error) {
+  if (error.code !== 'EEXIST') throw error
+  console.error('A feature verification is already active.')
+  process.exit(2)
+}
+
+try {
+  const text = await readFile(ledger, 'utf8')
+  const block = text.match(/^\x60{3}json\n([\s\S]+?)\n\x60{3}$/m)
+  if (!block) throw new Error('The feature list needs a fenced JSON array')
+  const features = JSON.parse(block[1])
+  const matches = features.filter(item => item.id === id)
+  if (matches.length !== 1) throw new Error('Expected a unique feature ID in the ledger')
+  const feature = matches[0]
+  const command = ['npm', ...args].join(' ')
+  if (feature.verification !== command) throw new Error('The ledger command differs from the registered check')
+
+  const child = spawn('npm', args, { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], shell: false })
+  const counts = {}
+  const output = createInterface({ input: child.stdout })
+  output.on('line', line => {
+    console.log(line)
+    const match = line.match(/^# (tests|pass|fail) ([0-9]+)$/)
+    if (match) counts[match[1]] = Number(match[2])
+  })
+  const result = await new Promise(resolve => {
+    child.once('error', error => resolve({ status: null, error: error.message }))
+    child.once('close', (status, signal) => resolve({ status, error: signal }))
+  })
+  const passed = result.status === 0 && !result.error
+  feature.state = passed ? 'passing' : 'failing'
+  feature.evidence = { command, verifiedAt: new Date().toISOString(), exitCode: result.status, ...counts }
+  if (result.error) feature.evidence.error = result.error
+
+  if (await readFile(ledger, 'utf8') !== text) throw new Error('The feature ledger changed during verification')
+  const offset = block.index + block[0].indexOf('\n') + 1
+  const next = join(lock, 'features.md')
+  await writeFile(next, text.slice(0, offset) + JSON.stringify(features, null, 2) + text.slice(offset + block[1].length))
+  await rename(next, ledger)
+  console.log(`${id} ${feature.state}`)
+  process.exitCode = passed ? 0 : 1
+} finally {
+  await rm(lock, { recursive: true, force: true })
+}

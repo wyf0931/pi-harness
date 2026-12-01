@@ -1,0 +1,58 @@
+import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
+import type { Message, Snapshot, ToolMessage } from '../protocol/index.ts'
+
+function textOf(content: string | readonly { type: string; text?: string }[]) {
+  return typeof content === 'string'
+    ? content
+    : content.flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
+}
+
+export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
+  const messages: Message[] = []
+  const tools = new Map<string, ToolMessage>()
+  for (const entry of entries) {
+    for (const [index, message] of (entry.model ?? []).entries()) {
+      const id = `${entry.id}:${index}`
+      if (message.role === 'user' || message.role === 'assistant') {
+        const text = textOf(message.content)
+        if (text) messages.push({ id, kind: message.role, text })
+      }
+      if (message.role === 'assistant') {
+        for (const call of message.content) {
+          if (call.type !== 'toolCall') continue
+          const progress = live?.tools?.find(slot => slot.callId === call.id)
+          const tool: ToolMessage = {
+            id: `${id}:${call.id}`, kind: 'tool', name: call.name,
+            input: JSON.stringify(call.arguments, null, 2),
+            text: progress?.output ?? '',
+            status: live?.run ? 'running' : 'error',
+          }
+          messages.push(tool)
+          tools.set(call.id, tool)
+        }
+      }
+      if (message.role === 'toolResult') {
+        const result = {
+          kind: 'tool' as const, name: message.toolName,
+          status: message.isError ? 'error' as const : 'done' as const,
+          text: textOf(message.content),
+        }
+        const call = tools.get(message.toolCallId)
+        if (call) Object.assign(call, result)
+        else messages.push({ id, ...result })
+      }
+    }
+  }
+  return messages
+}
+
+export function projectView(view: ConversationView): Snapshot {
+  const live = view.docs['pi.live'] as LiveState | undefined
+  return {
+    messages: projectEntries(view.entries, live),
+    before: view.before,
+    busy: Boolean(live?.run),
+    partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
+    failure: live?.runFailure && { reason: live.runFailure.reason, detail: live.runFailure.detail },
+  }
+}
