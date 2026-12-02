@@ -32,7 +32,7 @@
   --error: light-dark(#b71919, #f25a5a);
   --success: light-dark(#14753b, #4ed17e);
   /* Size columns against the main pane, including inside independently scrolling views. */
-  --page-width: min(100cqw - 40px, 1100px);
+  --page-width: min(100cqw - 40px, 1080px);
 }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
 button { cursor: pointer; }
@@ -393,7 +393,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 :is(.conversation-tabs, .plugins-tabs) .tab { padding-inline: 9px; font-size: 12px; color: var(--muted); }
 :is(.conversation-tabs, .plugins-tabs) .tab-active { color: var(--ink); background: var(--input); }
 .trace-host { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-.trace-panel { width: min(1080px, 100% - 36px); margin: 18px auto 28px; }
+.trace-panel { width: var(--page-width); margin: 18px auto 28px; }
 .trace-layout { display: grid; grid-template-columns: minmax(185px, 235px) minmax(0, 1fr); align-items: start; gap: 16px; }
 .trace-layout h2, .trace-layout h3 { font-weight: 600; }
 .trace-runs { display: grid; gap: 6px; }
@@ -417,7 +417,6 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 @media (max-width: 470px) {
   .topbar:has(.conversation-tabs) .topbar-workspace { max-width: 24vw; }
   .topbar:has(.conversation-tabs) .active-profile { display: none; }
-  .trace-panel { width: calc(100% - 24px); }
 }
 
 .skill-directory-settings { display: grid; gap: 16px; }
