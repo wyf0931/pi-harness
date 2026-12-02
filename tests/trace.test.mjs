@@ -59,7 +59,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
       name: 'Traceable schedule', workspace: workspace.id, intervalMinutes: 60, prompt: 'Reply exactly FROM_AUTOMATION.',
     } })
     await json(host, `/automations/${task.id}`, { body: { action: 'run' } })
-    const [automationRun] = (await json(host, '/automations/runs')).runs
+    const [automationRun] = (await json(host, `/automations/runs?automation=${task.id}`)).runs
     await finished(host, automationRun.sessionId)
     const automationTrace = await json(host, `/sessions/${automationRun.sessionId}/trace?run=${automationRun.id}`)
     assert.equal(automationTrace.selected.run.id, automationRun.id)
