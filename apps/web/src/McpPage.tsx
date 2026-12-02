@@ -55,7 +55,7 @@ function stringValues(value: unknown) {
   if (!objectValue(value) || Object.values(value).some(item => typeof item !== 'string')) {
     throw new Error('Enter a JSON object with string values.')
   }
-  return value
+  return value as Record<string, string>
 }
 
 function parseValues(text: string) {
@@ -114,7 +114,7 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
     catch (cause) { parseError = errorText(cause) }
   }
 
-  async function save(input: object) {
+  async function save(input: Parameters<typeof controls.addMcp>[0]) {
     setBusy(true)
     setError('')
     try { saved(await controls.addMcp(input)) }
@@ -176,7 +176,7 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
             name: serverName, transport, command: fieldValue(form, 'command').trim(),
             args: fieldValue(form, 'args').split('\n').map(line => line.trim()).filter(Boolean),
             env: parseValues(fieldValue(form, 'env')),
-          } : { name: serverName, transport, url: fieldValue(form, 'url').trim(), headers: parseValues(fieldValue(form, 'headers')) })
+          } : { name: serverName, transport: 'http', url: fieldValue(form, 'url').trim(), headers: parseValues(fieldValue(form, 'headers')) })
         } catch (cause) { setError(errorText(cause)) }
       }}>
         <div className="mcp-manual-grid">

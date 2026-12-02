@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryPolicy, WorkspaceDetails,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryPolicy, WorkspaceDetails,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -25,7 +25,7 @@ export const controls = {
   skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),
   mcp: () => request<{ servers: McpServer[]; issue?: string }>('/mcp'),
-  addMcp: (configuration: object) => request<{ servers: McpServer[]; issue?: string }>('/mcp', configuration),
+  addMcp: (configuration: McpInput) => request<{ servers: McpServer[]; issue?: string }>('/mcp', configuration),
   connectMcp: (name: string, enabled: boolean) =>
     request<{ servers: McpServer[]; issue?: string }>('/mcp/connection', { name, enabled }),
   automations: () => request<Automation[]>('/automations'),
