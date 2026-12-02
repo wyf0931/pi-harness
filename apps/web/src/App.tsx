@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
@@ -165,13 +165,13 @@ export function App() {
         useSkill: startDraft,
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        session={session} workspaceName={currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles.filter(profile => !profile.workspace || profile.workspace === workspace)}
         teams={teams.filter(team => !team.workspace || team.workspace === workspace)}
         create={create} select={select} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
-        workspacePicker={<Slot name="workspace.picker" props={{
-          workspaces: settings.workspaces, selected: session?.workspace ?? workspace,
+        workspacePicker={!session && <Slot name="workspace.picker" props={{
+          workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
         }} />}
         refresh={reload} /></div>}
@@ -184,10 +184,10 @@ function PiMark({ large = false }: { large?: boolean }) {
   return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
 }
 
-function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, initialDraft, modelChanged,
+function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
   trace, developerTools, chooseTrace, visible }: {
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -301,11 +301,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }
 
   return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
-    <header className={active || (session && developerTools) ? 'topbar' : 'topbar topbar-blank'}>
-      {(active || (session && developerTools)) && <><div className="topbar-title">{session?.title}</div>
+    <header className={session ? 'topbar' : 'topbar topbar-blank'}>
+      {session && <><div className="topbar-title">{session.title}</div>
         {(session?.team || (session?.profile && session.profile.id !== DEFAULT_PROFILE_ID)) &&
           <span className="control-muted active-profile">{session.team?.name ?? session.profile?.name}</span>}
-        {workspacePicker}
+        <span className="topbar-workspace" title={workspaceName}>
+          <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
+        </span>
         {session && developerTools && <div className="tabs tabs-box conversation-tabs" role="tablist" aria-label="Conversation views"
           onKeyDown={event => {
             const key = event.key
