@@ -66,6 +66,10 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 调研 Pi CLI（`core/slash-commands.ts`）：`SlashCommandSource = extension|prompt|skill`，内置命令带 description/argumentHint；DeepSeek 经 Cordis `registerCommands` 注册 + input claim + 菜单 + command/run 生命周期。据此决定：我方 slash 来源分 **built-in / prompt / skill / plugin**；自定义 slash = prompt 模板或 skill 引用（例 `/research <题>`）；核心（触发/菜单/执行/注册表/协议）=#35，管理 UI 放 **Plugins 新增 Commands tab**（内置只读 + 自定义 CRUD）=#36。命令执行记录进转录/trace。
 
+## 2026-12-02 · 导航状态进 URL：选 query 方案
+
+侧栏导航原不写 URL 致刷新丢页（#37）。因 prod 经 `@fastify/static` serveStatic **无 index SPA 回退**（path 路由刷新 404），决定用 **query 参数**（page/tab/session/trace）反映导航态，不改 Host 静态回退；page 与 session 互斥，pushState+popstate 支持前进/后退。若未来改 path 路由需另立 issue 加 prod SPA 回退。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。

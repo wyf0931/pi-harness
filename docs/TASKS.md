@@ -48,4 +48,6 @@ Trace 呈现：[#33](https://github.com/wyf0931/pi-harness/issues/33) timeline �
 
 Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（composer / 触发 + autocomplete + 执行 + 注册表，p1）；[#36](https://github.com/wyf0931/pi-harness/issues/36) 管理（Plugins Commands tab，p2，依赖 #35）。来源分类 built-in/prompt/skill/plugin，参考 Pi CLI slash-commands 与 DeepSeek registerCommands。
 
+导航 URL：[#37](https://github.com/wyf0931/pi-harness/issues/37) 导航状态进 URL（query 方案，p1）：page/tab/session/trace 可深链、刷新保留、前进/后退可用。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
