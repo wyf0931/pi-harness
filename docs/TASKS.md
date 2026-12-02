@@ -42,7 +42,7 @@ Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill d
 
 Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。#29 已 UAT 关闭；#28 已实现待 UAT。
 
-架构隔离：[#32](https://github.com/wyf0931/pi-harness/issues/32) ReplyActions 插件化（新增 transcript.reply-actions 插槽，p2），反馈数据留 Host；原则见 [DESIGN 扩展入口](DESIGN.md#扩展入口) 与 DECISIONS。
+架构隔离：[#32](https://github.com/wyf0931/pi-harness/issues/32) ReplyActions 插件化（新增 transcript.reply-actions 插槽，p2），反馈数据留 Host；原则见 [DESIGN 扩展入口](DESIGN.md#扩展入口) 与 DECISIONS。已 UAT 关闭。
 
 Trace 呈现：[#33](https://github.com/wyf0931/pi-harness/issues/33) timeline 表格化 + turn 分组（p1，自主优化设计）；[#34](https://github.com/wyf0931/pi-harness/issues/34) 顶部三行时长概览（p2，可行性已判定：model/tool 有 durationMs、input 为点，缺时长降级；依赖 #33）。
 
