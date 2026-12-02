@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { McpInput } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -21,7 +22,7 @@ const mcpInput = z.discriminatedUnion('transport', [
   z.object({ transport: z.literal('stdio'), name: token, command: z.string().trim().min(1).max(4096),
     args: z.array(z.string().max(4096)).max(100), env: values }),
   z.object({ transport: z.literal('http'), name: token, url: z.url({ protocol: /^https?$/ }).max(4096), headers: values }),
-])
+]) satisfies z.ZodType<McpInput>
 const automationInput = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
 })

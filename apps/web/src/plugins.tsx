@@ -120,7 +120,9 @@ export function startUiPlugins(plugins: UiPluginDefinition[]) {
   try {
     removed = localStorage.getItem(storageKey)?.split(',') ?? []
     added = localStorage.getItem(installedKey)?.split(',') ?? []
-  } catch {}
+  } catch {
+    // Storage can be blocked by the browser. Start with the default plugin set.
+  }
   for (const plugin of plugins) {
     definitions.set(plugin.id, plugin)
     if (!plugin.optional || (plugin.defaultInstalled === false ? added.includes(plugin.id) : !removed.includes(plugin.id))) mountPlugin(plugin)

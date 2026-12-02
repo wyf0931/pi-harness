@@ -38,6 +38,9 @@ export type McpConfig = {
   url?: string
   headers?: Record<string, string>
 }
+export type McpInput =
+  | { transport: 'stdio'; name: string; command: string; args: string[]; env: Record<string, string> }
+  | { transport: 'http'; name: string; url: string; headers: Record<string, string> }
 export type McpServer = {
   name: string
   source: 'harness' | 'pi'
