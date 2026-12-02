@@ -6,6 +6,10 @@
 
 本地 `develop` 的 F01 与 F02 各 3 项通过。真实 Qwen 在临时工作区完成读取、写入、编辑和命令执行，并验证关闭时无编码工具调用。停止与重启场景使用纯文本测试 Profile。下一步是集成版本的人工 UAT。 [功能清单](features.md)
 
+## 2026-12-02 · PM 第二轮：UAT 关闭与工具能力扩充
+
+#10–#14 经人工 UAT 确认，已核实 develop 落地并关闭。#15（`4759156`）、#16（`abc9f10`/`9b9b75e`）亦已核实 develop 落地并关闭（先前 comment 基于未推送的旧 origin `035e58c` 误判，已更正）。新增 issue：#17（Scheduled tasks 移除 All runs + Paused 灰点，p2）、#18（Profile Tools 选择配置，p1）、#19（CodeMode 接入，p1）、#20（grep/find/ls 基础工具，p1）、#21（tool_search 延迟发现，p2）。协作默契记入 [MEMORY.md](MEMORY.md)：用户说 "uat ok" 即人工验收完成，PM 核实 develop 后自行关闭。
+
 ## 2026-12-02 · UI/UX 打磨第一批
 
 UI/UX 修复 #10–#14 已合入本地 `develop`（合并提交 `4c93f4d`），范围包括插件分组与卸载图标、定时任务操作行、MCP 状态与连接图标、破坏性操作确认、已有会话的只读工作区。#11 按 issue 正文移动现有的 Run history 入口。
