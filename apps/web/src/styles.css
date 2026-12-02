@@ -447,7 +447,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .trace-unplaced .trace-mark { position: relative; flex: none; translate: none; }
 .trace-overview-axis { display: flex; justify-content: space-between; margin-inline: 60px 58px; color: var(--muted); }
 .trace-inspector { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
-.trace-table-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.trace-table-scroll { min-width: 0; max-height: min(55dvh, 560px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 10px; }
 .trace-table { min-width: 470px; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .trace-table thead th:first-child { width: 40px; }
 .trace-table thead th:nth-child(2) { width: 78px; }
@@ -455,6 +455,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .trace-table thead th:nth-child(5) { width: 80px; }
 .trace-table :is(th, td) { padding: 6px 8px; }
 .trace-table :is(thead, .trace-turn) { background: var(--rail); }
+.trace-table thead { position: sticky; top: 0; z-index: 1; }
 .trace-turn-dot { display: inline-block; margin-inline-end: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .trace-step { cursor: pointer; }
 .trace-table tr[data-selected="true"] { background: var(--selected); }
@@ -468,7 +469,13 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .trace-step-detail h4 { margin-block-end: 8px; font-weight: 600; }
 .trace-step-detail .run-metrics { grid-template-columns: 1fr; gap: 6px; }
 @container (min-width: 860px) {
+  .trace-panel:has(.trace-inspector) { height: calc(100% - 46px); display: flex; flex-direction: column; }
+  .trace-detail { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .trace-detail > :not(.trace-inspector) { flex: none; }
+  .trace-inspector { flex: 1; min-height: 120px; grid-template-rows: minmax(0, 1fr); }
   .trace-inspector[data-selected="true"] { grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); }
+  .trace-table-scroll, .trace-step-detail { max-height: 100%; }
+  .trace-step-detail { overflow: auto; overscroll-behavior: contain; }
 }
 .run-badge { --badge-color: var(--muted); font-size: 12px; }
 .run-badge[data-run-status="running"] { --badge-color: var(--accent); }
