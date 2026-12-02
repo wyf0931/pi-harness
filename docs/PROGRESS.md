@@ -2,7 +2,7 @@
 
 ## 2026-12-02 · Skill discovery 目录开关
 
-#26 已合入本地 `develop`（`e76f3bb`）。Settings → Skills 按用户级和工作区级显示四个目录开关，统一通过 Save 提交。Advanced 默认折叠，自定义路径和已有目录优先顺序可保留。技能浏览、Profile 校验和运行时加载继续使用同一份策略。合入后 F08 1 项、F04 4 项通过，覆盖目录顺序、重启持久化和真实 Qwen 加载技能。下一步是人工 UAT。 [功能清单](features.md)
+#26 根据 UAT 反馈调整并合入本地 `develop`（`15eaf31`）。Settings → Skills 将 User-level 和 Workspace-level 分开呈现。开关直接保存对应来源的发现状态。右上角 New 打开独立的目录表单，已有自定义目录可编辑或移除，保存开关时保留其他目录的优先顺序。合入后 F08 1 项、F04 4 项通过。下一步是人工复验。 [功能清单](features.md)
 
 ## 2026-12-02 · PM 第四轮：UAT 关闭 #22–#24 并发布 main
 
