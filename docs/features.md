@@ -318,6 +318,18 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-02T09:47:53.347Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F22",
+    "stage": "planned",
+    "behavior": "在 Plugins 的 Commands 标签页管理自定义命令，跨 Host 重启保留，并同步到聊天菜单。",
+    "state": "failing",
+    "verification": "npm run test:command-management",
+    "evidence": {
+      "command": "npm run test:command-management",
+      "verifiedAt": "2026-12-02T09:47:56.157Z",
+      "exitCode": 1
+    }
   }
 ]
 ```

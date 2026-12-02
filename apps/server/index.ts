@@ -1,4 +1,4 @@
-import { manageCommands } from './commands.ts'
+import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { ReplyFeedbackUpdate, SessionPinUpdate } from '../../packages/protocol/index.ts'
 import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
@@ -143,6 +143,35 @@ server.get('/api/commands', async (request, reply) => {
   const target = workspaces.list().find(item => item.id === workspace)
   if (!target) return reply.code(404).send({ error: 'Workspace not found' })
   return commands.list(target.path)
+})
+server.get('/api/commands/catalog', async (request, reply) => {
+  const { workspace } = z.object({ workspace: z.string() }).parse(request.query)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.catalog(target.path)
+})
+server.post('/api/commands/save', async (request, reply) => {
+  const { command, previous, workspace } = z.object({
+    command: customCommand, previous: commandName.optional(), workspace: z.string(),
+  }).parse(request.body)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  if (command.source === 'skill') {
+    const original = commands.custom().find(item => item.name === previous)
+    const sameSkill = original?.source === 'skill' && original.skillId === command.skillId
+    if (!sameSkill && !(await skillDiscovery.list(target.path)).some(skill => skill.id === command.skillId)) {
+      return reply.code(400).send({ error: 'Select a skill available in this workspace.' })
+    }
+  }
+  const result = await commands.save(command, previous)
+  if (result === 'missing') return reply.code(404).send({ error: 'Command not found' })
+  if (result === 'conflict') return reply.code(409).send({ error: 'This command name is already in use.' })
+  return command
+})
+server.post('/api/commands/delete', async (request, reply) => {
+  const { name } = z.object({ name: commandName }).parse(request.body)
+  if (!await commands.remove(name)) return reply.code(404).send({ error: 'Custom command not found' })
+  return { deleted: true }
 })
 server.post('/api/commands/run', async (request, reply) => {
   const { name, args, requestId, sessionId } = z.object({

@@ -1,3 +1,4 @@
+import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
 import { ArrowLeft, BookOpen, Cpu, Palette } from 'lucide-react'
 import { Appearance } from './Appearance.tsx'
@@ -36,13 +37,14 @@ const pluginTabs = [
   { id: 'plugins', label: 'Plugins' },
   { id: 'skills', label: 'Skills' },
   { id: 'integrations', label: 'MCP servers' },
+  { id: 'commands', label: 'Commands' },
 ] as const
 
 function PluginPanels({ workspace, skillDiscoveryRevision, useSkill }: ControlProps) {
   const plugins = useUiPlugins()
   const [selected, setSelected] = useState<PluginTab>('plugins')
   const id = useId()
-  const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
+  const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
   const active = tabs.some(tab => tab.id === selected) ? selected : 'plugins'
 
   return <>
@@ -62,7 +64,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill }: ControlPr
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
-      {tab === active && (tab === 'plugins' ? <PluginsPage /> :
+      {tab === active && (tab === 'plugins' ? <PluginsPage /> : tab === 'commands' ? <CommandsPage workspace={workspace} /> :
         <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
     </div>)}
   </>

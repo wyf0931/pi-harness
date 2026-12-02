@@ -182,3 +182,6 @@ export type CustomCommand = Pick<CommandInfo, 'name' | 'description' | 'argument
   ({ source: 'prompt'; body: string } | { source: 'skill'; skillId: string })
 export type CommandRun = { name: string; args: string; outcome: 'accepted' }
 export type CommandExecution = { name: string; args: string; requestId: string }
+
+export type CommandCatalog = { commands: CommandInfo[]; custom: CustomCommand[]; skills: Skill[] }
+export type CommandSave = { workspace: string; previous?: string; command: CustomCommand }

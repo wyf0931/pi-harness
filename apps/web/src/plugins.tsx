@@ -5,7 +5,7 @@ import type { ComponentType } from 'react'
 import type { AgentProfile, AgentTeam, AssistantMessage, Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'settings' | 'plugins' | 'automations'
-export type PluginTab = 'plugins' | 'skills' | 'integrations'
+export type PluginTab = 'plugins' | 'skills' | 'integrations' | 'commands'
 export type ContentPage = Exclude<ControlPage, 'settings'>
 export type ControlProps = {
   page: ContentPage
@@ -43,7 +43,7 @@ type Slots = {
   'control.page': ControlProps
   'settings.dialog': { changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
-  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins'> }
+  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins' | 'commands'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': { sessionId: number; message: AssistantMessage }
   'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }

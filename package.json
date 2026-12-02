@@ -26,7 +26,8 @@
     "test:codemode": "npm run build && node --test --test-name-pattern=\"codemode resumes\" tests/profile-tools.test.mjs",
     "test:file-tools": "npm run build && node --test --test-name-pattern=\"file tools find\" tests/profile-tools.test.mjs",
     "test:tool-search": "npm run build && node --test --test-name-pattern=\"tool search loads\" tests/profile-tools.test.mjs",
-    "test:slash": "npm run build && node --test --test-name-pattern=\"Chrome slash commands\" tests/browser.test.mjs"
+    "test:slash": "npm run build && node --test --test-name-pattern=\"Chrome slash commands\" tests/browser.test.mjs",
+    "test:command-management": "npm run build && node --test --test-name-pattern=\"Chrome command management\" tests/browser.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
