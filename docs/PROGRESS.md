@@ -10,7 +10,7 @@
 
 ## 2026-12-02 · 统一内容宽度
 
-#25 已合入本地 `develop`（`1092821`）。聊天正文、输入区及控制面共享 `--page-width`，上限为 800px，窄屏左右各留 20px。Scheduled tasks 表格在内容列内排布，窄屏使用局部横向滚动。
+#25 根据 UAT 反馈恢复 Scheduled tasks 原有的 1100px 上限并合入本地 `develop`（`3d2fca8`）。聊天正文、输入区及控制面共享此宽度上限，窄屏左右各留 20px。Scheduled tasks 表格在内容列内排布，窄屏使用局部横向滚动。
 
 合入后 F02 的 3 项通过，覆盖跨页 computed width、修改令牌后的同步变化，以及 390px 窄屏。下一步是人工 UAT。 [功能清单](features.md)
 
