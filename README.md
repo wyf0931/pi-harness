@@ -17,7 +17,7 @@ npm run dev
 
 - **Workspaces / New chat** 选择目录和模型，首条消息建立会话。可查阅历史、展开工具结果及停止运行。
 - **Profiles / Teams** 配置新聊天使用的指令与资源。支持团队顺序交接、独立并行和负责人汇总。
-- **Skills / Integrations / Plugins** 管理技能发现、MCP 服务器和内置 UI 插件。
+- **Plugins** 的三个标签页管理 UI 插件、技能和 MCP 服务器。
 - **Library / Automations** 浏览具名产物和自动化执行历史。安装 Developer tools 后可从聊天或运行历史打开 Trace。
 
 Host 为本地单用户模式。执行功能通过受控工作区验证，用户权限边界见 [Web 设计](docs/DESIGN.md)。UI 布局和默认主题沿用 DeepSeek Harness 的开源 Web 实现。 [许可证](licenses/deepseek-harness.txt)

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Blocks, BookOpen, CalendarClock, History, Play, Search, Trash2 } from 'lucide-react'
+import { Blocks, BookOpen, History, Play, Search, Trash2 } from 'lucide-react'
 import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
@@ -35,7 +35,7 @@ export function PluginsPage() {
         {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
           <div className="plugin-card-title">
             <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
-            {plugin.optional && <button className="btn btn-ghost icon-button plugin-uninstall" type="button" disabled={Boolean(pending)}
+            {plugin.optional && <button className="btn btn-ghost icon-button destructive-trigger plugin-uninstall" type="button" disabled={Boolean(pending)}
               aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
               onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
           </div>
@@ -148,29 +148,37 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
   const [deleting, setDeleting] = useState<Automation>()
   const [history, setHistory] = useState<Automation>()
   const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
-  return <div className="control-list">
-    <div className="control-heading"><h2>Scheduled tasks</h2><div className="control-actions">
-      <CollectionAction item="automation" onClick={() => setAdding(true)} />
-    </div></div>
+  return <div className="control-list automations-list">
+    <div className="control-heading"><h2>Scheduled tasks</h2><CollectionAction item="automation" onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
     {data?.length === 0 && <p className="control-empty">No automations yet</p>}
-    {data?.map(item => <div className="control-card" key={item.id}>
-      <div className="control-row"><CalendarClock size={18} /><div className="grow"><h3>{item.name}</h3>
-        <p className="control-muted">{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? 'Unavailable workspace'} · Every {item.intervalMinutes} min</p>
-      </div><div className="control-actions control-card-actions"><button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
-        <Play size={14} /> Run now</button>
-        <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>{item.enabled ? 'Pause' : 'Resume'}</button>
-        <button className="btn btn-ghost" type="button" onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /> Run history<span className="sr-only"> for {item.name}</span></button>
-        {!item.enabled && <button className="btn btn-ghost icon-button provider-remove" type="button" disabled={Boolean(busy)}
-          aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
-      </div></div>
-      <div className="automation-meta">
-        {item.enabled ? <span>Next run {new Date(item.nextAt).toLocaleString()}</span> : <span className="status-label">
-          <span className="status status-dot" aria-hidden="true" />Paused
-        </span>}
-      </div>
-      {item.lastError && <p role="alert">{item.lastError}</p>}
-    </div>)}
+    {Boolean(data?.length) && <div className="automation-table-scroll" role="region" aria-label="Scroll scheduled tasks" tabIndex={0}>
+      <table className="table automation-table" aria-label="Scheduled tasks">
+        <thead><tr>
+          <th scope="col">Name</th><th scope="col">Workspace</th><th scope="col">Schedule</th>
+          <th scope="col">Status</th><th scope="col">Next run</th><th scope="col">Actions</th>
+        </tr></thead>
+        <tbody>{data?.map(item => <tr key={item.id}>
+          <th scope="row"><span>{item.name}</span>{item.lastError && <p className="automation-error" role="alert">{item.lastError}</p>}</th>
+          <td>{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? 'Unavailable workspace'}</td>
+          <td>Every {item.intervalMinutes} min</td>
+          <td><span className="status-label" data-status={item.enabled ? 'active' : 'paused'}>
+            <span className="status status-dot" aria-hidden="true" />{item.enabled ? 'Active' : 'Paused'}
+          </span></td>
+          <td>{item.enabled ? <time dateTime={new Date(item.nextAt).toISOString()}>{new Date(item.nextAt).toLocaleString()}</time> : '—'}</td>
+          <td><div className="control-actions automation-actions">
+            <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
+              <Play size={14} aria-hidden="true" /> Run now</button>
+            <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>
+              {item.enabled ? 'Pause' : 'Resume'}</button>
+            <button className="btn btn-ghost" type="button" onClick={() => setHistory(item)}>
+              <History size={15} aria-hidden="true" /> Run history<span className="sr-only"> for {item.name}</span></button>
+            {!item.enabled && <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={Boolean(busy)}
+              aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
+          </div></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
     {deleting && <DeleteDialog title="Delete scheduled task?"
       description={<>Delete <strong>{deleting.name}</strong> from Scheduled tasks?</>}
       close={() => setDeleting(undefined)}

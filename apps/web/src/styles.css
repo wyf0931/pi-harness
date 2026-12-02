@@ -185,9 +185,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .workspace-sessions { display: grid; gap: 4px; padding: 2px 0 4px 25px; }
 .workspace-sessions .session-item { height: 30px; min-height: 30px; }
 .session-record { position: relative; min-width: 0; }
-.session-record .session-item { padding-inline-end: 32px; }
-.session-record .session-delete.btn { position: absolute; inset-inline-end: 3px; top: 2px;
-  width: 26px; height: 26px; min-height: 26px; color: var(--error);
+.session-record .session-item { height: 32px; min-height: 32px; padding-inline-end: 38px; }
+.session-record .session-delete.btn { position: absolute; inset-inline-end: 3px; top: 0;
   background: transparent; border: 0; box-shadow: none; opacity: 0; }
 .session-record:hover .session-delete.btn, .session-record:focus-within .session-delete.btn { opacity: 1; }
 @media (hover: none) { .session-record .session-delete.btn { opacity: 1; } }
@@ -255,7 +254,18 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .mcp-save-error { margin-top: 12px; }
 .mcp-manual-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 360px) { .mcp-manual-grid { grid-template-columns: minmax(0, 1fr); } }
-.automation-meta { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; margin: 6px 0 0 28px; }
+.automations-list { width: min(100% - 40px, 1100px); }
+.automation-table-scroll { overflow-x: auto; border: 1px solid var(--stroke); border-radius: 12px; }
+.automation-table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.automation-table { min-width: 850px; font-size: 13px; }
+.automation-table thead { color: var(--muted); background: var(--rail); }
+.automation-table :is(th, td) { padding: 10px 12px; border-color: var(--stroke); }
+.automation-table th[scope="row"] { font-weight: 550; min-width: 145px; overflow-wrap: anywhere; }
+.automation-table td:nth-child(2) { max-width: 170px; overflow-wrap: anywhere; }
+.automation-table td:nth-child(n+3) { white-space: nowrap; }
+.automation-table .status-label[data-status="active"] { color: var(--success); }
+.automation-actions { flex-wrap: nowrap; justify-content: start; gap: 4px; }
+.automation-error { font-size: 12px; font-weight: normal; color: var(--error); }
 .skill-preview { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; max-height: 50dvh; overflow: auto; margin-bottom: 10px; }
 .control-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 @container (min-width: 620px) {
@@ -311,7 +321,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .provider-indicator { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .provider-indicator::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--error); }
 .provider-indicator[data-ready="true"]::before { background: var(--success); }
-.provider-remove.btn { color: var(--error); }
+.destructive-trigger.btn { color: var(--ink); }
+@media (hover: hover) {
+  .destructive-trigger.btn:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--error); background-color: transparent;
+  }
+}
 .provider-add.btn { width: 100%; border: 1px dashed var(--field-border); min-height: 42px; color: var(--ink); }
 .provider-editor { display: grid; gap: 12px; padding: 16px; border-radius: 14px; background: var(--editor-fill); }
 .provider-editor h4 { font-weight: 600; }
@@ -371,12 +386,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .run-metrics dd { margin-top: 2px; overflow-wrap: anywhere; }
 .run-record button { justify-self: start; }
 .run-history-footer small { flex: 1; }
-.automation-meta { flex-wrap: wrap; }
 
 .conversation-body:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.conversation-tabs { flex: none; --tab-height: 28px; padding: 2px; background: var(--rail); }
-.conversation-tabs .tab { padding-inline: 9px; font-size: 12px; color: var(--muted); }
-.conversation-tabs .tab-active { color: var(--ink); background: var(--input); }
+.plugins-tabs { align-self: flex-start; margin: 16px max(20px, calc((100% - 800px) / 2)) 0; }
+:is(.conversation-tabs, .plugins-tabs) { flex: none; --tab-height: 28px; padding: 2px; background: var(--rail); }
+:is(.conversation-tabs, .plugins-tabs) .tab { padding-inline: 9px; font-size: 12px; color: var(--muted); }
+:is(.conversation-tabs, .plugins-tabs) .tab-active { color: var(--ink); background: var(--input); }
 .trace-host { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .trace-panel { width: min(1080px, 100% - 36px); margin: 18px auto 28px; }
 .trace-layout { display: grid; grid-template-columns: minmax(185px, 235px) minmax(0, 1fr); align-items: start; gap: 16px; }

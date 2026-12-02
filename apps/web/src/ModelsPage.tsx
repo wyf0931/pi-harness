@@ -41,7 +41,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
             onClick={() => { setAdding(false); setEditing(editing === provider.id ? undefined : provider.id) }}>
             {editing === provider.id ? <X size={16} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />}
           </IconAction>
-          {provider.id !== 'deepseek' && <button className="btn btn-ghost provider-remove" type="button" disabled={busy}
+          {provider.id !== 'deepseek' && <button className="btn btn-ghost destructive-trigger" type="button" disabled={busy}
             onClick={() => void save(() => controls.unlistProvider(provider.id))}>Remove from list<span className="sr-only"> {provider.name}</span></button>}
         </div>
         {editing === provider.id && <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />}
@@ -101,7 +101,7 @@ function ProviderEditor({ provider, active, busy, save, confirmRemove }: {
     {provider.fields.length > 0 && <Credentials key={revision} provider={provider} busy={busy} submitLabel="Save credentials" submit={async fields => {
       if (Object.keys(fields).length && await save(() => controls.provider(provider.id, fields))) setRevision(value => value + 1)
     }} />}
-    {provider.stored && <button className="btn btn-ghost provider-remove" type="button" disabled={busy}
+    {provider.stored && <button className="btn btn-ghost destructive-trigger" type="button" disabled={busy}
       onClick={confirmRemove}>Remove saved credentials</button>}
     <div className="control-form">
       <label>Default model<select className="select" value={current} disabled={!provider.models.length} onChange={event => setModelId(event.target.value)}>

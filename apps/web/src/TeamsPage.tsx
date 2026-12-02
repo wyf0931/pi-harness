@@ -75,7 +75,7 @@ function TeamDialog({ profiles, close, saved }: {
         <label>Role<input className="input" name={`${id}-role`} required maxLength={80} placeholder="Researcher" /></label>
         <label>Deliverable<input className="input" name={`${id}-artifact`} required maxLength={100} placeholder="Evidence brief" /></label>
         <label>Handoff instructions<textarea className="textarea" name={`${id}-handoff`} rows={2} maxLength={2000} /></label>
-        {members.length > 1 && <button className="btn btn-ghost team-remove" type="button"
+        {members.length > 1 && <button className="btn btn-ghost destructive-trigger team-remove" type="button"
           aria-label={`Remove member ${index + 1}`} onClick={() => setMembers(items => items.filter(item => item !== id))}>Remove</button>}
       </fieldset>)}
       {members.length < 4 && <button className="btn btn-ghost team-add" type="button" onClick={() => setMembers(items => [...items, crypto.randomUUID()])}>

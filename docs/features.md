@@ -73,7 +73,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-02T05:48:05.040Z",
+      "verifiedAt": "2026-12-02T06:02:20.154Z",
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
@@ -97,7 +97,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-02T05:10:11.793Z",
+      "verifiedAt": "2026-12-02T06:02:33.438Z",
       "exitCode": 0,
       "tests": 4,
       "pass": 4,
@@ -157,7 +157,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:skill-discovery",
-      "verifiedAt": "2026-12-02T02:42:12.267Z",
+      "verifiedAt": "2026-12-02T06:02:45.854Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -172,7 +172,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-runs",
-      "verifiedAt": "2026-12-02T05:48:22.679Z",
+      "verifiedAt": "2026-12-02T06:02:42.773Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
