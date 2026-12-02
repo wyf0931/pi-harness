@@ -32,7 +32,7 @@
   --error: light-dark(#b71919, #f25a5a);
   --success: light-dark(#14753b, #4ed17e);
   /* Size columns against the main pane, including inside independently scrolling views. */
-  --page-width: min(100cqw - 40px, 800px);
+  --page-width: min(100cqw - 40px, 1100px);
 }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
 button { cursor: pointer; }
