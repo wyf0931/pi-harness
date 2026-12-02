@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-02 · UI/UX 打磨第二批
+
+#22–#24 已批量合入本地 `develop`（`599e810`）。Plugins 集中管理插件、技能与 MCP，卸载可选面板会隐藏对应标签页。Scheduled tasks 改为可横向滚动的表格，保留单任务历史和暂停灰点。卸载、任务删除、聊天删除，以及 Models 和 Teams 的文字移除入口采用相同的悬停颜色规则。
+
+合入后 F02 3 项、F04 4 项、F09 2 项、F08 1 项通过。下一步从集成后的候选提交进行人工 UAT。 [功能清单](features.md)
+
 ## 2026-12-02 · PM 第三轮：UAT 关闭 #17–#21 并发布 main
 
 #17–#21 经人工 UAT 确认，核实 develop（`85bf70d`）落地后关闭：#17 移除 All runs + Paused 灰点、#18 Profile Tools（并入 F05）、#19 CodeMode（F17）、#20 grep/find/ls（F18）、#21 tool_search（F19）。账本 F17–F19 stage 置 delivered。协作默契升级：uat ok 后 PM 可 push develop 并 merge develop→main（ff-only）push main。本轮据此发布 main。
