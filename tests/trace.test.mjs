@@ -133,7 +133,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     const now = 1_800_000_000_000
     const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000, status: 'failed', reason: 'turn-limit' }
     const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
-      { id: 'known-model', kind: 'model', name: 'Timed model', status: 'succeeded', at: now + 100, durationMs: 200 },
+      { id: 'known-model', kind: 'model', name: 'Timed model', provider: 'Provider in details', status: 'succeeded', at: now + 100, durationMs: 200 },
       { id: 'known-tool', kind: 'tool', name: 'mcp__chrome_devtools__evaluate_script', status: 'succeeded', at: now + 400, durationMs: 100 },
       { id: 'known-tool-nested-0', kind: 'tool', name: 'Untimed child', status: 'succeeded', at: now + 450 },
       { id: 'known-tool-nested-1', kind: 'tool', name: 'Unplaced child', status: 'succeeded', durationMs: 60 },
@@ -166,9 +166,15 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.deepEqual([unplaced.shape, unplaced.left, unplaced.width], ['hollow', '', ''])
     await inputMark.click()
     await timeline.locator('.trace-turn[data-selected="true"]').waitFor()
+    await modelMark.click()
+    const modelStep = timeline.getByRole('button', { name: 'Timed model', exact: true })
+    assert.equal(await modelStep.evaluate(element => getComputedStyle(element).fontWeight), '400')
+    assert.equal(await timeline.getByText('Provider in details').count(), 0)
+    await page.getByRole('complementary', { name: 'Step details' }).getByText('Provider in details').waitFor()
     await toolMark.click()
     const mcpStep = timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'evaluate_script', exact: true })
     await mcpStep.waitFor()
+    assert.equal(await mcpStep.evaluate(element => getComputedStyle(element).fontWeight), '400')
     assert.equal(await mcpStep.getAttribute('title'), 'mcp__chrome_devtools__evaluate_script')
     assert.equal(await mcpStep.locator('span').evaluate(element => getComputedStyle(element).whiteSpace), 'nowrap')
     await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'mcp__chrome_devtools__evaluate_script' }).waitFor()

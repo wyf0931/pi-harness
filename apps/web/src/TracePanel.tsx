@@ -114,15 +114,15 @@ function TraceTimeline({ selected, turn, openArtifact }: {
               <span className="trace-turn-dot" aria-hidden="true" />{turn === undefined ? 'Turn' : `Turn ${turn}`}
               <span className="control-muted"> · {inputSummary}</span>
             </th><td><RunStatus outcome={run} /></td><td>{duration ?? '—'}</td></tr>
-            {steps.map((item, index) => <tr key={item.id} className="trace-step" data-step-id={item.id} data-selected={item.id === stepId}
+            {steps.map((item, index) => <tr key={item.id} className="trace-step" data-kind={item.kind} data-step-id={item.id} data-selected={item.id === stepId}
               data-nested={item.kind === 'tool' && /-nested-\d+$/.test(item.id)} onClick={() => setStepId(item.id)}>
               <td>{index + 1}</td>
               <td><span className="badge badge-ghost badge-sm">{kinds[item.kind]}</span></td>
               <th scope="row">
                 <button className="btn btn-ghost trace-step-trigger" type="button" aria-pressed={item.id === stepId} title={item.name}
                   onClick={event => { event.stopPropagation(); setStepId(item.id) }}><span>{stepLabel(item.name, item.kind)}</span></button>
-                {(item.provider || item.seat || kinds[item.kind] === 'Context') && <small className="control-muted">
-                  {[kinds[item.kind] === 'Context' ? stepLabels[item.kind] : undefined, item.provider, item.seat].filter(Boolean).join(' · ')}
+                {(item.kind !== 'model' && (item.seat || kinds[item.kind] === 'Context')) && <small className="control-muted">
+                  {[kinds[item.kind] === 'Context' ? stepLabels[item.kind] : undefined, item.seat].filter(Boolean).join(' · ')}
                 </small>}
               </th>
               <td><RunStatus outcome={item} /></td><td>{runDuration(0, item.durationMs) ?? '—'}</td>

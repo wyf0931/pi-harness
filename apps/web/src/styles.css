@@ -461,6 +461,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 @media (hover: hover) { .trace-step:not([data-selected="true"]):hover { background: var(--hover); } }
 .trace-step small { display: block; font-weight: normal; overflow-wrap: anywhere; }
 .trace-step-trigger.btn { padding: 0 3px; min-height: 26px; height: auto; max-width: 100%; justify-content: start; text-align: start; }
+.trace-step[data-kind="model"] .trace-step-trigger, .trace-step[data-kind="tool"] .trace-step-trigger { font-weight: normal; }
 .trace-step-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trace-step[data-nested="true"] th { padding-inline-start: 24px; border-inline-start: 2px solid var(--line); }
 .trace-step-detail { min-width: 0; overflow-wrap: anywhere; }
