@@ -20,6 +20,8 @@
 
 ## 下一步
 
-并行开发与人工发布流程已写入 [开发流程](git-workflow.md)。已用临时 Git 仓库验证并行 worktree、串行集成和按 UAT 提交快进发布。本仓库仍待审查当前未提交改动并建立首个 `develop` 基线。
+并行开发与人工发布流程已写入 [开发流程](git-workflow.md)。已用临时 Git 仓库验证并行 worktree、串行集成和按 UAT 提交快进发布。新私有仓库已建立 `develop` 基线。
+
+[Agent 团队探索](agent-team-workflow.md) 记录项目经理分诊、GitHub 派工、自测与合入方案。本轮核对了资料和文档链接，实际调度与端到端验收待试跑。
 
 从 [TASKS.md](TASKS.md) 的 F03 开始。GitHub 六条开放 issue 的状态、范围裁剪和拆分后的验收已整理到 [Issue 审查](issue-review.md)。竞品同名能力的边界见 [能力术语表](capability-terminology.md)。
