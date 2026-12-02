@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
-import { defaultProfileInput, profileInput } from './profiles.ts'
+import { defaultProfileInput, profileInput, profileToolsInput } from './profiles.ts'
 import type { manageProfiles } from './profiles.ts'
 import { teamInput } from './teams.ts'
 import type { manageTeams } from './teams.ts'
@@ -71,6 +71,12 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (error) return reply.code(400).send({ error })
     return profiles.saveDefault(input)
   })
+  server.post('/api/profiles/:id/tools', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params)
+    const { tools } = z.object({ tools: profileToolsInput }).parse(request.body)
+    const profile = await profiles.setTools(id, tools)
+    return profile ?? reply.code(404).send({ error: 'Profile not found.' })
+  })
   server.get('/api/models', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store')
     return models.settings()
@@ -131,7 +137,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.get('/api/automations', async () => automations.list())
   server.get('/api/automations/runs', async request => {
-    const { automation, before } = z.object({ automation: z.uuid().optional(), before: z.uuid().optional() }).parse(request.query)
+    const { automation, before } = z.object({ automation: z.uuid(), before: z.uuid().optional() }).parse(request.query)
     return automations.history(automation, before)
   })
   server.post('/api/automations', async (request, reply) => {

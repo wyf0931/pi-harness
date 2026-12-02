@@ -236,7 +236,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .status-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; text-transform: capitalize; }
 .status-label[data-status="connected"] { color: var(--success); }
 .status-label[data-status="error"] { color: var(--error); }
-.mcp-status-dot.status { flex: none; color: inherit; border-radius: 100%; background: currentColor; }
+.status-dot.status { flex: none; color: inherit; border-radius: 100%; background: currentColor; }
 .mcp-row details { margin-top: 8px; font-size: 13px; }
 .mcp-row summary { width: max-content; display: flex; align-items: center; gap: 4px; }
 .mcp-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 12px; }

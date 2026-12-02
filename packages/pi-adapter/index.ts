@@ -1,3 +1,4 @@
+import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
@@ -6,10 +7,13 @@ import {
 import type { ConversationId, Cursor, EntryId } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
+import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
+import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { DEFAULT_PROFILE_ID } from '../protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
 import type { AgentProfile, ArtifactPreview, ModelChoice, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
@@ -54,7 +58,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     })],
   })
   registry.install(inspect)
-  if (coding) registry.install(CodingTools)
+  const toolExtensions = [...(CodingTools.tools ?? []), ...fileTools].map(tool =>
+    defineExtension({ name: `profile-tool-${tool.name}`, tools: [tool] }))
+  const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 }) : undefined
+  const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
+  const toolSearch = createToolSearchExtension()
+  registry.install(toolSearch)
+  if (coding) {
+    registry.install(CodingTools)
+    for (const extension of toolExtensions) registry.install(extension)
+  }
+  if (codemode) registry.install(codemode)
   const mcp = manageMcp(store, registry)
   const skills = defineExtension({
     name: 'profile-skills',
@@ -88,8 +102,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(artifacts)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
   registry.install(teamFiles)
-  const extensionsFor = (profile: AgentProfile) => [artifacts, inspect, ...(coding ? [CodingTools] : []), skills,
-    ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false ? [mcp.extension] : mcp.forServers(profile.mcpServers))]
+  const extensionsFor = (profile: AgentProfile) => {
+    const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
+    const deferred = selection.has('tool_search')
+    return [artifacts, inspect, skills,
+      ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
+      ...(codemode && selection.has('codemode') ? [codemode] : []),
+      ...(deferred ? [toolSearch] : []),
+      ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false
+        ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred))]
+  }
   const instructionsFor = (profile: AgentProfile) =>
     profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.'
   const teamRunner = teamWorkflow(async (tx, parent, child, profile, model, role) => {
@@ -278,7 +300,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         }
         const agentConfig = await tx.doc(AgentDoc, conversation.id)
         const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-        const required = [artifacts.name, ...(!info.profile ? [mcp.extension.name] : [])]
+        const required = [artifacts.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
         if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
         if (replacement) await configure(tx, conversation.id, { model: replacement })
         if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
@@ -306,6 +328,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
       return async () => { await watch.stop() }
     },
-    async close() { await harness.close(ctx); await mcp.close() },
+    async close() { await harness.close(ctx); await sandbox?.close(); await mcp.close() },
   }
 }
