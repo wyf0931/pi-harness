@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-02 · Appearance 选项与共享宽度约定
+
+#27 已合入本地 `develop`（`ad317bc`）。Settings → General 的颜色模式使用 Light、Dark、System 三个图标卡片，选中态反映保存的偏好。Theme 仍使用下拉。新增页面的 960px 内容列、横向边距和窄屏滚动约定已写入 [架构](DESIGN.md#视觉)，并从 [AGENTS.md](../AGENTS.md) 链接。合入后 F02 3 项、F04 4 项通过。下一步是人工 UAT。 [功能清单](features.md)
+
 ## 2026-12-02 · Skill discovery 目录开关
 
 #26 根据 UAT 反馈调整并合入本地 `develop`（`15eaf31`）。Settings → Skills 将 User-level 和 Workspace-level 分开呈现。开关直接保存对应来源的发现状态。右上角 New 打开独立的目录表单，已有自定义目录可编辑或移除，保存开关时保留其他目录的优先顺序。合入后 F08 1 项、F04 4 项通过。下一步是人工复验。 [功能清单](features.md)
