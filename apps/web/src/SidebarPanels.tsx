@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Blocks, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, MessageSquare, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { Session } from '../../../packages/protocol/index.ts'
@@ -30,13 +30,26 @@ export function FooterLinks({ page, open }: { page: ControlPage | null; open: (p
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, selectWorkspace, selectSession, deleteSession, added }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, selectWorkspace, selectSession, deleteSession, pinSession, added }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Session>()
+  const [pinning, setPinning] = useState<ReadonlySet<number>>(new Set())
   const search = query.trim().toLowerCase()
+
+  async function togglePin(session: Session) {
+    setPinning(current => new Set(current).add(session.id))
+    try { await pinSession(session.id, session.pinnedAt === undefined) }
+    finally {
+      setPinning(current => {
+        const next = new Set(current)
+        next.delete(session.id)
+        return next
+      })
+    }
+  }
 
   return <nav aria-label="Sessions" className="sessions workspaces">
     <div className="workspace-section">
@@ -51,6 +64,7 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
       sessions.some(session => session.workspace === item.id && session.title.toLowerCase().includes(search))).map(item => {
       const rows = sessions.filter(session => session.workspace === item.id && (!search ||
         item.label.toLowerCase().includes(search) || session.title.toLowerCase().includes(search)))
+        .sort((left, right) => (right.pinnedAt ?? 0) - (left.pinnedAt ?? 0))
       const expanded = Boolean(search) || (overrides[item.id] ?? item.id === workspace)
       return <div key={item.id} className="workspace-group">
         <div className="workspace-row">
@@ -68,7 +82,13 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
           {rows.map(session => <div className="session-record" key={session.id}>
             <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
               aria-current={selected === session.id ? 'page' : undefined} title={session.title} onClick={() => selectSession(session)}>
-              <MessageSquare size={14} /><span>{session.title}</span>
+              <span>{session.title}</span>
+            </button>
+            <button className="btn btn-ghost icon-button session-pin" type="button"
+              aria-label={`Pin chat: ${session.title}`} title={session.pinnedAt ? 'Unpin chat' : 'Pin chat'}
+              aria-pressed={session.pinnedAt !== undefined} aria-disabled={pinning.has(session.id)}
+              onClick={() => { if (!pinning.has(session.id)) void togglePin(session) }}>
+              <Pin size={15} fill={session.pinnedAt ? 'currentColor' : 'none'} aria-hidden="true" />
             </button>
             <button className="btn btn-ghost icon-button destructive-trigger session-delete" type="button" aria-label={`Delete chat: ${session.title}`}
               title="Delete chat" onClick={() => setDeleting(session)}><Trash2 size={15} aria-hidden="true" /></button>

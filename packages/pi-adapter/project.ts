@@ -1,6 +1,7 @@
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
-import type { Message, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { Message, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import { modelUsage } from './trace.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -11,17 +12,29 @@ function textOf(content: string | readonly { type: string; text?: string }[]) {
 export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
+  let turnUsage: ReplyUsage | undefined
   for (const entry of entries) {
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
     }
     for (const [index, message] of (entry.model ?? []).entries()) {
       const id = `${entry.id}:${index}`
-      if (message.role === 'user' || message.role === 'assistant') {
+      if (message.role === 'user') {
+        turnUsage = undefined
         const text = textOf(message.content)
-        if (text) messages.push({ id, kind: message.role, text })
+        if (text) messages.push({ id, kind: 'user', text })
       }
       if (message.role === 'assistant') {
+        const usage = modelUsage(message)
+        if (turnUsage) {
+          usage.totalTokens += turnUsage.totalTokens
+          usage.input += turnUsage.input
+          usage.output += turnUsage.output
+        }
+        turnUsage = usage
+        const text = textOf(message.content)
+        if (text) messages.push({ id, kind: 'assistant', text, createdAt: message.timestamp,
+          usage: usage.totalTokens > 0 ? usage : undefined })
         for (const call of message.content) {
           if (call.type !== 'toolCall') continue
           const progress = live?.tools?.find(slot => slot.callId === call.id)

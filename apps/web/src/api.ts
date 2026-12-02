@@ -1,4 +1,4 @@
-import type { Message, ModelChoice, Session, Settings, TracePage } from '../../../packages/protocol/index.ts'
+import type { Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? undefined : {
@@ -19,6 +19,9 @@ export const api = {
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
   deleteSession: (id: number) => request<{ deleted: boolean }>(`/sessions/${id}/delete`, {}),
+  setPinned: (id: number, body: SessionPinUpdate) => request<SessionPin>(`/sessions/${id}/pin`, body),
+  feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
+    request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
   send: (id: number, text: string, requestId: string) => request(`/sessions/${id}/messages`, { text, requestId }),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),

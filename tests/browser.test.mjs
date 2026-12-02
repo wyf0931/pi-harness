@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { fixture } from './host.mjs'
+import { eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -70,6 +71,148 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     assert.equal(focus.outlineStyle, 'solid')
     assert.equal(focus.outlineOffset, '-2px')
     assert.equal(focus.outlineColor, 'rgb(65, 118, 230)')
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome pins chats within their workspace and restores order after restart', { timeout: 35_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    let host = await working.start()
+    const [first, second] = await json(host, '/workspaces')
+    const create = workspace => json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const oldest = await create(first)
+    const newest = await create(first)
+    const other = await create(second)
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    const group = label => page.locator('.workspace-group').filter({ has: page.locator('.workspace-row').getByRole('button', { name: label, exact: true }) })
+    const rows = group(first.label).locator('.session-record')
+    async function checkOrder(...ids) {
+      for (const [index, id] of ids.entries()) {
+        const row = rows.nth(index)
+        await row.getByRole('button', { name: 'New session', exact: true }).click()
+        assert.equal(Number(new URL(page.url()).searchParams.get('session')), id)
+      }
+    }
+    async function pin(row, id, value) {
+      const updated = page.waitForResponse(response => response.url().endsWith(`/api/sessions/${id}/pin`))
+      await row.hover()
+      await row.getByRole('button', { name: 'Pin chat: New session' }).click()
+      const response = await updated
+      assert.equal(response.status(), 200, await response.text())
+      const change = await response.json()
+      assert.equal(typeof change.pinnedAt === 'number', value)
+      return change.pinnedAt
+    }
+    await page.goto(host.url + '?session=' + oldest.id)
+    await rows.first().waitFor()
+    assert.equal(await rows.first().getByRole('button', { name: 'New session', exact: true }).locator('svg').count(), 0)
+    assert.equal(await group(first.label).locator('.workspace-row .lucide-folder').count(), 1)
+    await checkOrder(newest.id, oldest.id)
+    const olderPin = rows.last().getByRole('button', { name: 'Pin chat: New session' })
+    await page.getByRole('textbox', { name: 'Message' }).focus()
+    await page.locator('main').hover()
+    assert.equal(await olderPin.evaluate(element => getComputedStyle(element).opacity), '0')
+    await olderPin.focus()
+    assert.equal(await olderPin.evaluate(element => getComputedStyle(element).opacity), '1')
+    const pinBounds = await olderPin.boundingBox()
+    const trashBounds = await rows.last().getByRole('button', { name: 'Delete chat: New session' }).boundingBox()
+    assert.equal(pinBounds.x + pinBounds.width, trashBounds.x)
+    const firstPin = await pin(rows.last(), oldest.id, true)
+    await rows.first().getByRole('button', { name: 'Pin chat: New session', pressed: true }).waitFor()
+    await checkOrder(oldest.id, newest.id)
+    assert.ok(await pin(rows.last(), newest.id, true) > firstPin)
+    await page.getByRole('button', { name: `Expand ${second.label}` }).click()
+    assert.equal(await group(second.label).getByRole('button', { name: 'Pin chat: New session', pressed: false }).count(), 1)
+    await checkOrder(newest.id, oldest.id)
+
+    await host.stop()
+    host = await working.start()
+    await page.goto(host.url + '?session=' + oldest.id)
+    assert.equal((await json(host, '/sessions')).find(item => item.id === other.id).pinnedAt, undefined)
+    await rows.last().getByRole('button', { name: 'Pin chat: New session', pressed: true }).waitFor()
+    await checkOrder(newest.id, oldest.id)
+    await pin(rows.first(), newest.id, false)
+    await rows.first().getByRole('button', { name: 'Pin chat: New session', pressed: true }).waitFor()
+    await checkOrder(oldest.id, newest.id)
+    await pin(rows.first(), oldest.id, false)
+    await rows.first().getByRole('button', { name: 'Pin chat: New session', pressed: false }).waitFor()
+    await checkOrder(newest.id, oldest.id)
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome reply actions copy text and persist feedback with Qwen usage', { timeout: 90_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    let host = await working.start()
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const path = `/sessions/${session.id}`
+    const requestId = randomUUID()
+    await json(host, path + '/messages', { status: 202, body: { requestId, text: 'Call workspace_files and return the filename it found.' } })
+    const frame = await eventUntil(host, session.id, value => !value.busy && (value.failure || value.messages.some(item => item.kind === 'assistant')))
+    assert.equal(frame.failure, undefined)
+    const reply = frame.messages.findLast(item => item.kind === 'assistant')
+    assert.match(reply.text, /example\.txt/)
+    const trace = (await json(host, path + '/trace?run=' + requestId)).selected
+    assert.ok(trace.steps.filter(step => step.kind === 'model').length >= 2)
+    assert.equal(reply.usage.totalTokens, trace.totalTokens)
+    const feedbackPath = path + '/messages/' + reply.id + '/feedback'
+    await json(host, `/sessions/${other.id}/messages/${reply.id}/feedback`, { status: 404, body: { vote: 'up' } })
+    await json(host, path + '/messages/' + frame.messages.find(item => item.kind === 'user').id + '/feedback', { status: 404, body: { vote: 'up' } })
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })
+    const actions = page.getByRole('group', { name: 'Reply actions' })
+    const like = actions.getByRole('button', { name: 'Like reply', exact: true })
+    const dislike = actions.getByRole('button', { name: 'Dislike reply', exact: true })
+    const usage = page.getByRole('region', { name: 'Reply usage' })
+    async function vote(button, value) {
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/feedback') && response.request().method() === 'POST'),
+        button.click(),
+      ])
+      assert.equal(response.status(), 200, await response.text())
+      const { feedback } = await response.json()
+      if (value === null) assert.equal(feedback, null)
+      else {
+        assert.deepEqual({ ...feedback, timestamp: undefined }, { sessionId: session.id, messageId: reply.id, vote: value, timestamp: undefined })
+        assert.ok(feedback.timestamp >= reply.createdAt)
+        await actions.getByRole('button', { name: value === 'up' ? 'Like reply' : 'Dislike reply', exact: true, pressed: true }).waitFor()
+      }
+      return feedback
+    }
+    await page.goto(host.url + '?session=' + session.id)
+    await actions.waitFor()
+    assert.equal(await actions.count(), 1)
+    assert.equal(await actions.locator('time').getAttribute('datetime'), new Date(reply.createdAt).toISOString())
+    await actions.getByRole('button', { name: 'Copy reply' }).click()
+    await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
+    const usageToggle = actions.getByRole('button', { name: /^Usage .* tok$/ })
+    assert.equal(await usage.count(), 0)
+    await usageToggle.click()
+    await usage.waitFor()
+    const format = new Intl.NumberFormat(await page.evaluate(() => navigator.language))
+    assert.deepEqual(await usage.locator('dd').allTextContents(),
+      [format.format(trace.totalTokens), reply.usage.provider, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
+    await usageToggle.click()
+    await usage.waitFor({ state: 'hidden' })
+    await vote(like, 'up')
+    const saved = await vote(dislike, 'down')
+    assert.equal(await like.getAttribute('aria-pressed'), 'false')
+    await host.stop()
+    host = await working.start()
+    assert.deepEqual((await json(host, feedbackPath)).feedback, saved)
+    await page.goto(host.url + '?session=' + session.id)
+    await actions.getByRole('button', { name: 'Dislike reply', exact: true, pressed: true }).waitFor()
+    await vote(dislike, null)
+    await actions.getByRole('button', { name: 'Dislike reply', exact: true, pressed: false }).waitFor()
+    assert.equal((await json(host, feedbackPath)).feedback, null)
   } finally { await browser?.close(); await working.close() }
 })
 
@@ -523,8 +666,19 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await page.getByRole('button', { name: 'All runs', exact: true }).count(), 0)
     const taskRow = schedules.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Chromium task' }) })
     const taskActions = taskRow.getByRole('cell').last()
-    assert.deepEqual((await taskActions.getByRole('button').allTextContents()).map(text => text.trim()),
-      ['Run now', 'Pause', 'Run history for Chromium task'])
+    const taskButtons = taskActions.getByRole('button')
+    assert.deepEqual(await taskButtons.allTextContents(), ['', '', ''])
+    assert.deepEqual(await taskButtons.evaluateAll(buttons => buttons.map(button => ({
+      name: button.getAttribute('aria-label'), title: button.title, width: button.offsetWidth, height: button.offsetHeight,
+    }))), [
+      { name: 'Run now: Chromium task', title: 'Run now', width: 32, height: 32 },
+      { name: 'Pause: Chromium task', title: 'Pause', width: 32, height: 32 },
+      { name: 'Run history for Chromium task', title: 'Run history', width: 32, height: 32 },
+    ])
+    await scrollRegion.focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await taskButtons.first().evaluate(button => document.activeElement === button &&
+      getComputedStyle(button).outlineStyle === 'solid'), true)
     assert.equal(await taskRow.getByText(/Every \d+ min/).count(), 1)
     assert.ok(await taskRow.locator('time').getAttribute('datetime'))
     await taskActions.getByRole('button', { name: 'Run history for Chromium task' }).click()
@@ -536,9 +690,12 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     const [scheduled] = await (await page.request.get(host.url + '/api/automations')).json()
     const refused = await page.request.post(host.url + `/api/automations/${scheduled.id}`, { data: { action: 'delete' } })
     assert.equal(refused.status(), 409)
-    const pause = taskActions.getByRole('button', { name: 'Pause' })
-    const resume = taskActions.getByRole('button', { name: 'Resume' })
+    const pause = taskActions.getByRole('button', { name: 'Pause: Chromium task' })
+    const resume = taskActions.getByRole('button', { name: 'Resume: Chromium task' })
+    assert.equal(await pause.locator('.lucide-pause').count(), 1)
     await pause.click()
+    await resume.waitFor()
+    assert.equal(await resume.locator('.lucide-circle-play').count(), 1)
     const paused = taskRow.getByText('Paused', { exact: true })
     await paused.locator('.status-dot').waitFor(wait)
     assert.equal(await paused.locator('.status-dot').evaluate(element => {
@@ -549,7 +706,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await pause.waitFor(wait)
     const ran = page.waitForResponse(response => response.url().endsWith('/api/automations/' + scheduled.id) &&
       response.request().postDataJSON()?.action === 'run')
-    await taskActions.getByRole('button', { name: 'Run now' }).click()
+    await taskActions.getByRole('button', { name: 'Run now: Chromium task' }).click()
     assert.equal((await ran).status(), 200)
     await pause.click()
     await resume.waitFor(wait)

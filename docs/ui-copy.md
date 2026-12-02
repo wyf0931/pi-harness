@@ -10,7 +10,7 @@
 ## 图标与布局
 
 - 铅笔用于卡片上的编辑。图标按钮保持可见，带有无障碍名称、可见的键盘焦点，以及悬停和聚焦提示。Esc 可关闭提示，Enter 或 Space 激活按钮。桌面的标准点击区域为 32 × 32 CSS px。 [Carbon Tooltip](https://www.carbondesignsystem.com/building-blocks/core/components/tooltip/accessibility) [WCAG 2.2 Target Size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
-- 建立连接、运行任务和删除等操作保留清楚的文字或确认步骤。插件卸载使用垃圾桶图标，提供包含插件名称的无障碍名称和悬停提示。提示承担补充说明，常用入口在触屏上也能识别。HN 讨论中有用户提到图标有时难以猜测，也有用户强调固定操作模式对熟练使用的重要性。这些是讨论反馈。 [Hacker News 讨论](https://news.ycombinator.com/item?id=43348379)
+- 建立连接和删除等操作保留清楚的文字或确认步骤。Scheduled tasks 表格行内的运行、暂停、恢复和历史操作可用纯图标按钮，提供含任务名的无障碍名称和悬停提示。插件卸载使用垃圾桶图标，提供包含插件名称的无障碍名称和悬停提示。提示承担补充说明，常用入口在触屏上也能识别。HN 讨论中有用户提到图标有时难以猜测，也有用户强调固定操作模式对熟练使用的重要性。这些是讨论反馈。 [Hacker News 讨论](https://news.ycombinator.com/item?id=43348379)
 - 删除和卸载的图标触发按钮使用 32 × 32 CSS px 的点击区，默认使用正文色。悬停时图标变红，背景保持透明，键盘焦点可见。
 - Settings 的颜色模式用三个带图标的按钮显示互斥选择，选中态反映已保存的 Light、Dark 或 System 偏好。
 - 列表页保持一个视觉主操作。Plugins、Profiles、Teams 和 Skills 共用卡片网格，内容区够宽时两列，窄屏一列。弹窗表单底部将 `Cancel` 放在提交按钮左边，长表单滚动时可同时看到两项操作。关闭后焦点回到发起操作的控件。

@@ -28,6 +28,7 @@ export type WorkspaceSidebarProps = {
   sessions: Session[]
   selectWorkspace: (id: string) => void
   selectSession: (session: Session) => void
+  pinSession: (id: number, pinned: boolean) => Promise<void>
   deleteSession: (id: number) => Promise<void>
   added: (id: string) => void
 }

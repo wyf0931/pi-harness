@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
@@ -10,6 +10,8 @@ import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
 import type { ContentPage, ControlPage } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
+
+const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 
 const initialSelection = () => Number(new URLSearchParams(location.search).get('session')) || null
 
@@ -99,6 +101,14 @@ export function App() {
     if (initialSelection() === id) select(null)
   }
 
+  async function pinSession(id: number, pinned: boolean) {
+    try {
+      const { pinnedAt } = await api.setPinned(id, { pinned })
+      setSessions(items => items.map(item => item.id === id ? { ...item, pinnedAt } : item))
+      setError('')
+    } catch (cause) { setError(errorText(cause)) }
+  }
+
   function startDraft(text = '') {
     select(null)
     setPrefill({ text, id: crypto.randomUUID() })
@@ -133,7 +143,7 @@ export function App() {
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], sessions, workspace, selected,
-        selectWorkspace, selectSession: select, deleteSession, added: id => { selectWorkspace(id); reload() },
+        selectWorkspace, selectSession: select, deleteSession, pinSession, added: id => { selectWorkspace(id); reload() },
       }} />
       <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage }} />
     </aside>
@@ -239,6 +249,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
 
   const previous = older.anchor === snapshot?.before ? older.before : snapshot?.before
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
+  const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
 
@@ -334,8 +345,11 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     }}>
       {active && <div className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
-        {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
-        {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial }} />}
+        {messages.map(message => <TranscriptMessage key={message.id} message={message}
+          actions={session && latestReply === message ? <Suspense fallback={null}>
+            <ReplyActions sessionId={session.id} message={latestReply} />
+          </Suspense> : undefined} />)}
+        {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial, createdAt: 0 }} />}
         {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
@@ -396,7 +410,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   </section>
 }
 
-function TranscriptMessage({ message }: { message: Message }) {
+function TranscriptMessage({ message, actions }: { message: Message; actions?: ReactNode }) {
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}
@@ -404,5 +418,5 @@ function TranscriptMessage({ message }: { message: Message }) {
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
   if (message.kind === 'user') return <div className="user-message">{message.text}</div>
-  return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>
+  return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>{actions}</article>
 }

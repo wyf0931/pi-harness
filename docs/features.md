@@ -40,6 +40,8 @@
 - **F18 · 文件导航工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）在授权工作区搜索内容、查找文件和列目录。
 - **F19 · MCP 工具搜索**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）在 Profile 范围内按需发现和加载 MCP 工具。
 
+- **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -73,10 +75,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-02T07:25:53.220Z",
+      "verifiedAt": "2026-12-02T07:35:59.537Z",
       "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
+      "tests": 5,
+      "pass": 5,
       "fail": 0
     }
   },
@@ -97,10 +99,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-02T07:26:15.794Z",
+      "verifiedAt": "2026-12-02T07:36:31.334Z",
       "exitCode": 0,
-      "tests": 4,
-      "pass": 4,
+      "tests": 6,
+      "pass": 6,
       "fail": 0
     }
   },
@@ -172,7 +174,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-runs",
-      "verifiedAt": "2026-12-02T06:03:50.604Z",
+      "verifiedAt": "2026-12-02T07:37:38.401Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -187,7 +189,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:trace",
-      "verifiedAt": "2026-12-02T07:21:56.165Z",
+      "verifiedAt": "2026-12-02T07:37:52.572Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -290,6 +292,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "evidence": {
       "command": "npm run test:tool-search",
       "verifiedAt": "2026-12-02T05:48:51.296Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F20",
+    "stage": "active",
+    "issue": 28,
+    "behavior": "复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。",
+    "verification": "npm run test:reply-actions",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:reply-actions",
+      "verifiedAt": "2026-12-02T07:38:17.093Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,

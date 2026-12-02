@@ -1,3 +1,4 @@
+import type { ReplyFeedbackUpdate, SessionPinUpdate } from '../../packages/protocol/index.ts'
 import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
@@ -102,6 +103,28 @@ server.post('/api/sessions/:id/delete', async (request, reply) => {
   for (const [close, watched] of streams) if (watched === sessionId) close()
   await pi.stop(conversation).catch(error => request.log.error(error))
   return { deleted: true }
+})
+
+server.post('/api/sessions/:id/pin', async (request, reply) => {
+  const body: SessionPinUpdate = z.object({ pinned: z.boolean() }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  const result = conversation && await pi.setPinned(conversation, body.pinned)
+  return result ?? reply.code(404).send({ error: 'Session not found' })
+})
+
+const feedbackVote = z.object({ vote: z.enum(['up', 'down']).nullable() })
+server.route({
+  method: ['GET', 'POST'], url: '/api/sessions/:id/messages/:messageId/feedback',
+  async handler(request, reply) {
+    const { id: sessionId, messageId } = params.extend({ messageId: z.string().regex(/^[1-9]\d*:(?:0|[1-9]\d*)$/) }).parse(request.params)
+    const [entryId, index] = messageId.split(':').map(Number)
+    if (!Number.isSafeInteger(entryId) || !Number.isSafeInteger(index)) return reply.code(404).send({ error: 'Reply not found' })
+    const body: ReplyFeedbackUpdate | undefined = request.method === 'POST' ? feedbackVote.parse(request.body) : undefined
+    const conversation = await pi.find(sessionId)
+    const result = conversation && await pi.feedback(conversation, entryId, index, body?.vote)
+    reply.header('Cache-Control', 'no-store')
+    return result ?? reply.code(404).send({ error: 'Reply not found' })
+  },
 })
 
 server.post('/api/sessions/:id/model', async (request, reply) => {
