@@ -371,6 +371,11 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await task.getByLabel('Prompt').fill('Summarize this workspace.')
     await task.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByRole('heading', { name: 'Chromium task' }).waitFor(wait)
+    const taskCard = page.locator('.control-card').filter({ has: page.getByRole('heading', { name: 'Chromium task' }) })
+    const taskActions = taskCard.locator('.control-card-actions')
+    assert.deepEqual((await taskActions.getByRole('button').allTextContents()).map(text => text.trim()),
+      ['Run now', 'Pause', 'Run history for Chromium task'])
+    assert.equal(await taskCard.locator('.automation-meta').getByRole('button').count(), 0)
     const deleteTask = page.getByRole('button', { name: 'Delete task: Chromium task' })
     assert.equal(await deleteTask.count(), 0)
     const [scheduled] = await (await page.request.get(host.url + '/api/automations')).json()

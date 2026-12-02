@@ -162,12 +162,12 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
       </div><div className="control-actions control-card-actions"><button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
         <Play size={14} /> Run now</button>
         <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>{item.enabled ? 'Pause' : 'Resume'}</button>
+        <button className="btn btn-ghost" type="button" onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /> Run history<span className="sr-only"> for {item.name}</span></button>
         {!item.enabled && <button className="btn btn-ghost icon-button provider-remove" type="button" disabled={Boolean(busy)}
           aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
       </div></div>
       <div className="automation-meta">
         <span>{item.enabled ? `Next run ${new Date(item.nextAt).toLocaleString()}` : 'Paused'}</span>
-        <button className="btn btn-ghost" onClick={() => setHistory(item)}><History size={15} /> Run history<span className="sr-only"> for {item.name}</span></button>
       </div>
       {item.lastError && <p role="alert">{item.lastError}</p>}
     </div>)}
