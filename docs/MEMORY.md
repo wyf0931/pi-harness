@@ -17,3 +17,4 @@
 - **现状核实以 develop 为准。** PM worktree 可能落后；判断完成状态、提交 issue 前先同步 develop。
 - **本地文档更新及时 commit 并合入 develop。** 纯文档变更走 `--no-ff` 合入并推送；state/evidence 仍由验证器独占。
 - **PM 不做具体开发。** 只接收需求、核实可行性、提交 issue（p0/p1/p2）与维护核心文档；产品代码改动交由开发侧。
+- **上报 issue 保留用户截图。** 用户提供的截图作为需求 grounding 时，存入 `docs/issue-assets/` 并在 issue 正文/评论以仓库 raw 链接引用，避免开发过程信息失真。
