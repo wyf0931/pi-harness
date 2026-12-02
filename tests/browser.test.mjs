@@ -124,6 +124,41 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     await page.reload()
     await page.locator('.assistant-message').getByText(/example\.txt/).last().waitFor(wait)
 
+    const contentWidth = async locator => {
+      await locator.waitFor(wait)
+      return Number.parseFloat(await locator.evaluate(element => getComputedStyle(element).width))
+    }
+    const panels = page.getByRole('navigation', { name: 'Panels' })
+    const control = page.locator('.control-page')
+    const chatColumns = ['.transcript', '.composer-area', '.composer']
+    async function assertPageWidths(expected, mobile = false) {
+      for (const section of chatColumns) {
+        assert.equal(await contentWidth(page.locator(section)), expected, section)
+      }
+      for (const name of ['Automations', 'Plugins', 'Library', 'Profiles', 'Teams']) {
+        if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+        await panels.getByRole('button', { name, exact: true }).click()
+        const widths = name === 'Plugins'
+          ? ['Plugins', 'Skills', 'MCP servers']
+          : [name]
+        for (const section of widths) {
+          if (name === 'Plugins') await control.getByRole('tab', { name: section, exact: true }).click()
+          assert.equal(await contentWidth(control.locator('div.control-list:visible')), expected, section)
+        }
+        await control.getByRole('button', { name: 'Back to chat' }).click()
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), mobile ? 390 : 1600)
+    }
+
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await assertPageWidths(800)
+    await page.evaluate(() => document.documentElement.style.setProperty('--page-width', 'min(100cqw - 40px, 730px)'))
+    await assertPageWidths(730)
+    await page.evaluate(() => document.documentElement.style.removeProperty('--page-width'))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await assertPageWidths(350, true)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
     await picker.click()
     await search.fill(alternate.id)
     const changedModel = page.waitForResponse(response => /\/api\/sessions\/\d+\/model$/.test(response.url()))
@@ -450,6 +485,8 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     const schedules = page.getByRole('table', { name: 'Scheduled tasks' })
     const taskName = schedules.getByRole('rowheader', { name: 'Chromium task' })
     await taskName.waitFor(wait)
+    const scrollRegion = page.getByRole('region', { name: 'Scroll scheduled tasks' })
+    assert.equal(await scrollRegion.evaluate(element => element.scrollWidth), await scrollRegion.evaluate(element => element.clientWidth))
     assert.deepEqual(await schedules.getByRole('columnheader').allTextContents(),
       ['Name', 'Workspace', 'Schedule', 'Status', 'Next run', 'Actions'])
     assert.equal(await page.getByRole('button', { name: 'All runs', exact: true }).count(), 0)
@@ -492,7 +529,6 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await taskName.waitFor(wait)
     if (process.env.PI_SCREENSHOT) await page.screenshot({ path: process.env.PI_SCREENSHOT })
     await page.setViewportSize({ width: 390, height: 844 })
-    const scrollRegion = page.getByRole('region', { name: 'Scroll scheduled tasks' })
     assert.equal(await scrollRegion.evaluate(element => element.scrollWidth > element.clientWidth), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
     await scrollRegion.focus()
