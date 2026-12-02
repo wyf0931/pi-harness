@@ -86,15 +86,15 @@ export function Overlay({ title, close, children, className = '', busy = false }
     }
   }, [])
   return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title}
-    onCancel={event => { event.preventDefault(); if (!busy) close() }}>
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) close() }}>
     <header><h2>{title}</h2><button className="btn btn-ghost icon-button" type="button" aria-label="Close dialog" disabled={busy}
       onClick={close}><X size={18} aria-hidden="true" /></button></header>
     {children}
   </dialog>
 }
 
-export function DeleteDialog({ title, description, label, close, remove }: {
-  title: string; description: ReactNode; label: string; close: () => void; remove: () => Promise<void>
+export function DeleteDialog({ title, description, action = 'Delete', close, remove }: {
+  title: string; description: ReactNode; action?: 'Delete' | 'Remove'; close: () => void; remove: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -108,7 +108,7 @@ export function DeleteDialog({ title, description, label, close, remove }: {
         setError('')
         try { await remove(); close() }
         catch (cause) { setError(errorText(cause)); setBusy(false) }
-      }}>{busy ? 'Deleting…' : label}</button>
+      }}>{busy ? (action === 'Delete' ? 'Deleting…' : 'Removing…') : action}</button>
     </div>
   </Overlay>
 }

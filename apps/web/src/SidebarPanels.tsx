@@ -79,7 +79,7 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
       </div>
     })}
     {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
-      label="Delete chat" close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
+      close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
     {adding && <WorkspaceDialog close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
   </nav>
 }

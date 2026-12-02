@@ -22,24 +22,28 @@ export function PluginsPage() {
   }
 
   return <div className="control-list">
-    <div className="control-heading">
-      <h2>Installed plugins</h2>
-      {removed.length > 0 && <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />}
-    </div>
+    {removed.length > 0 && <div className="control-actions">
+      <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />
+    </div>}
     {!adding && error && <p role="alert">{error}</p>}
-    <section className="control-grid" aria-label="Installed plugins">
-      {plugins.filter(plugin => plugin.installed).map(plugin => <article className="control-card plugin-card" key={plugin.id}>
-        <div className="plugin-card-title">
-          <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
-          {!plugin.optional && <span className="control-muted plugin-built-in">Built-in</span>}
-        </div>
-        <p className="control-muted">{plugin.description}</p>
-        {plugin.optional && <div className="control-actions">
-          <button className="btn btn-ghost provider-remove" type="button" disabled={Boolean(pending)}
-            onClick={() => void change(plugin.id, false)}>{pending === plugin.id ? 'Uninstalling…' : 'Uninstall'}<span className="sr-only"> {plugin.name}</span></button>
-        </div>}
-      </article>)}
-    </section>
+    {[
+      { label: 'Built-in', items: plugins.filter(plugin => !plugin.optional && plugin.installed) },
+      { label: 'Installed', items: plugins.filter(plugin => plugin.optional && plugin.installed) },
+    ].map(group => <section key={group.label} className="plugin-group" aria-label={group.label}>
+      <h2>{group.label}</h2>
+      <div className="control-grid">
+        {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
+          <div className="plugin-card-title">
+            <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
+            {plugin.optional && <button className="btn btn-ghost icon-button plugin-uninstall" type="button" disabled={Boolean(pending)}
+              aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
+              onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
+          </div>
+          <p className="control-muted">{plugin.description}</p>
+        </article>)}
+      </div>
+      {group.items.length === 0 && <p className="control-empty">No installed plugins</p>}
+    </section>)}
     {adding && <Overlay title="Add plugin" busy={Boolean(pending)} close={() => { setError(''); setAdding(false) }}>
       {error && <p className="control-message" role="alert">{error}</p>}
       <div className="plugin-options">{removed.map(plugin => <article className="control-card control-row" key={plugin.id}>
@@ -157,16 +161,16 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
       </div><div className="control-actions control-card-actions"><button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
         <Play size={14} /> Run now</button>
         <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>{item.enabled ? 'Pause' : 'Resume'}</button>
+        <button className="btn btn-ghost" type="button" onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /> Run history<span className="sr-only"> for {item.name}</span></button>
         {!item.enabled && <button className="btn btn-ghost icon-button provider-remove" type="button" disabled={Boolean(busy)}
           aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
       </div></div>
       <div className="automation-meta">
         <span>{item.enabled ? `Next run ${new Date(item.nextAt).toLocaleString()}` : 'Paused'}</span>
-        <button className="btn btn-ghost" onClick={() => setHistory(item)}><History size={15} /> Run history<span className="sr-only"> for {item.name}</span></button>
       </div>
       {item.lastError && <p role="alert">{item.lastError}</p>}
     </div>)}
-    {deleting && <DeleteDialog title="Delete scheduled task?" label="Delete task"
+    {deleting && <DeleteDialog title="Delete scheduled task?"
       description={<>Delete <strong>{deleting.name}</strong> from Scheduled tasks?</>}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}

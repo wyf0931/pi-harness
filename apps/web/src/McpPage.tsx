@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Check, ChevronDown, Plug } from 'lucide-react'
+import { Check, ChevronDown, Plug, Unplug } from 'lucide-react'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 
@@ -26,12 +26,15 @@ export function McpPage() {
           <p className="control-muted">{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'} · {server.source === 'pi' ? 'Pi configuration' : 'ohmyagent'}</p>
         </div>
         <div className="control-actions control-card-actions">
-          <span className="status-label" data-status={server.status}>{busy?.name === server.name ? busy.text : server.status}</span>
+          <span className="status-label" data-status={server.status}>
+            <span className="status mcp-status-dot" aria-hidden="true" />
+            {busy?.name === server.name ? busy.text : server.status}
+          </span>
           {server.status === 'connected'
             ? <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}>Disconnect</button>
+              onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}><Unplug size={15} aria-hidden="true" /> Disconnect</button>
             : <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, true, 'Connecting…')}>Connect</button>}
+              onClick={() => void changeConnection(server.name, true, 'Connecting…')}><Plug size={15} aria-hidden="true" /> Connect</button>}
           {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
             onClick={() => void changeConnection(server.name, false, 'Disabling…')}>Disable</button>}
         </div>

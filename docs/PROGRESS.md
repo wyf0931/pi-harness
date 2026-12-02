@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-02 · UI/UX 打磨第一批
+
+UI/UX 修复 #10–#14 已在本地候选分支 `fix-14-session-workspace` 实现，范围包括插件分组与卸载图标、定时任务操作行、MCP 状态与连接图标、破坏性操作确认、已有会话的只读工作区。#11 按 issue 正文移动现有的 Run history 入口。
+
+F02 的 3 项与 F04 的 4 项验证均通过，覆盖本机 Chrome、真实 Qwen、MCP 与 Host 重启。另有 2 项 Trace 回归通过。凭据确认测试使用临时 Host 数据和测试用凭据。下一步由集成人复验并合入 `develop`，人工 UAT 使用集成后的候选提交。 [功能清单](features.md)
+
 ## 2026-12-02 交接状态
 
 本页描述本地工作树。审查时，GitHub `main` 与本地最近一次提交均为 `5768687`（首版设置与工作区控制面）。下表的 Profiles、Teams、Library、Skill discovery、Run history、Trace 和近期 UI 改进来自该提交之后的本地改动。接手时按实际 checkout 核对文件和验收记录。

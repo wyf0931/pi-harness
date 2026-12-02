@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { ChevronRight, Pencil, Plus, RefreshCw, X } from 'lucide-react'
 import type { ModelChoice, ModelSettings, ProviderSummary } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, errorText, fieldValue, IconAction, useLoad } from './control-ui.tsx'
+import { capture, DeleteDialog, errorText, fieldValue, IconAction, useLoad } from './control-ui.tsx'
 
 export function ModelsPage({ changed }: { changed: () => void }) {
   const { data, setData, error, setError } = useLoad(controls.models)
+  const [removing, setRemoving] = useState<ProviderSummary>()
   const [editing, setEditing] = useState<string>()
   const [adding, setAdding] = useState(false)
   const [candidate, setCandidate] = useState('')
@@ -43,7 +44,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           {provider.id !== 'deepseek' && <button className="btn btn-ghost provider-remove" type="button" disabled={busy}
             onClick={() => void save(() => controls.unlistProvider(provider.id))}>Remove from list<span className="sr-only"> {provider.name}</span></button>}
         </div>
-        {editing === provider.id && <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} />}
+        {editing === provider.id && <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />}
       </div>)}
       {adding ? <div className="provider-editor">
         <h4>Third-party model provider</h4>
@@ -58,6 +59,10 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       </div> : <button className="btn btn-ghost provider-add" type="button" disabled={!available.length}
         onClick={() => { setEditing(undefined); setAdding(true) }}><Plus size={16} aria-hidden="true" /> Add provider</button>}
     </div>}
+    {removing && <DeleteDialog title="Remove saved credentials?" action="Remove"
+      description={<>Remove the saved credentials for <strong>{removing.name}</strong>? You’ll need to re-enter these credentials to use them again.</>}
+      close={() => setRemoving(undefined)}
+      remove={async () => { setData(await controls.provider(removing.id)); changed() }} />}
   </section>
 }
 
@@ -86,8 +91,8 @@ function Credentials({ provider, busy, submit, submitLabel, cancel }: {
   </form>
 }
 
-function ProviderEditor({ provider, active, busy, save }: {
-  provider: ProviderSummary; active: ModelChoice; busy: boolean; save: (action: () => Promise<ModelSettings>) => Promise<boolean>
+function ProviderEditor({ provider, active, busy, save, confirmRemove }: {
+  provider: ProviderSummary; active: ModelChoice; busy: boolean; save: (action: () => Promise<ModelSettings>) => Promise<boolean>; confirmRemove: () => void
 }) {
   const [modelId, setModelId] = useState('')
   const [revision, setRevision] = useState(0)
@@ -97,7 +102,7 @@ function ProviderEditor({ provider, active, busy, save }: {
       if (Object.keys(fields).length && await save(() => controls.provider(provider.id, fields))) setRevision(value => value + 1)
     }} />}
     {provider.stored && <button className="btn btn-ghost provider-remove" type="button" disabled={busy}
-      onClick={() => void save(() => controls.provider(provider.id))}>Remove saved credentials</button>}
+      onClick={confirmRemove}>Remove saved credentials</button>}
     <div className="control-form">
       <label>Default model<select className="select" value={current} disabled={!provider.models.length} onChange={event => setModelId(event.target.value)}>
         {!provider.models.length && <option value="">No models available</option>}
