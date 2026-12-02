@@ -148,7 +148,7 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
   const [deleting, setDeleting] = useState<Automation>()
   const [history, setHistory] = useState<Automation>()
   const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
-  return <div className="control-list automations-list">
+  return <div className="control-list">
     <div className="control-heading"><h2>Scheduled tasks</h2><CollectionAction item="automation" onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
     {data?.length === 0 && <p className="control-empty">No automations yet</p>}
