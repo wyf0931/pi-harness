@@ -5,7 +5,7 @@ import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
 
 const tokenCount = new Intl.NumberFormat()
-const compactTokens = new Intl.NumberFormat(undefined, { notation: 'compact' })
+const compactTokens = new Intl.NumberFormat('en-US', { notation: 'compact' })
 
 export function ReplyActions({ sessionId, message }: { sessionId: number; message: AssistantMessage }) {
   const [vote, setVote] = useState<ReplyVote | null>(null)
@@ -16,6 +16,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const [feedbackError, setFeedbackError] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
   const usageId = useId()
+  const usageTrigger = useRef<HTMLButtonElement>(null)
   const usagePanel = useRef<HTMLDivElement>(null)
   const { id, text, usage, createdAt } = message
 
@@ -31,8 +32,25 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     return () => { active = false }
   }, [sessionId, id])
 
+  function positionUsage() {
+    const trigger = usageTrigger.current
+    const panel = usagePanel.current
+    if (!trigger || !panel) return
+    const { top, left } = trigger.getBoundingClientRect()
+    const width = Math.min(280, window.innerWidth - 16)
+    panel.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px'
+    panel.style.bottom = window.innerHeight - top + 8 + 'px'
+    panel.style.maxHeight = Math.max(0, top - 16) + 'px'
+  }
+
   useEffect(() => {
-    if (usageOpen) usagePanel.current?.scrollIntoView({ block: 'nearest' })
+    if (!usageOpen) return
+    window.addEventListener('resize', positionUsage)
+    window.addEventListener('scroll', positionUsage, true)
+    return () => {
+      window.removeEventListener('resize', positionUsage)
+      window.removeEventListener('scroll', positionUsage, true)
+    }
   }, [usageOpen])
 
   async function copy() {
@@ -63,12 +81,17 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
       {([{ value: 'up', label: 'Like reply', Icon: ThumbsUp }, { value: 'down', label: 'Dislike reply', Icon: ThumbsDown }] as const)
         .map(({ value, label, Icon }) => <button key={value} className={`btn btn-ghost icon-button${vote === value ? ' btn-active' : ''}`}
           type="button" aria-label={label} title={label} aria-pressed={vote === value}
-          aria-disabled={loading || saving} onClick={() => void rate(value)}><Icon size={15} aria-hidden="true" /></button>)}
-      {usage && <button className="btn btn-ghost btn-sm" type="button" aria-expanded={usageOpen} aria-controls={usageId}
-        onClick={() => setUsageOpen(open => !open)}>Usage {compactTokens.format(usage.totalTokens)} tok</button>}
+          aria-disabled={loading || saving} onClick={() => void rate(value)}>
+          <Icon size={15} fill={vote === value ? 'currentColor' : 'none'} aria-hidden="true" />
+        </button>)}
+      {usage && <button ref={usageTrigger} className="btn btn-outline btn-sm reply-usage-trigger" type="button"
+        popoverTarget={usageId} aria-expanded={usageOpen} aria-controls={usageId} onClick={positionUsage}>
+        Usage {compactTokens.format(usage.totalTokens).replace(/K$/, 'k')} tokens
+      </button>}
       <time dateTime={new Date(createdAt).toISOString()}>{new Date(createdAt).toLocaleString()}</time>
     </div>
-    {usage && <div id={usageId} ref={usagePanel} hidden={!usageOpen} className="card card-border card-sm reply-usage" role="region" aria-label="Reply usage">
+    {usage && <div id={usageId} ref={usagePanel} popover="auto" className="card card-border card-sm reply-usage"
+      role="region" aria-label="Reply usage" onToggle={event => setUsageOpen(event.newState === 'open')}>
       <dl className="card-body">
         <dt>Total tokens</dt><dd>{tokenCount.format(usage.totalTokens)}</dd>
         <dt>Provider</dt><dd>{usage.provider}</dd>
