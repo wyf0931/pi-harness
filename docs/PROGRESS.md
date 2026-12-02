@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-02 · PM 第二轮：UAT 关闭与工具能力扩充
+
+#10–#14 经人工 UAT 确认，已核实 develop 落地并关闭。新增 issue：#17（Scheduled tasks 移除 All runs + Paused 灰点，p2）、#18（Profile Tools 选择配置，p1）、#19（CodeMode 接入，p1）、#20（grep/find/ls 基础工具，p1）、#21（tool_search 延迟发现，p2）。协作默契记入 [MEMORY.md](MEMORY.md)：用户说 "uat ok" 即人工验收完成，PM 核实 develop 后自行关闭。
+
+核实出入：#15（plugins 空 catch / McpPage 裸 object）与 #16（coding 默认翻转）的代码改动截至 develop tip `035e58c` 尚未落地（#16 仅合入决策记录），保持 open 并已 comment 说明。
+
 ## 2026-12-02 · UI/UX 打磨第一批
 
 UI/UX 修复 #10–#14 已在本地候选分支 `fix-14-session-workspace` 实现，范围包括插件分组与卸载图标、定时任务操作行、MCP 状态与连接图标、破坏性操作确认、已有会话的只读工作区。#11 按 issue 正文移动现有的 Run history 入口。
