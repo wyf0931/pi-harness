@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileText, Search } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import type { ArtifactPreview, TracePage } from '../../../packages/protocol/index.ts'
 import { TraceOverview } from './TraceOverview.tsx'
 import { api } from './api.ts'
@@ -72,8 +72,6 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   selected: NonNullable<TracePage['selected']>; turn?: number; openArtifact: (id: number) => void
 }) {
   const { run, steps, truncated, totalTokens } = selected
-  const [kind, setKind] = useState('')
-  const [query, setQuery] = useState('')
   const [stepId, setStepId] = useState<string>()
   const [jumpTarget, setJumpTarget] = useState<{ id: string }>()
   const timeline = useRef<HTMLTableElement>(null)
@@ -85,40 +83,29 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   }, [jumpTarget])
 
   function jump(id: string) {
-    setKind('')
-    setQuery('')
     setStepId(id)
     setJumpTarget({ id })
   }
   const step = steps.find(item => item.id === stepId)
   const duration = runDuration(run.startedAt, run.endedAt)
-  const note = runNote(run)
+  const note = run.reason === 'turn-limit' ? undefined : runNote(run)
   const inputSummary = run.inputs ? `${run.inputs} shared inputs` : `${sourceLabels[run.source]} input`
-  const filtered = steps.map((item, index) => ({ item, index })).filter(({ item }) =>
-    (!kind || kinds[item.kind] === kind) && [item.name, item.provider, item.seat, stepLabels[item.kind], item.status, ...(item.upstream ?? [])]
-      .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
 
   return <section className="trace-detail" aria-label="Run details">
     <header className="trace-heading">
-      <h2>{sourceLabels[run.source]} run</h2><RunStatus outcome={run} />
-      <code className="control-muted trace-run-id" title={run.id}>{run.id}</code>
-      {run.reconstructed && <span className="control-muted">Reconstructed</span>}
+      <div className="trace-heading-meta">
+        <h2>{sourceLabels[run.source]} run</h2><RunStatus outcome={run} />
+        <code className="control-muted trace-run-id" title={run.id}>{run.id}</code>
+        {run.reconstructed && <span className="control-muted">Reconstructed</span>}
+      </div>
+      <div className="trace-metrics" role="group" aria-label="Timeline summary">
+        <span>1 turn</span><span>{steps.length} steps</span><span>Duration {duration ?? '—'}</span>
+        <span>{totalTokens === undefined ? 'Tokens —' : `${totalTokens.toLocaleString()} tokens`}</span>
+      </div>
     </header>
     {note && <p className="control-muted">{note}</p>}
-    <div className="trace-metrics" aria-label="Timeline summary">
-      <span>1 turn</span><span>{steps.length} steps</span><span>Duration {duration ?? '—'}</span>
-      <span>{totalTokens === undefined ? 'Tokens —' : `${totalTokens.toLocaleString()} tokens`}</span>
-    </div>
     <TraceOverview selected={selected} active={stepId} jump={jump} />
-    <div className="trace-toolbar">
-      <h3>Timeline</h3>
-      <label className="control-search trace-search"><Search size={14} aria-hidden="true" />
-        <input type="search" aria-label="Search timeline" placeholder="Search steps" value={query} onChange={event => setQuery(event.target.value)} />
-      </label>
-      <select className="select select-sm" aria-label="Filter by step kind" value={kind} onChange={event => setKind(event.target.value)}>
-        <option value="">All kinds</option><option>Model</option><option>Tool</option><option>Context</option>
-      </select>
-    </div>
+    <h3 className="trace-timeline-heading">Timeline</h3>
     <div className="trace-inspector" data-selected={Boolean(step)}>
       <div className="trace-table-scroll" role="region" aria-label="Scroll timeline" tabIndex={0}>
         <table ref={timeline} className="table table-sm trace-table" aria-label="Timeline">
@@ -130,7 +117,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
               <span className="control-muted"> · {inputSummary}</span>
             </th><td><RunStatus outcome={run} /></td><td>{duration ?? '—'}</td>
               <td>{totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(run.acceptedAt ?? run.startedAt)}</td></tr>
-            {filtered.map(({ item, index }) => <tr key={item.id} className="trace-step" data-step-id={item.id} data-selected={item.id === stepId}
+            {steps.map((item, index) => <tr key={item.id} className="trace-step" data-step-id={item.id} data-selected={item.id === stepId}
               data-nested={item.kind === 'tool' && /-nested-\d+$/.test(item.id)} onClick={() => setStepId(item.id)}>
               <td>{index + 1}</td>
               <td><span className="badge badge-ghost badge-sm">{kinds[item.kind]}</span></td>
@@ -144,7 +131,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
               <td><RunStatus outcome={item} /></td><td>{runDuration(0, item.durationMs) ?? '—'}</td>
               <td>{item.totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(item.at)}</td>
             </tr>)}
-            {!filtered.length && <tr><td colSpan={7} className="control-muted">{steps.length ? 'No matching steps.' : 'No recorded steps yet.'}</td></tr>}
+            {!steps.length && <tr><td colSpan={7} className="control-muted">No recorded steps yet.</td></tr>}
           </tbody>
         </table>
       </div>

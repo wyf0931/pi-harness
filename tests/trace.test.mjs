@@ -102,12 +102,15 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     await timeline.getByRole('rowgroup').last().waitFor()
     assert.deepEqual(await timeline.getByRole('columnheader').allTextContents(), ['#', 'Kind', 'Summary', 'Status', 'Duration', 'Tokens', 'Start'])
     await timeline.getByRole('rowheader', { name: /Turn 2.*Chat input/ }).waitFor()
-    const filter = page.getByRole('combobox', { name: 'Filter by step kind' })
-    await filter.selectOption('Tool')
-    assert.equal(await timeline.locator('.trace-step').count(), 1)
-    await page.getByRole('searchbox', { name: 'Search timeline' }).fill('missing step')
-    await timeline.getByText('No matching steps.').waitFor()
-    await page.getByRole('searchbox', { name: 'Search timeline' }).clear()
+    assert.equal(await page.getByRole('combobox', { name: 'Filter by step kind' }).count(), 0)
+    assert.equal(await page.getByRole('searchbox', { name: 'Search timeline' }).count(), 0)
+    const summary = page.getByRole('group', { name: 'Timeline summary' })
+    assert.equal(await summary.getByText('1 turn').count(), 1)
+    assert.ok(await summary.evaluate(element => {
+      const meta = element.previousElementSibling.getBoundingClientRect()
+      const summary = element.getBoundingClientRect()
+      return summary.left >= meta.right && Math.abs(summary.right - element.parentElement.getBoundingClientRect().right) < 1
+    }))
     await timeline.getByRole('button', { name: 'write', exact: true }).click()
     await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'write' }).waitFor()
     await page.getByRole('button', { name: 'View artifact for write' }).click()
@@ -128,7 +131,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal((await json(host, '/sessions')).length, 2)
 
     const now = 1_800_000_000_000
-    const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000 }
+    const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000, status: 'failed', reason: 'turn-limit' }
     const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
       { id: 'known-model', kind: 'model', name: 'Timed model', status: 'succeeded', at: now + 100, durationMs: 200 },
       { id: 'known-tool', kind: 'tool', name: 'Timed tool', status: 'succeeded', at: now + 400, durationMs: 100 },
@@ -141,7 +144,10 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     })
     await page.reload()
     const overview = page.getByRole('region', { name: 'Timing overview' })
-    await overview.getByText('Selected turn · First recorded steps only').waitFor()
+    await overview.waitFor()
+    await page.getByText('Showing the first recorded steps from this run.').waitFor()
+    assert.equal(await page.getByText('The run reached its tool round limit.').count(), 0)
+    assert.equal(await overview.getByText('Selected turn', { exact: true }).count(), 0)
     const inputMark = overview.getByRole('button', { name: 'Input', exact: true })
     const modelMark = overview.getByRole('button', { name: 'Timed model · 200 ms' })
     const toolMark = overview.getByRole('button', { name: 'Timed tool · 100 ms' })
@@ -160,15 +166,13 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.deepEqual([unplaced.shape, unplaced.left, unplaced.width], ['hollow', '', ''])
     await inputMark.click()
     await timeline.locator('.trace-turn[data-selected="true"]').waitFor()
-    await filter.selectOption('Model')
     await toolMark.click()
     await timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'Timed tool' }).waitFor()
-    assert.equal(await filter.inputValue(), '')
     assert.equal(await timeline.locator('.trace-step[data-nested="true"]').count(), 2)
     await page.getByRole('button', { name: 'Older runs' }).click()
     await page.getByRole('combobox', { name: 'Select run' }).getByText('No runs on this page').waitFor({ state: 'attached' })
     await page.getByRole('button', { name: 'Newer runs' }).click()
-    await overview.getByText('Selected turn · First recorded steps only').waitFor()
+    await overview.waitFor()
   } finally { await browser?.close(); await working.close() }
 })
 
