@@ -22,6 +22,9 @@
 - **F08 · Skill 扫描目录**：作为开发者，我设置技能扫描目录，保存后同步到浏览、Profile 选择与 Pi Durable 加载。
 - **F09 · 自动化运行记录**：作为开发者，我查看定时任务的触发来源、时间、状态与来源聊天，记录在重启或计划删除后保留。
 - **F10 · 聊天 Trace**：作为开发者，我启用 Developer tools 后查看可选择的执行与安全证据，定时任务可定位对应运行。
+- **F17 · CodeMode 工具编排**（[#19](https://github.com/wyf0931/pi-harness/issues/19)）：作为开发者，我显式启用 CodeMode 后模型可组合调用会话工具，Host 重启后恢复脚本且已完成嵌套调用不再执行。
+- **F18 · 基础文件工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）：作为开发者，我在授权工作区搜索文本、查找文件、列目录（grep/find/ls），越界路径被拒绝。
+- **F19 · MCP 延迟发现**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）：作为开发者，我选择延迟发现后模型可按需搜索加载 Profile 范围内的 MCP 工具。
 
 ## 计划中
 
@@ -247,7 +250,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   },
   {
     "id": "F17",
-    "stage": "planned",
+    "stage": "delivered",
     "issue": 19,
     "behavior": "显式启用 CodeMode 后，模型可组合调用会话工具。Host 重启后恢复脚本且已完成的嵌套调用不再执行。",
     "verification": "npm run test:codemode",
@@ -263,7 +266,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   },
   {
     "id": "F18",
-    "stage": "planned",
+    "stage": "delivered",
     "issue": 20,
     "behavior": "在会话的授权工作区中搜索文本、查找文件和列出目录，拒绝越界路径。",
     "verification": "npm run test:file-tools",
@@ -279,7 +282,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   },
   {
     "id": "F19",
-    "stage": "planned",
+    "stage": "delivered",
     "issue": 21,
     "behavior": "选择延迟发现后，模型可按需搜索和加载 Profile 范围内的 MCP 工具。",
     "verification": "npm run test:tool-search",

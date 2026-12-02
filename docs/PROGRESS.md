@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-02 · PM 第三轮：UAT 关闭 #17–#21 并发布 main
+
+#17–#21 经人工 UAT 确认，核实 develop（`85bf70d`）落地后关闭：#17 移除 All runs + Paused 灰点、#18 Profile Tools（并入 F05）、#19 CodeMode（F17）、#20 grep/find/ls（F18）、#21 tool_search（F19）。账本 F17–F19 stage 置 delivered。协作默契升级：uat ok 后 PM 可 push develop 并 merge develop→main（ff-only）push main。本轮据此发布 main。
+
 ## 2026-12-02 · Scheduled tasks 与 Profile 工具
 
 #17–#21 已批量合入本地 `develop`（`4abb47b`）。Scheduled tasks 保留单任务历史，暂停时显示灰点。新会话使用所选 Profile 的工具组合，已有自定义 Profile 可以重新保存工具选择。默认文件工具包含 `grep`、`find`、`ls`，CodeMode 和 MCP 延迟发现按 Profile 开启。
