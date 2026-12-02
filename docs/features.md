@@ -307,6 +307,18 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 1,
       "fail": 0
     }
+  },
+  {
+    "id": "F21",
+    "behavior": "在聊天中搜索并执行 Slash 命令，会话保留命令记录。",
+    "stage": "active",
+    "state": "failing",
+    "verification": "npm run test:slash",
+    "evidence": {
+      "command": "npm run test:slash",
+      "verifiedAt": "2026-12-02T09:45:08.111Z",
+      "exitCode": 1
+    }
   }
 ]
 ```

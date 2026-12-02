@@ -8,14 +8,16 @@ export type ModelPickerProps = {
   label: string
   choice?: ModelChoice
   disabled: boolean
+  openRequest?: number
   onSelect: (choice: ModelChoice, label: string) => void
 }
 
-export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerProps) {
+export function ModelPicker({ label, choice, disabled, onSelect, openRequest }: ModelPickerProps) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
+  useEffect(() => { if (openRequest) setOpen(true) }, [openRequest])
   useEffect(() => {
     if (!open) return
     function outside(event: PointerEvent) {

@@ -1,6 +1,6 @@
-import { defineDocFamily } from '@earendil-works/pi-durable'
+import { defineDocFamily, defineEntry } from '@earendil-works/pi-durable'
 import type { ConversationId, LiveState, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
-import type { RunOutcome, TraceRun } from '../protocol/index.ts'
+import type { CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
 
 export const AutomationSession = defineDocFamily<{ sessionId: ConversationId }, ConversationId>({
   kind: 'app.automation-session', scope: 'session', family: true, version: 1,
@@ -55,3 +55,9 @@ export async function submissionOutcome(tx: Tx, submission: SubmissionRecord, li
   }
   return { status: 'succeeded', startedAt: placedAt ?? task?.startedAt, endedAt: task?.endedAt }
 }
+
+export const CommandEntry = defineEntry<CommandRun>('app.command')
+export const CommandReceipt = defineDocFamily<{ accepted: boolean }, null>({
+  kind: 'app.command-receipt', scope: 'conversation', family: true, version: 1,
+  history: 'latest', fork: 'initial', checkpointWhen: () => false, initial: () => ({ accepted: false }),
+})

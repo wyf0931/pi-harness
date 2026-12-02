@@ -1,4 +1,4 @@
-import type { Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
+import type { CommandExecution, CommandInfo, Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? undefined : {
@@ -15,6 +15,9 @@ export async function request<T>(path: string, body?: object): Promise<T> {
 }
 
 export const api = {
+  commands: (workspace: string) => request<CommandInfo[]>('/commands?' + new URLSearchParams({ workspace })),
+  runCommand: (command: CommandExecution, sessionId?: number) =>
+    request<{ action?: string; accepted?: boolean }>('/commands/run', { ...command, sessionId }),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),

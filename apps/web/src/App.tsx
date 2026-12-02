@@ -1,3 +1,4 @@
+import { useSlashMenu } from './SlashMenu.tsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
@@ -187,7 +188,7 @@ export function App() {
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
         }} />}
-        refresh={reload} /></div>}
+        refresh={reload} workspace={session?.workspace ?? workspace} startNew={startDraft} openSettings={() => setShowSettings(true)} /></div>}
     </main>
     {showSettings && <Slot name="settings.dialog" props={{ close: () => setShowSettings(false), changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -198,7 +199,8 @@ function PiMark({ large = false }: { large?: boolean }) {
 }
 
 function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
-  trace, developerTools, chooseTrace, visible }: {
+  trace, developerTools, chooseTrace, visible, workspace, startNew, openSettings }: {
+  workspace: string; startNew: () => void; openSettings: () => void
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
@@ -206,6 +208,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(initialDraft)
+  const [modelOpen, setModelOpen] = useState(0)
+  const slash = useSlashMenu(workspace, draft, setDraft, visible)
   const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
@@ -283,18 +287,31 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setChangingModel(false) }
   }
 
+  const builtIn = slash.execution?.command.source === 'built-in'
+
   async function send(event?: FormEvent) {
     event?.preventDefault()
     const text = draft.trim()
-    if (!text || posting || busy || !canSend || (session && !connected)) return
+    if (!text || posting || busy || (!builtIn && (!canSend || (session && !connected)))) return
+    const execution = slash.execution
     const requestId = retry.current?.text === text ? retry.current.id : crypto.randomUUID()
     retry.current = { text, id: requestId }
     setPosting(true)
     setError('')
     try {
+      if (execution && builtIn) {
+        const { action } = await api.runCommand({ name: execution.command.name, args: execution.args, requestId }, session?.id)
+        retry.current = null
+        setDraft(current => current.trim() === text ? '' : current)
+        if (action === 'new') startNew()
+        if (action === 'settings') openSettings()
+        if (action === 'model') setModelOpen(value => value + 1)
+        return
+      }
       const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
       if (!session) createdSession.current = target
-      await api.send(target.id, text, requestId)
+      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId }, target.id)
+      else await api.send(target.id, text, requestId)
       retry.current = null
       setDraft(current => current.trim() === text ? '' : current)
       follow.current = true
@@ -391,24 +408,34 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
       <form className="composer" onSubmit={event => void send(event)}>
-        <textarea className="textarea" value={draft} onChange={event => setDraft(event.target.value)}
-          aria-label="Message" aria-describedby="composer-keys" placeholder="Message Pi…" rows={2} maxLength={64000}
+        {slash.menu}
+        <textarea ref={slash.input} className="textarea" value={draft}
+          onChange={event => slash.update(event.target.value, event.target.selectionStart)}
+          onSelect={event => slash.setCursor(event.currentTarget.selectionStart)}
+          onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
+          onBlur={() => slash.setFocused(false)}
+          aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
+          aria-label="Message" aria-describedby={slash.execution?.command.argumentHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder="Message Pi…" rows={2} maxLength={64000}
           onKeyDown={event => {
+            if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               void send()
             }
           }} />
+        {slash.execution?.command.argumentHint && <small id={tabsId + '-command-hint'} className="slash-hint">
+          {slash.execution.command.argumentHint}
+        </small>}
         <div className="composer-toolbar">
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
             disabled: busy || posting || changingModel,
-            onSelect: chooseModel,
+            onSelect: chooseModel, openRequest: modelOpen,
           }} />
           {busy
             ? <button className="btn btn-primary icon-button send" type="button" title="Stop" aria-label="Stop generation" disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
-            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
+            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || (!builtIn && (!canSend || (Boolean(session) && !connected)))}><ArrowUp size={19} /></button>}
         </div>
       </form>
       <span id="composer-keys" className="sr-only">Enter to send. Shift + Enter for a new line.</span>
@@ -430,6 +457,9 @@ function TranscriptMessage({ message }: { message: Message }) {
     <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
+  if (message.kind === 'command') return <p className="control-muted slash-record">
+    /{message.name}{message.args ? ' ' + message.args : ''} · Accepted
+  </p>
   if (message.kind === 'user') return <div className="user-message">{message.text}</div>
   return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>
 }
