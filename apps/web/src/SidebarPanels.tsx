@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Blocks, BookOpen, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, MessageSquare, Plug, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, MessageSquare, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { Session } from '../../../packages/protocol/index.ts'
@@ -11,9 +11,7 @@ export const navigationItems = [
   { page: 'teams', label: 'Teams', icon: UsersRound },
   { page: 'library', label: 'Library', icon: LibraryBig },
   { page: 'plugins', label: 'Plugins', icon: Blocks },
-  { page: 'skills', label: 'Skills', icon: BookOpen },
   { page: 'automations', label: 'Automations', icon: CalendarClock },
-  { page: 'integrations', label: 'Integrations', icon: Plug },
 ] as const
 
 export function PanelLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
@@ -72,7 +70,7 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
               aria-current={selected === session.id ? 'page' : undefined} title={session.title} onClick={() => selectSession(session)}>
               <MessageSquare size={14} /><span>{session.title}</span>
             </button>
-            <button className="btn btn-ghost icon-button session-delete" type="button" aria-label={`Delete chat: ${session.title}`}
+            <button className="btn btn-ghost icon-button destructive-trigger session-delete" type="button" aria-label={`Delete chat: ${session.title}`}
               title="Delete chat" onClick={() => setDeleting(session)}><Trash2 size={15} aria-hidden="true" /></button>
           </div>)}
         </div>}

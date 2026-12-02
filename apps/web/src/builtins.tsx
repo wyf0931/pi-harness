@@ -82,14 +82,14 @@ export const builtins: UiPluginDefinition[] = [
       ? <ArtifactsPage openSession={props.openSession} /> : null))
   } },
   { id: 'skills', name: 'Skills', description: 'Browse and load installed Pi and workspace skills.', optional: true, apply(ctx) {
-    ctx.effect(() => ctx.uiSlots.register('control.section', 'skills', props =>
-      props.page === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} /> : null))
+    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'skills', props =>
+      props.tab === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} /> : null))
   } },
   { id: 'automations', name: 'Automation panel', description: 'Manage scheduled tasks. Uninstalling the panel keeps existing schedules.', optional: true, apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'automations', props =>
       props.page === 'automations' ? <AutomationsPage workspace={props.workspace} workspaces={props.workspaces} openSession={props.openSession} changed={props.changed} /> : null))
   } },
   { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP connections. Uninstalling the panel keeps existing connections.', optional: true, apply(ctx) {
-    ctx.effect(() => ctx.uiSlots.register('control.section', 'integrations', props => props.page === 'integrations' ? <McpPage /> : null))
+    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage /> : null))
   } },
 ]
