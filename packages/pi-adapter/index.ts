@@ -1,3 +1,4 @@
+import type { CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
@@ -21,7 +22,7 @@ import { artifactExtension, artifactFrom } from './artifacts.ts'
 import { teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectView } from './project.ts'
-import { AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
+import { CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { conversationTrace, teamTrace } from './trace.ts'
 
 export type HostWorkspace = WorkspaceDetails
@@ -309,12 +310,31 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
       }, ctx)
     },
-    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat') {
+    async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
+      return (await harness.snapshot(SessionInfo, conversation.id, ctx))?.workspace
+    },
+    async recordCommand(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, command: CommandRun, requestId: string) {
+      return conversation.commit(async tx => {
+        if ((await tx.doc(SessionInfo, conversation.id)).deleted) return false
+        const receipt = await tx.doc(CommandReceipt, conversation.id, requestId, null)
+        if (!receipt.accepted) await tx.appendEntry(CommandEntry, conversation.id, { data: command })
+        receipt.accepted = true
+        return true
+      }, ctx)
+    },
+    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun) {
       const agent = await conversation.agent(ctx)
       const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
       return conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
         if (info.deleted) return 'missing'
+        const receipt = command && await tx.doc(CommandReceipt, conversation.id, requestId, null)
+        if (receipt && receipt.accepted) return 'accepted'
+        const record = async () => {
+          if (!receipt || !command) return
+          await tx.appendEntry(CommandEntry, conversation.id, { data: command })
+          receipt.accepted = true
+        }
         if (info.team) {
           const state = await teamState(tx, conversation.id)
           if (state.requests.includes(requestId)) return 'accepted'
@@ -324,6 +344,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             message.kind === 'user' || message.kind === 'assistant' ? [`${message.kind}: ${message.text.slice(0, 2_000)}`] : []
           ).slice(-8).join('\n')
           if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
+          await record()
           return teamRunner.submit(tx, conversation.id, state, { requestId, prompt: content, recent, model: agent.model })
         }
         const agentConfig = await tx.doc(AgentDoc, conversation.id)
@@ -335,6 +356,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
         await conversation.admit(tx, { type: 'input', content, requestId })
+        await record()
         return 'accepted'
       }, ctx)
     },

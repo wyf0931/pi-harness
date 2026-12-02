@@ -1,3 +1,4 @@
+import { CommandEntry } from './runs.ts'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
@@ -14,6 +15,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
   for (const entry of entries) {
+    if (CommandEntry.is(entry) && entry.data) messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
     }

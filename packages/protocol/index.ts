@@ -16,7 +16,7 @@ export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; usage?: ReplyUsage }
-export type Message = ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string }
+export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string }
 export type Snapshot = {
   messages: Message[]
   before?: number
@@ -169,3 +169,16 @@ export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
   userPaths: [],
   workspacePaths: ['.pi/skills', '.agents/skills'],
 }
+
+export type CommandSource = 'built-in' | 'prompt' | 'skill' | 'plugin'
+export type CommandInfo = {
+  name: string
+  description: string
+  argumentHint?: string
+  source: CommandSource
+  contributor?: string
+}
+export type CustomCommand = Pick<CommandInfo, 'name' | 'description' | 'argumentHint'> &
+  ({ source: 'prompt'; body: string } | { source: 'skill'; skillId: string })
+export type CommandRun = { name: string; args: string; outcome: 'accepted' }
+export type CommandExecution = { name: string; args: string; requestId: string }

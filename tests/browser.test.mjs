@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -826,5 +827,65 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await page.getByText('No automations yet').waitFor(wait)
     assert.deepEqual(await (await page.request.get(host.url + '/api/automations')).json(), [])
     assert.deepEqual(errors, [])
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome slash commands filter, claim arguments, execute and persist a transcript entry', { timeout: 60_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    let host = await working.start()
+    await host.stop()
+    const path = join(working.data, 'preferences.json')
+    const preferences = await readFile(path, 'utf8').then(JSON.parse, error => {
+      if (error.code !== 'ENOENT') throw error
+      return {}
+    })
+    preferences.commands = [{ name: 'research', description: 'Research a topic', argumentHint: 'Topic',
+      source: 'prompt', body: 'Reply with the exact phrase {{args}}' }]
+    await writeFile(path, JSON.stringify(preferences))
+    host = await working.start()
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url)
+    const message = page.getByRole('textbox', { name: 'Message', exact: true })
+    const menu = page.getByRole('listbox', { name: 'Slash commands' })
+    await message.fill('/')
+    await menu.getByRole('option', { name: /\/settings/ }).waitFor()
+    await message.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
+    await message.fill('/set')
+    await menu.getByRole('option', { name: /\/settings/ }).waitFor()
+    await message.press('ArrowDown')
+    await message.press('Enter')
+    assert.equal(await message.inputValue(), '/settings ')
+    await message.press('Enter')
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor()
+    await page.getByRole('dialog', { name: 'Settings' }).press('Escape')
+    await message.fill('/mod')
+    await menu.getByRole('option', { name: /\/model/ }).waitFor()
+    await message.press('Enter')
+    await message.press('Enter')
+    await page.getByRole('region', { name: 'Available models' }).waitFor()
+    await page.getByRole('region', { name: 'Available models' }).press('Escape')
+    await message.fill('/res')
+    await menu.getByRole('option', { name: /\/research/ }).waitFor()
+    await message.press('Enter')
+    await page.locator('.slash-hint').getByText('Topic').waitFor()
+    await message.fill('/research slash-test-marker')
+    await message.press('Enter')
+    await page.getByText('/research slash-test-marker · Accepted', { exact: true }).waitFor()
+    await page.locator('.user-message').getByText('Reply with the exact phrase slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.assistant-message').getByText('slash-test-marker', { exact: true }).waitFor()
+    const sessionUrl = page.url()
+    await host.stop()
+    host = await working.start()
+    await page.goto(host.url + new URL(sessionUrl).search)
+    await page.getByText('/research slash-test-marker · Accepted', { exact: true }).waitFor()
+    await message.fill('/new')
+    await menu.getByRole('option', { name: /\/new/ }).waitFor()
+    await message.press('Enter')
+    await message.press('Enter')
+    await page.waitForURL(url => !url.searchParams.has('session'))
   } finally { await browser?.close(); await working.close() }
 })

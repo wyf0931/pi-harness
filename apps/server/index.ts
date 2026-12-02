@@ -1,3 +1,4 @@
+import { manageCommands } from './commands.ts'
 import type { ReplyFeedbackUpdate, SessionPinUpdate } from '../../packages/protocol/index.ts'
 import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
@@ -26,8 +27,10 @@ const models = await configureModels(preferences)
 const profiles = manageProfiles(preferences)
 const teams = manageTeams(preferences, profiles.find)
 const skillDiscovery = manageSkillDiscovery(preferences)
+const commands = manageCommands(preferences, skillDiscovery)
 const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1', models, preferences, skillDiscovery.list)
 const server = fastify({ logger: true })
+server.decorate('registerCommand', commands.register)
 const automations = await manageAutomations(preferences, {
   async dispatch(item, runId) {
     const workspace = workspaces.list().find(entry => entry.id === item.workspace)
@@ -134,6 +137,39 @@ server.post('/api/sessions/:id/model', async (request, reply) => {
   if (!await models.available(choice)) return reply.code(400).send({ error: 'This model is unavailable.' })
   const session = await pi.setModel(conversation, choice)
   return session ?? reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
+})
+server.get('/api/commands', async (request, reply) => {
+  const { workspace } = z.object({ workspace: z.string() }).parse(request.query)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.list(target.path)
+})
+server.post('/api/commands/run', async (request, reply) => {
+  const { name, args, requestId, sessionId } = z.object({
+    name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
+    requestId: z.uuid(), sessionId: z.number().int().positive().optional(),
+  }).parse(request.body)
+  const conversation = sessionId === undefined ? undefined : await pi.find(sessionId)
+  if (sessionId !== undefined && !conversation) return reply.code(404).send({ error: 'Session not found' })
+  const workspace = conversation ? await pi.sessionWorkspace(conversation) : undefined
+  const command = await commands.resolve(name, workspaces.list().find(item => item.id === workspace)?.path)
+  if (!command) return reply.code(404).send({ error: 'Unknown command: /' + name })
+  const run = { name, args, outcome: 'accepted' as const }
+  if (command.info.source === 'built-in') {
+    if (conversation && !await pi.recordCommand(conversation, run, requestId)) {
+      return reply.code(404).send({ error: 'Session not found' })
+    }
+    return { action: name }
+  }
+  if (!conversation || !command.expand) return reply.code(400).send({ error: 'An active chat is required for this command.' })
+  let prompt: string
+  try { prompt = (await command.expand(args)).trim() }
+  catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }
+  if (!prompt || prompt.length > 64_000) return reply.code(400).send({ error: 'The expanded prompt must contain 1–64,000 characters.' })
+  const result = await pi.send(conversation, prompt, requestId, 'chat', run)
+  if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
+  return reply.code(202).send({ accepted: true })
 })
 server.post('/api/sessions/:id/messages', async (request, reply) => {
   const body = input.parse(request.body)

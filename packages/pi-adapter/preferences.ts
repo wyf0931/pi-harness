@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { AgentProfile, AgentTeam, Automation, AutomationRun, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, AgentTeam, Automation, AutomationRun, CustomCommand, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, WorkspaceDetails } from '../protocol/index.ts'
 
 export type Preferences = {
+  commands?: CustomCommand[]
   skillDiscovery?: SkillDiscoveryPolicy
   profiles?: AgentProfile[]
   teams?: AgentTeam[]
