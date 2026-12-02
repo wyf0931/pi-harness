@@ -160,9 +160,14 @@ export function App() {
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
       {page && <Slot name="control.page" props={{ page, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => setPage(null),
         teamAdded: team => setTeams(current => [...current, team]),
-        profileAdded: profile => setProfiles(current => current.some(item => item.id === profile.id)
-          ? current.map(item => item.id === profile.id ? profile : item)
-          : [...current, profile]),
+        profileAdded: profile => {
+          setProfiles(current => current.some(item => item.id === profile.id)
+            ? current.map(item => item.id === profile.id ? profile : item)
+            : [...current, profile])
+          if (profiles.some(item => item.id === profile.id && item.workspace !== profile.workspace)) {
+            void controls.teams().then(setTeams).catch(cause => setError(errorText(cause)))
+          }
+        },
         changed: reload, openSession: (id, run) => {
           void api.sessions().then(items => {
             setSessions(items)

@@ -37,9 +37,9 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
     find: (id: string) => list().find(team => team.id === id),
     async add(input: TeamInput) {
       if (new Set(input.members.map(member => member.role.toLowerCase())).size !== input.members.length) return { error: 'Each member needs a distinct role.' }
-      const resolved = resolve(input)
-      if (!resolved) return { error: 'Choose available profiles from the same workspace.' }
       return store.update(draft => {
+        const resolved = resolve(input)
+        if (!resolved) return { error: 'Choose available profiles from the same workspace.' }
         if (draft.teams?.some(team => team.name.toLowerCase() === input.name.toLowerCase())) return { error: 'A team with this name already exists.' }
         const team: AgentTeam = { ...input, id: randomUUID(), workspace: resolved.workspace }
         draft.teams = [...(draft.teams ?? []), team]
