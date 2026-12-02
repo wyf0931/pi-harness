@@ -126,6 +126,49 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.deepEqual(errors, [])
     assert.deepEqual(await getTrace(firstId), history)
     assert.equal((await json(host, '/sessions')).length, 2)
+
+    const now = 1_800_000_000_000
+    const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000 }
+    const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
+      { id: 'known-model', kind: 'model', name: 'Timed model', status: 'succeeded', at: now + 100, durationMs: 200 },
+      { id: 'known-tool', kind: 'tool', name: 'Timed tool', status: 'succeeded', at: now + 400, durationMs: 100 },
+      { id: 'known-tool-nested-0', kind: 'tool', name: 'Untimed child', status: 'succeeded', at: now + 450 },
+      { id: 'known-tool-nested-1', kind: 'tool', name: 'Unplaced child', status: 'succeeded', durationMs: 60 },
+    ] } }
+    await page.route(`**/api/sessions/${session.id}/trace**`, route => {
+      const url = new URL(route.request().url())
+      return route.fulfill({ json: url.searchParams.has('before') ? { runs: [] } : synthetic })
+    })
+    await page.reload()
+    const overview = page.getByRole('region', { name: 'Timing overview' })
+    await overview.getByText('Selected turn · First recorded steps only').waitFor()
+    const inputMark = overview.getByRole('button', { name: 'Input', exact: true })
+    const modelMark = overview.getByRole('button', { name: 'Timed model · 200 ms' })
+    const toolMark = overview.getByRole('button', { name: 'Timed tool · 100 ms' })
+    const paint = mark => mark.evaluate(element => ({
+      shape: element.dataset.shape, left: element.style.left, width: element.style.width,
+      color: getComputedStyle(element).backgroundColor,
+    }))
+    const [inputPaint, modelPaint, toolPaint] = await Promise.all([inputMark, modelMark, toolMark].map(paint))
+    assert.equal(new Set([inputPaint.color, modelPaint.color, toolPaint.color]).size, 3)
+    assert.deepEqual([inputPaint.shape, inputPaint.left, inputPaint.width], ['point', '0%', ''])
+    assert.deepEqual([modelPaint.shape, modelPaint.left, modelPaint.width], ['bar', '10%', '20%'])
+    assert.deepEqual([toolPaint.shape, toolPaint.left, toolPaint.width], ['bar', '40%', '10%'])
+    const untimed = await paint(overview.getByRole('button', { name: 'Untimed child · No timing' }))
+    assert.deepEqual([untimed.shape, untimed.left, untimed.width], ['hollow', '45%', ''])
+    const unplaced = await paint(overview.getByRole('button', { name: 'Unplaced child · No start time' }))
+    assert.deepEqual([unplaced.shape, unplaced.left, unplaced.width], ['hollow', '', ''])
+    await inputMark.click()
+    await timeline.locator('.trace-turn[data-selected="true"]').waitFor()
+    await filter.selectOption('Model')
+    await toolMark.click()
+    await timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'Timed tool' }).waitFor()
+    assert.equal(await filter.inputValue(), '')
+    assert.equal(await timeline.locator('.trace-step[data-nested="true"]').count(), 2)
+    await page.getByRole('button', { name: 'Older runs' }).click()
+    await page.getByRole('combobox', { name: 'Select run' }).getByText('No runs on this page').waitFor({ state: 'attached' })
+    await page.getByRole('button', { name: 'Newer runs' }).click()
+    await overview.getByText('Selected turn · First recorded steps only').waitFor()
   } finally { await browser?.close(); await working.close() }
 })
 
