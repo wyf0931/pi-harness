@@ -89,9 +89,9 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
           aria-disabled={loading || saving} onClick={() => void rate(value)}>
           <Icon size={15} fill={vote === value ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>)}
-      {usage && <button ref={usageTrigger} className="btn btn-outline btn-sm reply-usage-trigger" type="button"
+      {usage && <button ref={usageTrigger} className="btn btn-ghost btn-sm reply-usage-trigger" type="button"
         popoverTarget={usageId} aria-expanded={usageOpen} aria-controls={usageId} onClick={positionUsage}>
-        Usage {compactTokens.format(usage.totalTokens).replace(/K$/, 'k')} tokens
+        {compactTokens.format(usage.totalTokens).replace(/K$/, 'k')} tokens
       </button>}
       <time dateTime={new Date(createdAt).toISOString()}>{new Date(createdAt).toLocaleString()}</time>
     </div>

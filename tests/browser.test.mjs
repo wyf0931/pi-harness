@@ -199,8 +199,13 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await copyReply.click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
-    const usageToggle = actions.getByRole('button', { name: /^Usage .* tokens$/ })
+    const usageToggle = actions.getByRole('button', { name: /^[\d.]+[kMBT]? tokens$/ })
     assert.equal(await usage.count(), 0)
+    await usageToggle.hover()
+    assert.deepEqual(await usageToggle.evaluate(element => {
+      const { backgroundColor, borderTopWidth } = getComputedStyle(element)
+      return { backgroundColor, borderTopWidth }
+    }), { backgroundColor: 'rgba(0, 0, 0, 0)', borderTopWidth: '0px' })
     await usageToggle.click()
     await usage.waitFor()
     assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)
@@ -240,7 +245,7 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.waitFor()
     assert.equal(await actions.locator('xpath=preceding-sibling::*[1]').textContent(), 'Run ended (turn limit). 12 turns')
     assert.equal(await page.locator('.assistant-message .reply-actions').count(), 0)
-    assert.equal(await actions.getByRole('button', { name: 'Usage 103k tokens' }).count(), 1)
+    assert.equal(await actions.getByRole('button', { name: '103k tokens' }).count(), 1)
     assert.equal(await actions.evaluate(element => {
       const timeline = element.closest('.timeline').getBoundingClientRect()
       return element.getBoundingClientRect().bottom <= timeline.bottom + 1
