@@ -45,3 +45,7 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 #4 收缩为 F03 审批闭环（允许/拒绝/24h 过期，至多一次执行）；MCP 隔离、白名单、预算拆至 #7/#8/#9。#3 收缩为时间线 + 只读回放，固定脱敏规则，复用已交付 F10 Trace 通路。计划功能登记为 F11–F16（F05–F10 已被交付功能占用）。
 
 功能清单以用户故事生命周期沉淀（stage: delivered/active/planned/paused），state/evidence 仍由验证器独占写入。PM worktree 判断现状前先同步 develop；本地文档更新及时 commit 并合入 develop。
+
+## 2026-12-02 · 默认启用编码工具，核心流程优先
+
+修订 2026-12-01「通用编码工具需要显式启用」：Pi durable 内置 coding-tools（read/write/edit/bash）为 opt-in，本 harness 原由 `PI_ENABLE_CODING=1` 闸住且默认关，导致默认实例的 agent 无法读写文件与执行命令，核心编程能力缺失。决定默认启用全部 coding tools（保留显式关闭），先跑通核心编程流程。F03 落地前 write/edit/bash 无审批门为已知接受的风险（本机单用户 loopback）；安全/审批由 #4/#8/#9 后续承接。见 [Issue #16](https://github.com/wyf0931/pi-harness/issues/16)。
