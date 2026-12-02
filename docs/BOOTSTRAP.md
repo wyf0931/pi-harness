@@ -16,7 +16,7 @@ npm run dev
 | `PORT` | 默认 `4317`。Host 监听回环地址 |
 | `PI_DATA_DIR` | 默认 `.pi-harness/`。每个 Host 用独立目录，包含 `sessions.sqlite` 和 `preferences.json` |
 | `PI_WORKSPACES` | 启动时配置现有目录，用系统路径分隔符连接。默认使用启动目录，也可在侧栏添加工作区 |
-| `PI_ENABLE_CODING=1` | 显式启用通用编码工具 |
+| `PI_ENABLE_CODING=0` | 关闭默认启用的通用编码工具（read、write、edit、bash） |
 | `PI_PROVIDER`、`PI_MODEL` | 指定初始模型选项，已保存的默认模型优先 |
 | `PI_CODING_AGENT_DIR` | Pi 用户配置根目录，默认 `~/.pi/agent` |
 | `PI_MCP_CONFIG` | 显式指定 Host 读取的 MCP 配置文件 |

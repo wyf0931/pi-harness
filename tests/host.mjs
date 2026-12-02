@@ -42,10 +42,12 @@ export async function fixture() {
   const processes = []
   return {
     paths, projects, mcpScript, data,
-    async start({ dev = false, coding = false } = {}) {
+    async start({ dev = false, coding } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
-      const env = { ...process.env, PORT: '0', PI_ENABLE_CODING: coding ? '1' : '0',
+      const env = { ...process.env, PORT: '0',
         PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: data, PI_MCP_CONFIG: mcpConfig }
+      delete env.PI_ENABLE_CODING
+      if (coding !== undefined) env.PI_ENABLE_CODING = coding ? '1' : '0'
       delete env.PI_MODEL
       delete env.PI_PROVIDER
       const processHandle = spawn(process.execPath, args, {
