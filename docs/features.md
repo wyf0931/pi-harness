@@ -28,6 +28,8 @@
 
 - **F21 · Slash 命令**（[#35](https://github.com/wyf0931/pi-harness/issues/35)）：在 Composer 搜索、选择与执行命令，查看参数提示和会话执行记录。
 
+- **F22 · 命令管理**（[#36](https://github.com/wyf0931/pi-harness/issues/36)）：在 Plugins 中管理提示模板和技能命令，保存后同步到聊天菜单，重启后可继续使用。
+
 ## 计划中
 
 - **F03 · 审批副作用操作**（[#4](https://github.com/wyf0931/pi-harness/issues/4)，p0，下一激活候选）：作为开发者，我在副作用工具执行前看清工作区、操作、目标与参数摘要，允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并持久记录；Host 重启后待审项仍可处理。
@@ -101,7 +103,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-02T07:40:34.507Z",
+      "verifiedAt": "2026-12-02T09:50:42.652Z",
       "exitCode": 0
     }
   },
@@ -323,6 +325,18 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "tests": 1,
       "pass": 1,
       "fail": 0
+    }
+  },
+  {
+    "id": "F22",
+    "stage": "delivered",
+    "behavior": "在 Plugins 的 Commands 标签页管理自定义命令，跨 Host 重启保留，并同步到聊天菜单。",
+    "state": "passing",
+    "verification": "npm run test:command-management",
+    "evidence": {
+      "command": "npm run test:command-management",
+      "verifiedAt": "2026-12-02T09:50:08.665Z",
+      "exitCode": 0
     }
   }
 ]

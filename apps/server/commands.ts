@@ -50,7 +50,7 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
       if (!items.has(name)) items.set(name, { info: { name, source: 'skill', description: skill.description,
         argumentHint: 'Task', contributor: skill.source }, expand: args => joinPrompt(skill.content, args) })
     }
-    return items
+    return { items, discovered }
   }
 
   return {
@@ -63,8 +63,13 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
       plugins.set(name, { info: { ...info, name, source: 'plugin' }, expand })
       return () => { plugins.delete(name) }
     },
-    async list(workspace?: string) { return [...(await registry(workspace)).values()].map(item => item.info) },
-    async resolve(name: string, workspace?: string) { return (await registry(workspace)).get(name) },
+    async list(workspace?: string) { return [...(await registry(workspace)).items.values()].map(item => item.info) },
+    async catalog(workspace: string) {
+      const { items, discovered } = await registry(workspace)
+      return { commands: [...items.values()].map(item => item.info), custom: custom(),
+        skills: discovered.map(({ id, name, description, source }) => ({ id, name, description, source })) }
+    },
+    async resolve(name: string, workspace?: string) { return (await registry(workspace)).items.get(name) },
     async save(item: CustomCommand, previous?: string) {
       return store.update(draft => {
         const all = draft.commands ?? []
@@ -76,7 +81,13 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
       })
     },
     async remove(name: string) {
-      return store.update(draft => { draft.commands = (draft.commands ?? []).filter(item => item.name !== name) })
+      return store.update(draft => {
+        const current = draft.commands ?? []
+        const next = current.filter(item => item.name !== name)
+        if (next.length === current.length) return false
+        draft.commands = next
+        return true
+      })
     },
   }
 }
