@@ -36,6 +36,6 @@
 
 ## 4. UI/UX 打磨 · 第二批（F02/F04 体验修正）
 
-里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）。不新增功能 ID，完成后重跑 F02/F04 验证器。
+里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）、[#25](https://github.com/wyf0931/pi-harness/issues/25) 统一内容宽度（p2，以 Scheduled tasks 为标准，含 chat detail）。不新增功能 ID，完成后重跑 F02/F04 验证器。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
