@@ -1,17 +1,16 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import { ReplyActions } from './ReplyActions.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
 import type { ContentPage, ControlPage } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
-
-const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 
 const initialSelection = () => Number(new URLSearchParams(location.search).get('session')) || null
 
@@ -350,9 +349,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
-        {!busy && session && latestReply && <Suspense fallback={null}>
-          <ReplyActions key={latestReply.id} sessionId={session.id} message={latestReply} />
-        </Suspense>}
+        {!busy && session && latestReply && <ReplyActions key={latestReply.id} sessionId={session.id} message={latestReply} />}
       </div>}
     </div>
     <div className="composer-area">

@@ -166,7 +166,7 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await json(host, path + '/messages/' + frame.messages.find(item => item.kind === 'user').id + '/feedback', { status: 404, body: { vote: 'up' } })
 
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })
+    const page = await browser.newPage({ locale: 'zh-CN', permissions: ['clipboard-read', 'clipboard-write'] })
     const actions = page.getByRole('group', { name: 'Reply actions' })
     const like = actions.getByRole('button', { name: 'Like reply', exact: true })
     const dislike = actions.getByRole('button', { name: 'Dislike reply', exact: true })
@@ -193,30 +193,39 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.getByRole('button', { name: 'Copy reply' }).click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
-    const usageToggle = actions.getByRole('button', { name: /^Usage .* tok$/ })
+    const usageToggle = actions.getByRole('button', { name: /^Usage .* tokens$/ })
     assert.equal(await usage.count(), 0)
     await usageToggle.click()
     await usage.waitFor()
+    assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)
+    assert.equal(await usage.evaluate(element => getComputedStyle(element).borderTopWidth), '1px')
     const format = new Intl.NumberFormat(await page.evaluate(() => navigator.language))
     assert.deepEqual(await usage.locator('dd').allTextContents(),
       [format.format(trace.totalTokens), reply.usage.provider, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
-    await usageToggle.click()
+    await page.keyboard.press('Escape')
     await usage.waitFor({ state: 'hidden' })
+    assert.equal(await like.locator('svg').getAttribute('fill'), 'none')
     await vote(like, 'up')
+    assert.equal(await like.locator('svg').getAttribute('fill'), 'currentColor')
     const saved = await vote(dislike, 'down')
-    assert.equal(await like.getAttribute('aria-pressed'), 'false')
+    assert.equal(await like.locator('svg').getAttribute('fill'), 'none')
+    assert.equal(await dislike.locator('svg').getAttribute('fill'), 'currentColor')
     await host.stop()
     host = await working.start()
     assert.deepEqual((await json(host, feedbackPath)).feedback, saved)
     await page.goto(host.url + '?session=' + session.id)
     await actions.getByRole('button', { name: 'Dislike reply', exact: true, pressed: true }).waitFor()
+    assert.equal(await dislike.locator('svg').getAttribute('fill'), 'currentColor')
     await vote(dislike, null)
     await actions.getByRole('button', { name: 'Dislike reply', exact: true, pressed: false }).waitFor()
+    assert.equal(await dislike.locator('svg').getAttribute('fill'), 'none')
     assert.equal((await json(host, feedbackPath)).feedback, null)
 
     // Reproduce a turn limit after an intermediate assistant message and a later tool call.
     const interrupted = { ...frame, busy: false, partial: '', failure: { reason: 'turn_limit', detail: '12 turns' },
-      messages: [...frame.messages, { id: 'late-tool', kind: 'tool', name: 'late_tool', text: '', status: 'done' }] }
+      messages: [...frame.messages.map(item => item.id === reply.id
+        ? { ...reply, usage: { ...reply.usage, totalTokens: 103_000 } } : item),
+        ...Array.from({ length: 24 }, (_, index) => ({ id: 'late-tool-' + index, kind: 'tool', name: 'late_tool', text: '', status: 'done' }))] }
     await page.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
       contentType: 'text/event-stream', body: `data: ${JSON.stringify(interrupted)}\n\n`,
     }))
@@ -225,6 +234,11 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.waitFor()
     assert.equal(await actions.locator('xpath=preceding-sibling::*[1]').textContent(), 'Run ended (turn limit). 12 turns')
     assert.equal(await page.locator('.assistant-message .reply-actions').count(), 0)
+    assert.equal(await actions.getByRole('button', { name: 'Usage 103k tokens' }).count(), 1)
+    assert.equal(await actions.evaluate(element => {
+      const timeline = element.closest('.timeline').getBoundingClientRect()
+      return element.getBoundingClientRect().bottom <= timeline.bottom + 1
+    }), true)
     await actions.getByRole('button', { name: 'Copy reply' }).click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
