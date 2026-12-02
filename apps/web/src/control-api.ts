@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, ProfileTool, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -10,7 +10,7 @@ export const controls = {
   addTeam: (team: TeamInput) => request<AgentTeam>('/teams', team),
   profiles: () => request<AgentProfile[]>('/profiles'),
   addProfile: (profile: ProfileInput) => request<AgentProfile>('/profiles', profile),
-  saveProfileTools: (id: string, tools: ProfileTool[]) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}/tools`, { tools }),
+  saveProfile: (id: string, profile: ProfileInput) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}`, profile),
   saveDefaultProfile: (profile: DefaultProfileInput) => request<AgentProfile>('/profiles/default', profile),
   models: () => request<ModelSettings>('/models'),
   model: (choice: ModelChoice) => request<ModelSettings>('/models/default', choice),

@@ -33,6 +33,10 @@ const defaultProfile: AgentProfile = {
   inheritMcp: true,
 }
 
+function customProfile(input: ProfileInput, id: string): AgentProfile {
+  return { ...input, id, skillIds: [...new Set(input.skillIds)], mcpServers: [...new Set(input.mcpServers)] }
+}
+
 export function manageProfiles(store: PreferenceStore) {
   const list = () => [{ ...defaultProfile, ...store.read().defaultProfile }, ...(store.read().profiles ?? [])]
   return {
@@ -52,11 +56,31 @@ export function manageProfiles(store: PreferenceStore) {
       profile.tools = tools
       return profile
     }),
+    save: (id: string, input: ProfileInput) => store.update(draft => {
+      const profiles = draft.profiles ?? []
+      const current = profiles.find(item => item.id === id)
+      if (!current) return { status: 'missing' as const }
+      if ([defaultProfile, ...profiles].some(item => item.id !== id && item.name.toLowerCase() === input.name.toLowerCase())) {
+        return { status: 'duplicate' as const }
+      }
+      if (current.workspace !== input.workspace) {
+        const teamScopes = (draft.teams ?? []).flatMap(team => {
+          const ids = [team.leaderProfileId, ...team.members.map(member => member.profileId)]
+          if (!ids.includes(id)) return []
+          const scopes = ids.map(profileId => profileId === id ? input.workspace : profiles.find(item => item.id === profileId)?.workspace)
+          return [{ team, scopes: [...new Set(scopes.filter(Boolean))] }]
+        })
+        const conflict = teamScopes.find(({ scopes }) => scopes.length > 1)
+        if (conflict) return { status: 'team-conflict' as const, team: conflict.team.name }
+        for (const { team, scopes } of teamScopes) team.workspace = scopes[0]
+      }
+      const profile = customProfile({ ...input, tools: input.tools ?? current.tools }, id)
+      draft.profiles = profiles.map(item => item.id === id ? profile : item)
+      return { profile }
+    }),
     add: (input: ProfileInput) => store.update(draft => {
       if ([defaultProfile, ...(draft.profiles ?? [])].some(profile => profile.name.toLowerCase() === input.name.toLowerCase())) return
-      const profile: AgentProfile = {
-        ...input, id: randomUUID(), skillIds: [...new Set(input.skillIds)], mcpServers: [...new Set(input.mcpServers)],
-      }
+      const profile = customProfile(input, randomUUID())
       draft.profiles = [...(draft.profiles ?? []), profile]
       return profile
     }),

@@ -71,6 +71,23 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (error) return reply.code(400).send({ error })
     return profiles.saveDefault(input)
   })
+  server.post('/api/profiles/:id', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params)
+    const input = profileInput.parse(request.body)
+    const current = profiles.find(id)
+    if (!current) return reply.code(404).send({ error: 'Profile not found.' })
+    const error = await profileResourceError({
+      ...input,
+      skillIds: input.skillIds.filter(skill => input.workspace !== current.workspace || !current.skillIds.includes(skill)),
+      mcpServers: input.mcpServers.filter(name => !current.mcpServers.includes(name)),
+    })
+    if (error) return reply.code(400).send({ error })
+    const result = await profiles.save(id, input)
+    if (result.profile) return result.profile
+    if (result.status === 'missing') return reply.code(404).send({ error: 'Profile not found.' })
+    return reply.code(409).send({ error: result.status === 'team-conflict'
+      ? `This workspace conflicts with other profiles in ${result.team}.` : 'A profile with this name already exists.' })
+  })
   server.post('/api/profiles/:id/tools', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params)
     const { tools } = z.object({ tools: profileToolsInput }).parse(request.body)

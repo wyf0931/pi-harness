@@ -381,15 +381,28 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 
 .profile-card { display: grid; align-content: start; gap: 8px; }
 .profile-card :is(h3, p) { overflow-wrap: anywhere; }
-.profile-details, .profile-resources { font-size: 13px; }
-.profile-details summary, .profile-resources summary { color: var(--muted); cursor: pointer; }
+.profile-details { font-size: 13px; }
+.profile-details summary { color: var(--muted); cursor: pointer; }
 .profile-details summary { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; }
 .profile-details[open] summary svg { rotate: 180deg; }
 .profile-details p { margin-top: 6px; white-space: pre-wrap; }
-.profile-resources { border: 1px solid var(--stroke); border-radius: 9px; padding: 8px 10px; }
-.profile-resource-list { display: grid; gap: 6px; max-height: 150px; overflow-y: auto; margin-top: 7px; }
-.profile-resource-list[hidden] { display: none; }
-.profile-resources > .check-field { margin-top: 8px; }
+.control-dialog.profile-editor[open] { display: flex; flex-direction: column; width: min(720px, 100% - 32px); overflow: hidden; }
+.profile-editor > header { flex: none; }
+.profile-editor .control-form { display: flex; flex-direction: column; min-height: 0; }
+.profile-editor-tabs.tabs { flex: none; align-self: start; max-width: 100%; flex-wrap: nowrap; background: var(--rail); }
+.profile-editor-tabs .tab { min-width: 0; padding-inline: clamp(8px, 2vw, 16px); color: var(--muted); }
+.profile-editor-tabs .tab-active { color: var(--ink); background: var(--canvas); }
+.profile-editor-panel { min-height: 0; overflow: auto; padding: 4px; }
+.profile-editor-panel:not([hidden]) { height: min(300px, 48dvh); }
+.profile-editor-panel[hidden], .profile-resource-list[hidden] { display: none; }
+.profile-basic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.profile-basic-wide { grid-column: 1 / -1; }
+.profile-resource-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-top: 9px; }
+.profile-resource-list label { overflow-wrap: anywhere; }
+.profile-editor .dialog-actions { flex: none; border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 520px) {
+  .profile-basic, .profile-resource-list { grid-template-columns: 1fr; }
+}
 .active-profile { max-width: 20vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .team-seat, .team-roster { display: grid; gap: 8px; }
