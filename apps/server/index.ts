@@ -176,21 +176,14 @@ server.post('/api/commands/delete', async (request, reply) => {
 server.post('/api/commands/run', async (request, reply) => {
   const { name, args, requestId, sessionId } = z.object({
     name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
-    requestId: z.uuid(), sessionId: z.number().int().positive().optional(),
+    requestId: z.uuid(), sessionId: z.number().int().positive(),
   }).parse(request.body)
-  const conversation = sessionId === undefined ? undefined : await pi.find(sessionId)
-  if (sessionId !== undefined && !conversation) return reply.code(404).send({ error: 'Session not found' })
-  const workspace = conversation ? await pi.sessionWorkspace(conversation) : undefined
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const workspace = await pi.sessionWorkspace(conversation)
   const command = await commands.resolve(name, workspaces.list().find(item => item.id === workspace)?.path)
   if (!command) return reply.code(404).send({ error: 'Unknown command: /' + name })
   const run = { name, args, outcome: 'accepted' as const }
-  if (command.info.source === 'built-in') {
-    if (conversation && !await pi.recordCommand(conversation, run, requestId)) {
-      return reply.code(404).send({ error: 'Session not found' })
-    }
-    return { action: name }
-  }
-  if (!conversation || !command.expand) return reply.code(400).send({ error: 'An active chat is required for this command.' })
   let prompt: string
   try { prompt = (await command.expand(args)).trim() }
   catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }

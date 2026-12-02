@@ -9,11 +9,9 @@ declare module 'fastify' {
   }
 }
 
-const builtins: CommandInfo[] = [
-  { source: 'built-in', name: 'new', description: 'Start a new chat' },
-  { source: 'built-in', name: 'model', description: 'Choose a model' },
-  { source: 'built-in', name: 'settings', description: 'Open Settings' },
-]
+type RegisteredCommand = { info: CommandInfo; expand: (args: string) => string | Promise<string> }
+
+const builtins: RegisteredCommand[] = []
 export const commandName = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'Use 1–64 letters, digits, hyphens or underscores, starting with a letter or digit.')
 const fields = {
   name: commandName,
@@ -26,14 +24,14 @@ export const customCommand = z.discriminatedUnion('source', [
 ])
 
 export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof manageSkillDiscovery>) {
-  const plugins = new Map<string, { info: CommandInfo; expand: (args: string) => string | Promise<string> }>()
+  const plugins = new Map<string, RegisteredCommand>()
   const custom = () => store.read().commands ?? []
 
   async function registry(workspace?: string) {
     const discovered = await skills.list(workspace)
     const byId = new Map(discovered.map(skill => [skill.id, skill]))
-    const items = new Map<string, { info: CommandInfo; expand?: (args: string) => string | Promise<string> }>()
-    for (const info of builtins) items.set(info.name, { info })
+    const items = new Map<string, RegisteredCommand>()
+    for (const item of builtins) items.set(item.info.name, item)
     for (const item of plugins.values()) items.set(item.info.name, item)
     for (const item of custom()) {
       const { name, description, argumentHint, source } = item
@@ -57,7 +55,7 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
     custom,
     register(info: Omit<CommandInfo, 'source'>, expand: (args: string) => string | Promise<string>) {
       const name = commandName.parse(info.name)
-      if (builtins.some(item => item.name === name) || plugins.has(name) || custom().some(item => item.name === name)) {
+      if (builtins.some(item => item.info.name === name) || plugins.has(name) || custom().some(item => item.name === name)) {
         throw new Error('This command name is already in use.')
       }
       plugins.set(name, { info: { ...info, name, source: 'plugin' }, expand })
@@ -74,7 +72,7 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
       return store.update(draft => {
         const all = draft.commands ?? []
         if (previous && !all.some(command => command.name === previous)) return 'missing'
-        if (builtins.some(command => command.name === item.name) || plugins.has(item.name) ||
+        if (builtins.some(command => command.info.name === item.name) || plugins.has(item.name) ||
           all.some(command => command.name === item.name && command.name !== previous)) return 'conflict'
         draft.commands = previous ? all.map(command => command.name === previous ? item : command) : [...all, item]
         return 'saved'

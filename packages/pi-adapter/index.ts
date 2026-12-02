@@ -313,15 +313,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       return (await harness.snapshot(SessionInfo, conversation.id, ctx))?.workspace
     },
-    async recordCommand(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, command: CommandRun, requestId: string) {
-      return conversation.commit(async tx => {
-        if ((await tx.doc(SessionInfo, conversation.id)).deleted) return false
-        const receipt = await tx.doc(CommandReceipt, conversation.id, requestId, null)
-        if (!receipt.accepted) await tx.appendEntry(CommandEntry, conversation.id, { data: command })
-        receipt.accepted = true
-        return true
-      }, ctx)
-    },
     async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun) {
       const agent = await conversation.agent(ctx)
       const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
