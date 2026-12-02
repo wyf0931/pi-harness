@@ -1,5 +1,4 @@
-import { SkillDiscoverySettings } from './SkillDiscoverySettings.tsx'
-import { Suspense, useId, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import { ArrowLeft, BookOpen, Cpu, Palette } from 'lucide-react'
 import { Appearance } from './Appearance.tsx'
 import { PluginsPage } from './LibraryPages.tsx'
@@ -7,6 +6,9 @@ import { ModelsPage } from './ModelsPage.tsx'
 import { Overlay } from './control-ui.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 import type { ControlProps, PluginTab } from './plugins.tsx'
+
+const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
+  .then(module => ({ default: module.SkillDiscoverySettings })))
 
 const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
@@ -74,6 +76,8 @@ function SettingsPage({ changed, skillDiscoveryChanged }: { changed: () => void;
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> Models</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> Skills</button>
     </nav>
-    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <SkillDiscoverySettings saved={skillDiscoveryChanged} /> : <Appearance />}</div>}
+    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
+      <SkillDiscoverySettings saved={skillDiscoveryChanged} />
+    </Suspense> : <Appearance />}</div>}
   </div>
 }

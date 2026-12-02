@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, ProfileTool, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryPolicy, WorkspaceDetails,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, ProfileTool, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -22,6 +22,7 @@ export const controls = {
   workspaces: () => request<WorkspaceDetails[]>('/workspaces'),
   addWorkspace: (path: string, label: string, create: boolean) => request<WorkspaceDetails>('/workspaces', { path, label, create }),
   skillDiscovery: () => request<SkillDiscoveryPolicy>('/skills/discovery'),
+  skillDiscoveryDirectories: () => request<SkillDiscoveryDirectories>('/skills/discovery/directories'),
   saveSkillDiscovery: (policy: SkillDiscoveryPolicy) => request<SkillDiscoveryPolicy>('/skills/discovery', policy),
   skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),

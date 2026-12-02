@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -42,10 +42,15 @@ export async function fixture() {
   const processes = []
   return {
     paths, projects, mcpScript, data,
-    async start({ dev = false, coding } = {}) {
+    async start({ dev = false, coding, home } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
       const env = { ...process.env, PORT: '0',
         PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: data, PI_MCP_CONFIG: mcpConfig }
+      if (home) {
+        env.PI_CODING_AGENT_DIR ??= join(homedir(), '.pi', 'agent')
+        env.HOME = home
+        env.USERPROFILE = home
+      }
       delete env.PI_ENABLE_CODING
       if (coding !== undefined) env.PI_ENABLE_CODING = coding ? '1' : '0'
       delete env.PI_MODEL

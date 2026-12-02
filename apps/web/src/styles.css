@@ -419,3 +419,19 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
   .topbar:has(.conversation-tabs) .active-profile { display: none; }
   .trace-panel { width: calc(100% - 24px); }
 }
+
+.skill-directory-group { min-inline-size: 0; display: grid; }
+.skill-directory-group legend { padding: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.skill-directory-form .skill-directory-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px;
+}
+.skill-directory-row + .skill-directory-row { border-top: 1px solid var(--stroke); }
+.skill-directory-row strong { display: block; color: var(--ink); font-weight: 550; }
+.skill-directory-row code { font-size: 12px; overflow-wrap: anywhere; }
+.skill-directory-row .toggle { flex: none; color: var(--muted); }
+.skill-directory-row .toggle:checked { color: var(--accent); }
+.skill-directory-row .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skill-directory-advanced { border-top: 1px solid var(--stroke); padding-block-start: 10px; }
+.skill-directory-advanced summary { color: var(--ink); cursor: pointer; font-size: 13px; }
+.skill-directory-advanced label { margin-block-start: 10px; }
+.skill-directory-advanced .control-muted { margin-block-start: 4px; }

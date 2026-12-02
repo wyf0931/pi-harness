@@ -105,6 +105,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return reply.code(201).send(workspace)
   })
   server.get('/api/skills/discovery', async () => skillDiscovery.settings())
+  server.get('/api/skills/discovery/directories', async () => skillDiscovery.directories())
   server.post('/api/skills/discovery', async (request, reply) => {
     const directories = z.array(z.string().trim().min(1).max(4096)).max(12)
     const policy = z.object({ includePiHome: z.boolean(), userPaths: directories, workspacePaths: directories }).parse(request.body)

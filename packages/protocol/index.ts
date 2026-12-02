@@ -152,6 +152,11 @@ export type SkillDiscoveryPolicy = {
   userPaths: string[]
   workspacePaths: string[]
 }
+export type SkillDiscoveryDirectories = {
+  piHome: string
+  agentsUser: string
+  separator: '/' | '\\'
+}
 export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
   includePiHome: true,
   userPaths: [],
