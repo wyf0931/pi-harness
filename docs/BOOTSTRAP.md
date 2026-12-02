@@ -1,0 +1,51 @@
+# 启动与验收
+
+## 本地启动
+
+需要 Node.js ≥22.19.0 和 npm。在仓库根目录运行：
+
+```sh
+npm ci
+npm run dev
+```
+
+打开 [本地工作台](http://127.0.0.1:4317)。Vite 会热更新浏览器代码。改动 Host 或 Pi adapter 后，退出旧 Host 并确认进程已关闭，再重启。生产构建用 `npm run build && npm start`。
+
+| 设置 | 用途 |
+| --- | --- |
+| `PORT` | 默认 `4317`。Host 监听回环地址 |
+| `PI_DATA_DIR` | 默认 `.pi-harness/`。每个 Host 用独立目录，包含 `sessions.sqlite` 和 `preferences.json` |
+| `PI_WORKSPACES` | 启动时配置现有目录，用系统路径分隔符连接。默认使用启动目录，也可在侧栏添加工作区 |
+| `PI_ENABLE_CODING=1` | 显式启用通用编码工具 |
+| `PI_PROVIDER`、`PI_MODEL` | 指定初始模型选项，已保存的默认模型优先 |
+| `PI_CODING_AGENT_DIR` | Pi 用户配置根目录，默认 `~/.pi/agent` |
+| `PI_MCP_CONFIG` | 显式指定 Host 读取的 MCP 配置文件 |
+
+默认模型为 Qwen 3.8 Flash。Host 优先识别 Pi 用户配置中的 `cc-switch-qianwenai-token-plan`，其次使用 Pi AI 的 Qwen Token Plan Team CN Provider。凭据可从 **Settings → Models** 配置。验收使用独立数据目录，临时 Host 读取现有 Pi 配置或测试环境中导出的 `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY`。
+
+备份时先停止 Host，再复制整个 `PI_DATA_DIR`。该目录包含本地保存的 Provider 和 MCP 凭据。
+
+## 验收
+
+并行开发时，在任务 worktree 做功能验证。发布 UAT 从候选提交创建独立 worktree，并用单独的端口、工作区和数据目录启动 Host。 [并行开发与发布](git-workflow.md)
+
+```sh
+npm run check
+npm run lint
+git diff --check
+npm run verify:feature -- F02
+```
+
+按本次改动选用 [功能清单](features.md) 对应的 ID。F01 覆盖 Durable Host，F02 覆盖 Chrome 工作台，其他 ID 按功能分别验收。F03 的 `test:approval` 是规划中的命令，注册后才可运行。
+
+`tests/host.mjs` 创建临时工作区、SQLite 和 stdio MCP 文件读取服务。推理测试需要真实 Qwen 凭据。在 macOS 默认查找 Google Chrome，也可通过 `CHROME_BIN` 指向已安装的 Chromium 或 Chrome。若环境限制启动浏览器，在可运行 Chrome 的环境执行同一验收。
+
+## 代码入口
+
+| 路径 | 职责 |
+| --- | --- |
+| `apps/web/src` | Web 界面、样式和 Cordis 插槽 |
+| `apps/server` | 同源 HTTP、SSE、工作区和自动化调度 |
+| `packages/protocol` | Host 与浏览器共享的数据类型 |
+| `packages/pi-adapter` | 模型、Pi Durable、SQLite 和会话/Trace 投影 |
+| `tests`、`scripts/verify-feature.mjs` | 临时 Host、真实端到端测试和功能验收入口 |

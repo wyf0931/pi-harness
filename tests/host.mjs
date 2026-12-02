@@ -17,6 +17,22 @@ export async function fixture() {
   await mkdir(join(paths[0], '.pi', 'skills', 'explain-fixture'), { recursive: true })
   await writeFile(join(paths[0], '.pi', 'skills', 'explain-fixture', 'SKILL.md'),
     '---\nname: explain-fixture\ndescription: Explain the fixture project\n---\nExplain this project concisely.')
+  const blockSkills = [
+    ['folded-strip', '>-', '\n'],
+    ['literal-lines', '|', '\r\n'],
+    ['folded-lines', '>', '\n'],
+  ]
+  for (const [name, style, newline] of blockSkills) {
+    const skillDirectory = join(paths[0], '.pi', 'skills', name)
+    await mkdir(skillDirectory)
+    await writeFile(join(skillDirectory, 'SKILL.md'), [
+      '---', `name: ${name}`, `description: ${style}`, '  检查配置。', '  输出详细说明。', '---', '# Skill instructions',
+    ].join(newline))
+  }
+  const longSkill = join(paths[0], '.pi', 'skills', 'long-description')
+  await mkdir(longSkill)
+  await writeFile(join(longSkill, 'SKILL.md'),
+    '---\nname: long-description\ndescription: |\n  第一句。\n  第二句。\n  第三句。\n  第四句。\n  最后一行。\n---\n# Skill instructions')
   const mcpConfig = join(directory, 'mcp.json')
   const mcpScript = new URL('./fixtures/files-mcp.mjs', import.meta.url).pathname
   await writeFile(mcpConfig, JSON.stringify({ mcpServers: {
@@ -26,9 +42,9 @@ export async function fixture() {
   const processes = []
   return {
     paths, projects, mcpScript, data,
-    async start({ dev = false } = {}) {
+    async start({ dev = false, coding = false } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
-      const env = { ...process.env, PORT: '0', PI_ENABLE_CODING: '0',
+      const env = { ...process.env, PORT: '0', PI_ENABLE_CODING: coding ? '1' : '0',
         PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: data, PI_MCP_CONFIG: mcpConfig }
       delete env.PI_MODEL
       delete env.PI_PROVIDER
@@ -72,7 +88,7 @@ export async function fixture() {
 export async function json(host, path, { body, status = 200, headers = {} } = {}) {
   const response = await fetch(host.url + '/api' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    headers: { connection: 'close', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   })
@@ -82,7 +98,9 @@ export async function json(host, path, { body, status = 200, headers = {} } = {}
 }
 
 export async function eventUntil(host, session, predicate, label = 'expected snapshot') {
-  const response = await fetch(host.url + `/api/sessions/${session}/events`, { signal: AbortSignal.timeout(75_000) })
+  const response = await fetch(host.url + `/api/sessions/${session}/events`, {
+    headers: { connection: 'close' }, signal: AbortSignal.timeout(75_000),
+  })
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type'), /text\/event-stream/)
   let buffer = ''

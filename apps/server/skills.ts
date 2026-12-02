@@ -1,21 +1,66 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { isMap, parseDocument } from 'yaml'
+import { DEFAULT_SKILL_DISCOVERY } from '../../packages/protocol/index.ts'
+import type { SkillDiscoveryPolicy } from '../../packages/protocol/index.ts'
+import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
-export async function listSkills(workspace?: string) {
+function skillMetadata(content: string): { name?: string; description?: string } {
+  const frontmatter = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/.exec(content)?.[1]
+  if (!frontmatter) return {}
+  const document = parseDocument(frontmatter)
+  if (document.errors.length || !isMap(document.contents)) return {}
+  const name: unknown = document.get('name')
+  const description: unknown = document.get('description')
+  return {
+    name: typeof name === 'string' ? name.trim() : undefined,
+    description: typeof description === 'string' ? description.trim() : undefined,
+  }
+}
+
+export function manageSkillDiscovery(store: PreferenceStore) {
+  const settings = () => store.read().skillDiscovery ?? DEFAULT_SKILL_DISCOVERY
+  return {
+    settings,
+    list: (workspace?: string) => listSkills(workspace, settings()),
+    async save(policy: SkillDiscoveryPolicy) {
+      const userPaths = policy.userPaths.map(path => path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
+      if (userPaths.some(path => !isAbsolute(path))) throw new Error('User skill directories must be absolute or start with ~/.')
+      if (policy.workspacePaths.some(path => isAbsolute(path) || /^[A-Za-z]:/.test(path)
+        || path.split(/[\\/]/).includes('..') || normalize(path) === '.')) {
+        throw new Error('Workspace skill directories must be subdirectories relative to the workspace.')
+      }
+      return store.update(draft => {
+        const saved = {
+          includePiHome: policy.includePiHome,
+          userPaths: [...new Set(userPaths.map(normalize))],
+          workspacePaths: [...new Set(policy.workspacePaths.map(normalize))],
+        }
+        draft.skillDiscovery = saved
+        return saved
+      })
+    },
+  }
+}
+
+export async function listSkills(workspace?: string, policy: SkillDiscoveryPolicy = DEFAULT_SKILL_DISCOVERY) {
   const pi = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent')
+  const workspaceRoot = workspace ? await realpath(workspace).catch(() => undefined) : undefined
   const roots = [
-    { source: 'Pi', path: join(pi, 'skills') },
-    ...(workspace ? [
-      { source: 'Workspace', path: join(workspace, '.pi', 'skills') },
-      { source: 'Workspace', path: join(workspace, '.agents', 'skills') },
-    ] : []),
+    ...(policy.includePiHome ? [{ source: 'Pi', path: join(pi, 'skills') }] : []),
+    ...policy.userPaths.map(path => ({ source: 'User', path })),
+    ...(workspaceRoot ? policy.workspacePaths.map(path => ({ source: 'Workspace', path: join(workspaceRoot, path) })) : []),
   ]
   const result = new Map<string, { id: string; name: string; description: string; source: string; content: string }>()
   for (const { source, path } of roots) {
     const folder = await realpath(path).catch(() => undefined)
     if (!folder) continue
+    if (source === 'Workspace' && workspaceRoot) {
+      const local = relative(workspaceRoot, folder)
+      if (!local || isAbsolute(local) || local.split(sep)[0] === '..') continue
+    }
     const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
     for (const entry of entries.slice(0, 300)) {
       const candidate = entry.isFile() && entry.name.endsWith('.md') ? join(folder, entry.name) : join(folder, entry.name, 'SKILL.md')
@@ -25,9 +70,9 @@ export async function listSkills(workspace?: string) {
       if (!info?.isFile() || info.size > 50_000) continue
       const content = await readFile(file, 'utf8').catch(() => '')
       if (!content) continue
-      const front = /^---\r?\n([\s\S]+?)\r?\n---/.exec(content)?.[1] ?? ''
-      const name = /^name:\s*(.+)$/m.exec(front)?.[1]?.trim() || entry.name.replace(/\.md$/, '')
-      const description = /^description:\s*(.+)$/m.exec(front)?.[1]?.trim().replace(/^['"]|['"]$/g, '') ?? ''
+      const metadata = skillMetadata(content)
+      const name = metadata.name || entry.name.replace(/\.md$/, '')
+      const description = metadata.description ?? ''
       result.set(name, { id: createHash('sha256').update(file).digest('hex').slice(0, 24), name, description, source, content })
     }
   }

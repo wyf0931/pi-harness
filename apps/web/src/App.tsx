@@ -1,32 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Menu, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Message, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
+import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
-import type { ControlPage } from './plugins.tsx'
-import { Slot } from './plugins.tsx'
+import type { ContentPage, ControlPage } from './plugins.tsx'
+import { Slot, useUiPlugins } from './plugins.tsx'
 
 const initialSelection = () => Number(new URLSearchParams(location.search).get('session')) || null
 
 export function App() {
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
+  const [teams, setTeams] = useState<AgentTeam[]>([])
+  const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [selected, setSelected] = useState(initialSelection)
+  const [trace, setTrace] = useState(() => new URLSearchParams(location.search).get('trace') ?? undefined)
+  const developerTools = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
   const [workspace, setWorkspace] = useState('')
   const [drawer, setDrawer] = useState(false)
-  const [page, setPage] = useState<ControlPage | null>(null)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ohmyagent.sidebar-collapsed') === 'true')
+  const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
+  const [showSettings, setShowSettings] = useState(false)
+  const [page, setPage] = useState<ContentPage | null>(null)
   const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
-  const [creating, setCreating] = useState(false)
 
   function load() {
     setError('')
-    void Promise.all([api.settings(), api.sessions()]).then(([config, existing]) => {
+    void Promise.all([api.settings(), api.sessions(), controls.profiles(), controls.teams()]).then(([config, existing, availableProfiles, availableTeams]) => {
       setSettings(config)
       setSessions(existing)
+      setProfiles(availableProfiles)
+      setTeams(availableTeams)
       const previous = existing.find(session => session.id === initialSelection())
       setSelected(previous?.id ?? null)
       setWorkspace(previous?.workspace ?? config.workspaces[0]?.id ?? '')
@@ -35,30 +45,63 @@ export function App() {
 
   useEffect(load, [])
 
-  function select(session: Session | null) {
+  useEffect(() => {
+    localStorage.setItem('ohmyagent.sidebar-collapsed', String(collapsed))
+  }, [collapsed])
+
+  useEffect(() => {
+    function onShortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat ||
+          event.key.toLowerCase() !== 'b' || document.querySelector('dialog[open]') ||
+          document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) return
+      event.preventDefault()
+      if (matchMedia('(max-width: 710px)').matches) setDrawer(value => !value)
+      else setCollapsed(value => !value)
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+
+  function select(session: Session | null, run?: string) {
     setPage(null)
     setPrefill({ text: '', id: '' })
     setSelected(session?.id ?? null)
+    setTrace(run)
     if (session) setWorkspace(session.workspace)
     const url = new URL(location.href)
     if (session) url.searchParams.set('session', String(session.id))
     else url.searchParams.delete('session')
+    if (run) url.searchParams.set('trace', run)
+    else url.searchParams.delete('trace')
     history.replaceState(null, '', url)
     setError('')
     setDrawer(false)
   }
 
-  async function create() {
-    const session = await api.create(workspace)
+  function chooseTrace(run?: string) {
+    setTrace(run)
+    const url = new URL(location.href)
+    if (run) url.searchParams.set('trace', run)
+    else url.searchParams.delete('trace')
+    history.replaceState(null, '', url)
+  }
+
+  async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID) {
+    const team = selection.startsWith('team:') ? selection.slice(5) : undefined
+    const session = await api.create(workspace, choice, team ? undefined : selection, team)
     setSessions(current => [session, ...current])
     return session
   }
 
-  async function newSession() {
-    if (creating || !workspace) return
-    setCreating(true)
-    try { select(await create()) } catch (error) { setError(errorText(error)) }
-    finally { setCreating(false) }
+  async function deleteSession(id: number) {
+    await api.deleteSession(id)
+    setSessions(items => items.filter(item => item.id !== id))
+    if (initialSelection() === id) select(null)
+  }
+
+  function startDraft(text = '') {
+    select(null)
+    setPrefill({ text, id: crypto.randomUUID() })
   }
 
   const session = sessions.find(item => item.id === selected)
@@ -72,46 +115,68 @@ export function App() {
   }
 
   function selectWorkspace(id: string) { setWorkspace(id); select(null) }
-  function openPage(target: ControlPage) { setPage(target); setDrawer(false) }
+  function openPage(target: ControlPage) {
+    if (target === 'settings') setShowSettings(true)
+    else setPage(target)
+    setDrawer(false)
+  }
 
-  return <div className="app-shell">
+  return <div className="app-shell" data-sidebar-collapsed={collapsed}>
     {drawer && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside id="navigation" className={drawer ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><PiMark /> <span>ohmyagent</span>
+        <button className="btn btn-ghost icon-button collapse-sidebar" type="button" aria-label="Collapse sidebar"
+          title="Collapse sidebar" aria-controls="navigation" aria-expanded={true} onClick={() => setCollapsed(true)}><PanelLeftClose size={18} /></button>
         <button className="btn btn-ghost icon-button mobile-only" aria-label="Close navigation" onClick={() => setDrawer(false)}><X size={19} /></button>
       </div>
-      <button className="btn new-session" onClick={() => void newSession()} disabled={!settings || !workspace || creating}><Plus size={18} /> New session</button>
+      <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> New chat</button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], sessions, workspace, selected,
-        selectWorkspace, selectSession: select, added: id => { selectWorkspace(id); reload() },
+        selectWorkspace, selectSession: select, deleteSession, added: id => { selectWorkspace(id); reload() },
       }} />
-      <Slot name="sidebar.footer" props={{ page, open: openPage }} />
+      <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage }} />
     </aside>
 
     <main className="main-pane">
+      <div className="shell-actions">
+        <button className="btn btn-ghost icon-button mobile-only" aria-label="Open navigation" aria-controls="navigation"
+          aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={20} /></button>
+        <div className="collapsed-actions">
+          <button className="btn btn-ghost icon-button" type="button" aria-label="Expand sidebar" title="Expand sidebar"
+            aria-controls="navigation" aria-expanded={false} onClick={() => setCollapsed(false)}><PanelLeftOpen size={18} /></button>
+          <button className="btn btn-ghost icon-button" type="button" aria-label="New chat" title="New chat"
+            onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /></button>
+        </div>
+      </div>
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
-      {page && <Slot name="control.page" props={{ page, workspace, workspaces: settings?.workspaces ?? [], close: () => setPage(null),
-        changed: reload, openSession: id => {
+      {page && <Slot name="control.page" props={{ page, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => setPage(null),
+        teamAdded: team => setTeams(current => [...current, team]),
+        profileAdded: profile => setProfiles(current => current.some(item => item.id === profile.id)
+          ? current.map(item => item.id === profile.id ? profile : item)
+          : [...current, profile]),
+        changed: reload, openSession: (id, run) => {
           void api.sessions().then(items => {
             setSessions(items)
             const target = items.find(item => item.id === id)
-            if (target) select(target)
+            if (target) select(target, run)
           }).catch(cause => setError(errorText(cause)))
         },
-        useSkill: text => { select(null); setPrefill({ text, id: crypto.randomUUID() }) },
+        useSkill: startDraft,
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace && (session || settings.configured))}
-        create={create} select={select}
+        session={session} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
+        profiles={profiles.filter(profile => !profile.workspace || profile.workspace === workspace)}
+        teams={teams.filter(team => !team.workspace || team.workspace === workspace)}
+        create={create} select={select} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={<Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: session?.workspace ?? workspace,
           onSelect: selectWorkspace,
         }} />}
-        navigation={<button className="btn btn-ghost icon-button mobile-only" aria-label="Open navigation" aria-controls="navigation"
-          aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={20} /></button>}
         refresh={reload} /></div>}
     </main>
+    {showSettings && <Slot name="settings.dialog" props={{ close: () => setShowSettings(false), changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
 
@@ -119,21 +184,35 @@ function PiMark({ large = false }: { large?: boolean }) {
   return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
 }
 
-function Conversation({ session, settings, enabled, create, select, refresh, navigation, workspacePicker, initialDraft }: {
-  session?: Session; settings: Settings; enabled: boolean; create: () => Promise<Session>; select: (session: Session) => void; refresh: () => void; navigation: ReactNode; workspacePicker: ReactNode; initialDraft: string
+function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, initialDraft, modelChanged,
+  trace, developerTools, chooseTrace, visible }: {
+  session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
+  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; initialDraft: string; modelChanged: (session: Session) => void
+  trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(initialDraft)
+  const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
+  const [draftModel, setDraftModel] = useState<{ choice: ModelChoice; label: string }>()
+  const [changingModel, setChangingModel] = useState(false)
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
   const createdSession = useRef<Session | null>(null)
+  const mounted = useRef(false)
   const retry = useRef<{ text: string; id: string } | null>(null)
   const timeline = useRef<HTMLDivElement>(null)
+  const tabsId = useId()
+  const tracing = Boolean(session && trace)
   const follow = useRef(true)
   const scrollAdjustment = useRef<{ top: number; height: number } | null>(null)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     if (!session) return
@@ -156,29 +235,44 @@ function Conversation({ session, settings, enabled, create, select, refresh, nav
     } else if (follow.current) {
       element.scrollTop = element.scrollHeight
     }
-  }, [snapshot, older])
+  }, [snapshot, older, tracing])
 
   const previous = older.anchor === snapshot?.before ? older.before : snapshot?.before
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
   const busy = Boolean(snapshot?.busy)
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
 
+  const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
+
+  async function chooseModel(choice: ModelChoice, label: string) {
+    setError('')
+    const target = session ?? createdSession.current
+    if (!target) { setDraftModel({ choice, label }); return }
+    setChangingModel(true)
+    try {
+      const updated = await api.setModel(target.id, choice)
+      if (!session) { createdSession.current = updated; setDraftModel({ choice, label }) }
+      modelChanged(updated)
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setChangingModel(false) }
+  }
+
   async function send(event?: FormEvent) {
     event?.preventDefault()
     const text = draft.trim()
-    if (!text || posting || busy || !enabled || (session && !connected)) return
+    if (!text || posting || busy || !canSend || (session && !connected)) return
     const requestId = retry.current?.text === text ? retry.current.id : crypto.randomUUID()
     retry.current = { text, id: requestId }
     setPosting(true)
     setError('')
     try {
-      const target = session ?? createdSession.current ?? await create()
+      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
       if (!session) createdSession.current = target
       await api.send(target.id, text, requestId)
       retry.current = null
       setDraft(current => current.trim() === text ? '' : current)
       follow.current = true
-      if (!session) select(target)
+      if (!session && mounted.current) select(target)
       refresh()
     } catch (error) { setError(errorText(error)) }
     finally { setPosting(false) }
@@ -207,10 +301,31 @@ function Conversation({ session, settings, enabled, create, select, refresh, nav
   }
 
   return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
-    <header className={active ? 'topbar' : 'topbar topbar-blank'}>
-      {navigation}
-      {active && <><div className="topbar-title">{session?.title}</div>{workspacePicker}</>}
+    <header className={active || (session && developerTools) ? 'topbar' : 'topbar topbar-blank'}>
+      {(active || (session && developerTools)) && <><div className="topbar-title">{session?.title}</div>
+        {(session?.team || (session?.profile && session.profile.id !== DEFAULT_PROFILE_ID)) &&
+          <span className="control-muted active-profile">{session.team?.name ?? session.profile?.name}</span>}
+        {workspacePicker}
+        {session && developerTools && <div className="tabs tabs-box conversation-tabs" role="tablist" aria-label="Conversation views"
+          onKeyDown={event => {
+            const key = event.key
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+            event.preventDefault()
+            const next = key === 'Home' ? false : key === 'End' ? true : !tracing
+            chooseTrace(next ? trace ?? 'latest' : undefined)
+            event.currentTarget.querySelectorAll('button')[next ? 1 : 0]?.focus()
+          }}>
+          <button type="button" role="tab" id={tabsId + '-chat'} aria-controls={tabsId + '-chat-content'}
+            aria-selected={!tracing} tabIndex={tracing ? -1 : 0} className={tracing ? 'tab' : 'tab tab-active'}
+            onClick={() => chooseTrace()}>Chat</button>
+          <button type="button" role="tab" id={tabsId + '-trace'} aria-controls={tabsId + '-trace-content'}
+            aria-selected={tracing} tabIndex={tracing ? 0 : -1} className={tracing ? 'tab tab-active' : 'tab'}
+            onClick={() => chooseTrace(trace ?? 'latest')}>Trace</button>
+        </div>}
+      </>}
     </header>
+    <div className="conversation-body" id={tabsId + '-chat-content'} hidden={tracing}
+      role={session && developerTools ? 'tabpanel' : undefined} aria-labelledby={session && developerTools ? tabsId + '-chat' : undefined}>
     <div ref={timeline} className="timeline" onScroll={event => {
       const element = event.currentTarget
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100
@@ -219,14 +334,30 @@ function Conversation({ session, settings, enabled, create, select, refresh, nav
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
         {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
         {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial }} />}
-        {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" /> Pi is working</p>}
+        {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
+          {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
       </div>}
     </div>
     <div className="composer-area">
       {!active && <>
-        <h1 className="welcome"><PiMark large />New session</h1>
-        <div className="hero-workspace">{workspacePicker}</div>
+        <h1 className="welcome"><PiMark large />New chat</h1>
+        <div className="hero-workspace">
+          {workspacePicker}
+          <label className="workspace-switch profile-picker">
+            <UserRound size={16} aria-hidden="true" />
+            <select className="select" aria-label="Agent profile" value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
+              disabled={Boolean(session || createdSession.current || posting)} onChange={event => setProfileId(event.target.value)}>
+              <optgroup label="Profiles">
+                {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+              </optgroup>
+              {teams.length > 0 && <optgroup label="Teams">
+                {teams.map(team => <option key={team.id} value={'team:' + team.id}>{team.name}</option>)}
+              </optgroup>}
+            </select>
+            <ChevronDown size={14} className="workspace-chevron" aria-hidden="true" />
+          </label>
+        </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
@@ -240,18 +371,35 @@ function Conversation({ session, settings, enabled, create, select, refresh, nav
             }
           }} />
         <div className="composer-toolbar">
-          <Slot name="composer.context" props={{ model: session?.model ?? settings.model, configured: Boolean(session || settings.configured) }} />
+          <Slot name="composer.context" props={{
+            label: session?.model ?? draftModel?.label ?? settings.model,
+            choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
+            disabled: busy || posting || changingModel,
+            onSelect: chooseModel,
+          }} />
           {busy
             ? <button className="btn btn-primary icon-button send" type="button" title="Stop" aria-label="Stop generation" disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
-            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !enabled || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
+            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
         </div>
       </form>
       <span id="composer-keys" className="sr-only">Enter to send. Shift + Enter for a new line.</span>
     </div>
+    </div>
+    {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}
+      aria-labelledby={tabsId + '-trace'} hidden={!tracing}>
+      {tracing && visible && <Slot name="conversation.trace" props={{
+        sessionId: session.id, target: trace === 'latest' ? undefined : trace, choose: chooseTrace,
+      }} />}
+    </div>}
   </section>
 }
 
 function TranscriptMessage({ message }: { message: Message }) {
+  if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
+    <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
+    {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}
+    <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>
+  </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
   if (message.kind === 'user') return <div className="user-message">{message.text}</div>
   return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>

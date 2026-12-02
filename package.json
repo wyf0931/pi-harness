@@ -15,7 +15,13 @@
     "test:browser": "npm run build && node --test tests/browser.test.mjs",
     "verify:feature": "node scripts/verify-feature.mjs",
     "lint": "oxlint apps packages scripts tests vite.config.ts",
-    "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs"
+    "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs",
+    "test:profiles": "npm run build && node --test tests/profiles.test.mjs",
+    "test:teams": "npm run build && node --test tests/teams.test.mjs",
+    "test:artifacts": "npm run build && node --test tests/artifacts.test.mjs",
+    "test:skill-discovery": "npm run build && node --test tests/skill-discovery.test.mjs",
+    "test:automation-runs": "npm run build && node --test tests/automation-runs.test.mjs",
+    "test:trace": "npm run build && node --test tests/trace.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
@@ -40,6 +46,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "6.4.6",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

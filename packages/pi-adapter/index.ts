@@ -1,27 +1,39 @@
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
-  createRegistry, defineDoc, defineExtension, defineTool, Harness,
+  AgentDoc, configure, LiveDoc, createRegistry, defineDoc, defineExtension, defineTool, Harness,
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
-import { obj } from '@earendil-works/pi-schema'
-import type { Session, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import { obj, str } from '@earendil-works/pi-schema'
+import { DEFAULT_PROFILE_ID } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ModelChoice, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
+import { artifactExtension, artifactFrom } from './artifacts.ts'
+import { teamState, teamWorkflow } from './team.ts'
+import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectView } from './project.ts'
+import { AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
+import { conversationTrace, teamTrace } from './trace.ts'
 
 export type HostWorkspace = WorkspaceDetails
 
-const SessionInfo = defineDoc<Omit<Session, 'id'>>({
+const ProfileScope = defineDoc<{ skillIds?: string[] }>({
+  kind: 'app.profile', scope: 'conversation', version: 1, history: 'latest',
+  fork: 'current', checkpointWhen: () => false, initial: () => ({}),
+})
+
+const SessionInfo = defineDoc<Omit<Session, 'id'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
 
-export async function openPi(file: string, workspaces: () => HostWorkspace[], coding: boolean, modelManager: ModelManager, store: PreferenceStore) {
+export async function openPi(file: string, workspaces: () => HostWorkspace[], coding: boolean, modelManager: ModelManager, store: PreferenceStore,
+  readSkills: (workspace?: string) => Promise<(Skill & { content: string })[]>) {
   const { models } = modelManager
   const registry = createRegistry()
   const inspect = defineExtension({
@@ -44,8 +56,58 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(inspect)
   if (coding) registry.install(CodingTools)
   const mcp = manageMcp(store, registry)
+  const skills = defineExtension({
+    name: 'profile-skills',
+    tools: [
+      defineTool({
+        name: 'list_skills', description: 'List skills available to the active agent profile.', parameters: obj({}),
+        execute: async (_input, api) => {
+          const visible = await visibleSkills(api.conversationId)
+          const text = visible.map(skill => `${skill.name} — ${skill.description.slice(0, 220)}`).join('\n')
+          return { output: [{ type: 'text', text: text.slice(0, 16_000) || 'No skills available.' }] }
+        },
+      }),
+      defineTool({
+        name: 'load_skill', description: 'Read the full instructions of an available skill by its name.',
+        parameters: obj({ name: str() }),
+        execute: async ({ name }, api) => {
+          const skill = (await visibleSkills(api.conversationId)).find(item => item.name === name)
+          return skill
+            ? { output: [{ type: 'text', text: skill.content }] }
+            : { isError: true, output: [{ type: 'text', text: 'This skill is unavailable for the active profile.' }] }
+        },
+      }),
+    ],
+  })
+  registry.install(skills)
 
-  const harness = await Harness.open(await openNodeSqliteStorage(file), {
+  const artifacts = artifactExtension(async id => {
+    const info = await harness.snapshot(SessionInfo, id, ctx)
+    return !info?.deleted ? workspaces().find(item => item.id === info?.workspace)?.path : undefined
+  })
+  registry.install(artifacts)
+  const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
+  registry.install(teamFiles)
+  const extensionsFor = (profile: AgentProfile) => [artifacts, inspect, ...(coding ? [CodingTools] : []), skills,
+    ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false ? [mcp.extension] : mcp.forServers(profile.mcpServers))]
+  const instructionsFor = (profile: AgentProfile) =>
+    profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.'
+  const teamRunner = teamWorkflow(async (tx, parent, child, profile, model, role) => {
+    const parentInfo = await tx.doc(SessionInfo, parent)
+    const childInfo = await tx.doc(SessionInfo, child)
+    Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
+    if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
+      (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
+    }
+    await configure(tx, child, { model, extensions: extensionsFor(profile).map(extension =>
+      extension.name === artifacts.name ? teamFiles : extension), maxTurns: 8,
+      instructions: profile.instructions + '\n\nTeam role: ' + role +
+        '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' })
+  })
+  registry.install(teamRunner.extension)
+
+  const storage = await openNodeSqliteStorage(file)
+  const harness = await Harness.open(storage, {
     models, registry,
     env: target => {
       if (!target.cwd || !workspaces().some(workspace => workspace.path === target.cwd)) {
@@ -54,19 +116,36 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return new NodeExecutionEnv({ cwd: target.cwd })
     },
   }, ctx)
+  async function visibleSkills(id: ConversationId) {
+    const [info, scope] = await Promise.all([harness.snapshot(SessionInfo, id, ctx), harness.snapshot(ProfileScope, id, ctx)])
+    const workspace = workspaces().find(item => item.id === info?.workspace)
+    if (!workspace || info?.deleted) return []
+    const available = await readSkills(workspace.path)
+    if (!scope?.skillIds && (!info?.profile || info.profile.id === DEFAULT_PROFILE_ID)) return available
+    const selected = new Set(scope?.skillIds ?? [])
+    return available.filter(item => selected.has(item.id))
+  }
   harness.resume()
   void mcp.start().catch(() => {})
   async function find(id: number) {
     const conversationId = id as ConversationId
     const info = await harness.snapshot(SessionInfo, conversationId, ctx)
-    return info?.workspace ? harness.conversation(conversationId, ctx) : undefined
+    return info?.workspace && !info.deleted && !info.internal ? harness.conversation(conversationId, ctx) : undefined
+  }
+
+  async function artifactSession(id: ConversationId) {
+    const info = await harness.snapshot(SessionInfo, id, ctx)
+    if (!info?.workspace || info.deleted || (info.internal && !info.parent)) return undefined
+    const session = info.parent ? await harness.snapshot(SessionInfo, info.parent, ctx) : info
+    if (!session?.workspace || session.deleted || session.internal) return undefined
+    return { sessionId: info.parent ?? id, sessionTitle: session.title }
   }
 
   return {
     mcp,
     async settings() {
       const choice = await modelManager.current()
-      return { configured: await modelManager.configured(choice.provider), model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
+      return { configured: await modelManager.available(choice), modelChoice: choice, model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
     },
     async list() {
       const result: Session[] = []
@@ -75,41 +154,138 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
         const items = await Promise.all(page.items.map(async record => {
           const info = await harness.snapshot(SessionInfo, record.id, ctx)
-          return info?.workspace ? { id: record.id, ...info } : undefined
+          if (!info?.workspace || info.deleted || info.internal) return
+          const modelChoice = info.modelChoice ?? (await harness.snapshot(AgentDoc, record.id, ctx))?.model
+          return { id: record.id, ...info, modelChoice }
         }))
         result.push(...items.filter(item => item !== undefined))
         cursor = page.next
       } while (cursor)
       return result
     },
-    async create(workspace: HostWorkspace) {
-      const ref = await modelManager.current()
+    async artifacts(): Promise<ArtifactPreview[]> {
+      const result: ArtifactPreview[] = []
+      let cursor: Cursor | undefined
+      do {
+        const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+        const batches = await Promise.all(page.items.map(async record => {
+          const session = await artifactSession(record.id)
+          if (!session) return []
+          const records: ArtifactPreview[] = []
+          let next: Cursor | undefined
+          do {
+            const entries = await harness.commit(tx => tx.scanEntries({ conversationId: record.id, order: 'descending' }, 200, next), ctx)
+            for (const entry of entries.items) {
+              const artifact = artifactFrom(entry)
+              if (artifact) records.push({ id: entry.id, ...session, ...artifact })
+            }
+            next = entries.next
+          } while (next)
+          return records
+        }))
+        result.push(...batches.flat())
+        cursor = page.next
+      } while (cursor)
+      return result.sort((a, b) => b.id - a.id)
+    },
+    async artifact(id: number): Promise<ArtifactPreview | undefined> {
+      const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
+      const content = entry && artifactFrom(entry)
+      if (!entry || !content) return
+      const session = await artifactSession(entry.conversationId)
+      return session ? { id, ...session, ...content } : undefined
+    },
+    async automationEvidence(runId: string) {
+      const binding = await harness.snapshot(AutomationSession, runId, ctx)
+      if (!binding) return undefined
+      const sessionId = binding.sessionId
+      return harness.commit(async tx => {
+        const submission = await tx.submissionByRequest(sessionId, runId)
+        const outcome = submission?.type === 'input'
+          ? await submissionOutcome(tx, submission, await tx.doc(LiveDoc, sessionId)) : undefined
+        return { sessionId, outcome }
+      }, ctx)
+    },
+    async create(workspace: HostWorkspace, profile: AgentProfile, choice?: ModelChoice, team?: TeamConfiguration, automationRunId?: string) {
+      const ref = choice ?? await modelManager.current()
       const model = modelManager.label(ref)
+      const selectedProfile = { id: profile.id, name: profile.name }
+      const isDefault = profile.id === DEFAULT_PROFILE_ID
+      const extensions = extensionsFor(profile)
+      const teamRef = team ? { id: team.id, name: team.name } : undefined
+      if (team) extensions.push(teamRunner.extension)
       const conversation = await harness.createConversation({
         ownership: { kind: 'ownerless' },
         agent: {
           model: ref, cwd: workspace.path, maxTurns: 12,
-          extensions: coding ? [inspect, CodingTools, mcp.extension] : [inspect, mcp.extension],
-          instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
+          extensions,
+          instructions: instructionsFor(profile),
         },
         init: async (tx, id) => {
-          Object.assign(await tx.doc(SessionInfo, id), { workspace: workspace.id, model })
+          if (automationRunId) await tx.doc(AutomationSession, automationRunId, id)
+          Object.assign(await tx.doc(SessionInfo, id), { workspace: workspace.id, model, modelChoice: ref, profile: selectedProfile })
+          if (team && teamRef) {
+            (await tx.doc(SessionInfo, id)).team = teamRef
+            const state = await teamState(tx, id)
+            state.team = team
+          }
+          if (!isDefault || profile.inheritSkills === false) (await tx.doc(ProfileScope, id)).skillIds = [...profile.skillIds]
         },
       }, ctx)
-      return { id: conversation.id, title: 'New session', workspace: workspace.id, model }
+      return { id: conversation.id, title: 'New session', workspace: workspace.id, model, modelChoice: ref, profile: selectedProfile, team: teamRef }
     },
     find,
-    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string) {
-      const agent = await conversation.agent(ctx)
-      const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
-      if (replacement || !agent.extensions.some(extension => extension.name === mcp.extension.name)) {
-        await conversation.configure({ model: replacement, extensions: [...agent.extensions, mcp.extension] }, ctx)
-      }
+    async trace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, run?: string, before?: string) {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!info?.workspace || info.deleted || info.internal) return
+      return info.team ? teamTrace(harness, conversation.id, run, before)
+        : conversationTrace(harness, storage, conversation.id, run, before)
+    },
+    async remove(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       await conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
-        if (replacement) { info.model = modelManager.label(replacement); delete info.demo }
+        info.deleted = true
+      }, ctx)
+    },
+    async setModel(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, choice: ModelChoice) {
+      return conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted || (await tx.doc(LiveDoc, conversation.id)).run || (info.team && (await teamState(tx, conversation.id)).active)) return
+        await configure(tx, conversation.id, { model: choice })
+        info.model = modelManager.label(choice)
+        info.modelChoice = choice
+        delete info.demo
+        const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
+      }, ctx)
+    },
+    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat') {
+      const agent = await conversation.agent(ctx)
+      const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
+      return conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return 'missing'
+        if (info.team) {
+          const state = await teamState(tx, conversation.id)
+          if (state.requests.includes(requestId)) return 'accepted'
+          if (state.active) return 'busy'
+          const recentEntries = await tx.scanEntries({ conversationId: conversation.id, order: 'descending' }, 30)
+          const recent = projectEntries([...recentEntries.items].reverse()).flatMap(message =>
+            message.kind === 'user' || message.kind === 'assistant' ? [`${message.kind}: ${message.text.slice(0, 2_000)}`] : []
+          ).slice(-8).join('\n')
+          if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
+          return teamRunner.submit(tx, conversation.id, state, { requestId, prompt: content, recent, model: agent.model })
+        }
+        const agentConfig = await tx.doc(AgentDoc, conversation.id)
+        const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
+        const required = [artifacts.name, ...(!info.profile ? [mcp.extension.name] : [])]
+        if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
+        if (replacement) await configure(tx, conversation.id, { model: replacement })
+        if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
+        await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
         await conversation.admit(tx, { type: 'input', content, requestId })
+        return 'accepted'
       }, ctx)
     },
     stop: (conversation: NonNullable<Awaited<ReturnType<typeof find>>>) => conversation.abort(ctx),

@@ -1,4 +1,5 @@
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
+import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, Snapshot, ToolMessage } from '../protocol/index.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
@@ -11,6 +12,9 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   for (const entry of entries) {
+    if (TeamArtifactEntry.is(entry) && entry.data) {
+      messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
+    }
     for (const [index, message] of (entry.model ?? []).entries()) {
       const id = `${entry.id}:${index}`
       if (message.role === 'user' || message.role === 'assistant') {
@@ -48,11 +52,13 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
 
 export function projectView(view: ConversationView): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
+  const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
     messages: projectEntries(view.entries, live),
     before: view.before,
-    busy: Boolean(live?.run),
+    busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
-    failure: live?.runFailure && { reason: live.runFailure.reason, detail: live.runFailure.detail },
+    failure: live?.runFailure ? { reason: live.runFailure.reason, detail: live.runFailure.detail }
+      : team === 'failed' ? { reason: 'team_leader_failed' } : team === 'aborted' ? { reason: 'aborted' } : undefined,
   }
 }

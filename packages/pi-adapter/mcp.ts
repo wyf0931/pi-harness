@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -15,11 +16,29 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
   const connecting = new Map<string, Promise<boolean>>()
   let closing = false
   const failures = new Map<string, string>()
-  const extension = defineExtension({ name: 'external-mcp', tools: [] })
+  const extension = defineExtension<ToolRegistration>({ name: 'external-mcp', tools: [] })
   registry.install(extension)
-  const publish = () => registry.install(defineExtension({
-    name: extension.name, tools: [...instances.values()].flatMap(instance => instance.tools),
-  }))
+  const scoped = new Map<string, typeof extension>()
+  function serverExtension(name: string) {
+    const existing = scoped.get(name)
+    if (existing) return existing
+    const hash = createHash('sha256').update(name).digest('hex').slice(0, 24)
+    const registered = defineExtension({ name: `external-mcp-${hash}`, tools: instances.get(name)?.tools ?? [] })
+    scoped.set(name, registered)
+    registry.install(registered)
+    return registered
+  }
+  function publish() {
+    registry.install(defineExtension({ name: extension.name, tools: [...instances.values()].flatMap(instance => instance.tools) }))
+    for (const name of instances.keys()) serverExtension(name)
+    for (const [name, registered] of scoped) {
+      const tools = instances.get(name)?.tools ?? []
+      if (registered.tools === tools || (!registered.tools?.length && !tools.length)) continue
+      const updated = defineExtension({ name: registered.name, tools })
+      scoped.set(name, updated)
+      registry.install(updated)
+    }
+  }
 
   async function configs() {
     const path = process.env.PI_MCP_CONFIG ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent'), 'mcp.json')
@@ -116,6 +135,7 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
 
   return {
     extension,
+    forServers: (names: string[]) => names.map(serverExtension),
     async start() {
       const entries = await configs()
       await Promise.all(store.read().mcpEnabled.map(name => {

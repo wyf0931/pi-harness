@@ -1,22 +1,58 @@
-import { useCallback, useState } from 'react'
-import { BookOpen, CalendarClock, Play, Plus, Search } from 'lucide-react'
-import type { Workspace } from '../../../packages/protocol/index.ts'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Blocks, BookOpen, CalendarClock, History, Play, Search, Trash2 } from 'lucide-react'
+import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
-import { browserContext } from './plugins.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { setUiPlugin, useUiPlugins } from './plugins.tsx'
+const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function PluginsPage() {
-  const plugins = browserContext.uiSlots.plugins()
+  const plugins = useUiPlugins()
+  const [adding, setAdding] = useState(false)
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+  const removed = plugins.filter(plugin => !plugin.installed)
+
+  async function change(id: string, installed: boolean) {
+    setPending(id)
+    setError('')
+    try { await setUiPlugin(id, installed); setAdding(false) }
+    catch (cause) { setError(errorText(cause)) }
+    finally { setPending('') }
+  }
+
   return <div className="control-list">
-    <div className="control-heading"><h2>Installed plugins</h2></div>
-    {plugins.map(plugin => <div className="control-card control-row" key={plugin}>
-      <h3 className="grow">{plugin}</h3><span className="control-muted">Built-in</span>
-    </div>)}
+    <div className="control-heading">
+      <h2>Installed plugins</h2>
+      {removed.length > 0 && <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />}
+    </div>
+    {!adding && error && <p role="alert">{error}</p>}
+    <section className="control-grid" aria-label="Installed plugins">
+      {plugins.filter(plugin => plugin.installed).map(plugin => <article className="control-card plugin-card" key={plugin.id}>
+        <div className="plugin-card-title">
+          <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
+          {!plugin.optional && <span className="control-muted plugin-built-in">Built-in</span>}
+        </div>
+        <p className="control-muted">{plugin.description}</p>
+        {plugin.optional && <div className="control-actions">
+          <button className="btn btn-ghost provider-remove" type="button" disabled={Boolean(pending)}
+            onClick={() => void change(plugin.id, false)}>{pending === plugin.id ? 'Uninstalling…' : 'Uninstall'}<span className="sr-only"> {plugin.name}</span></button>
+        </div>}
+      </article>)}
+    </section>
+    {adding && <Overlay title="Add plugin" busy={Boolean(pending)} close={() => { setError(''); setAdding(false) }}>
+      {error && <p className="control-message" role="alert">{error}</p>}
+      <div className="plugin-options">{removed.map(plugin => <article className="control-card control-row" key={plugin.id}>
+        <div className="grow"><h3>{plugin.name}</h3><p className="control-muted">{plugin.description}</p></div>
+        <button className="btn btn-primary" type="button" disabled={Boolean(pending)}
+          onClick={() => void change(plugin.id, true)}>{pending === plugin.id ? 'Installing…' : 'Install'}<span className="sr-only"> {plugin.name}</span></button>
+      </article>)}</div>
+    </Overlay>}
   </div>
 }
 
-export function SkillsPage({ workspace, useSkill }: { workspace: string; useSkill: (content: string) => void }) {
-  const load = useCallback(() => controls.skills(workspace), [workspace])
+export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
+  const load = useCallback(() => controls.skills(workspace), [workspace, revision])
   const { data, error, setError } = useLoad(load)
   const [query, setQuery] = useState('')
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof controls.skill>>>()
@@ -27,40 +63,120 @@ export function SkillsPage({ workspace, useSkill }: { workspace: string; useSkil
     </div>
     {error && <p role="alert">{error}</p>}
     {items?.length === 0 && <p className="control-empty">No matching skills</p>}
-    {items?.map(skill => <button className="control-card control-row skill-row" key={skill.id} onClick={async () => {
-      try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
-    }}><BookOpen size={17} /><div className="grow"><h3>{skill.name}</h3>{skill.description && <p className="control-muted">{skill.description}</p>}</div><span className="control-muted">{skill.source}</span></button>)}
+    {items && items.length > 0 && <div className="control-grid">
+      {items.map(skill => <SkillCard key={skill.id} skill={skill} open={async () => {
+        try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
+      }} />)}
+    </div>}
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
-      <div className="control-actions"><button className="btn btn-primary" onClick={() => useSkill(opened.content)}>Use in new session</button></div>
+      <div className="control-actions dialog-actions"><button className="btn btn-primary" type="button"
+        onClick={() => useSkill(opened.content)}>Use in new chat</button></div>
     </Overlay>}
   </div>
 }
 
+function SkillCard({ skill, open }: { skill: Skill; open: () => void }) {
+  const id = useId()
+  const [show, setShow] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const description = useRef<HTMLParagraphElement>(null)
+  const tooltip = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const card = button.current
+    const popup = tooltip.current
+    if (!show || !card || !popup) return
+    function position() {
+      if (!card || !popup) return
+      const bounds = card.getBoundingClientRect()
+      const above = bounds.top - 8
+      const below = window.innerHeight - bounds.bottom - 8
+      const placeAbove = popup.scrollHeight > below && above > below
+      popup.style.maxHeight = `${Math.max(0, placeAbove ? above : below)}px`
+      popup.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - popup.offsetWidth - 8))}px`
+      popup.style.top = `${placeAbove ? bounds.top - popup.offsetHeight + 1 : bounds.bottom - 1}px`
+    }
+    popup.showPopover()
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      if (popup.matches(':popover-open')) popup.hidePopover()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [show])
+
+  function reveal() {
+    const text = description.current
+    setShow(Boolean(text && text.scrollHeight > text.clientHeight + 1))
+  }
+  function leave(relatedTarget: EventTarget | null) {
+    if (relatedTarget instanceof Node && (tooltip.current?.contains(relatedTarget) || button.current?.contains(relatedTarget))) return
+    if (!button.current?.matches(':focus-visible')) setShow(false)
+  }
+
+  return <>
+    <button className="control-card skill-row" type="button" ref={button} onClick={() => { setShow(false); open() }}
+      aria-labelledby={`${id}-name`} aria-describedby={skill.description ? `${id}-description` : undefined}
+      onPointerEnter={event => { if (event.pointerType !== 'touch') reveal() }}
+      onPointerLeave={event => leave(event.relatedTarget)}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) reveal() }}
+      onBlur={() => setShow(false)}
+      onKeyDown={event => { if (event.key === 'Escape') setShow(false) }}>
+      <BookOpen size={17} aria-hidden="true" />
+      <div><h3 id={`${id}-name`}>{skill.name}</h3>
+        {skill.description && <p className="control-muted" id={`${id}-description`} ref={description}>{skill.description}</p>}
+      </div>
+      <span className="control-muted">{skill.source}</span>
+    </button>
+    {show && <div className="control-card skill-tooltip" role="tooltip" ref={tooltip} popover="manual"
+      onPointerLeave={event => leave(event.relatedTarget)}>{skill.description}</div>}
+  </>
+}
+
 export function AutomationsPage({ workspace, workspaces, openSession, changed }: {
-  workspace: string; workspaces: Workspace[]; openSession: (id: number) => void; changed: () => void
+  workspace: string; workspaces: Workspace[]; openSession: (id: number, trace?: string) => void; changed: () => void
 }) {
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState('')
-  const { data, setData, error, setError } = useLoad(controls.automations, busy || adding ? 0 : 5000)
+  const [deleting, setDeleting] = useState<Automation>()
+  const [history, setHistory] = useState<Automation | 'all'>()
+  const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
   return <div className="control-list">
-    <div className="control-heading"><h2>Scheduled tasks</h2><button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={15} /> New automation</button></div>
+    <div className="control-heading"><h2>Scheduled tasks</h2><div className="control-actions">
+      <button className="btn btn-ghost" type="button" onClick={() => setHistory('all')}><History size={15} aria-hidden="true" /> All runs</button>
+      <CollectionAction item="automation" onClick={() => setAdding(true)} />
+    </div></div>
     {error && <p role="alert">{error}</p>}
     {data?.length === 0 && <p className="control-empty">No automations yet</p>}
     {data?.map(item => <div className="control-card" key={item.id}>
       <div className="control-row"><CalendarClock size={18} /><div className="grow"><h3>{item.name}</h3>
         <p className="control-muted">{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? 'Unavailable workspace'} · Every {item.intervalMinutes} min</p>
-      </div><button className="btn btn-ghost" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
+      </div><div className="control-actions control-card-actions"><button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
         <Play size={14} /> Run now</button>
-        <button className="btn btn-ghost" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>{item.enabled ? 'Pause' : 'Resume'}</button></div>
+        <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>{item.enabled ? 'Pause' : 'Resume'}</button>
+        {!item.enabled && <button className="btn btn-ghost icon-button provider-remove" type="button" disabled={Boolean(busy)}
+          aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
+      </div></div>
       <div className="automation-meta">
         <span>{item.enabled ? `Next run ${new Date(item.nextAt).toLocaleString()}` : 'Paused'}</span>
-        {item.lastSession && <button className="btn btn-ghost" onClick={() => openSession(item.lastSession!)}>Open last run</button>}
+        <button className="btn btn-ghost" onClick={() => setHistory(item)}><History size={15} /> Run history<span className="sr-only"> for {item.name}</span></button>
       </div>
       {item.lastError && <p role="alert">{item.lastError}</p>}
     </div>)}
+    {deleting && <DeleteDialog title="Delete scheduled task?" label="Delete task"
+      description={<>Delete <strong>{deleting.name}</strong> from Scheduled tasks?</>}
+      close={() => setDeleting(undefined)}
+      remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
     {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} close={() => setAdding(false)}
       saved={item => { setData(current => [...(current ?? []), item]); setAdding(false) }} />}
+    {history && <Suspense fallback={<Overlay title={history === 'all' ? 'All runs' : 'Run history'} close={() => setHistory(undefined)}>
+      <p className="control-muted">Loading runs…</p>
+    </Overlay>}>
+      <AutomationHistory item={history === 'all' ? undefined : history} openSession={openSession} close={() => setHistory(undefined)} />
+    </Suspense>}
   </div>
 
   async function update(id: string, command: Parameters<typeof controls.automation>[1]) {
@@ -76,7 +192,7 @@ function AutomationDialog({ workspace, workspaces, close, saved }: {
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title="New automation" close={close}>
+  return <Overlay title="New automation" close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       setBusy(true); setError('')
@@ -93,7 +209,7 @@ function AutomationDialog({ workspace, workspaces, close, saved }: {
       <label>Prompt<textarea className="textarea" name="prompt" rows={4} required /></label>
       <p className="control-muted">Runs while the local Host is open. Each run starts a new session.</p>
       {error && <p role="alert">{error}</p>}
-      <div className="control-actions"><button type="button" className="btn btn-ghost" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>Create automation</button></div>
+      <DialogActions action="Create" close={close} busy={busy} />
     </form>
   </Overlay>
 }

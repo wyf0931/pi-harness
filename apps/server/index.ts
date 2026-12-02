@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
+import { manageTeams } from './teams.ts'
+import { manageProfiles } from './profiles.ts'
+import { manageSkillDiscovery } from './skills.ts'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,18 +22,24 @@ await mkdir(data, { recursive: true, mode: 0o700 })
 const preferences = await openPreferences(resolve(data, 'preferences.json'))
 const workspaces = await manageWorkspaces(preferences)
 const models = await configureModels(preferences)
-const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, process.env.PI_ENABLE_CODING === '1', models, preferences)
-const automations = manageAutomations(preferences, async item => {
-  const workspace = workspaces.list().find(entry => entry.id === item.workspace)
-  if (!workspace) throw new Error('Workspace not found')
-  const session = await pi.create(workspace)
-  const conversation = await pi.find(session.id)
-  if (!conversation) throw new Error('Session not found')
-  await pi.send(conversation, item.prompt, randomUUID())
-  return session.id
-})
+const profiles = manageProfiles(preferences)
+const teams = manageTeams(preferences, profiles.find)
+const skillDiscovery = manageSkillDiscovery(preferences)
+const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, process.env.PI_ENABLE_CODING === '1', models, preferences, skillDiscovery.list)
 const server = fastify({ logger: true })
-const streams = new Set<() => void>()
+const automations = await manageAutomations(preferences, {
+  async dispatch(item, runId) {
+    const workspace = workspaces.list().find(entry => entry.id === item.workspace)
+    if (!workspace) return 'workspace-unavailable'
+    const session = await pi.create(workspace, profiles.list()[0], undefined, undefined, runId)
+    const conversation = await pi.find(session.id)
+    if (!conversation || await pi.send(conversation, item.prompt, runId, 'automation') !== 'accepted') return 'dispatch-failed'
+  },
+  evidence: pi.automationEvidence,
+  visible: async id => Boolean(await pi.find(id)),
+  logError: error => server.log.error(error),
+})
+const streams = new Map<() => void, number>()
 const dev = process.argv.includes('--dev')
 
 server.addHook('onRequest', async (request, reply) => {
@@ -51,24 +60,65 @@ server.setErrorHandler((error, request, reply) => {
   return reply.code(500).send({ error: 'The workspace host could not complete the request' })
 })
 server.get('/api/settings', async () => pi.settings())
-registerControl(server, { workspaces, models, mcp: pi.mcp, automations })
+registerControl(server, { workspaces, models, mcp: pi.mcp, automations, profiles, teams, skillDiscovery })
 server.get('/api/sessions', async () => pi.list())
+const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
 server.post('/api/sessions', async (request, reply) => {
-  const body = z.object({ workspace: z.string() }).parse(request.body)
+  const body = z.object({ workspace: z.string(), model: modelChoice.optional(), profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID), team: z.uuid().optional() }).parse(request.body)
   const workspace = workspaces.list().find(item => item.id === body.workspace)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
-  return reply.code(201).send(await pi.create(workspace))
+  if (body.model && !await models.available(body.model)) return reply.code(400).send({ error: 'This model is unavailable.' })
+  if (body.team) {
+    const team = teams.find(body.team)
+    const resolved = team && teams.resolve(team)
+    if (!team || !resolved || (resolved.workspace && resolved.workspace !== workspace.id)) {
+      return reply.code(400).send({ error: 'This team is unavailable in the selected workspace.' })
+    }
+    return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
+      id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
+    }))
+  }
+  const profile = profiles.find(body.profile)
+  if (!profile || (profile.workspace && profile.workspace !== workspace.id)) {
+    return reply.code(400).send({ error: 'This profile is unavailable in the selected workspace.' })
+  }
+  return reply.code(201).send(await pi.create(workspace, profile, body.model))
 })
 
 const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const params = z.object({ id })
 const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid() })
 
+server.get('/api/artifacts', async () => (await pi.artifacts()).map(({ text: _text, ...artifact }) => artifact))
+server.get('/api/artifacts/:id', async (request, reply) => {
+  const artifact = await pi.artifact(params.parse(request.params).id)
+  return artifact ?? reply.code(404).send({ error: 'Artifact not found' })
+})
+server.post('/api/sessions/:id/delete', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  await pi.remove(conversation)
+  for (const [close, watched] of streams) if (watched === sessionId) close()
+  await pi.stop(conversation).catch(error => request.log.error(error))
+  return { deleted: true }
+})
+
+server.post('/api/sessions/:id/model', async (request, reply) => {
+  const choice = modelChoice.parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  if (!await models.available(choice)) return reply.code(400).send({ error: 'This model is unavailable.' })
+  const session = await pi.setModel(conversation, choice)
+  return session ?? reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
+})
 server.post('/api/sessions/:id/messages', async (request, reply) => {
   const body = input.parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
-  await pi.send(conversation, body.text, body.requestId)
+  const result = await pi.send(conversation, body.text, body.requestId)
+  if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
 })
 server.post('/api/sessions/:id/stop', async (request, reply) => {
@@ -83,8 +133,17 @@ server.get('/api/sessions/:id/history', async (request, reply) => {
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   return pi.history(conversation, before)
 })
-server.get('/api/sessions/:id/events', async (request, reply) => {
+server.get('/api/sessions/:id/trace', async (request, reply) => {
+  const runRef = z.string().regex(/^(?:[0-9a-f-]{36}|input-[0-9]+|team-[0-9]+)$/i)
+  const { run, before } = z.object({ run: runRef.optional(), before: runRef.optional() }).parse(request.query)
   const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  reply.header('Cache-Control', 'no-store')
+  return await pi.trace(conversation, run, before) ?? reply.code(404).send({ error: 'Session not found' })
+})
+server.get('/api/sessions/:id/events', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const conversation = await pi.find(sessionId)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   if (reply.raw.destroyed) return
   reply.hijack()
@@ -123,7 +182,7 @@ server.get('/api/sessions/:id/events', async (request, reply) => {
     blocked = !response.write(data)
   }
   const heartbeat = setInterval(() => write(': heartbeat\n\n'), 15_000)
-  streams.add(close)
+  streams.set(close, sessionId)
   response.on('close', close)
   try {
     const unsubscribe = await pi.watch(conversation, snapshot => write(`data: ${JSON.stringify(snapshot)}\n\n`), close)
@@ -146,14 +205,15 @@ if (dev) {
     },
   })
   server.setNotFoundHandler((request, reply) => {
-    if (request.url.startsWith('/api/')) return reply.code(404).send()
+    if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'The local Host does not recognize this API route.' })
     reply.hijack()
     vite.middlewares(request.raw, reply.raw, () => {
       reply.raw.statusCode = 404
       reply.raw.end()
     })
   })
-  server.addHook('onClose', () => vite.close())
+  // HMR WebSockets must close before Fastify waits for its HTTP server to drain.
+  server.addHook('preClose', () => vite.close())
 } else {
   await server.register(serveStatic, { root: resolve(root, 'dist/web') })
 }
@@ -161,10 +221,10 @@ if (dev) {
 server.addHook('onClose', async () => { await automations.close(); await pi.close() })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    for (const close of streams) close()
-    void server.close().catch(error => {
+    for (const close of streams.keys()) close()
+    void server.close().then(() => process.exit(), error => {
       server.log.error(error)
-      process.exitCode = 1
+      process.exit(1)
     })
   })
 }
