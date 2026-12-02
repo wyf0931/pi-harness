@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 const ProfilesPage = lazy(() => import('./ProfilesPage.tsx').then(module => ({ default: module.ProfilesPage })))
 const TeamsPage = lazy(() => import('./TeamsPage.tsx').then(module => ({ default: module.TeamsPage })))
 const ArtifactsPage = lazy(() => import('./ArtifactsPage.tsx').then(module => ({ default: module.ArtifactsPage })))
+const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
 
 function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Workspace[]; selected: string; onSelect: (id: string) => void }) {
@@ -69,6 +70,10 @@ export const builtins: UiPluginDefinition[] = [
   { id: 'workspaces', name: 'Workspaces', description: 'Create workspaces and browse their sessions.', apply: workspacePlugin },
   { id: 'model', name: 'Model context', description: 'Choose the model for your conversation.', apply: modelPlugin },
   { id: 'tool-results', name: 'Tool results', description: 'Show tool calls and output in the conversation.', apply: toolPlugin },
+  { id: 'reply-actions', name: 'Reply actions', description: 'Copy replies, leave feedback, and inspect token usage.', optional: true, apply(ctx) {
+    ctx.effect(() => ctx.uiSlots.register('transcript.reply-actions', 'Reply actions', props =>
+      <Suspense fallback={null}><ReplyActions {...props} /></Suspense>))
+  } },
   { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
       ? <ProfilesPage profiles={props.profiles} workspaces={props.workspaces} added={props.profileAdded} /> : null))
