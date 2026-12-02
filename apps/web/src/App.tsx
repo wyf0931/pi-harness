@@ -345,14 +345,14 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     }}>
       {active && <div className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
-        {messages.map(message => <TranscriptMessage key={message.id} message={message}
-          actions={session && latestReply === message ? <Suspense fallback={null}>
-            <ReplyActions sessionId={session.id} message={latestReply} />
-          </Suspense> : undefined} />)}
+        {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
         {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial, createdAt: 0 }} />}
         {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
+        {!busy && session && latestReply && <Suspense fallback={null}>
+          <ReplyActions key={latestReply.id} sessionId={session.id} message={latestReply} />
+        </Suspense>}
       </div>}
     </div>
     <div className="composer-area">
@@ -410,7 +410,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   </section>
 }
 
-function TranscriptMessage({ message, actions }: { message: Message; actions?: ReactNode }) {
+function TranscriptMessage({ message }: { message: Message }) {
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}
@@ -418,5 +418,5 @@ function TranscriptMessage({ message, actions }: { message: Message; actions?: R
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
   if (message.kind === 'user') return <div className="user-message">{message.text}</div>
-  return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>{actions}</article>
+  return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>
 }

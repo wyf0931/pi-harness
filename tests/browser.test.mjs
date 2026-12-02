@@ -213,6 +213,21 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await vote(dislike, null)
     await actions.getByRole('button', { name: 'Dislike reply', exact: true, pressed: false }).waitFor()
     assert.equal((await json(host, feedbackPath)).feedback, null)
+
+    // Reproduce a turn limit after an intermediate assistant message and a later tool call.
+    const interrupted = { ...frame, busy: false, partial: '', failure: { reason: 'turn_limit', detail: '12 turns' },
+      messages: [...frame.messages, { id: 'late-tool', kind: 'tool', name: 'late_tool', text: '', status: 'done' }] }
+    await page.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
+      contentType: 'text/event-stream', body: `data: ${JSON.stringify(interrupted)}\n\n`,
+    }))
+    await page.reload()
+    await page.getByText('Run ended (turn limit). 12 turns', { exact: true }).waitFor()
+    await actions.waitFor()
+    assert.equal(await actions.locator('xpath=preceding-sibling::*[1]').textContent(), 'Run ended (turn limit). 12 turns')
+    assert.equal(await page.locator('.assistant-message .reply-actions').count(), 0)
+    await actions.getByRole('button', { name: 'Copy reply' }).click()
+    await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
   } finally { await browser?.close(); await working.close() }
 })
 
