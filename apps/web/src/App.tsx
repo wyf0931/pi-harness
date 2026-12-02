@@ -5,7 +5,6 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
-import { ReplyActions } from './ReplyActions.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
@@ -213,6 +212,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const mounted = useRef(false)
   const retry = useRef<{ text: string; id: string } | null>(null)
   const timeline = useRef<HTMLDivElement>(null)
+  const transcript = useRef<HTMLDivElement>(null)
   const tabsId = useId()
   const tracing = Boolean(session && trace)
   const follow = useRef(true)
@@ -251,6 +251,17 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
+
+  useEffect(() => {
+    const body = transcript.current
+    const element = timeline.current
+    if (!body || !element) return
+    const observer = new ResizeObserver(() => {
+      if (follow.current && !scrollAdjustment.current) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [active])
 
   const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
 
@@ -342,14 +353,14 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       const element = event.currentTarget
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100
     }}>
-      {active && <div className="transcript">
+      {active && <div ref={transcript} className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
         {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
         {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial, createdAt: 0 }} />}
         {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
-        {!busy && session && latestReply && <ReplyActions key={latestReply.id} sessionId={session.id} message={latestReply} />}
+        {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
       </div>}
     </div>
     <div className="composer-area">
