@@ -23,9 +23,13 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 ## 扩展入口
 
-浏览器启动时将内置功能作为 Cordis 插件挂载。插件通过 `ctx.uiSlots.register()` 向 `workspace.picker`、`composer.context`、`transcript.tool` 注册 React 组件，注册函数返回清理回调。新增组件可沿用 [builtins.tsx](../apps/web/src/builtins.tsx) 的方式由 `ctx.effect()` 管理生命周期。
+浏览器启动时将内置功能作为 Cordis 插件挂载。插件通过 `ctx.uiSlots.register()` 向类型化插槽注册 React 组件，注册函数返回清理回调。新增组件可沿用 [builtins.tsx](../apps/web/src/builtins.tsx) 的方式由 `ctx.effect()` 管理生命周期。现有插槽：`workspace.picker`、`composer.context`、`sidebar.panels/footer/workspaces`、`control.page/section`、`settings.dialog`、`plugins.section`、`transcript.tool`、`conversation.trace`；回复操作组规划为 `transcript.reply-actions`（[#32](https://github.com/wyf0931/pi-harness/issues/32)）。
 
-插件页读取 Cordis 内置 UI 插件目录，Developer tools 为可选插件。Pi 扩展通过宿主的 Durable registry 注册工具、钩子和任务。团队运行使用独立子会话，由 Host 按会话创建时的配置调度。
+**插件 vs 内置划分**：_additive、可独立开关、不破坏核心_ 的 UI 做 Cordis 插件（Trace/developer-tools、skills、automations、integrations、profiles/teams/library 页面、回复操作组）；核心骨架留内置（会话循环 transcript/composer/send/stop/SSE、会话 sidebar 与 pin/delete、Settings 外壳、protocol/api/Host）。内置插件为非 optional 常挂；可选插件经 localStorage（removed/added）与 `defaultInstalled` 管理，**卸面板只删 UI 不删后端数据**。
+
+**隔离机制**：Host 定义插槽+props 契约并渲染 `<Slot>` 贡献，插件只依赖 props/protocol/api、不 import Host 内部（控制反转）；Cordis fiber mount/dispose 干净卸载贡献与监听；`Slots` map 以 `ComponentType<Slots[K]>` 类型隔离；重面板 `lazy()` 代码分割。
+
+插件页读取 Cordis 内置 UI 插件目录，Developer tools 为可选插件。**服务端 Pi 扩展走宿主的 Durable registry（工具/钩子/任务），与客户端 Cordis 是两套独立 seams**；团队运行使用独立子会话，由 Host 按会话创建时的配置调度。
 
 ## 视觉
 

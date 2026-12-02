@@ -50,6 +50,12 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 修订 2026-12-01「通用编码工具需要显式启用」：Pi durable 内置 coding-tools（read/write/edit/bash）为 opt-in，本 harness 原由 `PI_ENABLE_CODING=1` 闸住且默认关，导致默认实例的 agent 无法读写文件与执行命令，核心编程能力缺失。决定默认启用全部 coding tools（保留显式关闭），先跑通核心编程流程。F03 落地前 write/edit/bash 无审批门为已知接受的风险（本机单用户 loopback）；安全/审批由 #4/#8/#9 后续承接。见 [Issue #16](https://github.com/wyf0931/pi-harness/issues/16)。
 
+## 2026-12-02 · UI 扩展分层与插件边界
+
+客户端 UI 扩展走 Cordis 插槽（`uiSlots` + `<Slot>` 控制反转、fiber 生命周期、localStorage 安装态），服务端 Pi 扩展走 Durable registry，两套独立 seams；共享契约仅 `packages/protocol`。划分原则：additive、可独立开关、不破坏核心的 UI 做插件（Trace/skills/automations/integrations/profiles/teams/library/回复操作组）；核心骨架（会话循环、会话 sidebar/pin/delete、Settings 外壳、protocol/api/Host）留内置。卸插件只删 UI 不删后端数据。
+
+回复操作组（#28）现为硬编码，决定插槽化为 `transcript.reply-actions` 插件（[#32](https://github.com/wyf0931/pi-harness/issues/32)）；反馈端点与持久化留 Host/server，卸 UI 不丢反馈数据。架构详见 [DESIGN 扩展入口](DESIGN.md#扩展入口)。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。

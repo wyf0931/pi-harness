@@ -42,4 +42,6 @@ Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill d
 
 Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。#29 已 UAT 关闭；#28 已实现待 UAT。
 
+架构隔离：[#32](https://github.com/wyf0931/pi-harness/issues/32) ReplyActions 插件化（新增 transcript.reply-actions 插槽，p2），反馈数据留 Host；原则见 [DESIGN 扩展入口](DESIGN.md#扩展入口) 与 DECISIONS。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
