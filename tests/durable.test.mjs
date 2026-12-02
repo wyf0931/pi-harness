@@ -32,7 +32,11 @@ test('real Qwen streams a workspace tool and reply, deduplicates, stops, and res
     await json(host, '/sessions', {
       body: { workspace: workspaces[1].id }, headers: { origin: 'http://example.test' }, status: 403,
     })
-    const one = await json(host, '/sessions', { body: { workspace: workspaces[0].id }, status: 201 })
+    const writing = await json(host, '/profiles', { body: {
+      name: 'Recovery writing fixture', description: '', instructions: 'Answer the writing prompts directly without calling tools.',
+      skillIds: [], mcpServers: [],
+    }, status: 201 })
+    const one = await json(host, '/sessions', { body: { workspace: workspaces[0].id, profile: writing.id }, status: 201 })
     const two = await json(host, '/sessions', { body: { workspace: workspaces[1].id }, status: 201 })
     const send = (id, text, requestId = randomUUID()) =>
       json(host, `/sessions/${id}/messages`, { body: { text, requestId }, status: 202 })
