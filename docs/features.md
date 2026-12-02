@@ -26,6 +26,8 @@
 - **F18 · 基础文件工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）：作为开发者，我在授权工作区搜索文本、查找文件、列目录（grep/find/ls），越界路径被拒绝。
 - **F19 · MCP 延迟发现**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）：作为开发者，我选择延迟发现后模型可按需搜索加载 Profile 范围内的 MCP 工具。
 
+- **F21 · Slash 命令**（[#35](https://github.com/wyf0931/pi-harness/issues/35)）：在 Composer 搜索、选择与执行命令，查看参数提示和会话执行记录。
+
 ## 计划中
 
 - **F03 · 审批副作用操作**（[#4](https://github.com/wyf0931/pi-harness/issues/4)，p0，下一激活候选）：作为开发者，我在副作用工具执行前看清工作区、操作、目标与参数摘要，允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并持久记录；Host 重启后待审项仍可处理。
@@ -75,11 +77,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-02T08:36:23.803Z",
-      "exitCode": 0,
-      "tests": 5,
-      "pass": 5,
-      "fail": 0
+      "verifiedAt": "2026-12-02T09:48:21.833Z",
+      "exitCode": 0
     }
   },
   {
@@ -312,12 +311,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F21",
     "behavior": "在聊天中搜索并执行 Slash 命令，会话保留命令记录。",
     "stage": "active",
-    "state": "failing",
+    "state": "passing",
     "verification": "npm run test:slash",
     "evidence": {
       "command": "npm run test:slash",
-      "verifiedAt": "2026-12-02T09:45:08.111Z",
-      "exitCode": 1
+      "verifiedAt": "2026-12-02T09:47:53.347Z",
+      "exitCode": 0
     }
   }
 ]

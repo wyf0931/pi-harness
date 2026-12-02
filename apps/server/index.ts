@@ -30,6 +30,7 @@ const skillDiscovery = manageSkillDiscovery(preferences)
 const commands = manageCommands(preferences, skillDiscovery)
 const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1', models, preferences, skillDiscovery.list)
 const server = fastify({ logger: true })
+server.decorate('registerCommand', commands.register)
 const automations = await manageAutomations(preferences, {
   async dispatch(item, runId) {
     const workspace = workspaces.list().find(entry => entry.id === item.workspace)

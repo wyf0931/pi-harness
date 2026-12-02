@@ -3,6 +3,12 @@ import type { CommandInfo, CustomCommand } from '../../packages/protocol/index.t
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 import type { manageSkillDiscovery } from './skills.ts'
 
+declare module 'fastify' {
+  interface FastifyInstance {
+    registerCommand: ReturnType<typeof manageCommands>['register']
+  }
+}
+
 const builtins: CommandInfo[] = [
   { source: 'built-in', name: 'new', description: 'Start a new chat' },
   { source: 'built-in', name: 'model', description: 'Choose a model' },
