@@ -7,7 +7,7 @@ const lanes = ['Input', 'Model', 'Tool'] as const
 export function TraceOverview({ selected, active, jump }: {
   selected: NonNullable<TracePage['selected']>; active?: string; jump: (id: string) => void
 }) {
-  const { run, steps, truncated } = selected
+  const { run, steps } = selected
   const input: Marker = { id: 'input', name: 'Input', at: run.acceptedAt ?? run.startedAt }
   const tracks: Marker[][] = [[input], [], []]
   for (const step of steps) {
@@ -24,10 +24,6 @@ export function TraceOverview({ selected, active, jump }: {
   const percent = (ms: number) => span ? 100 * ms / span : 0
 
   return <section className="trace-overview" aria-label="Timing overview">
-    <div className="trace-overview-heading">
-      <h3>Timing overview</h3>
-      <p className="control-muted">Selected turn{truncated ? ' · First recorded steps only' : ''}</p>
-    </div>
     {tracks.map((track, index) => {
       const timed = track.filter(marker => marker.at !== undefined).sort((a, b) => a.at! - b.at!)
       const unplaced = track.filter(marker => marker.at === undefined)
