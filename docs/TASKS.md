@@ -40,4 +40,6 @@
 
 Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill discovery 默认目录开关化（Pi/Agents/Workspace switch）+ VI 优化（p2），保持 F08 行为与协议兼容；[#27](https://github.com/wyf0931/pi-harness/issues/27) Appearance 颜色模式三卡片带 icon（p2，参考 DeepSeek AppearanceRow）。
 
+Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
