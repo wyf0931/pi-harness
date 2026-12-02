@@ -87,7 +87,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal(await trace.getAttribute('aria-selected'), 'true')
     const traceWidth = () => page.locator('.trace-panel').evaluate(element => parseFloat(getComputedStyle(element).width))
     await page.setViewportSize({ width: 1600, height: 900 })
-    assert.equal(await traceWidth(), 1080)
+    assert.equal(await traceWidth(), 960)
     await trace.focus()
     await page.keyboard.press('ArrowLeft')
     assert.equal(await chat.getAttribute('aria-selected'), 'true')

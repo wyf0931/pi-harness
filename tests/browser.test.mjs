@@ -151,7 +151,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     }
 
     await page.setViewportSize({ width: 1600, height: 900 })
-    await assertPageWidths(1080)
+    await assertPageWidths(960)
     await page.evaluate(() => document.documentElement.style.setProperty('--page-width', 'min(100cqw - 40px, 730px)'))
     await assertPageWidths(730)
     await page.evaluate(() => document.documentElement.style.removeProperty('--page-width'))
