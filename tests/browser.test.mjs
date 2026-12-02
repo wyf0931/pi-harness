@@ -360,6 +360,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await mcp.getByRole('button', { name: 'Add', exact: true }).click()
     const row = page.locator('.mcp-row').filter({ has: page.getByRole('heading', { name: 'chrome_files' }) })
     const connect = row.getByRole('button', { name: 'Connect', exact: true })
+    await connect.waitFor(wait)
     assert.equal(await connect.locator('svg').count(), 1)
     await connect.click()
     const disconnect = row.getByRole('button', { name: 'Disconnect', exact: true })
@@ -420,6 +421,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.deepEqual((await taskActions.getByRole('button').allTextContents()).map(text => text.trim()),
       ['Run now', 'Pause', 'Run history for Chromium task'])
     assert.equal(await taskCard.locator('.automation-meta').getByRole('button').count(), 0)
+    await taskActions.getByRole('button', { name: 'Run history for Chromium task' }).click()
+    const runHistory = page.getByRole('dialog', { name: 'Run history' })
+    await runHistory.getByText('No runs on this page.').waitFor(wait)
+    await runHistory.getByRole('button', { name: 'Close dialog' }).click()
     const deleteTask = page.getByRole('button', { name: 'Delete task: Chromium task' })
     assert.equal(await deleteTask.count(), 0)
     const [scheduled] = await (await page.request.get(host.url + '/api/automations')).json()
