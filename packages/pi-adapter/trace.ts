@@ -1,0 +1,248 @@
+import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
+import { LiveDoc } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
+import type { RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
+import { artifactFrom } from './artifacts.ts'
+import { submissionOutcome, TraceAdmission } from './runs.ts'
+import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
+
+const pageSize = 25
+const stepLimit = 250
+const isoRunId = /^[0-9a-f-]{36}$/i
+
+type Input = Extract<SubmissionRecord, { type: 'input' }>
+type RunPageItem = { id: string; aliases?: string[] }
+
+function windowOf<T extends RunPageItem>(runs: T[], requested?: string, before?: string) {
+  const offset = before ? runs.findIndex(run => run.id === before) + 1 : 0
+  const page = before && offset === 0 ? [] : runs.slice(offset, offset + pageSize)
+  const selected = requested ? runs.find(run => run.id === requested || run.aliases?.includes(requested)) : page[0]
+  return { page, selected, next: offset + page.length < runs.length ? page.at(-1)?.id : undefined }
+}
+
+function availableTokens(totalTokens: number | undefined) {
+  return typeof totalTokens === 'number' && Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens : undefined
+}
+
+function timestamp(entry: EntryRecord | undefined) {
+  return entry?.model?.[0]?.timestamp
+}
+
+function publicLabel(label: string) {
+  return label.replace(/\p{Cc}/gu, '').slice(0, 160)
+}
+
+async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRecord[], live?: Readonly<LiveState>, seat?: string) {
+  const steps: TraceStep[] = []
+  const toolCalls = new Map<string, TraceStep>()
+  for (const entry of entries) {
+    for (const [index, message] of (entry.model ?? []).entries()) {
+      const stepId = `${id}-${entry.id}-${index}`
+      if (message.role === 'assistant') {
+        steps.push({ id: stepId, kind: 'model', name: publicLabel(message.model), provider: publicLabel(message.provider),
+          status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
+          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(message.usage.totalTokens), seat })
+        for (const part of message.content) {
+          if (part.type !== 'toolCall') continue
+          const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat }
+          toolCalls.set(part.id, step)
+          steps.push(step)
+        }
+      } else if (message.role === 'toolResult') {
+        const metadata = {
+          at: message.durationMs === undefined ? message.timestamp : message.timestamp - message.durationMs,
+          durationMs: message.durationMs,
+          status: message.isError ? 'failed' : 'succeeded',
+          artifactId: artifactFrom(entry) ? entry.id : undefined,
+        } as const
+        const slot = toolCalls.get(message.toolCallId)
+        if (slot) Object.assign(slot, metadata)
+        else steps.push({ id: stepId, kind: 'tool', name: publicLabel(message.toolName), seat, ...metadata })
+        for (const [childIndex, child] of (message.nestedCalls?.calls ?? []).entries()) {
+          steps.push({ id: `${stepId}-nested-${childIndex}`, kind: 'tool', name: publicLabel(child.name), seat,
+            status: child.status === 'ok' ? 'succeeded' : child.status === 'error' ? 'failed' : 'unknown', durationMs: child.durationMs })
+        }
+      }
+    }
+  }
+  for (const slot of [...(live?.tools ?? []), ...(live?.nestedTools ?? [])]) {
+    if (slot.status === 'done') continue
+    const step = toolCalls.get(slot.callId)
+    const status = slot.status === 'pending' ? 'starting' : 'running'
+    if (step) step.status = status
+    else steps.push({ id: `${id}-live-tool-${steps.length}`, kind: 'tool', name: publicLabel(slot.name), status, seat })
+  }
+  const generation = live?.generation
+  if (live?.run && generation && !live.tools?.length) {
+    const task = await tx.task(live.run.taskId)
+    const message = generation.message
+    steps.push({ id: `${id}-live-model`, kind: 'model', name: message?.model ? publicLabel(message.model) : 'Model request',
+      provider: message?.provider ? publicLabel(message.provider) : undefined, status: generation.retry ? 'starting' : 'running',
+      attempt: generation.attempt, at: message?.timestamp ?? task?.startedAt, seat })
+  }
+  return steps
+}
+
+function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean): NonNullable<TracePage['selected']> {
+  const tokens = steps.reduce((total, step) => total + (step.totalTokens ?? 0), 0)
+  return {
+    run,
+    steps: steps.slice(0, stepLimit),
+    totalTokens: availableTokens(tokens),
+    truncated: truncated || steps.length > stepLimit || undefined,
+  }
+}
+
+function inputKey(input: Input) {
+  return input.requestId && isoRunId.test(input.requestId) ? input.requestId : `input-${input.id}`
+}
+
+export async function conversationTrace(harness: Harness, storage: Storage, id: ConversationId, requested?: string, before?: string): Promise<TracePage> {
+  const inputs: Input[] = []
+  let cursor: Cursor | undefined
+  do {
+    const page = await storage.scanSubmissions({ conversationId: id, order: 'ascending' }, 250, cursor, ctx)
+    inputs.push(...page.items.filter((item): item is Input => item.type === 'input'))
+    cursor = page.next
+  } while (cursor)
+  if (!inputs.length) return { runs: [] }
+
+  const projection = await harness.commit(async tx => {
+    const live = await tx.doc(LiveDoc, id)
+    const groups = new Map<string, Input[]>()
+    for (const original of inputs) {
+      // Re-read live receipts that may have settled after the SQLite scan.
+      const input = original.status === 'queued' || original.status === 'placed' ? await tx.submission(original.id) : original
+      if (input?.type !== 'input') continue
+      const key = input.status === 'done' ? `answer-${input.answer}`
+        : live.run?.inputs.includes(input.id) ? 'live'
+          : live.runFailure?.inputs.includes(input.id) ? 'failure' : inputKey(input)
+      const group = groups.get(key)
+      if (group) group.push(input)
+      else groups.set(key, [input])
+    }
+
+    const runs = Array.from(groups, ([key, siblings]) => ({
+      id: inputKey(siblings[0]), aliases: siblings.map(inputKey), input: siblings[0], count: siblings.length,
+      first: key === 'live' ? live.run?.first ?? siblings[0].entry
+        : key === 'failure' ? live.runFailure?.first ?? siblings[0].entry : siblings[0].entry,
+      live: key === 'live',
+    })).reverse()
+    const selection = windowOf(runs, requested, before)
+    const list = await Promise.all(selection.page.map(async item => ({ item, outcome: await submissionOutcome(tx, item.input, live) })))
+    const selected = selection.selected
+    if (!selected) return { list, next: selection.next }
+    const summary = list.find(({ item }) => item === selected) ??
+      { item: selected, outcome: await submissionOutcome(tx, selected.input, live) }
+    const isLive = selected.live || (summary.outcome.answerCommitted === true && summary.outcome.status === 'running')
+    const nextEntry = runs.reduce<EntryId | undefined>((next, run) =>
+      run.first !== undefined && selected.first !== undefined && run.first > selected.first &&
+      (next === undefined || run.first < next) ? run.first : next, undefined)
+    const answer = selected.input.answer === undefined ? undefined : await tx.entry(selected.input.answer)
+    const last = answer?.model?.some(message => message.role === 'assistant' && message.stopReason === 'toolUse')
+      ? (nextEntry === undefined ? undefined : (nextEntry - 1) as EntryId)
+      : selected.input.answer ?? (nextEntry === undefined ? undefined : (nextEntry - 1) as EntryId)
+    const entries = selected.first === undefined ? undefined : await tx.scanEntries({
+      conversationId: id, order: 'ascending', minEntryId: selected.first, maxEntryId: last,
+    }, stepLimit)
+    const steps = await entrySteps(tx, id, entries?.items ?? [], isLive ? live : undefined)
+    return { list, next: selection.next, detail: { summary, steps, truncated: Boolean(entries?.next) } }
+  }, ctx)
+
+  async function runOf({ item, outcome }: typeof projection.list[number]): Promise<TraceRun> {
+    const admission = item.input.requestId ? await harness.snapshot(TraceAdmission, id, item.input.requestId, ctx) : undefined
+    const acceptedAt = admission?.acceptedAt
+    return { ...outcome, id: item.id, source: admission?.source ?? 'chat', acceptedAt,
+      reconstructed: !admission || undefined, inputs: item.count > 1 ? item.count : undefined }
+  }
+
+  const runs = await Promise.all(projection.list.map(runOf))
+  const detail = projection.detail
+  const selected = detail
+    ? summarize(runs.find(run => run.id === detail.summary.item.id) ?? await runOf(detail.summary), detail.steps, detail.truncated)
+    : undefined
+  return { runs, selected, next: projection.next }
+}
+
+export async function teamTrace(harness: Harness, id: ConversationId, requested?: string, before?: string): Promise<TracePage> {
+  return harness.commit(async tx => {
+    const config = (await tx.doc(TeamState, id)).team
+    const markers: { entry: EntryRecord; data: NonNullable<ReturnType<typeof teamMarker>> }[] = []
+    let cursor: Cursor | undefined
+    do {
+      const page = await tx.scanEntries({ conversationId: id, order: 'ascending' }, 250, cursor)
+      for (const entry of page.items) {
+        const data = teamMarker(entry)
+        if (data) markers.push({ entry, data })
+      }
+      cursor = page.next
+    } while (cursor)
+    const work = markers.filter(marker => marker.data.status === 'working')
+    const runs = work.map(({ entry, data }, index) => {
+      const next = work[index + 1]?.entry.id
+      const last = next === undefined ? undefined : (next - 1) as EntryId
+      const end = markers.find(marker => marker.data.status !== 'working' &&
+        (data.requestId && marker.data.requestId ? data.requestId === marker.data.requestId :
+          marker.entry.id > entry.id && (last === undefined || marker.entry.id <= last)))
+      return { id: data.requestId && isoRunId.test(data.requestId) ? data.requestId : `team-${entry.id}`, data, end,
+        first: entry.id, last: end?.entry.id ?? last }
+    }).reverse()
+
+    const page = windowOf(runs, requested, before)
+    async function describe(item: typeof runs[number]) {
+      const taskId = item.data.taskId ?? item.end?.entry.byTaskId
+      const task = taskId === undefined ? undefined : await tx.task(taskId)
+      const outcome = task?.state.status === 'terminal' ? task.state.outcome.status : undefined
+      const state = item.end?.data.status
+      const status: RunOutcome['status'] = state === 'finished' && (!task || outcome === 'completed') ? 'succeeded'
+        : state === 'aborted' || outcome === 'aborted' ? 'stopped' : state === 'failed' || (outcome && outcome !== 'completed') ? 'failed'
+          : task ? (task.startedAt === undefined ? 'starting' : 'running') : 'unknown'
+      const run: TraceRun = { id: item.id, source: 'team', status, acceptedAt: item.data.at, startedAt: task?.startedAt,
+        endedAt: task?.endedAt ?? item.end?.data.at, reconstructed: !item.data.requestId || undefined,
+        reason: status === 'failed' ? (state === 'failed' ? 'no-answer' : 'runtime-failed') : undefined }
+      return run
+    }
+
+    const summaries = await Promise.all(page.page.map(describe))
+    if (!page.selected) return { runs: summaries, next: page.next }
+    const selected = page.selected
+    const run = summaries.find(item => item.id === selected.id) ?? await describe(selected)
+    const taskId = selected.data.taskId ?? selected.end?.entry.byTaskId
+    const parent = await tx.scanEntries({
+      conversationId: id, order: 'ascending', minEntryId: selected.first, maxEntryId: selected.last,
+    }, stepLimit)
+    const handoffs: TraceStep[] = parent.items.flatMap(entry => TeamArtifactEntry.is(entry) ? [{
+      id: `handoff-${entry.id}`, kind: 'handoff', name: publicLabel(entry.data.label), seat: publicLabel(entry.data.role),
+      status: entry.data.failed ? 'failed' : 'succeeded', artifactId: entry.data.failed ? undefined : entry.id,
+      upstream: entry.data.upstream?.map(publicLabel), at: entry.data.at,
+    }] : [])
+
+    const children = taskId === undefined ? [] : (await tx.scanConversations({ ownerTaskId: taskId, order: 'ascending' }, 20)).items
+    const steps: TraceStep[] = []
+    let truncated = Boolean(parent.next)
+    for (const [index, child] of children.entries()) {
+      const role = index === 0 ? 'Team leader' : config?.members[index - 1]?.role
+      if (!role) continue
+      const seat = publicLabel(role)
+      const task = (await tx.scanTasks({ conversationId: child.id, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
+      const entries = await tx.scanEntries({ conversationId: child.id, order: 'ascending' }, stepLimit)
+      const handoff = handoffs.find(item => item.seat === seat)
+      const response = entries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
+      const startedAt = timestamp(entries.items.find(entry => entry.model?.some(message => message.role === 'user')))
+      const endedAt = task?.endedAt
+      const durationMs = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined
+      const status = handoff?.status ?? (index === 0 && run.status === 'succeeded' ? 'succeeded'
+        : task?.state.status === 'terminal' ? (task.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
+          : task?.startedAt !== undefined ? 'running' : run.status === 'running' ? 'starting' : 'unknown')
+      steps.push({ id: `member-${child.id}`, kind: 'member', name: seat, seat, status, at: startedAt, durationMs })
+      steps.push(...await entrySteps(tx, child.id, entries.items, undefined, seat))
+      truncated ||= Boolean(entries.next)
+    }
+    const ordered = [...steps, ...handoffs].sort((left, right) => (left.at ?? Infinity) - (right.at ?? Infinity))
+    return { runs: summaries, next: page.next, selected: summarize(run, ordered, truncated) }
+  }, ctx)
+}
+
+function teamMarker(entry: EntryRecord) {
+  return TeamRunEntry.is(entry) ? entry.data : undefined
+}

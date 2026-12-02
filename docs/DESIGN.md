@@ -1,0 +1,41 @@
+# ohmyagent Web 设计
+
+## 会话路径
+
+```text
+React 工作台 → Fastify 命令 → Pi adapter → Pi Durable → SQLite / 模型 / 工具
+React 工作台 ← SSE 快照    ← 会话投影 ← Pi Durable Watch
+```
+
+新聊天先在浏览器建立草稿，发送首条消息时才请求创建会话。每条消息带请求 ID，Host 在 Pi Durable 事务中提交消息并更新首条消息生成的标题。工作区是 Host 注册的目录 ID。界面与协议里的叫法见 [能力术语表](capability-terminology.md)。
+
+SSE 连接先发送 watch 的当前快照，随后发送新的快照。连接断开时浏览器重新连接，首帧覆盖旧投影，因此局部文本和持久回答以 Host 状态收敛。历史超过 watch 窗口时，通过历史端点向前加载较早记录。慢连接只缓冲最新待发送快照，心跳用于保持连接。
+
+## 数据与运行历史
+
+| 存储 | 内容 |
+| --- | --- |
+| `sessions.sqlite` | Pi Durable 会话、提交、任务和条目；应用保存的会话配置、自动化运行关联及产物信息 |
+| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile、Team、Skill 发现策略、MCP 配置与启用状态、定时任务和运行历史账本 |
+| 浏览器 `localStorage` | 外观、内置 UI 插件选择和侧栏状态 |
+
+Host 原子记录已领取的定时任务和下一次到期时间。每次执行独占一个来源会话，使用同一 UUID 关联账本、SQLite 会话绑定和 Pi 提交。重启后按持久证据判断运行状态。Trace 从可归因的提交、任务和条目生成只读投影。聊天通过 SSE 更新，当前 Trace 视图按间隔刷新。 [Trace 与运行历史设计](trace-product-spec.md)
+
+## 扩展入口
+
+浏览器启动时将内置功能作为 Cordis 插件挂载。插件通过 `ctx.uiSlots.register()` 向 `workspace.picker`、`composer.context`、`transcript.tool` 注册 React 组件，注册函数返回清理回调。新增组件可沿用 [builtins.tsx](../apps/web/src/builtins.tsx) 的方式由 `ctx.effect()` 管理生命周期。
+
+插件页读取 Cordis 内置 UI 插件目录，Developer tools 为可选插件。Pi 扩展通过宿主的 Durable registry 注册工具、钩子和任务。团队运行使用独立子会话，由 Host 按会话创建时的配置调度。
+
+## 视觉
+
+沿用 DeepSeek Harness Web 的 280px 会话栏、空会话居中的工作区和编辑器、会话开始后的底部编辑器，以及随系统切换的明暗配色。会话正文和编辑器共享宽度轴，工具输出以可展开行展示。窄屏通过抽屉切换会话。应用显示名为 ohmyagent。默认沿用 DeepSeek Harness 色板，Warm canvas 使用可选暖色配色。
+
+控制面卡片与表单操作共用尺寸和样式。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。
+
+## Host 边界
+
+- Pi AI 的内置 Provider 目录和凭据解析由 SDK 提供。本机指定的千问 profile 作为额外 Provider 保留 Pi 配置的请求协议。应用保存的凭据优先，在 Host 解析，接口仅返回状态。
+- 新会话使用全局默认或草稿中显式选择的模型。已有会话可在空闲时切换模型，选择随会话保存。
+- 用户级 Pi MCP 配置在未启用时以断开状态列出。连接后工具可用于相应会话，已启用服务在重启时重连。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
+- Host 面向单用户环回访问，以工作区目录作为工具工作目录，执行权限取决于运行环境。工具审批、工作区工具策略及预算的产品范围见 [Issue 审查](issue-review.md)。

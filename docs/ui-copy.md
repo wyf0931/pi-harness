@@ -1,0 +1,18 @@
+# ohmyagent 界面文案与操作
+
+## 文案
+
+- **从用户要做的动作写起。** 英文按钮用 sentence case。列表标题已明确对象时，主按钮可写 `New` 或 `Add`，无障碍名称仍保留对象，例如 `New profile`。弹窗标题说明任务，例如 `New profile` 或 `Add MCP server`。 [GOV.UK Design System](https://design-system.service.gov.uk/components/button/)
+- **每个动词对应一个结果。** `Create` 创建新的 Profile、Team 或定时任务，`Add` 把工作区、提供商或服务器加入配置，`Save` 提交编辑。一个区域同时处理凭据和默认模型时，使用 `Save credentials` 和 `Set default`。 [GOV.UK Design System](https://design-system.service.gov.uk/components/button/)
+- **用用户在导航中看到的词。** 面向用户的会话叫 `chat`，技能预览用 `Use in new chat`，跳到来源会话用 `Open chat`。同一张卡片包含预览和跳转时，两项操作各有文字。
+- **确认操作写明后果。** 删除弹窗显示对象名称，确认按钮用 `Delete chat` 或 `Delete task`。处理中用 `Saving…`、`Creating…` 等主动状态。失败提示放在对应弹窗或表单中，保留输入以供修正。 [GOV.UK Design System](https://design-system.service.gov.uk/components/summary-list/)
+
+## 图标与布局
+
+- 铅笔用于卡片上的编辑。图标按钮保持可见，带有无障碍名称、可见的键盘焦点，以及悬停和聚焦提示。Esc 可关闭提示，Enter 或 Space 激活按钮。桌面的标准点击区域为 32 × 32 CSS px。 [Carbon Tooltip](https://www.carbondesignsystem.com/building-blocks/core/components/tooltip/accessibility) [WCAG 2.2 Target Size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
+- 建立连接、运行任务、卸载和删除等操作保留清楚的文字或确认步骤。提示承担补充说明，常用入口在触屏上也能识别。HN 讨论中有用户提到图标有时难以猜测，也有用户强调固定操作模式对熟练使用的重要性。这些是讨论反馈。 [Hacker News 讨论](https://news.ycombinator.com/item?id=43348379)
+- 列表页保持一个视觉主操作。Plugins、Profiles、Teams 和 Skills 共用卡片网格，内容区够宽时两列，窄屏一列。弹窗表单底部将 `Cancel` 放在提交按钮左边，长表单滚动时可同时看到两项操作。关闭后焦点回到发起操作的控件。
+
+## 维护检查
+
+桌面、窄屏及键盘各检查一遍。核对按钮短到可快速扫描，仍能从标题或无障碍名称识别操作对象，且同一动作在不同页面使用相同词汇。

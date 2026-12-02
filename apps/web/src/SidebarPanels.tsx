@@ -1,36 +1,43 @@
 import { useState } from 'react'
-import { Blocks, BookOpen, CalendarClock, ChevronDown, ChevronRight, Folder, MessageSquare, Plug, Plus, Search, Settings2 } from 'lucide-react'
+import { Blocks, BookOpen, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, MessageSquare, Plug, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
+import type { Session } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 
 export const navigationItems = [
+  { page: 'profiles', label: 'Profiles', icon: UserRound },
+  { page: 'teams', label: 'Teams', icon: UsersRound },
+  { page: 'library', label: 'Library', icon: LibraryBig },
   { page: 'plugins', label: 'Plugins', icon: Blocks },
   { page: 'skills', label: 'Skills', icon: BookOpen },
   { page: 'automations', label: 'Automations', icon: CalendarClock },
+  { page: 'integrations', label: 'Integrations', icon: Plug },
 ] as const
 
 export function PanelLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
+  const plugins = useUiPlugins()
+  const available = navigationItems.filter(item => (item.page === 'plugins' || item.page === 'profiles') || plugins.some(plugin => plugin.id === item.page && plugin.installed))
   return <nav className="sidebar-panels" aria-label="Panels">
-    {navigationItems.map(({ page: target, label, icon: Icon }) => <button className="btn btn-ghost session-item" type="button" key={target}
+    {available.map(({ page: target, label, icon: Icon }) => <button className="btn btn-ghost session-item" type="button" key={target}
       aria-current={page === target ? 'page' : undefined} onClick={() => open(target)}><Icon size={16} />{label}</button>)}
   </nav>
 }
 
 export function FooterLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
   return <div className="sidebar-footer">
-    <button className="btn btn-ghost session-item" type="button" aria-current={page === 'mcp' ? 'page' : undefined}
-      onClick={() => open('mcp')}><Plug size={16} />MCP</button>
     <button className="btn btn-ghost session-item" type="button" aria-current={page === 'settings' ? 'page' : undefined}
       onClick={() => open('settings')}><Settings2 size={16} />Settings</button>
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, selectWorkspace, selectSession, added }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, selectWorkspace, selectSession, deleteSession, added }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
+  const [deleting, setDeleting] = useState<Session>()
   const search = query.trim().toLowerCase()
 
   return <nav aria-label="Sessions" className="sessions workspaces">
@@ -60,13 +67,19 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
         </div>
         {expanded && <div className="workspace-sessions">
           {!rows.length && <p className="none">No sessions yet</p>}
-          {rows.map(session => <button key={session.id} className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
-            aria-current={selected === session.id ? 'page' : undefined} title={session.title} onClick={() => selectSession(session)}>
-            <MessageSquare size={14} /><span>{session.title}</span>
-          </button>)}
+          {rows.map(session => <div className="session-record" key={session.id}>
+            <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
+              aria-current={selected === session.id ? 'page' : undefined} title={session.title} onClick={() => selectSession(session)}>
+              <MessageSquare size={14} /><span>{session.title}</span>
+            </button>
+            <button className="btn btn-ghost icon-button session-delete" type="button" aria-label={`Delete chat: ${session.title}`}
+              title="Delete chat" onClick={() => setDeleting(session)}><Trash2 size={15} aria-hidden="true" /></button>
+          </div>)}
         </div>}
       </div>
     })}
+    {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
+      label="Delete chat" close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
     {adding && <WorkspaceDialog close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
   </nav>
 }
@@ -74,7 +87,7 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
 function WorkspaceDialog({ close, saved }: { close: () => void; saved: (id: string) => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title="Add workspace" close={close}>
+  return <Overlay title="Add workspace" close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       setBusy(true); setError('')
@@ -86,7 +99,7 @@ function WorkspaceDialog({ close, saved }: { close: () => void; saved: (id: stri
       <label>Name <input className="input" name="label" placeholder="Optional" /></label>
       <label className="check-field"><input type="checkbox" name="create" className="checkbox checkbox-sm" />Create a new folder</label>
       {error && <p role="alert">{error}</p>}
-      <div className="control-actions"><button type="button" className="btn btn-ghost" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>Add workspace</button></div>
+      <DialogActions action="Add" close={close} busy={busy} />
     </form>
   </Overlay>
 }

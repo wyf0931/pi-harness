@@ -1,20 +1,33 @@
-import type { Message, Session, Settings } from '../../../packages/protocol/index.ts'
+import type { Message, ModelChoice, Session, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? undefined : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error ?? 'The local host returned an error')
+  const result = await response.json().catch(() => undefined)
+  if (!response.ok) {
+    if (typeof result?.error === 'string') throw new Error(result.error)
+    if (response.status === 404) throw new Error('This action is unavailable on the local Host. Restart the Host and try again.')
+    throw new Error(`The local Host returned HTTP ${response.status}.`)
+  }
+  if (result === undefined) throw new Error('The local Host returned an unreadable response.')
   return result
 }
 
 export const api = {
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
-  create: (workspace: string) => request<Session>('/sessions', { workspace }),
+  create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
+  deleteSession: (id: number) => request<{ deleted: boolean }>(`/sessions/${id}/delete`, {}),
+  setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
   send: (id: number, text: string, requestId: string) => request(`/sessions/${id}/messages`, { text, requestId }),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),
   history: (id: number, before: number) => request<{ messages: Message[]; before?: number }>(`/sessions/${id}/history?before=${before}`),
+  trace: (id: number, run?: string, before?: string) => {
+    const query = new URLSearchParams()
+    if (run) query.set('run', run)
+    if (before) query.set('before', before)
+    return request<TracePage>(`/sessions/${id}/trace?${query}`)
+  },
   events: (id: number) => new EventSource(`/api/sessions/${id}/events`),
 }

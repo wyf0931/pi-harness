@@ -1,0 +1,27 @@
+# 项目进度
+
+## 2026-12-02 交接状态
+
+本页描述本地工作树。审查时，GitHub `main` 与本地最近一次提交均为 `5768687`（首版设置与工作区控制面）。下表的 Profiles、Teams、Library、Skill discovery、Run history、Trace 和近期 UI 改进来自该提交之后的本地改动。接手时按实际 checkout 核对文件和验收记录。
+
+| 范围 | 当前产品行为 |
+| --- | --- |
+| F01、F02、F04 · Web 工作台 | 首条消息创建会话，支持流式回复、工具结果、停止、刷新、工作区搜索和会话删除。底部 Settings 管理模型与主题，Integrations 管理 MCP。Plugins 和 Skills 在宽屏以双列卡片显示 |
+| F05、F06 · Profiles 和 Teams | 新聊天选用 Profile 或 Team。Profile 绑定指令、技能与 MCP 范围；用户可编辑 Default。Teams 支持顺序交接与并行分工，负责人汇总可见交付 |
+| F07、F08 · Library 和 Skills | Library 记录具名文本、团队交接和成功写入的文件快照。Skill 发现策略覆盖 Pi 用户目录、附加用户目录和工作区相对目录 |
+| F09、F10 · Run history 和 Trace | 自动化历史按派发记录和 Pi 提交核实结果，可跨重启查询。安装 Developer tools 后，Trace 可查看模型、Token、工具与团队交接；自动化历史可定位对应运行 |
+| F03 · 工具审批 | 待实现。本轮最先可启动的功能。 [Issue #4](https://github.com/wyf0931/pi-harness/issues/4) |
+
+功能清单记录 F01、F02、F04–F10 的通过证据和 F03 的待办状态。本次重新运行 F04，4 项测试通过，覆盖 Chrome、真实 Qwen、MCP 和重启。 [功能清单](features.md)
+
+## 文档归档
+
+6 份项目文档迁入 `docs/`，根目录保留 README.md 和 AGENTS.md 作为入口。已核对本地 Markdown 链接和标题锚点，`npm run check`、`npm run lint`、`git diff --check` 均通过。本次仅调整文档路径与引用，未运行产品端到端验收。
+
+## 下一步
+
+并行开发与人工发布流程已写入 [开发流程](git-workflow.md)。已用临时 Git 仓库验证并行 worktree、串行集成和按 UAT 提交快进发布。新私有仓库已建立 `develop` 基线。
+
+[Agent 团队探索](agent-team-workflow.md) 记录项目经理分诊、GitHub 派工、自测与合入方案。本轮核对了资料和文档链接，实际调度与端到端验收待试跑。
+
+从 [TASKS.md](TASKS.md) 的 F03 开始。GitHub 六条开放 issue 的状态、范围裁剪和拆分后的验收已整理到 [Issue 审查](issue-review.md)。竞品同名能力的边界见 [能力术语表](capability-terminology.md)。

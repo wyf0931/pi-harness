@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .env
+.env.*
+!.env.example
 .pi-harness/
+/.pi-tasks/
 .playwright-cli/
 /docs/.feature-verification/

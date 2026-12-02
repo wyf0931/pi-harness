@@ -1,16 +1,23 @@
+import type { ModelPickerProps } from './ModelPicker.tsx'
 import { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
-import type { Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
-export type ControlPage = 'settings' | 'plugins' | 'skills' | 'automations' | 'mcp'
+export type ControlPage = 'library' | 'teams' | 'profiles' | 'settings' | 'plugins' | 'skills' | 'automations' | 'integrations'
+export type ContentPage = Exclude<ControlPage, 'settings'>
 export type ControlProps = {
-  page: ControlPage
+  page: ContentPage
   workspace: string
   workspaces: Workspace[]
+  profiles: AgentProfile[]
+  skillDiscoveryRevision: number
+  teams: AgentTeam[]
+  teamAdded: (team: AgentTeam) => void
+  profileAdded: (profile: AgentProfile) => void
   close: () => void
   changed: () => void
-  openSession: (id: number) => void
+  openSession: (id: number, trace?: string) => void
   useSkill: (content: string) => void
 }
 export type WorkspaceSidebarProps = {
@@ -20,18 +27,22 @@ export type WorkspaceSidebarProps = {
   sessions: Session[]
   selectWorkspace: (id: string) => void
   selectSession: (session: Session) => void
+  deleteSession: (id: number) => Promise<void>
   added: (id: string) => void
 }
 type SidebarLinks = { page: ControlPage | null; open: (page: ControlPage) => void }
 
 type Slots = {
   'workspace.picker': { workspaces: Workspace[]; selected: string; onSelect: (id: string) => void }
-  'composer.context': { model: string; configured: boolean }
+  'composer.context': ModelPickerProps
   'sidebar.panels': SidebarLinks
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
+  'settings.dialog': { changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'control.section': ControlProps
   'transcript.tool': { message: ToolMessage }
+  'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }
 }
 type SlotName = keyof Slots
 type Cell<T> = { value: T }
@@ -40,8 +51,9 @@ type Contribution<K extends SlotName> = { id: string; component: ComponentType<S
 class UiSlots {
   private readonly entries: { [K in SlotName]: Cell<Contribution<K>[]> } = {
     'sidebar.panels': { value: [] }, 'sidebar.footer': { value: [] }, 'sidebar.workspaces': { value: [] },
-    'control.page': { value: [] },
+    'control.page': { value: [] }, 'control.section': { value: [] }, 'settings.dialog': { value: [] },
     'workspace.picker': { value: [] }, 'composer.context': { value: [] }, 'transcript.tool': { value: [] },
+    'conversation.trace': { value: [] },
   }
   private readonly listeners = new Set<() => void>()
 
@@ -61,10 +73,6 @@ class UiSlots {
     return this.entries[slot].value
   }
 
-  plugins() {
-    return [...new Set(Object.values(this.entries).flatMap(cell => cell.value.map(entry => entry.id)))].sort()
-  }
-
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -79,6 +87,67 @@ declare module '@deepseek-ai/cordis' {
 
 export const browserContext = new Context()
 browserContext.provide('uiSlots', new UiSlots())
+
+export type UiPluginDefinition = {
+  id: string; name: string; description: string; optional?: boolean; defaultInstalled?: boolean; apply: (context: Context) => void
+}
+type PluginCard = Omit<UiPluginDefinition, 'apply'> & { installed: boolean }
+const storageKey = 'ohmyagent.removed-ui-plugins'
+const installedKey = 'ohmyagent.added-ui-plugins'
+const definitions = new Map<string, UiPluginDefinition>()
+const fibers = new Map<string, ReturnType<Context['plugin']>>()
+const listeners = new Set<() => void>()
+let catalog: PluginCard[] = []
+const subscribePlugins = (listener: () => void) => {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function refreshCatalog() {
+  catalog = [...definitions.values()].map(({ apply: _apply, ...plugin }) => ({ ...plugin, installed: fibers.has(plugin.id) }))
+  for (const listener of listeners) listener()
+}
+export function useUiPlugins() {
+  return useSyncExternalStore(subscribePlugins, () => catalog)
+}
+function mountPlugin(definition: UiPluginDefinition) {
+  const fiber = browserContext.plugin({ inject: ['uiSlots'], apply: definition.apply })
+  fibers.set(definition.id, fiber)
+  return fiber
+}
+export function startUiPlugins(plugins: UiPluginDefinition[]) {
+  let removed: string[] = []
+  let added: string[] = []
+  try {
+    removed = localStorage.getItem(storageKey)?.split(',') ?? []
+    added = localStorage.getItem(installedKey)?.split(',') ?? []
+  } catch {}
+  for (const plugin of plugins) {
+    definitions.set(plugin.id, plugin)
+    if (!plugin.optional || (plugin.defaultInstalled === false ? added.includes(plugin.id) : !removed.includes(plugin.id))) mountPlugin(plugin)
+  }
+  refreshCatalog()
+  return () => {
+    const mounted = [...fibers.values()]
+    fibers.clear()
+    definitions.clear()
+    refreshCatalog()
+    void Promise.all(mounted.map(fiber => fiber.dispose()))
+  }
+}
+export async function setUiPlugin(id: string, installed: boolean) {
+  const definition = definitions.get(id)
+  if (!definition?.optional || installed === fibers.has(id)) return
+  if (installed) {
+    const fiber = mountPlugin(definition)
+    try { await fiber } catch (error) { fibers.delete(id); await fiber.dispose(); throw error }
+  } else {
+    await fibers.get(id)?.dispose()
+    fibers.delete(id)
+  }
+  refreshCatalog()
+  localStorage.setItem(storageKey, catalog.filter(item => item.optional && item.defaultInstalled !== false && !item.installed).map(item => item.id).join(','))
+  localStorage.setItem(installedKey, catalog.filter(item => item.defaultInstalled === false && item.installed).map(item => item.id).join(','))
+}
 
 export function Slot<K extends SlotName>({ name, props }: { name: K; props: Slots[K] }) {
   const registry = browserContext.uiSlots

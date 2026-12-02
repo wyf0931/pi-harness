@@ -60,11 +60,14 @@ export async function configureModels(store: PreferenceStore) {
   async function configured(id: string) {
     return Boolean(await models.checkAuth(id).catch(() => undefined))
   }
+  async function available(choice: ModelChoice) {
+    return Boolean(models.getModel(choice.provider, choice.modelId)) && await configured(choice.provider)
+  }
   async function current(): Promise<ModelChoice> {
     return store.read().defaultModel ?? initial
   }
   return {
-    models, current, configured,
+    models, current, available,
     label(choice: ModelChoice) {
       return models.getModel(choice.provider, choice.modelId)?.name ?? choice.modelId
     },
@@ -77,26 +80,34 @@ export async function configureModels(store: PreferenceStore) {
         fields: keyFields(provider.id),
         models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
       })))
-      return { selected: await current(), providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
+      return { selected: await current(), managedProviders: store.read().managedProviders ?? ['deepseek'], providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
     },
-    async configure(id: string, fields: Record<string, string>) {
+    async configure(id: string, fields: Record<string, string>, add = false) {
       const allowed = keyFields(id)
-      if (!allowed.length || Object.keys(fields).some(name => !allowed.some(field => field.id === name))) return false
-      await credentials.modify(id, async current => {
-        const previous = current?.type === 'api_key' ? current : undefined
-        const { key, ...env } = fields
-        return { type: 'api_key', key: key || previous?.key, env: { ...previous?.env, ...env } }
+      if (!models.getProvider(id) || Object.keys(fields).some(name => !allowed.some(field => field.id === name))) return false
+      await store.update(draft => {
+        if (Object.keys(fields).length) {
+          const current = Object.hasOwn(draft.credentials, id) ? draft.credentials[id] : undefined
+          const previous = current?.type === 'api_key' ? current : undefined
+          const { key, ...env } = fields
+          draft.credentials[id] = { type: 'api_key', key: key || previous?.key, env: { ...previous?.env, ...env } }
+        }
+        if (add) draft.managedProviders = [...new Set([...(draft.managedProviders ?? ['deepseek']), id])]
       })
       return true
     },
     remove: credentials.delete,
+    async unlist(id: string) {
+      if (id === 'deepseek') return
+      await store.update(draft => { draft.managedProviders = (draft.managedProviders ?? ['deepseek']).filter(item => item !== id) })
+    },
     async refresh(id: string) {
       if (!models.getProvider(id) || !await configured(id)) return false
       const result = await models.refresh({ providers: [id], allowNetwork: true, force: true, signal: AbortSignal.timeout(12_000) })
       return !result.aborted && result.errors.size === 0
     },
     async select(choice: ModelChoice) {
-      if (!models.getModel(choice.provider, choice.modelId) || !await configured(choice.provider)) return false
+      if (!await available(choice)) return false
       await store.update(draft => { draft.defaultModel = choice })
       return true
     },

@@ -1,0 +1,151 @@
+import { strict as assert } from 'node:assert'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { fixture, json, eventUntil } from './host.mjs'
+
+const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
+
+function finished(host, sessionId, assistantCount = 1) {
+  return eventUntil(host, sessionId, frame => !frame.busy && (frame.failure || frame.messages.filter(item => item.kind === 'assistant').length >= assistantCount))
+}
+
+test('real Qwen model and write steps survive restart, project safe metadata, and preserve drafts in Chrome', { timeout: 100_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    let host = await working.start({ coding: true })
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { body: { workspace: workspace.id }, status: 201 })
+    const file = join(working.paths[0], 'trace-deliverable.txt')
+    const privateText = 'TRACE_PRIVATE_CONTENT_6F78'
+    const firstId = randomUUID()
+    const secondId = randomUUID()
+    const submit = (requestId, text) => json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId, text } })
+    await submit(firstId, `Use the write tool to create the file ${file} with the exact contents ${privateText}. After it succeeds, say only WRITTEN_OK.`)
+    const first = await finished(host, session.id)
+    assert.equal(first.failure, undefined)
+    assert.ok(first.messages.some(item => item.kind === 'tool' && item.name === 'write' && item.status === 'done'))
+    assert.equal((await readFile(file, 'utf8')).trim(), privateText)
+    await submit(secondId, 'Respond with SECOND_TRACE_OK and use no tools.')
+    const second = await finished(host, session.id, 2)
+    assert.equal(second.failure, undefined)
+    const getTrace = (run = '') => json(host, `/sessions/${session.id}/trace${run ? '?run=' + run : ''}`)
+    const history = await getTrace(firstId)
+    assert.deepEqual(history.runs.map(run => run.id), [secondId, firstId])
+    assert.ok(history.runs.every(run => run.source === 'chat' && run.status === 'succeeded' && !run.reconstructed))
+    assert.ok(history.runs.every(run => run.acceptedAt <= run.startedAt && run.startedAt <= run.endedAt))
+    assert.equal(history.selected.run.id, firstId)
+    assert.ok(history.selected.totalTokens > 0)
+    const write = history.selected.steps.find(step => step.kind === 'tool' && step.name === 'write')
+    assert.ok(write?.artifactId)
+    assert.ok(write.durationMs >= 0)
+    assert.ok(history.selected.steps.some(step => step.kind === 'model' && step.provider && step.totalTokens))
+    assert.ok(!(await getTrace(secondId)).selected.steps.some(step => step.kind === 'tool'))
+    const safeResponse = JSON.stringify(history)
+    for (const privateValue of [file, privateText, 'WRITTEN_OK', 'SECOND_TRACE_OK', 'errorMessage', 'arguments']) {
+      assert.ok(!safeResponse.includes(privateValue), privateValue)
+    }
+    await host.stop('SIGKILL')
+    host = await working.start({ coding: true })
+    assert.deepEqual(await getTrace(firstId), history)
+
+    const task = await json(host, '/automations', { status: 201, body: {
+      name: 'Traceable schedule', workspace: workspace.id, intervalMinutes: 60, prompt: 'Reply exactly FROM_AUTOMATION.',
+    } })
+    await json(host, `/automations/${task.id}`, { body: { action: 'run' } })
+    const [automationRun] = (await json(host, '/automations/runs')).runs
+    await finished(host, automationRun.sessionId)
+    const automationTrace = await json(host, `/sessions/${automationRun.sessionId}/trace?run=${automationRun.id}`)
+    assert.equal(automationTrace.selected.run.id, automationRun.id)
+    assert.equal(automationTrace.selected.run.source, 'automation')
+    const foreign = await json(host, `/sessions/${session.id}/trace?run=${automationRun.id}`)
+    assert.equal(foreign.selected, undefined)
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByText('SECOND_TRACE_OK', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('tab', { name: 'Trace' }).count(), 0)
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await page.getByRole('button', { name: 'Add plugin' }).click()
+    await page.getByRole('button', { name: 'Install Developer tools' }).click()
+    await page.getByRole('button', { name: 'Automations', exact: true }).click()
+    await page.getByRole('button', { name: 'Run history for Traceable schedule' }).click()
+    await page.getByRole('button', { name: 'View trace' }).click()
+    const trace = page.getByRole('tab', { name: 'Trace' })
+    const chat = page.getByRole('tab', { name: 'Chat' })
+    await page.getByRole('heading', { name: 'Automation run' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('trace'), automationRun.id)
+    assert.equal(await trace.getAttribute('aria-selected'), 'true')
+    await trace.focus()
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await chat.getAttribute('aria-selected'), 'true')
+    await page.getByRole('textbox', { name: 'Message' }).fill('Draft across tabs')
+    await trace.click()
+    await page.getByRole('region', { name: 'Run details' }).waitFor()
+    await chat.click()
+    assert.equal(await page.getByRole('textbox', { name: 'Message' }).inputValue(), 'Draft across tabs')
+
+    await page.goto(host.url + `?session=${session.id}&trace=${firstId}`)
+    await page.getByRole('button', { name: 'View artifact for write' }).click()
+    const artifact = page.getByRole('dialog', { name: 'trace-deliverable.txt' })
+    await artifact.getByText(privateText).waitFor()
+    await artifact.getByRole('button', { name: 'Close dialog' }).click()
+    await page.setViewportSize({ width: 375, height: 720 })
+    const detail = page.getByRole('region', { name: 'Run details' })
+    await detail.waitFor()
+    assert.equal(await detail.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+    await page.reload()
+    await page.getByRole('button', { name: 'View artifact for write' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('trace'), firstId)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(await getTrace(firstId), history)
+    assert.equal((await json(host, '/sessions')).length, 2)
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Team trace links real handoffs and counts child model tokens once', { timeout: 100_000 }, async () => {
+  const working = await fixture()
+  try {
+    const host = await working.start()
+    const [workspace] = await json(host, '/workspaces')
+    const team = await json(host, '/teams', { status: 201, body: {
+      name: 'Trace team', mode: 'sequential', leaderProfileId: 'default', workflow: 'Short text collaboration. Do not use tools.',
+      members: [
+        { profileId: 'default', role: 'Author', artifact: 'Brief', handoff: 'Return only TRACE_HANDOFF_OK.' },
+        { profileId: 'default', role: 'Reviewer', artifact: 'Review', handoff: 'Repeat the token from the earlier handoff.' },
+      ],
+    } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, team: team.id } })
+    const requestId = randomUUID()
+    await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId, text: 'Perform the handoff and quote the token.' } })
+    const snapshot = await finished(host, session.id)
+    assert.equal(snapshot.failure, undefined)
+    assert.equal(snapshot.messages.filter(item => item.kind === 'team-artifact').length, 2)
+    const trace = await json(host, `/sessions/${session.id}/trace?run=${requestId}`)
+    assert.equal(trace.selected.run.id, requestId)
+    assert.equal(trace.selected.run.status, 'succeeded')
+    assert.ok(trace.selected.run.startedAt >= trace.selected.run.acceptedAt)
+    const handoffs = trace.selected.steps.filter(step => step.kind === 'handoff')
+    assert.deepEqual(handoffs.map(step => [step.name, step.upstream]), [['Brief', []], ['Review', ['Brief']]])
+    for (const step of handoffs) {
+      const artifact = await json(host, `/artifacts/${step.artifactId}`)
+      assert.equal(artifact.sessionId, session.id)
+      assert.match(artifact.text, /TRACE_HANDOFF_OK/)
+    }
+    const modelSteps = trace.selected.steps.filter(step => step.kind === 'model')
+    assert.equal(modelSteps.length, 3)
+    assert.equal(trace.selected.totalTokens, modelSteps.reduce((sum, step) => sum + step.totalTokens, 0))
+    assert.ok(!JSON.stringify(trace).includes('TRACE_HANDOFF_OK'))
+    await setTimeout(100)
+    assert.deepEqual(await json(host, `/sessions/${session.id}/trace`), trace)
+  } finally { await working.close() }
+})

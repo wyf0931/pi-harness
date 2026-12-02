@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { Automation, McpConfig, ModelChoice, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, AgentTeam, Automation, AutomationRun, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, WorkspaceDetails } from '../protocol/index.ts'
 
 export type Preferences = {
+  skillDiscovery?: SkillDiscoveryPolicy
+  profiles?: AgentProfile[]
+  teams?: AgentTeam[]
+  defaultProfile?: DefaultProfileInput
   defaultModel?: ModelChoice
+  managedProviders?: string[]
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]
   automations: Automation[]
+  automationRuns?: AutomationRun[]
 }
 
 export async function openPreferences(path: string) {

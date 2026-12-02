@@ -3,7 +3,11 @@ import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
-import { listSkills } from './skills.ts'
+import { defaultProfileInput, profileInput } from './profiles.ts'
+import type { manageProfiles } from './profiles.ts'
+import { teamInput } from './teams.ts'
+import type { manageTeams } from './teams.ts'
+import type { manageSkillDiscovery } from './skills.ts'
 import type { manageWorkspaces } from './workspaces.ts'
 
 const token = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
@@ -22,12 +26,50 @@ const automationInput = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
 })
 
-export function registerControl(server: FastifyInstance, { workspaces, models, mcp, automations }: {
+export function registerControl(server: FastifyInstance, { workspaces, models, mcp, automations, profiles, teams, skillDiscovery }: {
   workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
   models: ModelManager
   mcp: ReturnType<typeof manageMcp>
-  automations: ReturnType<typeof manageAutomations>
+  automations: Awaited<ReturnType<typeof manageAutomations>>
+  profiles: ReturnType<typeof manageProfiles>
+  teams: ReturnType<typeof manageTeams>
+  skillDiscovery: ReturnType<typeof manageSkillDiscovery>
 }) {
+  async function profileResourceError(input: { workspace?: string; skillIds: string[]; mcpServers: string[] }) {
+    const workspace = workspaces.list().find(item => item.id === input.workspace)
+    if (input.workspace && !workspace) return 'Workspace not found'
+    const [skills, integrations] = await Promise.all([
+      input.skillIds.length ? skillDiscovery.list(workspace?.path) : [],
+      input.mcpServers.length ? mcp.list() : undefined,
+    ])
+    if (input.skillIds.some(id => !skills.some(skill => skill.id === id))) return 'A selected skill is unavailable.'
+    if (input.mcpServers.some(name => !integrations?.servers.some(server => server.name === name))) {
+      return 'A selected MCP server is unavailable.'
+    }
+  }
+
+  server.get('/api/teams', async () => teams.list())
+  server.post('/api/teams', async (request, reply) => {
+    const result = await teams.add(teamInput.parse(request.body))
+    if (!result.team) return reply.code(400).send({ error: result.error })
+    return reply.code(201).send(result.team)
+  })
+  server.get('/api/profiles', async () => profiles.list())
+  server.post('/api/profiles', async (request, reply) => {
+    const input = profileInput.parse(request.body)
+    const error = await profileResourceError(input)
+    if (error) return reply.code(400).send({ error })
+    const profile = await profiles.add(input)
+    if (!profile) return reply.code(409).send({ error: 'A profile with this name already exists.' })
+    return reply.code(201).send(profile)
+  })
+  server.post('/api/profiles/default', async (request, reply) => {
+    const input = defaultProfileInput.parse(request.body)
+    const error = await profileResourceError({ ...input, skillIds: input.inheritSkills ? [] : input.skillIds,
+      mcpServers: input.inheritMcp ? [] : input.mcpServers })
+    if (error) return reply.code(400).send({ error })
+    return profiles.saveDefault(input)
+  })
   server.get('/api/models', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store')
     return models.settings()
@@ -37,9 +79,10 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return models.settings()
   })
   server.post('/api/models/provider', async (request, reply) => {
-    const { provider, fields, remove } = z.object({ provider: token, fields: values.optional(), remove: z.boolean().optional() }).parse(request.body)
-    if (remove) await models.remove(provider)
-    else if (!fields || !await models.configure(provider, fields)) return reply.code(400).send({ error: 'This provider does not accept those credential fields.' })
+    const { provider, fields, remove, add, unlist } = z.object({ provider: token, fields: values.optional(), remove: z.boolean().optional(), add: z.boolean().optional(), unlist: z.boolean().optional() }).parse(request.body)
+    if (unlist) await models.unlist(provider)
+    else if (remove) await models.remove(provider)
+    else if (!fields || !await models.configure(provider, fields, add)) return reply.code(400).send({ error: 'This provider does not accept those credential fields.' })
     return models.settings()
   })
   server.post('/api/models/refresh', async (request, reply) => {
@@ -54,15 +97,22 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (!workspace) return reply.code(400).send({ error: 'Enter an accessible absolute folder path. For a new folder, its parent must exist.' })
     return reply.code(201).send(workspace)
   })
+  server.get('/api/skills/discovery', async () => skillDiscovery.settings())
+  server.post('/api/skills/discovery', async (request, reply) => {
+    const directories = z.array(z.string().trim().min(1).max(4096)).max(12)
+    const policy = z.object({ includePiHome: z.boolean(), userPaths: directories, workspacePaths: directories }).parse(request.body)
+    try { return await skillDiscovery.save(policy) }
+    catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : 'Invalid skill directories' }) }
+  })
   server.get('/api/skills', async request => {
     const { workspace } = z.object({ workspace: token.optional() }).parse(request.query)
-    const items = await listSkills(workspaces.list().find(item => item.id === workspace)?.path)
+    const items = await skillDiscovery.list(workspaces.list().find(item => item.id === workspace)?.path)
     return items.map(({ content: _content, ...item }) => item)
   })
   server.get('/api/skills/:id', async (request, reply) => {
     const { id } = z.object({ id: token }).parse(request.params)
     const { workspace } = z.object({ workspace: token.optional() }).parse(request.query)
-    const items = await listSkills(workspaces.list().find(item => item.id === workspace)?.path)
+    const items = await skillDiscovery.list(workspaces.list().find(item => item.id === workspace)?.path)
     const skill = items.find(item => item.id === id)
     if (!skill) return reply.code(404).send({ error: 'Skill not found' })
     return skill
@@ -79,6 +129,10 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return mcp.list()
   })
   server.get('/api/automations', async () => automations.list())
+  server.get('/api/automations/runs', async request => {
+    const { automation, before } = z.object({ automation: z.uuid().optional(), before: z.uuid().optional() }).parse(request.query)
+    return automations.history(automation, before)
+  })
   server.post('/api/automations', async (request, reply) => {
     const input = automationInput.parse(request.body)
     if (!workspaces.list().some(item => item.id === input.workspace)) return reply.code(404).send({ error: 'Workspace not found' })
@@ -88,7 +142,14 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const { id } = z.object({ id: z.uuid() }).parse(request.params)
     const command = z.discriminatedUnion('action', [
       z.object({ action: z.literal('run') }), z.object({ action: z.literal('enable'), enabled: z.boolean() }),
+      z.object({ action: z.literal('delete') }),
     ]).parse(request.body)
+    if (command.action === 'delete') {
+      const result = await automations.remove(id)
+      if (result === 'missing') return reply.code(404).send({ error: 'Automation not found' })
+      if (result === 'enabled') return reply.code(409).send({ error: 'Pause the automation before deleting it.' })
+      return automations.list()
+    }
     if (!automations.list().some(item => item.id === id)) return reply.code(404).send({ error: 'Automation not found' })
     if (command.action === 'run') await automations.run(id)
     else await automations.enable(id, command.enabled)

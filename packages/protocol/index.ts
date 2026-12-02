@@ -1,6 +1,6 @@
 export type Workspace = { id: string; label: string }
-export type Settings = { configured: boolean; model: string; coding: boolean; workspaces: Workspace[] }
-export type Session = { id: number; title: string; workspace: string; model?: string; demo?: boolean }
+export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[] }
+export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean }
 export type ToolMessage = {
   id: string
   kind: 'tool'
@@ -9,7 +9,7 @@ export type ToolMessage = {
   input?: string
   text: string
 }
-export type Message = ToolMessage | { id: string; kind: 'user' | 'assistant'; text: string }
+export type Message = ToolMessage | TeamArtifact | { id: string; kind: 'user' | 'assistant'; text: string }
 export type Snapshot = {
   messages: Message[]
   before?: number
@@ -28,7 +28,7 @@ export type ProviderSummary = {
   fields: ProviderField[]
   models: { id: string; name: string }[]
 }
-export type ModelSettings = { selected: ModelChoice; providers: ProviderSummary[] }
+export type ModelSettings = { selected: ModelChoice; providers: ProviderSummary[]; managedProviders: string[] }
 export type WorkspaceDetails = Workspace & { path: string }
 export type McpConfig = {
   name: string
@@ -55,4 +55,97 @@ export type Automation = AutomationInput & {
   nextAt: number
   lastSession?: number
   lastError?: string
+}
+
+export type RunStatus = 'starting' | 'running' | 'succeeded' | 'failed' | 'stopped' | 'interrupted' | 'unknown'
+export type RunOutcome = {
+  status: RunStatus
+  startedAt?: number
+  endedAt?: number
+  reason?: 'workspace-unavailable' | 'dispatch-failed' | 'not-admitted' | 'model-unavailable' | 'model-failed'
+    | 'turn-limit' | 'context-reset' | 'runtime-failed' | 'restart' | 'no-answer'
+  answerCommitted?: boolean
+}
+export type AutomationRun = RunOutcome & {
+  id: string
+  automationId: string
+  name: string
+  workspace: string
+  trigger: 'manual' | 'scheduled' | 'legacy'
+  scheduledFor?: number
+  acceptedAt?: number
+  sessionId?: number
+  sessionAvailable?: boolean
+}
+export type TraceRun = RunOutcome & {
+  id: string
+  source: 'chat' | 'automation' | 'team'
+  acceptedAt?: number
+  reconstructed?: boolean
+  inputs?: number
+}
+export type TraceStep = {
+  id: string
+  kind: 'model' | 'tool' | 'member' | 'handoff'
+  name: string
+  status: 'starting' | 'running' | 'succeeded' | 'failed' | 'stopped' | 'unknown'
+  at?: number
+  durationMs?: number
+  provider?: string
+  totalTokens?: number
+  seat?: string
+  artifactId?: number
+  upstream?: string[]
+  attempt?: number
+}
+export type TracePage = {
+  runs: TraceRun[]
+  next?: string
+  selected?: { run: TraceRun; steps: TraceStep[]; totalTokens?: number; truncated?: boolean }
+}
+
+export type ProfileRef = { id: string; name: string }
+export type ProfileInput = {
+  name: string
+  description: string
+  instructions: string
+  workspace?: string
+  skillIds: string[]
+  mcpServers: string[]
+}
+export type DefaultProfileInput = Omit<ProfileInput, 'name' | 'workspace'> & { inheritSkills: boolean; inheritMcp: boolean }
+export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritMcp'>>
+export const DEFAULT_PROFILE_ID = 'default'
+
+export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
+export type TeamInput = {
+  name: string
+  workflow: string
+  mode: 'sequential' | 'parallel'
+  leaderProfileId: string
+  members: TeamMember[]
+}
+export type AgentTeam = TeamInput & { id: string; workspace?: string }
+export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
+
+export type ArtifactSummary = {
+  id: number
+  sessionId: number
+  sessionTitle: string
+  title: string
+  source: 'team' | 'text' | 'file'
+  path?: string
+  excerpt?: boolean
+}
+export type ArtifactPreview = ArtifactSummary & { text: string }
+
+export type SkillDiscoveryPolicy = {
+  includePiHome: boolean
+  userPaths: string[]
+  workspacePaths: string[]
+}
+export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
+  includePiHome: true,
+  userPaths: [],
+  workspacePaths: ['.pi/skills', '.agents/skills'],
 }
