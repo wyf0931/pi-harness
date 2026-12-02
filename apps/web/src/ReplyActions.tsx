@@ -12,6 +12,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copyReset = useRef<number | undefined>(undefined)
   const [copyError, setCopyError] = useState('')
   const [feedbackError, setFeedbackError] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
@@ -53,11 +54,15 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     }
   }, [usageOpen])
 
+  useEffect(() => () => window.clearTimeout(copyReset.current), [])
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
       setCopyError('')
+      window.clearTimeout(copyReset.current)
+      copyReset.current = window.setTimeout(() => setCopied(false), 1500)
     } catch { setCopyError('Could not copy the reply.') }
   }
 
