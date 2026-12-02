@@ -448,7 +448,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .trace-overview-axis { display: flex; justify-content: space-between; margin-inline: 60px 58px; color: var(--muted); }
 .trace-inspector { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .trace-table-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
-.trace-table { min-width: 585px; font-variant-numeric: tabular-nums; }
+.trace-table { min-width: 470px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.trace-table thead th:first-child { width: 40px; }
+.trace-table thead th:nth-child(2) { width: 78px; }
+.trace-table thead th:nth-child(4) { width: 94px; }
+.trace-table thead th:nth-child(5) { width: 80px; }
 .trace-table :is(th, td) { padding: 6px 8px; }
 .trace-table :is(thead, .trace-turn) { background: var(--rail); }
 .trace-turn-dot { display: inline-block; margin-inline-end: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -456,7 +460,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .trace-table tr[data-selected="true"] { background: var(--selected); }
 @media (hover: hover) { .trace-step:not([data-selected="true"]):hover { background: var(--hover); } }
 .trace-step small { display: block; font-weight: normal; overflow-wrap: anywhere; }
-.trace-step-trigger.btn { padding: 0 3px; min-height: 26px; height: auto; max-width: 245px; justify-content: start; text-align: start; overflow-wrap: anywhere; }
+.trace-step-trigger.btn { padding: 0 3px; min-height: 26px; height: auto; max-width: 100%; justify-content: start; text-align: start; }
+.trace-step-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trace-step[data-nested="true"] th { padding-inline-start: 24px; border-inline-start: 2px solid var(--line); }
 .trace-step-detail { min-width: 0; overflow-wrap: anywhere; }
 .trace-step-detail h4 { margin-block-end: 8px; font-weight: 600; }

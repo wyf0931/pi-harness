@@ -11,10 +11,8 @@ import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
 const sourceLabels = { chat: 'Chat', automation: 'Automation', team: 'Team' }
 const stepLabels = { model: 'Model', tool: 'Tool', member: 'Member', handoff: 'Handoff' }
 const kinds = { model: 'Model', tool: 'Tool', member: 'Context', handoff: 'Context' }
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-
-function stepClock(at?: number) {
-  return at === undefined ? '—' : <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+function stepLabel(name: string, kind: string) {
+  return kind === 'tool' ? name.replace(/^mcp__.+?__(?=.+)/, '') : name
 }
 
 export function TracePanel({ sessionId, target, choose }: {
@@ -110,28 +108,26 @@ function TraceTimeline({ selected, turn, openArtifact }: {
       <div className="trace-table-scroll" role="region" aria-label="Scroll timeline" tabIndex={0}>
         <table ref={timeline} className="table table-sm trace-table" aria-label="Timeline">
           <thead><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Summary</th>
-            <th scope="col">Status</th><th scope="col">Duration</th><th scope="col">Tokens</th><th scope="col">Start</th></tr></thead>
+            <th scope="col">Status</th><th scope="col">Duration</th></tr></thead>
           <tbody>
             <tr className="trace-turn" data-step-id="input" data-selected={stepId === 'input'}><th scope="rowgroup" colSpan={3}>
               <span className="trace-turn-dot" aria-hidden="true" />{turn === undefined ? 'Turn' : `Turn ${turn}`}
               <span className="control-muted"> · {inputSummary}</span>
-            </th><td><RunStatus outcome={run} /></td><td>{duration ?? '—'}</td>
-              <td>{totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(run.acceptedAt ?? run.startedAt)}</td></tr>
+            </th><td><RunStatus outcome={run} /></td><td>{duration ?? '—'}</td></tr>
             {steps.map((item, index) => <tr key={item.id} className="trace-step" data-step-id={item.id} data-selected={item.id === stepId}
               data-nested={item.kind === 'tool' && /-nested-\d+$/.test(item.id)} onClick={() => setStepId(item.id)}>
               <td>{index + 1}</td>
               <td><span className="badge badge-ghost badge-sm">{kinds[item.kind]}</span></td>
               <th scope="row">
-                <button className="btn btn-ghost trace-step-trigger" type="button" aria-pressed={item.id === stepId}
-                  onClick={event => { event.stopPropagation(); setStepId(item.id) }}>{item.name}</button>
+                <button className="btn btn-ghost trace-step-trigger" type="button" aria-pressed={item.id === stepId} title={item.name}
+                  onClick={event => { event.stopPropagation(); setStepId(item.id) }}><span>{stepLabel(item.name, item.kind)}</span></button>
                 {(item.provider || item.seat || kinds[item.kind] === 'Context') && <small className="control-muted">
                   {[kinds[item.kind] === 'Context' ? stepLabels[item.kind] : undefined, item.provider, item.seat].filter(Boolean).join(' · ')}
                 </small>}
               </th>
               <td><RunStatus outcome={item} /></td><td>{runDuration(0, item.durationMs) ?? '—'}</td>
-              <td>{item.totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(item.at)}</td>
             </tr>)}
-            {!steps.length && <tr><td colSpan={7} className="control-muted">No recorded steps yet.</td></tr>}
+            {!steps.length && <tr><td colSpan={5} className="control-muted">No recorded steps yet.</td></tr>}
           </tbody>
         </table>
       </div>

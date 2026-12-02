@@ -100,7 +100,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     await page.goto(host.url + `?session=${session.id}&trace=${firstId}`)
     const timeline = page.getByRole('table', { name: 'Timeline' })
     await timeline.getByRole('rowgroup').last().waitFor()
-    assert.deepEqual(await timeline.getByRole('columnheader').allTextContents(), ['#', 'Kind', 'Summary', 'Status', 'Duration', 'Tokens', 'Start'])
+    assert.deepEqual(await timeline.getByRole('columnheader').allTextContents(), ['#', 'Kind', 'Summary', 'Status', 'Duration'])
     await timeline.getByRole('rowheader', { name: /Turn 2.*Chat input/ }).waitFor()
     assert.equal(await page.getByRole('combobox', { name: 'Filter by step kind' }).count(), 0)
     assert.equal(await page.getByRole('searchbox', { name: 'Search timeline' }).count(), 0)
@@ -134,7 +134,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000, status: 'failed', reason: 'turn-limit' }
     const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
       { id: 'known-model', kind: 'model', name: 'Timed model', status: 'succeeded', at: now + 100, durationMs: 200 },
-      { id: 'known-tool', kind: 'tool', name: 'Timed tool', status: 'succeeded', at: now + 400, durationMs: 100 },
+      { id: 'known-tool', kind: 'tool', name: 'mcp__chrome_devtools__evaluate_script', status: 'succeeded', at: now + 400, durationMs: 100 },
       { id: 'known-tool-nested-0', kind: 'tool', name: 'Untimed child', status: 'succeeded', at: now + 450 },
       { id: 'known-tool-nested-1', kind: 'tool', name: 'Unplaced child', status: 'succeeded', durationMs: 60 },
     ] } }
@@ -150,7 +150,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal(await overview.getByText('Selected turn', { exact: true }).count(), 0)
     const inputMark = overview.getByRole('button', { name: 'Input', exact: true })
     const modelMark = overview.getByRole('button', { name: 'Timed model · 200 ms' })
-    const toolMark = overview.getByRole('button', { name: 'Timed tool · 100 ms' })
+    const toolMark = overview.getByRole('button', { name: 'mcp__chrome_devtools__evaluate_script · 100 ms' })
     const paint = mark => mark.evaluate(element => ({
       shape: element.dataset.shape, left: element.style.left, width: element.style.width,
       color: getComputedStyle(element).backgroundColor,
@@ -167,7 +167,11 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     await inputMark.click()
     await timeline.locator('.trace-turn[data-selected="true"]').waitFor()
     await toolMark.click()
-    await timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'Timed tool' }).waitFor()
+    const mcpStep = timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'evaluate_script', exact: true })
+    await mcpStep.waitFor()
+    assert.equal(await mcpStep.getAttribute('title'), 'mcp__chrome_devtools__evaluate_script')
+    assert.equal(await mcpStep.locator('span').evaluate(element => getComputedStyle(element).whiteSpace), 'nowrap')
+    await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'mcp__chrome_devtools__evaluate_script' }).waitFor()
     assert.equal(await timeline.locator('.trace-step[data-nested="true"]').count(), 2)
     await page.getByRole('button', { name: 'Older runs' }).click()
     await page.getByRole('combobox', { name: 'Select run' }).getByText('No runs on this page').waitFor({ state: 'attached' })
