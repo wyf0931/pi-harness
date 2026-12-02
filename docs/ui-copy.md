@@ -5,7 +5,7 @@
 - **从用户要做的动作写起。** 英文按钮用 sentence case。列表标题已明确对象时，主按钮可写 `New` 或 `Add`，无障碍名称仍保留对象，例如 `New profile`。弹窗标题说明任务，例如 `New profile` 或 `Add MCP server`。 [GOV.UK Design System](https://design-system.service.gov.uk/components/button/)
 - **每个动词对应一个结果。** `Create` 创建新的 Profile、Team 或定时任务，`Add` 把工作区、提供商或服务器加入配置，`Save` 提交编辑。一个区域同时处理凭据和默认模型时，使用 `Save credentials` 和 `Set default`。 [GOV.UK Design System](https://design-system.service.gov.uk/components/button/)
 - **用用户在导航中看到的词。** 面向用户的会话叫 `chat`，技能预览用 `Use in new chat`，跳到来源会话用 `Open chat`。同一张卡片包含预览和跳转时，两项操作各有文字。
-- **确认操作写明后果。** 删除弹窗显示对象名称，确认按钮用 `Delete chat` 或 `Delete task`。处理中用 `Saving…`、`Creating…` 等主动状态。失败提示放在对应弹窗或表单中，保留输入以供修正。 [GOV.UK Design System](https://design-system.service.gov.uk/components/summary-list/)
+- **确认操作写明后果。** 不可逆的破坏性操作需要确认。弹窗标题和描述写明操作、对象与后果，确认按钮仅用动词 `Delete` 或 `Remove`。处理中用 `Saving…`、`Creating…` 等主动状态。失败提示放在对应弹窗或表单中，保留输入以供修正。 [GOV.UK Design System](https://design-system.service.gov.uk/components/summary-list/)
 
 ## 图标与布局
 

@@ -171,7 +171,7 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
       </div>
       {item.lastError && <p role="alert">{item.lastError}</p>}
     </div>)}
-    {deleting && <DeleteDialog title="Delete scheduled task?" label="Delete task"
+    {deleting && <DeleteDialog title="Delete scheduled task?"
       description={<>Delete <strong>{deleting.name}</strong> from Scheduled tasks?</>}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
