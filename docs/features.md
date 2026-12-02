@@ -97,7 +97,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-02T06:44:39.928Z",
+      "verifiedAt": "2026-12-02T06:45:50.812Z",
       "exitCode": 0,
       "tests": 4,
       "pass": 4,
@@ -157,7 +157,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:skill-discovery",
-      "verifiedAt": "2026-12-02T06:44:24.026Z",
+      "verifiedAt": "2026-12-02T06:45:33.726Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,

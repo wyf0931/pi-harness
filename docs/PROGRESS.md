@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-02 · Skill discovery 目录开关
+
+#26 已合入本地 `develop`（`e76f3bb`）。Settings → Skills 按用户级和工作区级显示四个目录开关，统一通过 Save 提交。Advanced 默认折叠，自定义路径和已有目录优先顺序可保留。技能浏览、Profile 校验和运行时加载继续使用同一份策略。合入后 F08 1 项、F04 4 项通过，覆盖目录顺序、重启持久化和真实 Qwen 加载技能。下一步是人工 UAT。 [功能清单](features.md)
+
 ## 2026-12-02 · PM 第四轮：UAT 关闭 #22–#24 并发布 main
 
 #22–#24 经人工 UAT 确认，核实 develop（`2b617d4`）落地后关闭：#22 Plugins 多 tab + 侧栏精简、#23 Automations 表格化、#24 delete icon 统一（.destructive-trigger）。发布 main 快进到 `9d82b24`（含 #22–#24、**不含尚未 UAT 的 #25**）；develop 保留 #25（`12fcc26`）待 UAT。新增 #26（Settings Skill discovery 开关化 + VI，p2）。
