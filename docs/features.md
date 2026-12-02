@@ -157,7 +157,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:skill-discovery",
-      "verifiedAt": "2026-12-02T06:45:33.726Z",
+      "verifiedAt": "2026-12-02T06:52:31.652Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,

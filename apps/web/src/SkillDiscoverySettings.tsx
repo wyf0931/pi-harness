@@ -1,11 +1,13 @@
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { DEFAULT_SKILL_DISCOVERY } from '../../../packages/protocol/index.ts'
+import type { SkillDiscoveryPolicy } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, errorText, fieldValue, useLoad } from './control-ui.tsx'
+import { capture, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 
-const agentsHome = '~/.agents/skills'
 const [piWorkspace, agentsWorkspace] = DEFAULT_SKILL_DISCOVERY.workspacePaths
-const lines = (value: string) => value.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
+type Scope = 'userPaths' | 'workspacePaths'
+type Directory = { scope: Scope; path: string }
 
 async function loadDiscoverySettings() {
   const [policy, directories] = await Promise.all([controls.skillDiscovery(), controls.skillDiscoveryDirectories()])
@@ -17,43 +19,53 @@ function directoryKey(path: string, separator: '/' | '\\') {
   return slashes.replace(/\/+/g, '/').replace(/^(?:\.\/)+/, '').replace(/\/\.(?=\/|$)/g, '').replace(/\/$/, '')
 }
 
-function mergePaths(previous: string[], known: string[], enabled: string[], custom: string[], key: (path: string) => string) {
-  const customPaths = custom.filter(path => !known.includes(key(path)))
-  let read = 0
-  const result: string[] = []
-  // Reuse the custom slots so a save preserves the precedence of existing directories.
-  for (const path of previous) {
-    const standard = key(path)
-    if (known.includes(standard)) {
-      if (enabled.includes(standard)) result.push(path)
-    } else if (read < customPaths.length) {
-      result.push(customPaths[read++])
-    }
-  }
-  result.push(...customPaths.slice(read))
-  for (const standard of enabled) {
-    if (result.some(path => key(path) === standard)) continue
-    const later = result.findIndex(path => known.indexOf(key(path)) > known.indexOf(standard))
-    const lastStandard = result.findLastIndex(path => known.includes(key(path)))
-    result.splice(later < 0 ? lastStandard + 1 : later, 0, standard)
-  }
-  return result
+function togglePath(previous: string[], known: string[], path: string, enabled: boolean, key: (path: string) => string) {
+  const standard = key(path)
+  if (!enabled) return previous.filter(existing => key(existing) !== standard)
+  const next = [...previous]
+  const later = next.findIndex(existing => known.indexOf(key(existing)) > known.indexOf(standard))
+  const last = next.findLastIndex(existing => known.includes(key(existing)))
+  next.splice(later < 0 ? last + 1 : later, 0, path)
+  return next
 }
 
-function DirectorySwitch({ name, label, path, checked }: { name: string; label: string; path: string; checked: boolean }) {
-  const id = useId()
-  return <label className="skill-directory-row">
-    <span><strong id={id + '-label'}>{label}</strong><code id={id + '-path'}>{path}</code></span>
-    <input className="toggle toggle-sm" type="checkbox" role="switch" name={name} defaultChecked={checked}
-      aria-labelledby={id + '-label'} aria-describedby={id + '-path'} />
+function DirectorySwitch({ label, path, checked, change }: {
+  label: string; path: string; checked: boolean; change: (enabled: boolean) => void
+}) {
+  const hint = useId()
+  return <label className="skill-directory-row" title={path}>
+    <span>{label}</span>
+    <input className="toggle toggle-sm" type="checkbox" role="switch" checked={checked} aria-label={label} aria-describedby={hint}
+      onChange={event => change(event.target.checked)} />
+    <span id={hint} hidden>{path}</span>
   </label>
 }
 
 export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
   const { data, setData, error, setError } = useLoad(loadDiscoverySettings)
   const [saving, setSaving] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const [confirmation, setConfirmation] = useState('')
+  const [editor, setEditor] = useState<Directory | 'new'>()
+  const [editorError, setEditorError] = useState('')
+  const heading = useId()
+
+  async function save(policy: SkillDiscoveryPolicy) {
+    if (!data) return
+    setSaving(true)
+    try {
+      setData({ ...data, policy: await controls.saveSkillDiscovery(policy) })
+      saved()
+    } finally { setSaving(false) }
+  }
+
+  function update(policy: SkillDiscoveryPolicy) {
+    setError('')
+    void save(policy).catch(cause => setError(errorText(cause)))
+  }
+
+  function edit(directory: Directory | 'new') {
+    setEditorError('')
+    setEditor(directory)
+  }
 
   if (!data) return <section>
     <div className="control-heading"><h2>Skill discovery</h2></div>
@@ -62,61 +74,109 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
 
   const { directories, policy } = data
   const pathKey = (path: string) => directoryKey(path, directories.separator)
+  const agentsKey = pathKey(directories.agentsUser)
+  const home = agentsKey.slice(0, -'/.agents/skills'.length)
   const userKey = (path: string) => {
     const key = pathKey(path)
-    return key === pathKey(agentsHome) || key === pathKey(directories.agentsUser) ? directories.agentsUser : key
+    return key.startsWith('~/') ? home + key.slice(1) : key
   }
-  const customUser = policy.userPaths.filter(path => userKey(path) !== directories.agentsUser)
+  const customUser = policy.userPaths.filter(path => userKey(path) !== agentsKey)
   const customWorkspace = policy.workspacePaths.filter(path => !DEFAULT_SKILL_DISCOVERY.workspacePaths.includes(pathKey(path)))
 
-  return <section>
-    <div className="control-heading"><h2>Skill discovery</h2></div>
-    {error && <p className="control-message" role="alert">{error}</p>}
-    <form key={revision} className="control-card control-form skill-directory-form" onChange={() => setConfirmation('')} onSubmit={async event => {
-      const form = capture(event)
-      setSaving(true)
-      setError('')
-      setConfirmation('')
-      try {
-        const workspaceEnabled = DEFAULT_SKILL_DISCOVERY.workspacePaths.filter(path => form.has(path))
-        const policy = await controls.saveSkillDiscovery({
-          includePiHome: form.has('piHome'),
-          userPaths: mergePaths(data.policy.userPaths, [directories.agentsUser], form.has('agentsUser') ? [directories.agentsUser] : [],
-            lines(fieldValue(form, 'userPaths')), userKey),
-          workspacePaths: mergePaths(data.policy.workspacePaths, DEFAULT_SKILL_DISCOVERY.workspacePaths, workspaceEnabled,
-            lines(fieldValue(form, 'workspacePaths')), pathKey),
-        })
-        setData({ directories, policy })
-        setRevision(current => current + 1)
-        setConfirmation('Skill discovery settings saved.')
-        saved()
-      } catch (cause) { setError(errorText(cause)) }
-      finally { setSaving(false) }
-    }}>
-      <fieldset className="skill-directory-group" disabled={saving}>
-        <legend>User-level</legend>
-        <DirectorySwitch name="piHome" label="Pi user skills" path={directories.piHome} checked={policy.includePiHome} />
-        <DirectorySwitch name="agentsUser" label="Agents user skills" path={agentsHome}
-          checked={policy.userPaths.some(path => userKey(path) === directories.agentsUser)} />
+  function toggleDirectory(scope: Scope, standard: string, checked: boolean) {
+    const user = scope === 'userPaths'
+    const key = user ? userKey : pathKey
+    const known = user ? [agentsKey] : DEFAULT_SKILL_DISCOVERY.workspacePaths
+    const current = policy[scope]
+    update({ ...policy, [scope]: togglePath(current, known, standard, checked, key) })
+  }
+
+  function customRows(scope: Scope, paths: string[]) {
+    return paths.map(path => <div className="skill-directory-row" key={path}>
+      <code>{path}</code>
+      <div className="skill-directory-actions">
+        <IconAction label={`Edit ${path}`} tip="Edit directory" disabled={saving} onClick={() => edit({ scope, path })}>
+          <Pencil size={15} aria-hidden="true" />
+        </IconAction>
+        <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={saving}
+          aria-label={`Remove ${path}`} title="Remove directory"
+          onClick={() => update({ ...policy, [scope]: policy[scope].filter(existing => existing !== path) })}>
+          <Trash2 size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </div>)
+  }
+
+  return <section className="skill-directory-settings" aria-busy={saving}>
+    <div className="control-heading">
+      <h2>Skill discovery</h2>
+      <button className="btn btn-primary" type="button" aria-label="New skill directory"
+        disabled={saving} onClick={() => edit('new')}><Plus size={16} aria-hidden="true" />New</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <section className="skill-directory-group">
+      <h3 id={heading + '-user'}>User-level</h3>
+      <fieldset className="control-card" aria-labelledby={heading + '-user'} disabled={saving}>
+        <DirectorySwitch label="Pi user skills" path={directories.piHome} checked={policy.includePiHome}
+          change={includePiHome => update({ ...policy, includePiHome })} />
+        <DirectorySwitch label="Agents user skills" path="~/.agents/skills"
+          checked={policy.userPaths.some(path => userKey(path) === agentsKey)}
+          change={checked => toggleDirectory('userPaths', directories.agentsUser, checked)} />
+        {customRows('userPaths', customUser)}
       </fieldset>
-      <fieldset className="skill-directory-group" disabled={saving}>
-        <legend>Workspace-level</legend>
-        <DirectorySwitch name={piWorkspace} label="Pi workspace skills" path={piWorkspace}
-          checked={policy.workspacePaths.some(path => pathKey(path) === piWorkspace)} />
-        <DirectorySwitch name={agentsWorkspace} label="Agents workspace skills" path={agentsWorkspace}
-          checked={policy.workspacePaths.some(path => pathKey(path) === agentsWorkspace)} />
+    </section>
+    <section className="skill-directory-group">
+      <h3 id={heading + '-workspace'}>Workspace-level</h3>
+      <fieldset className="control-card" aria-labelledby={heading + '-workspace'} disabled={saving}>
+        <DirectorySwitch label="Pi workspace skills" path={piWorkspace}
+          checked={policy.workspacePaths.some(path => pathKey(path) === piWorkspace)}
+          change={checked => toggleDirectory('workspacePaths', piWorkspace, checked)} />
+        <DirectorySwitch label="Agents workspace skills" path={agentsWorkspace}
+          checked={policy.workspacePaths.some(path => pathKey(path) === agentsWorkspace)}
+          change={checked => toggleDirectory('workspacePaths', agentsWorkspace, checked)} />
+        {customRows('workspacePaths', customWorkspace)}
       </fieldset>
-      <details className="skill-directory-advanced">
-        <summary>Advanced</summary>
-        <label>Custom user directories<textarea className="textarea" name="userPaths" rows={3} spellCheck={false}
-          defaultValue={customUser.join('\n')} disabled={saving} /></label>
-        <p className="control-muted">One absolute or home-relative path per line.</p>
-        <label>Custom workspace directories<textarea className="textarea" name="workspacePaths" rows={3} spellCheck={false}
-          defaultValue={customWorkspace.join('\n')} disabled={saving} /></label>
-        <p className="control-muted">One workspace-relative path per line. Within each list, later paths take precedence when skill names match.</p>
-      </details>
-      {confirmation && <p className="control-muted" role="status">{confirmation}</p>}
-      <div className="control-actions"><button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div>
-    </form>
+    </section>
+    {editor && <CustomDirectoryDialog directory={editor === 'new' ? undefined : editor} busy={saving} error={editorError}
+      close={() => setEditor(undefined)} submit={async ({ scope, path }) => {
+        setEditorError('')
+        const key = scope === 'userPaths' ? userKey : pathKey
+        const known = scope === 'userPaths' ? [agentsKey] : DEFAULT_SKILL_DISCOVERY.workspacePaths
+        if (known.includes(key(path))) { setEditorError('Use the switch for this directory.'); return }
+        const current = policy[scope]
+        const existingPath = editor === 'new' ? undefined : editor.path
+        if (current.some(existing => existing !== existingPath && key(existing) === key(path))) {
+          setEditorError('This directory is already listed.')
+          return
+        }
+        try {
+          await save({ ...policy, [scope]: existingPath === undefined ? [...current, path] :
+            current.map(existing => existing === existingPath ? path : existing) })
+          setEditor(undefined)
+        } catch (cause) { setEditorError(errorText(cause)) }
+      }} />}
   </section>
+}
+
+function CustomDirectoryDialog({ directory, busy, error, close, submit }: {
+  directory?: Directory; busy: boolean; error: string; close: () => void; submit: (directory: Directory) => Promise<void>
+}) {
+  const [scope, setScope] = useState<Scope>(directory?.scope ?? 'workspacePaths')
+  return <Overlay title={directory ? 'Edit skill directory' : 'New skill directory'} busy={busy} close={close}>
+    <form className="control-form" onSubmit={event => {
+      const path = fieldValue(capture(event), 'path').trim()
+      if (path) void submit({ path, scope })
+    }}>
+      {!directory && <label>Scope<select className="select" value={scope} disabled={busy}
+        onChange={event => setScope(event.target.value === 'userPaths' ? 'userPaths' : 'workspacePaths')}>
+        <option value="workspacePaths">Workspace-level</option><option value="userPaths">User-level</option>
+      </select></label>}
+      <label>Directory path<input className="input" name="path" required spellCheck={false} disabled={busy}
+        defaultValue={directory?.path} placeholder={scope === 'userPaths' ? '~/my-skills' : 'custom-skills'} /></label>
+      <p className="control-muted">{scope === 'userPaths' ? 'Enter an absolute path or a path starting with ~/.' :
+        'Enter a path relative to the workspace.'}</p>
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action={directory ? 'Save' : 'Add'} close={close} busy={busy} />
+    </form>
+  </Overlay>
 }
