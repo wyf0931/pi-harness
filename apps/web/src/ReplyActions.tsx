@@ -38,7 +38,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     const panel = usagePanel.current
     if (!trigger || !panel) return
     const { top, left } = trigger.getBoundingClientRect()
-    const width = Math.min(280, window.innerWidth - 16)
+    const width = panel.getBoundingClientRect().width
     panel.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px'
     panel.style.bottom = window.innerHeight - top + 8 + 'px'
     panel.style.maxHeight = Math.max(0, top - 16) + 'px'
@@ -96,11 +96,15 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
       <time dateTime={new Date(createdAt).toISOString()}>{new Date(createdAt).toLocaleString()}</time>
     </div>
     {usage && <div id={usageId} ref={usagePanel} popover="auto" className="card card-border card-sm reply-usage"
-      role="region" aria-label="Reply usage" onToggle={event => setUsageOpen(event.newState === 'open')}>
+      role="region" aria-label="Reply usage" onToggle={event => {
+        const open = event.newState === 'open'
+        if (open) positionUsage()
+        setUsageOpen(open)
+      }}>
       <dl className="card-body">
         <dt>Total tokens</dt><dd>{tokenCount.format(usage.totalTokens)}</dd>
-        <dt>Provider</dt><dd>{usage.provider}</dd>
-        <dt>Model</dt><dd>{usage.model}</dd>
+        <dt>Provider</dt><dd title={usage.provider}>{usage.provider}</dd>
+        <dt>Model</dt><dd title={usage.model}>{usage.model}</dd>
         <dt>Uncached input</dt><dd>{tokenCount.format(usage.input)}</dd>
         <dt>Output</dt><dd>{tokenCount.format(usage.output)}</dd>
       </dl>

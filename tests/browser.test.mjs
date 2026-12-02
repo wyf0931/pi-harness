@@ -239,9 +239,10 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     assert.equal((await json(host, feedbackPath)).feedback, null)
 
     // Reproduce a turn limit after an intermediate assistant message and a later tool call.
+    const provider = 'cc-switch-qianwenai-token-plan-long-provider-name'
     const interrupted = { ...frame, busy: false, partial: '', failure: { reason: 'turn_limit', detail: '12 turns' },
       messages: [...frame.messages.map(item => item.id === reply.id
-        ? { ...reply, usage: { ...reply.usage, totalTokens: 103_000 } } : item),
+        ? { ...reply, usage: { ...reply.usage, totalTokens: 103_000, provider } } : item),
         ...Array.from({ length: 24 }, (_, index) => ({ id: 'late-tool-' + index, kind: 'tool', name: 'late_tool', text: '', status: 'done' }))] }
     await page.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
       contentType: 'text/event-stream', body: `data: ${JSON.stringify(interrupted)}\n\n`,
@@ -251,7 +252,8 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.waitFor()
     assert.equal(await actions.locator('xpath=preceding-sibling::*[1]').textContent(), 'Run ended (turn limit). 12 turns')
     assert.equal(await page.locator('.assistant-message .reply-actions').count(), 0)
-    assert.equal(await actions.getByRole('button', { name: '103k tokens' }).count(), 1)
+    const interruptedUsage = actions.getByRole('button', { name: '103k tokens' })
+    await interruptedUsage.waitFor()
     assert.equal(await actions.evaluate(element => {
       const timeline = element.closest('.timeline').getBoundingClientRect()
       return element.getBoundingClientRect().bottom <= timeline.bottom + 1
@@ -259,6 +261,24 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.getByRole('button', { name: 'Copy reply' }).click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
+
+    await interruptedUsage.click()
+    await usage.waitFor()
+    const providerCell = usage.getByText(provider, { exact: true })
+    const nameLayout = () => providerCell.evaluate(element => ({
+      singleLine: getComputedStyle(element).whiteSpace === 'nowrap',
+      truncated: element.scrollWidth > element.clientWidth,
+    }))
+    assert.deepEqual(await nameLayout(), { singleLine: true, truncated: false })
+    assert.ok((await usage.boundingBox()).width > 280)
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.deepEqual(await nameLayout(), { singleLine: true, truncated: true })
+    assert.equal(await providerCell.getAttribute('title'), provider)
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.reply-usage:popover-open')
+      const bounds = card?.getBoundingClientRect()
+      return bounds && bounds.left >= 7 && bounds.right <= window.innerWidth - 7
+    })
   } finally { await browser?.close(); await working.close() }
 })
 
