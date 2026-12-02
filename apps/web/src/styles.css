@@ -186,11 +186,13 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .workspace-sessions { display: grid; gap: 4px; padding: 2px 0 4px 25px; }
 .workspace-sessions .session-item { height: 30px; min-height: 30px; }
 .session-record { position: relative; min-width: 0; }
-.session-record .session-item { height: 32px; min-height: 32px; padding-inline-end: 38px; }
+.session-record .session-item { height: 32px; min-height: 32px; padding-inline: 14px 69px; gap: 0; }
 .session-record .session-delete.btn { position: absolute; inset-inline-end: 3px; top: 0;
   background: transparent; border: 0; box-shadow: none; opacity: 0; }
 .session-record:hover .session-delete.btn, .session-record:focus-within .session-delete.btn { opacity: 1; }
-@media (hover: none) { .session-record .session-delete.btn { opacity: 1; } }
+.session-record .session-pin.btn { position: absolute; inset-inline-end: 35px; top: 0; opacity: 0; }
+.session-record:is(:hover, :focus-within) .session-pin.btn, .session-record .session-pin[aria-pressed="true"] { opacity: 1; }
+@media (hover: none) { .session-record :is(.session-delete, .session-pin).btn { opacity: 1; } }
 .delete-dialog-summary { overflow-wrap: anywhere; }
 .delete-dialog-confirm.btn { background: var(--error); color: var(--canvas); }
 .control-page { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
@@ -264,6 +266,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .automation-table td:nth-child(2) { max-width: 170px; overflow-wrap: anywhere; }
 .automation-table td:is(:nth-child(3), :nth-child(4), :last-child) { white-space: nowrap; }
 .automation-table .status-label[data-status="active"] { color: var(--success); }
+.reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 8px; color: var(--muted); font-size: 12px; }
+.reply-actions time { margin-inline-start: 4px; }
+.reply-usage { width: fit-content; max-width: 100%; margin-block-start: 4px; overflow-wrap: anywhere; }
+.reply-usage[hidden] { display: none; }
+.reply-usage dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 4px 12px; }
+
 .automation-actions { flex-wrap: nowrap; justify-content: start; gap: 4px; }
 .automation-error { font-size: 12px; font-weight: normal; color: var(--error); }
 .skill-preview { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; max-height: 50dvh; overflow: auto; margin-bottom: 10px; }

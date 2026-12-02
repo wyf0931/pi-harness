@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
-import type { RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
+import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
 import { artifactFrom } from './artifacts.ts'
 import { submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
@@ -32,6 +32,13 @@ function publicLabel(label: string) {
   return label.replace(/\p{Cc}/gu, '').slice(0, 160)
 }
 
+export function modelUsage(message: Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>): ReplyUsage {
+  return {
+    provider: publicLabel(message.provider), model: publicLabel(message.model),
+    totalTokens: message.usage.totalTokens, input: message.usage.input, output: message.usage.output,
+  }
+}
+
 async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRecord[], live?: Readonly<LiveState>, seat?: string) {
   const steps: TraceStep[] = []
   const toolCalls = new Map<string, TraceStep>()
@@ -39,9 +46,10 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
     for (const [index, message] of (entry.model ?? []).entries()) {
       const stepId = `${id}-${entry.id}-${index}`
       if (message.role === 'assistant') {
-        steps.push({ id: stepId, kind: 'model', name: publicLabel(message.model), provider: publicLabel(message.provider),
+        const usage = modelUsage(message)
+        steps.push({ id: stepId, kind: 'model', name: usage.model, provider: usage.provider,
           status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
-          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(message.usage.totalTokens), seat })
+          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(usage.totalTokens), seat })
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
           const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat }

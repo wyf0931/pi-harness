@@ -2,7 +2,7 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, LiveDoc, createRegistry, defineDoc, defineExtension, defineTool, Harness,
+  AgentDoc, configure, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
@@ -12,7 +12,7 @@ import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-searc
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ModelChoice, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ModelChoice, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
@@ -34,6 +34,11 @@ const ProfileScope = defineDoc<{ skillIds?: string[] }>({
 const SessionInfo = defineDoc<Omit<Session, 'id'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
+})
+
+const MessageFeedback = defineDocFamily<{ record?: ReplyFeedback }, null>({
+  kind: 'app.message-feedback', scope: 'conversation', family: true, version: 1, history: 'latest',
+  fork: 'initial', checkpointWhen: () => false, initial: () => ({}),
 })
 
 export async function openPi(file: string, workspaces: () => HostWorkspace[], coding: boolean, modelManager: ModelManager, store: PreferenceStore,
@@ -269,6 +274,29 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         info.deleted = true
       }, ctx)
     },
+    async setPinned(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, pinned: boolean) {
+      return conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return
+        if (pinned) info.pinnedAt ??= Date.now()
+        else delete info.pinnedAt
+        return { pinnedAt: info.pinnedAt }
+      }, ctx)
+    },
+    async feedback(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, entryId: number, index: number, vote?: ReplyVote | null) {
+      return conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return
+        const entry = await tx.entry(entryId as EntryId)
+        if (entry?.conversationId !== conversation.id) return
+        const messageId = `${entryId}:${index}`
+        if (!projectEntries([entry]).some(message => message.id === messageId && message.kind === 'assistant')) return
+        const doc = await tx.doc(MessageFeedback, conversation.id, messageId, null)
+        if (vote === null) delete doc.record
+        else if (vote !== undefined && doc.record?.vote !== vote) doc.record = { sessionId: conversation.id, messageId, vote, timestamp: Date.now() }
+        return { feedback: doc.record ? { ...doc.record } : null }
+      }, ctx)
+    },
     async setModel(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, choice: ModelChoice) {
       return conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
@@ -278,7 +306,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         info.modelChoice = choice
         delete info.demo
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
       }, ctx)
     },
     async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat') {

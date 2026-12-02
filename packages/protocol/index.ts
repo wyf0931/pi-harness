@@ -1,6 +1,6 @@
 export type Workspace = { id: string; label: string }
 export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[] }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean }
+export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string
   kind: 'tool'
@@ -9,7 +9,14 @@ export type ToolMessage = {
   input?: string
   text: string
 }
-export type Message = ToolMessage | TeamArtifact | { id: string; kind: 'user' | 'assistant'; text: string }
+export type ReplyUsage = { provider: string; model: string; totalTokens: number; input: number; output: number }
+export type ReplyVote = 'up' | 'down'
+export type ReplyFeedback = { sessionId: number; messageId: string; vote: ReplyVote; timestamp: number }
+export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
+export type SessionPinUpdate = { pinned: boolean }
+export type SessionPin = { pinnedAt?: number }
+export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; usage?: ReplyUsage }
+export type Message = ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string }
 export type Snapshot = {
   messages: Message[]
   before?: number

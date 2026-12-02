@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Blocks, BookOpen, History, Play, Search, Trash2 } from 'lucide-react'
+import { Blocks, BookOpen, History, Pause, Play, PlayCircle, Search, Trash2 } from 'lucide-react'
 import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
@@ -167,12 +167,15 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
           </span></td>
           <td>{item.enabled ? <time dateTime={new Date(item.nextAt).toISOString()}>{new Date(item.nextAt).toLocaleString()}</time> : '—'}</td>
           <td><div className="control-actions automation-actions">
-            <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'run' })}>
-              <Play size={14} aria-hidden="true" /> Run now</button>
-            <button className="btn btn-ghost" type="button" disabled={Boolean(busy)} onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>
-              {item.enabled ? 'Pause' : 'Resume'}</button>
-            <button className="btn btn-ghost" type="button" onClick={() => setHistory(item)}>
-              <History size={15} aria-hidden="true" /> Run history<span className="sr-only"> for {item.name}</span></button>
+            <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
+              aria-label={`Run now: ${item.name}`} title="Run now" onClick={() => void update(item.id, { action: 'run' })}>
+              <Play size={15} aria-hidden="true" /></button>
+            <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
+              aria-label={`${item.enabled ? 'Pause' : 'Resume'}: ${item.name}`} title={item.enabled ? 'Pause' : 'Resume'}
+              onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>
+              {item.enabled ? <Pause size={15} aria-hidden="true" /> : <PlayCircle size={15} aria-hidden="true" />}</button>
+            <button className="btn btn-ghost icon-button" type="button" aria-label={`Run history for ${item.name}`}
+              title="Run history" onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /></button>
             {!item.enabled && <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={Boolean(busy)}
               aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
           </div></td>

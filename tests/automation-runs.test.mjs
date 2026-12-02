@@ -68,7 +68,7 @@ test('real automation replies survive restart and can be opened from the task hi
     assert.equal(await dialog.getByText('Succeeded', { exact: true }).count(), 2)
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes('Run history for Daily summary'))
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Run history for Daily summary')
     await history.click()
     await dialog.getByRole('button', { name: 'Open chat' }).first().click()
     await page.locator('.assistant-message').getByText('SCHEDULE_TRACE_OK').waitFor()
