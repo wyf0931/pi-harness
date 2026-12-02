@@ -1,11 +1,51 @@
-# 功能清单
+# 功能清单（用户故事视角）
 
-向验证器提交一个功能 ID。验证器执行已登记的命令，并根据退出结果更新状态和证据。
+本清单以用户故事沉淀功能的完整生命周期：**已交付**、**计划中**、**暂停**。每个条目对应一个可观察行为与一条验收命令；`state` 与 `evidence` 只能由验证器写入（`npm run verify:feature -- <ID>`），禁止手工修改。`stage` 记录生命周期，由项目管理维护：
+
+- `delivered`：已交付并通过验收（state 为 passing）。
+- `active`：当前正在实现的功能项，同一时间至多一个。
+- `planned`：已登记行为与验收命令，等待激活；命令须先在 `scripts/verify-feature.mjs` 显式登记方可执行验收。
+- `paused`：暂停推进，保留已有 state/evidence，恢复时改回 planned 或 active。
+
+优先级口径（与 GitHub label 一致）：p0 = 可立即处理、可能阻碍核心流程（chat / skill / profile 等 agent 运行链路）；p1 = 重要但不阻塞核心流程；p2 = 普通任务。
+
+> 基线说明：F01–F10 的 state/evidence 同步自 develop 分支（`33a53c6`）验证器记录；本 worktree 落后于 develop 时以 develop 为准。F05–F10 编号已被已交付功能占用，计划中功能从 F11 起编号。
+
+## 已交付
+
+- **F01 · 在授权工作区开始编程**：作为开发者，我选择工作区提交问题，看到流式回答与工具结果；可停止、去重，Host 异常重启后恢复。
+- **F02 · 浏览器工作台**：作为开发者，我在 Chrome 中发消息、展开工具结果、刷新恢复会话，窄屏下切换会话与工作区；Plugins/Skills 卡片网格，控制面按钮与弹窗一致。
+- **F04 · 配置模型与工作台**：作为本地开发者，我配置 Provider 与默认模型、切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
+- **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills 与 MCP 范围由会话持久保存。
+- **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。
+- **F07 · Library 交付物**：作为开发者，我在 Library 查找和预览聊天交付、团队交接与文件快照，并跳回来源会话。
+- **F08 · Skill 扫描目录**：作为开发者，我设置技能扫描目录，保存后同步到浏览、Profile 选择与 Pi Durable 加载。
+- **F09 · 自动化运行记录**：作为开发者，我查看定时任务的触发来源、时间、状态与来源聊天，记录在重启或计划删除后保留。
+- **F10 · 聊天 Trace**：作为开发者，我启用 Developer tools 后查看可选择的执行与安全证据，定时任务可定位对应运行。
+
+## 计划中
+
+- **F03 · 审批副作用操作**（[#4](https://github.com/wyf0931/pi-harness/issues/4)，p0，下一激活候选）：作为开发者，我在副作用工具执行前看清工作区、操作、目标与参数摘要，允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并持久记录；Host 重启后待审项仍可处理。
+- **F11 · 查看运行时间线与只读回放**（[#3](https://github.com/wyf0931/pi-harness/issues/3)，p0）：作为开发者，我用运行 ID 打开时间线，查看模型尝试、工具与子调用的状态、耗时、token 与费用；历史运行重启后仍可打开；回放零模型/工具调用；敏感字段按固定规则脱敏为 `***`。与已交付 F10（Trace）的区别：F11 面向全部用户、含持久回放与脱敏投影，不依赖 Developer tools 开关；实现时须复用 F10 的 Trace 数据通路，避免平行造轮子。
+- **F12 · MCP 按工作区隔离**（[#7](https://github.com/wyf0931/pi-harness/issues/7)，p1）：作为开发者，我在工作区 A 授权的 MCP 工具不会出现在工作区 B 的会话中，direct 与 nested 调用均被隔离。
+- **F13 · 工作区工具白名单**（[#8](https://github.com/wyf0931/pi-harness/issues/8)，p1）：作为开发者，我为每个工作区维护工具允许清单，清单外工具不暴露给模型；清单内的副作用工具仍走 F03 审批。
+- **F14 · 运行预算**（[#9](https://github.com/wyf0931/pi-harness/issues/9)，p1）：作为开发者，我为单次运行设置 token 与工具调用次数上限（默认 200,000 / 50），超限在调用边界停机并看到理由。
+- **F15 · 会话分支与检查点**（[#5](https://github.com/wyf0931/pi-harness/issues/5)，p1）：作为开发者，我在稳定锚点创建检查点并 fork 会话，原会话保留，分支继承上下文；不自动重跑结果不确定的工具。
+- **F16 · 验证证据与基线对比**（[#6](https://github.com/wyf0931/pi-harness/issues/6)，p2）：作为开发者，我运行可信本地验证并留下持久证据，保存基线并比较两次运行的确定性结果；查看证据不触发模型或命令。
+
+## 暂停
+
+暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
+
+## 体验修正（不新增功能 ID）
+
+UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)–[#14](https://github.com/wyf0931/pi-harness/issues/14)，p0）是对已交付 F02/F04 的交互与布局修正，完成后重跑对应验证器验收；不改主题令牌（主题抽离见 [#1](https://github.com/wyf0931/pi-harness/issues/1)）。
 
 ```json
 [
   {
     "id": "F01",
+    "stage": "delivered",
     "behavior": "在授权工作区创建会话。Pi durable 流式返回模型和工具结果，支持去重、停止以及 Host 异常重启后的恢复。",
     "verification": "npm test",
     "state": "passing",
@@ -20,6 +60,7 @@
   },
   {
     "id": "F02",
+    "stage": "delivered",
     "behavior": "在 Chrome 中发送消息、展开工具结果、刷新恢复会话，在窄屏切换会话与工作区。Plugins 与 Skills 使用响应式卡片网格，侧栏 New chat 与品牌区分隔，控制面使用一致的按钮和弹窗。内置 UI 由 Cordis 插件挂载。",
     "verification": "npm run test:browser",
     "state": "passing",
@@ -34,13 +75,16 @@
   },
   {
     "id": "F03",
-    "behavior": "对有副作用的工具操作显示审批请求，用户允许后执行，拒绝后在会话中记录结果。",
+    "stage": "planned",
+    "issue": 4,
+    "behavior": "对有副作用的工具操作在执行前显示审批请求（工作区、操作、目标与参数摘要）。允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并在会话中持久记录结果。Host 重启后待审项目仍可处理，重复提交同一决定不重复执行副作用。",
     "verification": "npm run test:approval",
     "state": "pending",
     "evidence": null
   },
   {
     "id": "F04",
+    "stage": "delivered",
     "behavior": "管理 Pi AI 供应商与默认模型、搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
     "verification": "npm run test:control",
     "state": "passing",
@@ -55,6 +99,7 @@
   },
   {
     "id": "F05",
+    "stage": "delivered",
     "behavior": "从侧栏创建 Agent Profile；在新聊天中选择它，生效的指令、Skills 与 MCP 范围由会话持久保存。",
     "verification": "npm run test:profiles",
     "state": "passing",
@@ -69,6 +114,7 @@
   },
   {
     "id": "F06",
+    "stage": "delivered",
     "behavior": "创建和选择 Team，按顺序或并行运行成员，以具名产物完成交接并由 leader 汇总。",
     "verification": "npm run test:teams",
     "state": "passing",
@@ -83,6 +129,7 @@
   },
   {
     "id": "F07",
+    "stage": "delivered",
     "behavior": "在 Library 查找和预览聊天的具名交付、团队交接和工作区文件快照，并跳回来源会话。",
     "verification": "npm run test:artifacts",
     "state": "passing",
@@ -97,6 +144,7 @@
   },
   {
     "id": "F08",
+    "stage": "delivered",
     "behavior": "设置 Skills 的用户和工作区扫描目录；保存后同步到浏览、Profile 选择和 Pi Durable 的技能加载。",
     "verification": "npm run test:skill-discovery",
     "state": "passing",
@@ -111,6 +159,7 @@
   },
   {
     "id": "F09",
+    "stage": "delivered",
     "behavior": "Scheduled tasks 的运行记录弹窗显示触发来源、时间、执行状态和来源聊天，并在 Host 重启或计划删除后保留记录。",
     "verification": "npm run test:automation-runs",
     "state": "passing",
@@ -125,6 +174,7 @@
   },
   {
     "id": "F10",
+    "stage": "delivered",
     "behavior": "启用 Developer tools 后，聊天 Trace 显示可选择的执行和安全的模型、工具及交接证据。Scheduled tasks 可定位对应运行，切换标签保留草稿。",
     "verification": "npm run test:trace",
     "state": "passing",
@@ -136,6 +186,60 @@
       "pass": 2,
       "fail": 0
     }
+  },
+  {
+    "id": "F11",
+    "stage": "planned",
+    "issue": 3,
+    "behavior": "用稳定运行 ID 打开时间线，逐项查看模型尝试、工具与子调用的状态、耗时、已记录的 token 与费用；活动运行经 SSE 更新，历史运行在刷新与 Host 重启后仍可打开。只读回放零模型调用、零工具执行。字段名匹配 token/key/secret/password/credential/authorization 的值在浏览器投影中替换为 ***，规则定义在共享协议。复用 F10 Trace 的数据通路，不依赖 Developer tools 开关。",
+    "verification": "npm run test:runview",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F12",
+    "stage": "planned",
+    "issue": 7,
+    "behavior": "MCP 工具授权以工作区为边界：工作区 A 授权的 MCP 服务，其工具在工作区 B 的会话中不可发现、不可执行，覆盖 direct 与 nested 调用。授权与撤销持久化，Host 重启后隔离仍成立。",
+    "verification": "npm run test:mcp-scope",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F13",
+    "stage": "planned",
+    "issue": 8,
+    "behavior": "每个工作区维护一份工具允许清单，清单外工具不暴露给模型、不可调用。默认内置只读工具允许，副作用工具允许但须经过 F03 审批，MCP 工具先受工作区授权约束。清单按工作区持久化，变更自下一次运行生效。",
+    "verification": "npm run test:whitelist",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F14",
+    "stage": "planned",
+    "issue": 9,
+    "behavior": "单次运行受两个独立阈值约束：累计 token（来源 pi.usage，默认 200,000）与工具调用次数（默认 50）。每次模型调用前与工具执行前检查，超限拒绝该次调用、运行置为 stopped 并持久记录阈值名与当前值。阈值可配置且重启后生效，查看用量不触发任何调用。",
+    "verification": "npm run test:budget",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F15",
+    "stage": "planned",
+    "issue": 5,
+    "behavior": "在稳定 transcript 锚点创建命名检查点并 fork 会话，原会话保留，分支继承锚点处上下文与配置。区分继续、派生与重新执行；用户明确发起的重跑记录父运行，不自动重执行结果不确定的工具。中断恢复、排队输入、压缩与分支后上下文均可验证。",
+    "verification": "npm run test:branch",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F16",
+    "stage": "planned",
+    "issue": 6,
+    "behavior": "声明并运行可信本地验证命令，持久记录运行 ID、输入版本、退出码、限制后的输出、时间与完整日志位置。可保存一条通过的基线并比较两个运行的确定性结果，缺失或不可比较作明确标记。查看证据或基线不执行模型和命令，新验证显式启动并复用功能清单状态门控。",
+    "verification": "npm run test:evidence",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```
