@@ -24,7 +24,6 @@ export function CommandsPage({ workspace }: { workspace: string }) {
     {data && [
       { label: 'Built-in', items: data.commands.filter(command => command.source === 'built-in') },
       { label: 'Custom', items: data.custom },
-      { label: 'Plugin and skill commands', items: data.commands.filter(command => command.contributor || command.source === 'plugin') },
     ].map(group => <section className="plugin-group" key={group.label} aria-label={group.label}>
       <h2>{group.label}</h2>
       <div className="control-grid">
@@ -43,7 +42,6 @@ export function CommandsPage({ workspace }: { workspace: string }) {
             </div>
             <p className="control-muted">{item.description}</p>
             {item.argumentHint && <p className="control-muted">Arguments · {item.argumentHint}</p>}
-            {'contributor' in item && item.contributor && <p className="control-muted">{item.contributor}</p>}
           </article>
         })}
       </div>

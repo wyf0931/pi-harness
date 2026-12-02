@@ -188,7 +188,7 @@ export function App() {
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
         }} />}
-        refresh={reload} workspace={session?.workspace ?? workspace} startNew={startDraft} openSettings={() => setShowSettings(true)} /></div>}
+        refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {showSettings && <Slot name="settings.dialog" props={{ close: () => setShowSettings(false), changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -199,8 +199,8 @@ function PiMark({ large = false }: { large?: boolean }) {
 }
 
 function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
-  trace, developerTools, chooseTrace, visible, workspace, startNew, openSettings }: {
-  workspace: string; startNew: () => void; openSettings: () => void
+  trace, developerTools, chooseTrace, visible, workspace }: {
+  workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
@@ -208,7 +208,6 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(initialDraft)
-  const [modelOpen, setModelOpen] = useState(0)
   const slash = useSlashMenu(workspace, draft, setDraft, visible)
   const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
   const [error, setError] = useState('')
@@ -287,27 +286,16 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setChangingModel(false) }
   }
 
-  const builtIn = slash.execution?.command.source === 'built-in'
-
   async function send(event?: FormEvent) {
     event?.preventDefault()
     const text = draft.trim()
-    if (!text || posting || busy || (!builtIn && (!canSend || (session && !connected)))) return
+    if (!text || posting || busy || !canSend || (session && !connected)) return
     const execution = slash.execution
     const requestId = retry.current?.text === text ? retry.current.id : crypto.randomUUID()
     retry.current = { text, id: requestId }
     setPosting(true)
     setError('')
     try {
-      if (execution && builtIn) {
-        const { action } = await api.runCommand({ name: execution.command.name, args: execution.args, requestId }, session?.id)
-        retry.current = null
-        setDraft(current => current.trim() === text ? '' : current)
-        if (action === 'new') startNew()
-        if (action === 'settings') openSettings()
-        if (action === 'model') setModelOpen(value => value + 1)
-        return
-      }
       const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
       if (!session) createdSession.current = target
       if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId }, target.id)
@@ -431,11 +419,11 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
             disabled: busy || posting || changingModel,
-            onSelect: chooseModel, openRequest: modelOpen,
+            onSelect: chooseModel,
           }} />
           {busy
             ? <button className="btn btn-primary icon-button send" type="button" title="Stop" aria-label="Stop generation" disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
-            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || (!builtIn && (!canSend || (Boolean(session) && !connected)))}><ArrowUp size={19} /></button>}
+            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
         </div>
       </form>
       <span id="composer-keys" className="sr-only">Enter to send. Shift + Enter for a new line.</span>

@@ -19,8 +19,8 @@ export const api = {
   commandCatalog: (workspace: string) => request<CommandCatalog>('/commands/catalog?' + new URLSearchParams({ workspace })),
   saveCommand: (body: CommandSave) => request<CustomCommand>('/commands/save', body),
   deleteCommand: (name: string) => request<{ deleted: boolean }>('/commands/delete', { name }),
-  runCommand: (command: CommandExecution, sessionId?: number) =>
-    request<{ action?: string; accepted?: boolean }>('/commands/run', { ...command, sessionId }),
+  runCommand: (command: CommandExecution, sessionId: number) =>
+    request<{ accepted: boolean }>('/commands/run', { ...command, sessionId }),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
