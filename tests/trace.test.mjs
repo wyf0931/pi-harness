@@ -130,12 +130,14 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.deepEqual(await getTrace(firstId), history)
     assert.equal((await json(host, '/sessions')).length, 2)
 
+    await page.setViewportSize({ width: 1600, height: 900 })
     const now = 1_800_000_000_000
     const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000, status: 'failed', reason: 'turn-limit' }
     const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
       { id: 'known-model', kind: 'model', name: 'Timed model', provider: 'Provider in details', status: 'succeeded', at: now + 100, durationMs: 200 },
       { id: 'known-tool', kind: 'tool', name: 'mcp__chrome_devtools__evaluate_script', status: 'succeeded', at: now + 400, durationMs: 100 },
       { id: 'known-tool-nested-0', kind: 'tool', name: 'Untimed child', status: 'succeeded', at: now + 450 },
+      ...Array.from({ length: 30 }, (_, index) => ({ id: 'context-' + index, kind: 'member', name: 'Member ' + index, status: 'succeeded' })),
       { id: 'known-tool-nested-1', kind: 'tool', name: 'Unplaced child', status: 'succeeded', durationMs: 60 },
     ] } }
     await page.route(`**/api/sessions/${session.id}/trace**`, route => {
@@ -179,6 +181,25 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal(await mcpStep.locator('span').evaluate(element => getComputedStyle(element).whiteSpace), 'nowrap')
     await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'mcp__chrome_devtools__evaluate_script' }).waitFor()
     assert.equal(await timeline.locator('.trace-step[data-nested="true"]').count(), 2)
+    const tableScroll = page.getByRole('region', { name: 'Scroll timeline' })
+    const stepDetails = page.getByRole('complementary', { name: 'Step details' })
+    const detailTop = await stepDetails.evaluate(element => element.getBoundingClientRect().top)
+    const outerScroll = page.locator('.trace-host')
+    const outerTop = await outerScroll.evaluate(element => element.scrollTop)
+    await tableScroll.hover()
+    await page.mouse.wheel(0, 300)
+    await page.waitForFunction(() => document.querySelector('.trace-table-scroll').scrollTop > 0)
+    assert.equal(await stepDetails.evaluate(element => element.getBoundingClientRect().top), detailTop)
+    assert.equal(await outerScroll.evaluate(element => element.scrollTop), outerTop)
+    await overview.getByRole('button', { name: 'Unplaced child · No start time' }).click()
+    await stepDetails.getByRole('heading', { name: 'Unplaced child' }).waitFor()
+    assert.equal(await outerScroll.evaluate(element => element.scrollTop), outerTop)
+    assert.equal(await stepDetails.evaluate(element => element.getBoundingClientRect().top), detailTop)
+    assert.ok(await tableScroll.evaluate(element => {
+      const row = element.querySelector('.trace-step[data-selected="true"]').getBoundingClientRect()
+      const bounds = element.getBoundingClientRect()
+      return row.bottom <= bounds.bottom && row.top >= bounds.top
+    }))
     await page.getByRole('button', { name: 'Older runs' }).click()
     await page.getByRole('combobox', { name: 'Select run' }).getByText('No runs on this page').waitFor({ state: 'attached' })
     await page.getByRole('button', { name: 'Newer runs' }).click()

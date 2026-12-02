@@ -75,9 +75,17 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const timeline = useRef<HTMLTableElement>(null)
 
   useEffect(() => {
-    if (!jumpTarget) return
-    Array.from(timeline.current?.rows ?? []).find(row => row.dataset.stepId === jumpTarget.id)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const table = timeline.current
+    const viewport = table?.parentElement
+    if (!jumpTarget || !table || !viewport) return
+    const row = Array.from(table.rows).find(item => item.dataset.stepId === jumpTarget.id)
+    if (!row) return
+    const bounds = viewport.getBoundingClientRect()
+    const top = bounds.top + viewport.clientTop + (table.tHead?.offsetHeight ?? 0)
+    const bottom = bounds.top + viewport.clientTop + viewport.clientHeight
+    const target = row.getBoundingClientRect()
+    if (target.top < top) viewport.scrollTop += target.top - top
+    else if (target.bottom > bottom) viewport.scrollTop += target.bottom - bottom
   }, [jumpTarget])
 
   function jump(id: string) {
