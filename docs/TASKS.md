@@ -36,7 +36,7 @@
 
 ## 4. UI/UX 打磨 · 第二批（F02/F04 体验修正）
 
-里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）、[#25](https://github.com/wyf0931/pi-harness/issues/25) 统一内容宽度（p2，以 Scheduled tasks 为标准，含 chat detail）。不新增功能 ID，完成后重跑 F02/F04 验证器。
+里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）、[#25](https://github.com/wyf0931/pi-harness/issues/25) 统一内容宽度（p2，以 Scheduled tasks 为标准，含 chat detail）、[#30](https://github.com/wyf0931/pi-harness/issues/30) Scheduled tasks Actions 列 icon 化（p2）。不新增功能 ID，完成后重跑 F02/F04 验证器。
 
 Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill discovery 默认目录开关化（Pi/Agents/Workspace switch）+ VI 优化（p2），保持 F08 行为与协议兼容；[#27](https://github.com/wyf0931/pi-harness/issues/27) Appearance 颜色模式三卡片带 icon（p2，参考 DeepSeek AppearanceRow）。
 
