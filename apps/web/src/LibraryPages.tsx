@@ -23,23 +23,28 @@ export function PluginsPage() {
 
   return <div className="control-list">
     <div className="control-heading">
-      <h2>Installed plugins</h2>
+      <h2>Plugins</h2>
       {removed.length > 0 && <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />}
     </div>
     {!adding && error && <p role="alert">{error}</p>}
-    <section className="control-grid" aria-label="Installed plugins">
-      {plugins.filter(plugin => plugin.installed).map(plugin => <article className="control-card plugin-card" key={plugin.id}>
-        <div className="plugin-card-title">
-          <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
-          {!plugin.optional && <span className="control-muted plugin-built-in">Built-in</span>}
-        </div>
-        <p className="control-muted">{plugin.description}</p>
-        {plugin.optional && <div className="control-actions">
-          <button className="btn btn-ghost provider-remove" type="button" disabled={Boolean(pending)}
-            onClick={() => void change(plugin.id, false)}>{pending === plugin.id ? 'Uninstalling…' : 'Uninstall'}<span className="sr-only"> {plugin.name}</span></button>
-        </div>}
-      </article>)}
-    </section>
+    {[
+      { label: 'Built-in', items: plugins.filter(plugin => !plugin.optional && plugin.installed) },
+      { label: 'Installed', items: plugins.filter(plugin => plugin.optional && plugin.installed) },
+    ].map(group => <section key={group.label} className="plugin-group" aria-label={group.label}>
+      <h3>{group.label}</h3>
+      <div className="control-grid">
+        {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
+          <div className="plugin-card-title">
+            <Blocks size={17} aria-hidden="true" /><h4>{plugin.name}</h4>
+            {plugin.optional && <button className="btn btn-ghost icon-button plugin-uninstall" type="button" disabled={Boolean(pending)}
+              aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
+              onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
+          </div>
+          <p className="control-muted">{plugin.description}</p>
+        </article>)}
+      </div>
+      {group.items.length === 0 && <p className="control-empty">No installed plugins</p>}
+    </section>)}
     {adding && <Overlay title="Add plugin" busy={Boolean(pending)} close={() => { setError(''); setAdding(false) }}>
       {error && <p className="control-message" role="alert">{error}</p>}
       <div className="plugin-options">{removed.map(plugin => <article className="control-card control-row" key={plugin.id}>

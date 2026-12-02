@@ -318,7 +318,9 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .plugin-card { display: flex; flex-direction: column; gap: 6px; }
 .plugin-card-title { display: flex; align-items: center; gap: 8px; }
 .plugin-card-title > svg { flex: none; color: var(--muted); }
-.plugin-built-in { margin-inline-start: auto; white-space: nowrap; }
+.plugin-group { display: grid; gap: 8px; }
+.plugin-uninstall { margin-inline-start: auto; flex: none; }
+.plugin-card-title h4 { font-size: 14px; font-weight: 600; }
 .plugin-card .control-actions { margin-top: auto; }
 .plugin-options { display: grid; gap: 8px; }
 .plugin-options p { overflow-wrap: anywhere; }
