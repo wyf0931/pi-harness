@@ -25,7 +25,7 @@ const models = await configureModels(preferences)
 const profiles = manageProfiles(preferences)
 const teams = manageTeams(preferences, profiles.find)
 const skillDiscovery = manageSkillDiscovery(preferences)
-const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, process.env.PI_ENABLE_CODING === '1', models, preferences, skillDiscovery.list)
+const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1', models, preferences, skillDiscovery.list)
 const server = fastify({ logger: true })
 const automations = await manageAutomations(preferences, {
   async dispatch(item, runId) {

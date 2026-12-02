@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { eventUntil, fixture, json } from './host.mjs'
 
@@ -74,5 +76,46 @@ test('real Qwen streams a workspace tool and reply, deduplicates, stops, and res
     const sessions = await json(host, '/sessions')
     assert.equal(sessions.find(item => item.id === two.id).title, text)
     assert.deepEqual(await eventUntil(host, two.id, frame => !frame.busy), complete)
+  } finally { await working.close() }
+})
+
+
+test('default Host runs read, write, edit, and bash and supports disabling coding tools', { timeout: 100_000 }, async () => {
+  const working = await fixture()
+  try {
+    const host = await working.start()
+    const { workspaces, coding } = await json(host, '/settings')
+    assert.equal(coding, true, 'Coding tools should be enabled with no environment override')
+    const workspace = workspaces[0].id
+    const codingTools = ['read', 'write', 'edit', 'bash']
+    const run = async (host, text) => {
+      const session = await json(host, '/sessions', { body: { workspace }, status: 201 })
+      await json(host, `/sessions/${session.id}/messages`, {
+        body: { text, requestId: randomUUID() }, status: 202,
+      })
+      const frame = await eventUntil(host, session.id, frame =>
+        !frame.busy && (frame.failure || frame.messages.some(item => item.kind === 'assistant')), 'coding tool verification')
+      assert.equal(frame.failure, undefined)
+      return frame.messages.filter(item => item.kind === 'tool')
+    }
+
+    const tools = await run(host, [
+      'Perform these four steps in order, using the named tool for each. Wait for each result before continuing.',
+      '1. Use read to read example.txt.',
+      '2. Use write to create coding-result.txt with the exact text CODING_BEFORE.',
+      '3. Use edit to replace CODING_BEFORE with CODING_AFTER in coding-result.txt.',
+      "4. Use bash to run printf 'CODING_COMMAND_OK'. Then reply DONE.",
+    ].join('\n'))
+    for (const name of codingTools) assert.ok(tools.some(tool => tool.name === name && tool.status === 'done'), `Missing successful ${name} call`)
+    assert.match(tools.find(tool => tool.name === 'read').text, /A local test fixture/)
+    assert.match(tools.find(tool => tool.name === 'bash').text, /CODING_COMMAND_OK/)
+    assert.equal((await readFile(join(working.paths[0], 'coding-result.txt'), 'utf8')).trim(), 'CODING_AFTER')
+
+    await host.stop()
+    const disabled = await working.start({ coding: false })
+    assert.equal((await json(disabled, '/settings')).coding, false)
+    const disabledTools = await run(disabled,
+      'Use the read tool on example.txt if that tool is available. Otherwise reply READ_UNAVAILABLE without using other tools.')
+    assert.ok(disabledTools.every(tool => !codingTools.includes(tool.name)))
   } finally { await working.close() }
 })
