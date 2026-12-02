@@ -9,6 +9,7 @@
 ## 协作约定
 
 - **"uat ok" = 人工 UAT 确认完成。** 用户说 "uat ok"（或同义表述）即表示已人工验收通过。PM 自行核实对应改动已在 develop 落地后，直接关闭 issue 并更新状态，无需再次请示。关闭前以 develop 实际代码为准（避免旧 worktree 误判）；若代码未落地，如实说明并保持 open。
+- **uat ok 后的发布流程。** 核实并关闭后：（可选）若相关代码尚未合入 develop 则先 merge；然后 push develop；再 merge develop→main（ff-only）并 push main。main 发布由本默契授权 PM 执行，不再仅限人工发布者。
 - **现状核实以 develop 为准。** PM worktree 可能落后；判断完成状态、提交 issue 前先同步 develop。
 - **本地文档更新及时 commit 并合入 develop。** 纯文档变更走 `--no-ff` 合入并推送；state/evidence 仍由验证器独占。
 - **PM 不做具体开发。** 只接收需求、核实可行性、提交 issue（p0/p1/p2）与维护核心文档；产品代码改动交由开发侧。
