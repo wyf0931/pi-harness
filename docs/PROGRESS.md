@@ -18,10 +18,14 @@
 
 6 份项目文档迁入 `docs/`，根目录保留 README.md 和 AGENTS.md 作为入口。已核对本地 Markdown 链接和标题锚点，`npm run check`、`npm run lint`、`git diff --check` 均通过。本次仅调整文档路径与引用，未运行产品端到端验收。
 
+## 2026-12-02 · PM Issue 治理轮
+
+GitHub 开放 issue 现有 15 条：p0 = #3/#4 + UI/UX 第一批 #10–#14（里程碑「UI/UX 打磨 · 第一批」）；p1 = #5/#7/#8/#9；p2 = #1/#2/#6/#15。#4 收缩为 F03 审批闭环，MCP 隔离/白名单/预算拆至 #7/#8/#9；#3 收缩为时间线 + 只读回放，复用 F10 Trace。功能清单转为用户故事生命周期账本，计划功能登记 F11–F16。现状核实以 develop 为准（pm worktree 曾落后导致 #10/#13 初版误记，已更正）。
+
 ## 下一步
 
 并行开发与人工发布流程已写入 [开发流程](git-workflow.md)。已用临时 Git 仓库验证并行 worktree、串行集成和按 UAT 提交快进发布。新私有仓库已建立 `develop` 基线。
 
 [Agent 团队探索](agent-team-workflow.md) 记录项目经理分诊、GitHub 派工、自测与合入方案。本轮核对了资料和文档链接，实际调度与端到端验收待试跑。
 
-从 [TASKS.md](TASKS.md) 的 F03 开始。GitHub 六条开放 issue 的状态、范围裁剪和拆分后的验收已整理到 [Issue 审查](issue-review.md)。竞品同名能力的边界见 [能力术语表](capability-terminology.md)。
+从 [TASKS.md](TASKS.md) 的 F03 开始。GitHub 开放 issue 的状态、范围裁剪和拆分后的验收已整理到 [Issue 审查](issue-review.md)。竞品同名能力的边界见 [能力术语表](capability-terminology.md)。
