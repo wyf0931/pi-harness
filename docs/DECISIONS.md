@@ -62,6 +62,10 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 **计时可行性已判定**：Pi Durable model/toolResult/nested 带 `durationMs?`（可选）+ timestamp，我方 trace 已投影 at（起点）+durationMs；input 仅 at（点）。故三行时长概览（[#34](https://github.com/wyf0931/pi-harness/issues/34)）可实现：模型/工具按真实时长比例条、输入为点；**缺 durationMs 降级为空心点/「—」，不伪造时长**。先判定后开发的原则据此执行。
 
+## 2026-12-02 · Slash 命令设计：来源分类与管理放置
+
+调研 Pi CLI（`core/slash-commands.ts`）：`SlashCommandSource = extension|prompt|skill`，内置命令带 description/argumentHint；DeepSeek 经 Cordis `registerCommands` 注册 + input claim + 菜单 + command/run 生命周期。据此决定：我方 slash 来源分 **built-in / prompt / skill / plugin**；自定义 slash = prompt 模板或 skill 引用（例 `/research <题>`）；核心（触发/菜单/执行/注册表/协议）=#35，管理 UI 放 **Plugins 新增 Commands tab**（内置只读 + 自定义 CRUD）=#36。命令执行记录进转录/trace。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
