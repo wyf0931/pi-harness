@@ -146,11 +146,10 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState('')
   const [deleting, setDeleting] = useState<Automation>()
-  const [history, setHistory] = useState<Automation | 'all'>()
+  const [history, setHistory] = useState<Automation>()
   const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
   return <div className="control-list">
     <div className="control-heading"><h2>Scheduled tasks</h2><div className="control-actions">
-      <button className="btn btn-ghost" type="button" onClick={() => setHistory('all')}><History size={15} aria-hidden="true" /> All runs</button>
       <CollectionAction item="automation" onClick={() => setAdding(true)} />
     </div></div>
     {error && <p role="alert">{error}</p>}
@@ -166,7 +165,9 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
           aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
       </div></div>
       <div className="automation-meta">
-        <span>{item.enabled ? `Next run ${new Date(item.nextAt).toLocaleString()}` : 'Paused'}</span>
+        {item.enabled ? <span>Next run {new Date(item.nextAt).toLocaleString()}</span> : <span className="status-label">
+          <span className="status status-dot" aria-hidden="true" />Paused
+        </span>}
       </div>
       {item.lastError && <p role="alert">{item.lastError}</p>}
     </div>)}
@@ -176,10 +177,10 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
       remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
     {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} close={() => setAdding(false)}
       saved={item => { setData(current => [...(current ?? []), item]); setAdding(false) }} />}
-    {history && <Suspense fallback={<Overlay title={history === 'all' ? 'All runs' : 'Run history'} close={() => setHistory(undefined)}>
+    {history && <Suspense fallback={<Overlay title="Run history" close={() => setHistory(undefined)}>
       <p className="control-muted">Loading runs…</p>
     </Overlay>}>
-      <AutomationHistory item={history === 'all' ? undefined : history} openSession={openSession} close={() => setHistory(undefined)} />
+      <AutomationHistory item={history} openSession={openSession} close={() => setHistory(undefined)} />
     </Suspense>}
   </div>
 

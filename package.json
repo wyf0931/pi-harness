@@ -21,12 +21,16 @@
     "test:artifacts": "npm run build && node --test tests/artifacts.test.mjs",
     "test:skill-discovery": "npm run build && node --test tests/skill-discovery.test.mjs",
     "test:automation-runs": "npm run build && node --test tests/automation-runs.test.mjs",
-    "test:trace": "npm run build && node --test tests/trace.test.mjs"
+    "test:trace": "npm run build && node --test tests/trace.test.mjs",
+    "test:codemode": "npm run build && node --test --test-name-pattern=\"codemode resumes\" tests/profile-tools.test.mjs",
+    "test:file-tools": "npm run build && node --test --test-name-pattern=\"file tools find\" tests/profile-tools.test.mjs",
+    "test:tool-search": "npm run build && node --test --test-name-pattern=\"tool search loads\" tests/profile-tools.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-codemode": "1.7.0",
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-mcp": "1.7.0",
     "@earendil-works/pi-schema": "1.7.0",

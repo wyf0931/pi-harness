@@ -105,8 +105,8 @@ export async function manageAutomations(store: PreferenceStore, {
 
   return {
     list: () => store.read().automations,
-    async history(automationId?: string, before?: string, limit = 25) {
-      const runs = (store.read().automationRuns ?? []).filter(record => !automationId || record.automationId === automationId)
+    async history(automationId: string, before?: string, limit = 25) {
+      const runs = (store.read().automationRuns ?? []).filter(record => record.automationId === automationId)
       const offset = before ? runs.findIndex(record => record.id === before) + 1 : 0
       const items = offset === 0 && before ? [] : runs.slice(offset, offset + limit)
       return {

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { ChevronDown, Pencil, UserRound } from 'lucide-react'
-import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, Workspace } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, ProfileTool, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 
@@ -9,6 +9,7 @@ export function ProfilesPage({ profiles, workspaces, added }: {
   profiles: AgentProfile[]; workspaces: Workspace[]; added: (profile: AgentProfile) => void
 }) {
   const [editor, setEditor] = useState<'new' | AgentProfile>()
+  const [editingTools, setEditingTools] = useState<AgentProfile>()
   return <div className="control-list">
     <div className="control-heading">
       <h2>Agent profiles</h2>
@@ -18,6 +19,9 @@ export function ProfilesPage({ profiles, workspaces, added }: {
       {profiles.map(profile => <article className="control-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
           {profile.id === DEFAULT_PROFILE_ID && <IconAction label="Edit Default profile" tip="Edit" onClick={() => setEditor(profile)}>
+            <Pencil size={16} aria-hidden="true" />
+          </IconAction>}
+          {profile.id !== DEFAULT_PROFILE_ID && <IconAction label={`Edit tools for ${profile.name}`} tip="Edit tools" onClick={() => setEditingTools(profile)}>
             <Pencil size={16} aria-hidden="true" />
           </IconAction>}
         </div>
@@ -37,6 +41,8 @@ export function ProfilesPage({ profiles, workspaces, added }: {
         </details>
       </article>)}
     </div>
+    {editingTools && <ProfileToolsDialog profile={editingTools} close={() => setEditingTools(undefined)}
+      saved={profile => { added(profile); setEditingTools(undefined) }} />}
     {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor} workspaces={workspaces} close={() => setEditor(undefined)}
       saved={profile => { added(profile); setEditor(undefined) }} />}
   </div>
@@ -62,6 +68,7 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
       try {
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
+          tools: selectedTools(form),
           skillIds: form.getAll('skill').map(String), mcpServers: form.getAll('mcp').map(String),
         }
         saved(initial
@@ -78,6 +85,10 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
         <option value="">All workspaces · Pi skills</option>
         {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select></label>}
+      <details className="profile-resources">
+        <summary>Tools</summary>
+        <ToolChoices selected={initial?.tools} />
+      </details>
       <details className="profile-resources">
         <summary>Skills</summary>
         {initial && <label className="check-field">
@@ -111,6 +122,42 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
       {error && <p role="alert">{error}</p>}
       <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={Boolean(initial &&
         ((!inheritSkills && !skills.data) || (!inheritMcp && !integrations.data)))} />
+    </form>
+  </Overlay>
+}
+
+function selectedTools(form: FormData) {
+  const checked = form.getAll('tool')
+  return PROFILE_TOOLS.filter(tool => checked.includes(tool))
+}
+
+function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
+  return <>
+    <p className="control-muted">Choose tools for new chats using this profile. Host settings also control coding tools.</p>
+    <div className="profile-resource-list">
+      {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
+        <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
+          defaultChecked={selected.includes(tool)} />{tool}
+      </label>)}
+    </div>
+  </>
+}
+
+function ProfileToolsDialog({ profile, close, saved }: { profile: AgentProfile; close: () => void; saved: (profile: AgentProfile) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <Overlay title={`Edit tools for ${profile.name}`} close={close} busy={busy}>
+    <form className="control-form" onSubmit={async event => {
+      const form = capture(event)
+      setBusy(true)
+      setError('')
+      try { saved(await controls.saveProfileTools(profile.id, selectedTools(form))) }
+      catch (cause) { setError(errorText(cause)) }
+      finally { setBusy(false) }
+    }}>
+      <ToolChoices selected={profile.tools} />
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action="Save" close={close} busy={busy} />
     </form>
   </Overlay>
 }

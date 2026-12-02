@@ -107,6 +107,10 @@ export type TracePage = {
   selected?: { run: TraceRun; steps: TraceStep[]; totalTokens?: number; truncated?: boolean }
 }
 
+export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls'] as const
+export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'tool_search'] as const
+export type ProfileTool = typeof PROFILE_TOOLS[number]
+
 export type ProfileRef = { id: string; name: string }
 export type ProfileInput = {
   name: string
@@ -115,6 +119,7 @@ export type ProfileInput = {
   workspace?: string
   skillIds: string[]
   mcpServers: string[]
+  tools?: ProfileTool[]
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name' | 'workspace'> & { inheritSkills: boolean; inheritMcp: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritMcp'>>

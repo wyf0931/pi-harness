@@ -23,7 +23,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     const store = await openPreferences(join(temporary.data, 'preferences.json'))
     const manager = await configureModels(store)
     const workspace = { id: 'workspace-one', label: 'Workspace one', path: temporary.paths[0] }
-    const open = () => openPi(join(temporary.data, 'sessions.sqlite'), () => [workspace], false, manager, store, listSkills)
+    const open = () => openPi(join(temporary.data, 'sessions.sqlite'), () => [workspace], true, manager, store, listSkills)
     pi = await open()
     for (const name of ['allowed_fixture', 'unlisted_fixture']) {
       assert.equal(await pi.mcp.add({ name, command: process.execPath,
@@ -31,7 +31,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
       assert.equal(await pi.mcp.setEnabled(name, true), true)
     }
     const profile = { id: 'specialist', name: 'Specialist', instructions: 'Use a concise checklist.',
-      description: '', workspace: workspace.id, skillIds: [], mcpServers: ['allowed_fixture'] }
+      description: '', workspace: workspace.id, skillIds: [], mcpServers: ['allowed_fixture'], tools: ['read', 'grep'] }
     const custom = await pi.create(workspace, profile)
     const profiles = manageProfiles(store)
     const general = await pi.create(workspace, profiles.list()[0])
@@ -44,6 +44,10 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     assert.deepEqual(toolNames(await agent(custom)), ['mcp__allowed_fixture__read_fixture'])
     assert.deepEqual(toolNames(await agent(general)).sort(),
       ['mcp__allowed_fixture__read_fixture', 'mcp__unlisted_fixture__read_fixture'])
+    const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'tool_search'])
+    const codingNames = agent => agent.tools.map(tool => tool.name).filter(name => coding.has(name)).sort()
+    assert.deepEqual(codingNames(await agent(custom)), ['grep', 'read'])
+    assert.deepEqual(codingNames(await agent(general)), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write'])
     assert.match((await agent(custom)).instructions, /^Use a concise checklist\./)
     const updatedDefault = await profiles.saveDefault({ description: 'Restricted default', instructions: 'Use the updated default.',
       inheritSkills: false, inheritMcp: false, skillIds: [], mcpServers: ['allowed_fixture'] })
@@ -56,6 +60,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     pi = await open()
     await pi.mcp.start()
     const restarted = await agent(custom)
+    assert.deepEqual(codingNames(restarted), ['grep', 'read'])
     assert.deepEqual(toolNames(restarted), ['mcp__allowed_fixture__read_fixture'])
     assert.deepEqual(restarted.callable.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
       ['mcp__allowed_fixture__read_fixture'])
@@ -93,6 +98,9 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     assert.equal(await editDefault.locator('..').getAttribute('data-tip'), null)
     await page.keyboard.press('Enter')
     const defaultDialog = page.getByRole('dialog', { name: 'Edit Default profile' })
+    await defaultDialog.getByText('Tools', { exact: true }).click()
+    await defaultDialog.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
+    await defaultDialog.getByRole('checkbox', { name: 'codemode', exact: true }).check()
     await defaultDialog.getByLabel('Agent instructions').fill('Draft a short, actionable checklist.')
     await defaultDialog.getByText('MCP servers', { exact: true }).click()
     await defaultDialog.getByRole('checkbox', { name: 'Use all connected MCP servers' }).uncheck()
@@ -100,6 +108,9 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await defaultDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await defaultDialog.waitFor({ state: 'hidden' })
     await editDefault.click()
+    await defaultDialog.getByText('Tools', { exact: true }).click()
+    assert.equal(await defaultDialog.getByRole('checkbox', { name: 'write', exact: true }).isChecked(), false)
+    assert.equal(await defaultDialog.getByRole('checkbox', { name: 'codemode', exact: true }).isChecked(), true)
     assert.equal(await defaultDialog.getByLabel('Agent instructions').inputValue(), 'Draft a short, actionable checklist.')
     await defaultDialog.getByText('MCP servers', { exact: true }).click()
     assert.equal(await defaultDialog.getByRole('checkbox', { name: 'installed_files', exact: true }).isChecked(), true)
@@ -110,14 +121,23 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await dialog.getByLabel('Name', { exact: true }).fill('Fixture specialist')
     await dialog.getByLabel('Agent instructions').fill('After reading the requested skill, include the exact token PROFILE_ACTIVE in the final reply.')
     await dialog.getByRole('combobox', { name: 'Profile scope' }).selectOption({ label: 'workspace-one' })
+    await dialog.getByText('Tools', { exact: true }).click()
+    await dialog.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
     await dialog.getByText('Skills', { exact: true }).click()
     await dialog.getByRole('checkbox', { name: 'explain-fixture', exact: true }).check()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByRole('heading', { name: 'Fixture specialist' }).waitFor(wait)
 
+    await page.getByRole('button', { name: 'Edit tools for Fixture specialist' }).click()
+    const toolsDialog = page.getByRole('dialog', { name: 'Edit tools for Fixture specialist' })
+    assert.equal(await toolsDialog.getByRole('checkbox', { name: 'bash', exact: true }).isChecked(), false)
+    await toolsDialog.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
+    await toolsDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await toolsDialog.waitFor({ state: 'hidden' })
     const { workspaces } = await json(host, '/settings')
     const profiles = await json(host, '/profiles')
     const specialist = profiles.find(profile => profile.name === 'Fixture specialist')
+    assert.deepEqual(specialist.tools, ['read', 'edit', 'grep', 'find', 'ls'])
     await json(host, '/sessions', { body: { workspace: workspaces[1].id, profile: specialist.id }, status: 400 })
     await page.getByRole('button', { name: 'New chat', exact: true }).click()
     await page.getByRole('combobox', { name: 'Agent profile' }).selectOption({ label: specialist.name })

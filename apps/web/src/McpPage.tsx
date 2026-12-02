@@ -27,7 +27,7 @@ export function McpPage() {
         </div>
         <div className="control-actions control-card-actions">
           <span className="status-label" data-status={server.status}>
-            <span className="status mcp-status-dot" aria-hidden="true" />
+            <span className="status status-dot" aria-hidden="true" />
             {busy?.name === server.name ? busy.text : server.status}
           </span>
           {server.status === 'connected'

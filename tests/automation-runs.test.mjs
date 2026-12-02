@@ -36,6 +36,7 @@ test('real automation replies survive restart and can be opened from the task hi
     } })
     for (let i = 0; i < 2; i++) await json(host, `/automations/${task.id}`, { body: { action: 'run' } })
     const getRuns = async () => (await json(host, `/automations/runs?automation=${task.id}`)).runs
+    await json(host, '/automations/runs', { status: 400 })
     const initial = await getRuns()
     assert.equal(initial.length, 2)
     assert.equal(new Set(initial.map(run => run.id)).size, 2)
@@ -74,13 +75,16 @@ test('real automation replies survive restart and can be opened from the task hi
     assert.equal(new URL(page.url()).searchParams.get('session'), String(finished[0].sessionId))
 
     await json(host, `/automations/${task.id}`, { body: pause })
-    await json(host, `/automations/${task.id}`, { body: { action: 'delete' } })
     await json(host, `/sessions/${finished[0].sessionId}/delete`, { body: {} })
     await page.getByRole('button', { name: 'Automations', exact: true }).click()
-    await page.getByRole('button', { name: 'All runs' }).click()
-    const allRuns = page.getByRole('dialog', { name: 'All runs' })
-    await allRuns.getByText('Source chat unavailable').waitFor()
-    assert.equal(await allRuns.getByText('Daily summary', { exact: true }).count(), 2)
+    const paused = page.locator('.status-label', { hasText: 'Paused' })
+    await paused.locator('.status-dot').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'All runs', exact: true }).count(), 0)
+    await history.click()
+    await dialog.getByText('Source chat unavailable').waitFor()
+    await dialog.getByRole('button', { name: 'Close dialog' }).click()
+    await json(host, `/automations/${task.id}`, { body: { action: 'delete' } })
+    assert.equal((await getRuns()).length, 2)
   } finally { await browser?.close(); await working.close() }
 })
 

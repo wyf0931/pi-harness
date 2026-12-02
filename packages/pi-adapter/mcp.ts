@@ -18,26 +18,29 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
   const failures = new Map<string, string>()
   const extension = defineExtension<ToolRegistration>({ name: 'external-mcp', tools: [] })
   registry.install(extension)
-  const scoped = new Map<string, typeof extension>()
-  function serverExtension(name: string) {
-    const existing = scoped.get(name)
-    if (existing) return existing
-    const hash = createHash('sha256').update(name).digest('hex').slice(0, 24)
-    const registered = defineExtension({ name: `external-mcp-${hash}`, tools: instances.get(name)?.tools ?? [] })
-    scoped.set(name, registered)
-    registry.install(registered)
-    return registered
+  const deferredExtension = defineExtension<ToolRegistration>({ name: 'external-mcp-deferred', tools: [] })
+  registry.install(deferredExtension)
+  const servers = new Map<string, string>()
+  function publishTools(name: string, tools: ToolRegistration[]) {
+    registry.install(defineExtension({ name, tools }))
+    registry.install(defineExtension({
+      name: name + '-deferred',
+      tools: tools.map(tool => ({ ...tool, deferred: true })),
+    }))
   }
-  function publish() {
-    registry.install(defineExtension({ name: extension.name, tools: [...instances.values()].flatMap(instance => instance.tools) }))
-    for (const name of instances.keys()) serverExtension(name)
-    for (const [name, registered] of scoped) {
-      const tools = instances.get(name)?.tools ?? []
-      if (registered.tools === tools || (!registered.tools?.length && !tools.length)) continue
-      const updated = defineExtension({ name: registered.name, tools })
-      scoped.set(name, updated)
-      registry.install(updated)
+  function serverExtension(name: string, deferred: boolean) {
+    let registered = servers.get(name)
+    if (!registered) {
+      const hash = createHash('sha256').update(name).digest('hex').slice(0, 24)
+      registered = `external-mcp-${hash}`
+      servers.set(name, registered)
+      publishTools(registered, [])
     }
+    return defineExtension({ name: deferred ? registered + '-deferred' : registered, tools: [] })
+  }
+  function publish(name: string) {
+    publishTools(extension.name, [...instances.values()].flatMap(instance => instance.tools))
+    publishTools(serverExtension(name, false).name, instances.get(name)?.tools ?? [])
   }
 
   async function configs() {
@@ -119,9 +122,9 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
           if (instances.get(name)?.client !== client) return
           instances.delete(name)
           failures.set(name, 'Connection closed')
-          publish()
+          publish(name)
         })
-        publish()
+        publish(name)
         return true
       } catch {
         failures.set(name, 'Connection failed. Check the server command, URL or credentials.')
@@ -134,8 +137,8 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
   }
 
   return {
-    extension,
-    forServers: (names: string[]) => names.map(serverExtension),
+    allServers: (deferred: boolean) => deferred ? deferredExtension : extension,
+    forServers: (names: string[], deferred: boolean) => names.map(name => serverExtension(name, deferred)),
     async start() {
       const entries = await configs()
       await Promise.all(store.read().mcpEnabled.map(name => {
@@ -181,7 +184,7 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
       const instance = instances.get(name)
       instances.delete(name)
       failures.delete(name)
-      publish()
+      publish(name)
       await instance?.client.close()
       return true
     },

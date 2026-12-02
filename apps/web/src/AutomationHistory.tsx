@@ -8,16 +8,16 @@ import { useUiPlugins } from './plugins.tsx'
 const triggerNames = { manual: 'Run now', scheduled: 'Scheduled', legacy: 'Legacy record' }
 
 export function AutomationHistory({ item, openSession, close }: {
-  item?: Automation; openSession: (id: number, trace?: string) => void; close: () => void
+  item: Automation; openSession: (id: number, trace?: string) => void; close: () => void
 }) {
   const [pages, setPages] = useState<string[]>([])
   const hasTrace = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
   const before = pages.at(-1)
-  const load = useCallback(() => controls.automationRuns(item?.id, before), [item?.id, before])
+  const load = useCallback(() => controls.automationRuns(item.id, before), [item.id, before])
   const { data, error } = useLoad(load, 2000)
 
-  return <Overlay title={item ? 'Run history' : 'All runs'} close={close} className="run-history-dialog">
-    {item && <p className="control-muted">{item.name}</p>}
+  return <Overlay title="Run history" close={close} className="run-history-dialog">
+    <p className="control-muted">{item.name}</p>
     <div className="run-history" aria-busy={!data && !error}>
       {error && <p role="alert">{error}</p>}
       {!data && !error && <p className="control-muted">Loading runs…</p>}
@@ -26,8 +26,7 @@ export function AutomationHistory({ item, openSession, close }: {
         const note = runNote(run)
         return <article className="control-card run-record" key={run.id}>
           <div className="run-record-heading">
-            <h3>{item ? triggerNames[run.trigger] : run.name}</h3>
-            {!item && <span className="control-muted">{triggerNames[run.trigger]}</span>}
+            <h3>{triggerNames[run.trigger]}</h3>
             <RunStatus outcome={run} />
           </div>
           <dl className="run-metrics">

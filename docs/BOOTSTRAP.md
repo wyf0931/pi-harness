@@ -16,10 +16,12 @@ npm run dev
 | `PORT` | 默认 `4317`。Host 监听回环地址 |
 | `PI_DATA_DIR` | 默认 `.pi-harness/`。每个 Host 用独立目录，包含 `sessions.sqlite` 和 `preferences.json` |
 | `PI_WORKSPACES` | 启动时配置现有目录，用系统路径分隔符连接。默认使用启动目录，也可在侧栏添加工作区 |
-| `PI_ENABLE_CODING=0` | 关闭默认启用的通用编码工具（read、write、edit、bash） |
+| `PI_ENABLE_CODING=0` | 关闭编码工具，包括文件导航工具及 CodeMode |
 | `PI_PROVIDER`、`PI_MODEL` | 指定初始模型选项，已保存的默认模型优先 |
 | `PI_CODING_AGENT_DIR` | Pi 用户配置根目录，默认 `~/.pi/agent` |
 | `PI_MCP_CONFIG` | 显式指定 Host 读取的 MCP 配置文件 |
+
+新会话默认启用 `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`。在 **Profiles → Tools** 可以为新会话选择工具，并单独启用 `codemode` 或 `tool_search`。启用工具搜索后，当前 Profile 选定的 MCP 工具由模型按需发现。文件导航工具只在当前工作区内搜索，`grep` 匹配文本，`find` 匹配路径 glob。
 
 默认模型为 Qwen 3.8 Flash。Host 优先识别 Pi 用户配置中的 `cc-switch-qianwenai-token-plan`，其次使用 Pi AI 的 Qwen Token Plan Team CN Provider。凭据可从 **Settings → Models** 配置。验收使用独立数据目录，临时 Host 读取现有 Pi 配置或测试环境中导出的 `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY`。
 

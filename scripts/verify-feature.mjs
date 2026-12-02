@@ -17,6 +17,9 @@ const checks = new Map([
   ['F08', ['run', 'test:skill-discovery']],
   ['F09', ['run', 'test:automation-runs']],
   ['F10', ['run', 'test:trace']],
+  ['F17', ['run', 'test:codemode']],
+  ['F18', ['run', 'test:file-tools']],
+  ['F19', ['run', 'test:tool-search']],
 ])
 
 const [, , id, ...extra] = process.argv

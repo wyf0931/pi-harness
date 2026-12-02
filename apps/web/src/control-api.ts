@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryPolicy, WorkspaceDetails,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, ProfileTool, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryPolicy, WorkspaceDetails,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -10,6 +10,7 @@ export const controls = {
   addTeam: (team: TeamInput) => request<AgentTeam>('/teams', team),
   profiles: () => request<AgentProfile[]>('/profiles'),
   addProfile: (profile: ProfileInput) => request<AgentProfile>('/profiles', profile),
+  saveProfileTools: (id: string, tools: ProfileTool[]) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}/tools`, { tools }),
   saveDefaultProfile: (profile: DefaultProfileInput) => request<AgentProfile>('/profiles/default', profile),
   models: () => request<ModelSettings>('/models'),
   model: (choice: ModelChoice) => request<ModelSettings>('/models/default', choice),
@@ -29,9 +30,8 @@ export const controls = {
   connectMcp: (name: string, enabled: boolean) =>
     request<{ servers: McpServer[]; issue?: string }>('/mcp/connection', { name, enabled }),
   automations: () => request<Automation[]>('/automations'),
-  automationRuns: (automation?: string, before?: string) => {
-    const query = new URLSearchParams()
-    if (automation) query.set('automation', automation)
+  automationRuns: (automation: string, before?: string) => {
+    const query = new URLSearchParams({ automation })
     if (before) query.set('before', before)
     return request<{ runs: AutomationRun[]; next?: string }>(`/automations/runs?${query}`)
   },

@@ -33,6 +33,10 @@
 - **F15 · 会话分支与检查点**（[#5](https://github.com/wyf0931/pi-harness/issues/5)，p1）：作为开发者，我在稳定锚点创建检查点并 fork 会话，原会话保留，分支继承上下文；不自动重跑结果不确定的工具。
 - **F16 · 验证证据与基线对比**（[#6](https://github.com/wyf0931/pi-harness/issues/6)，p2）：作为开发者，我运行可信本地验证并留下持久证据，保存基线并比较两次运行的确定性结果；查看证据不触发模型或命令。
 
+- **F17 · CodeMode**（[#19](https://github.com/wyf0931/pi-harness/issues/19)）组合会话工具，重启后恢复脚本。
+- **F18 · 文件导航工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）在授权工作区搜索内容、查找文件和列目录。
+- **F19 · MCP 工具搜索**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）在 Profile 范围内按需发现和加载 MCP 工具。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -66,7 +70,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-02T05:21:10.540Z",
+      "verifiedAt": "2026-12-02T05:45:58.605Z",
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
@@ -105,7 +109,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profiles",
-      "verifiedAt": "2026-12-02T02:44:16.680Z",
+      "verifiedAt": "2026-12-02T05:47:12.992Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -165,7 +169,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-runs",
-      "verifiedAt": "2026-12-02T02:42:21.077Z",
+      "verifiedAt": "2026-12-02T05:47:21.573Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -240,6 +244,54 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "verification": "npm run test:evidence",
     "state": "pending",
     "evidence": null
+  },
+  {
+    "id": "F17",
+    "stage": "planned",
+    "issue": 19,
+    "behavior": "显式启用 CodeMode 后，模型可组合调用会话工具。Host 重启后恢复脚本且已完成的嵌套调用不再执行。",
+    "verification": "npm run test:codemode",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:codemode",
+      "verifiedAt": "2026-12-02T05:45:17.568Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F18",
+    "stage": "planned",
+    "issue": 20,
+    "behavior": "在会话的授权工作区中搜索文本、查找文件和列出目录，拒绝越界路径。",
+    "verification": "npm run test:file-tools",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:file-tools",
+      "verifiedAt": "2026-12-02T05:45:25.791Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F19",
+    "stage": "planned",
+    "issue": 21,
+    "behavior": "选择延迟发现后，模型可按需搜索和加载 Profile 范围内的 MCP 工具。",
+    "verification": "npm run test:tool-search",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:tool-search",
+      "verifiedAt": "2026-12-02T05:47:27.391Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   }
 ]
 ```

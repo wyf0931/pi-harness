@@ -49,3 +49,9 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 ## 2026-12-02 · 默认启用编码工具，核心流程优先
 
 修订 2026-12-01「通用编码工具需要显式启用」：Pi durable 内置 coding-tools（read/write/edit/bash）为 opt-in，本 harness 原由 `PI_ENABLE_CODING=1` 闸住且默认关，导致默认实例的 agent 无法读写文件与执行命令，核心编程能力缺失。决定默认启用全部 coding tools（保留显式关闭），先跑通核心编程流程。F03 落地前 write/edit/bash 无审批门为已知接受的风险（本机单用户 loopback）；安全/审批由 #4/#8/#9 后续承接。见 [Issue #16](https://github.com/wyf0931/pi-harness/issues/16)。
+
+## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
+
+旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
+
+工具较多的 MCP 服务适合启用按需发现，减少初始模型请求携带的工具定义。启用工具搜索的会话使用现有 MCP 注册的延迟版本，服务连接、名称及 Profile 选定范围与直接模式一致。Pi Durable 将搜索结果加载到会话并持久化。延迟表示模型声明的可见性，CodeMode 等嵌套调用仍只能使用同一会话的已授权扩展。工作区绑定 Profile 的准入检查适用于两种模式。
