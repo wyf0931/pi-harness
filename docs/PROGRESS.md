@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-02 · PM 第四轮：UAT 关闭 #22–#24 并发布 main
+
+#22–#24 经人工 UAT 确认，核实 develop（`2b617d4`）落地后关闭：#22 Plugins 多 tab + 侧栏精简、#23 Automations 表格化、#24 delete icon 统一（.destructive-trigger）。发布 main 快进到 `9d82b24`（含 #22–#24、**不含尚未 UAT 的 #25**）；develop 保留 #25（`12fcc26`）待 UAT。新增 #26（Settings Skill discovery 开关化 + VI，p2）。
+
 ## 2026-12-02 · 统一内容宽度
 
 #25 已合入本地 `develop`（`1092821`）。聊天正文、输入区及控制面共享 `--page-width`，上限为 800px，窄屏左右各留 20px。Scheduled tasks 表格在内容列内排布，窄屏使用局部横向滚动。
