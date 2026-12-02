@@ -201,11 +201,17 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
     const usageToggle = actions.getByRole('button', { name: /^[\d.]+[kMBT]? tokens$/ })
     assert.equal(await usage.count(), 0)
-    await usageToggle.hover()
-    assert.deepEqual(await usageToggle.evaluate(element => {
+    const buttonPaint = () => usageToggle.evaluate(async element => {
+      await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
       const { backgroundColor, borderTopWidth } = getComputedStyle(element)
       return { backgroundColor, borderTopWidth }
-    }), { backgroundColor: 'rgba(0, 0, 0, 0)', borderTopWidth: '0px' })
+    })
+    const idle = await buttonPaint()
+    assert.deepEqual(idle, { backgroundColor: 'rgba(0, 0, 0, 0)', borderTopWidth: '0px' })
+    await usageToggle.hover()
+    const hovered = await buttonPaint()
+    assert.notEqual(hovered.backgroundColor, idle.backgroundColor)
+    assert.equal(hovered.borderTopWidth, '0px')
     await usageToggle.click()
     await usage.waitFor()
     assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)

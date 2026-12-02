@@ -268,7 +268,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .automation-table .status-label[data-status="active"] { color: var(--success); }
 .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 8px; color: var(--muted); font-size: 12px; }
 .reply-actions time { margin-inline-start: 4px; }
-.reply-usage-trigger.btn { min-height: 28px; height: 28px; border: 0; background: transparent; box-shadow: none; }
+.reply-usage-trigger.btn { min-height: 28px; height: 28px; border: 0; box-shadow: none; }
 .reply-usage[popover] { position: fixed; inset: auto; margin: 0; width: min(280px, 100vw - 16px);
   overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--stroke); border-radius: 12px;
   background: var(--canvas); color: var(--ink); box-shadow: 0 6px 20px rgb(0 0 0 / 14%); }
