@@ -36,10 +36,10 @@
 
 ## 4. UI/UX 打磨 · 第二批（F02/F04 体验修正）
 
-里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）、[#25](https://github.com/wyf0931/pi-harness/issues/25) 统一内容宽度（p2，以 Scheduled tasks 为标准，含 chat detail）、[#30](https://github.com/wyf0931/pi-harness/issues/30) Scheduled tasks Actions 列 icon 化（p2）、[#31](https://github.com/wyf0931/pi-harness/issues/31) 移除 sidebar 会话标题前置装饰 icon（p2）。不新增功能 ID，完成后重跑 F02/F04 验证器。
+里程碑「UI/UX 打磨 · 第二批」：[#22](https://github.com/wyf0931/pi-harness/issues/22) Sidebar 整合 Plugins 多 tab（p1）、[#23](https://github.com/wyf0931/pi-harness/issues/23) Automations 表格化（p2，协调 #17）、[#24](https://github.com/wyf0931/pi-harness/issues/24) delete icon 交互统一（p2）、[#25](https://github.com/wyf0931/pi-harness/issues/25) 统一内容宽度（p2，以 Scheduled tasks 为标准，含 chat detail）、[#30](https://github.com/wyf0931/pi-harness/issues/30) Scheduled tasks Actions 列 icon 化（p2）、[#31](https://github.com/wyf0931/pi-harness/issues/31) 移除 sidebar 会话标题前置装饰 icon（p2）。不新增功能 ID，完成后重跑 F02/F04 验证器。状态：#22–#25 已 UAT 关闭；#30/#31 已实现待 UAT。
 
-Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill discovery 默认目录开关化（Pi/Agents/Workspace switch）+ VI 优化（p2），保持 F08 行为与协议兼容；[#27](https://github.com/wyf0931/pi-harness/issues/27) Appearance 颜色模式三卡片带 icon（p2，参考 DeepSeek AppearanceRow）。
+Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill discovery 默认目录开关化（Pi/Agents/Workspace switch）+ VI 优化（p2），保持 F08 行为与协议兼容；[#27](https://github.com/wyf0931/pi-harness/issues/27) Appearance 颜色模式三卡片带 icon（p2，参考 DeepSeek AppearanceRow）。均已 UAT 关闭。
 
-Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。
+Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。已实现待 UAT。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
