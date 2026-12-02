@@ -44,4 +44,6 @@ Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 a
 
 架构隔离：[#32](https://github.com/wyf0931/pi-harness/issues/32) ReplyActions 插件化（新增 transcript.reply-actions 插槽，p2），反馈数据留 Host；原则见 [DESIGN 扩展入口](DESIGN.md#扩展入口) 与 DECISIONS。
 
+Trace 呈现：[#33](https://github.com/wyf0931/pi-harness/issues/33) timeline 表格化 + turn 分组（p1，自主优化设计）；[#34](https://github.com/wyf0931/pi-harness/issues/34) 顶部三行时长概览（p2，可行性已判定：model/tool 有 durationMs、input 为点，缺时长降级；依赖 #33）。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
