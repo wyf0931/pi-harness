@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileText, Search } from 'lucide-react'
 import type { ArtifactPreview, TracePage } from '../../../packages/protocol/index.ts'
+import { TraceOverview } from './TraceOverview.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ArtifactDialog } from './ArtifactsPage.tsx'
@@ -74,6 +75,21 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const [kind, setKind] = useState('')
   const [query, setQuery] = useState('')
   const [stepId, setStepId] = useState<string>()
+  const [jumpTarget, setJumpTarget] = useState<{ id: string }>()
+  const timeline = useRef<HTMLTableElement>(null)
+
+  useEffect(() => {
+    if (!jumpTarget) return
+    Array.from(timeline.current?.rows ?? []).find(row => row.dataset.stepId === jumpTarget.id)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [jumpTarget])
+
+  function jump(id: string) {
+    setKind('')
+    setQuery('')
+    setStepId(id)
+    setJumpTarget({ id })
+  }
   const step = steps.find(item => item.id === stepId)
   const duration = runDuration(run.startedAt, run.endedAt)
   const note = runNote(run)
@@ -86,12 +102,14 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     <header className="trace-heading">
       <h2>{sourceLabels[run.source]} run</h2><RunStatus outcome={run} />
       <code className="control-muted trace-run-id" title={run.id}>{run.id}</code>
+      {run.reconstructed && <span className="control-muted">Reconstructed</span>}
     </header>
     {note && <p className="control-muted">{note}</p>}
     <div className="trace-metrics" aria-label="Timeline summary">
       <span>1 turn</span><span>{steps.length} steps</span><span>Duration {duration ?? '—'}</span>
       <span>{totalTokens === undefined ? 'Tokens —' : `${totalTokens.toLocaleString()} tokens`}</span>
     </div>
+    <TraceOverview selected={selected} active={stepId} jump={jump} />
     <div className="trace-toolbar">
       <h3>Timeline</h3>
       <label className="control-search trace-search"><Search size={14} aria-hidden="true" />
@@ -103,16 +121,16 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     </div>
     <div className="trace-inspector" data-selected={Boolean(step)}>
       <div className="trace-table-scroll" role="region" aria-label="Scroll timeline" tabIndex={0}>
-        <table className="table table-sm trace-table" aria-label="Timeline">
+        <table ref={timeline} className="table table-sm trace-table" aria-label="Timeline">
           <thead><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Summary</th>
             <th scope="col">Status</th><th scope="col">Duration</th><th scope="col">Tokens</th><th scope="col">Start</th></tr></thead>
           <tbody>
-            <tr className="trace-turn"><th scope="rowgroup" colSpan={3}>
+            <tr className="trace-turn" data-step-id="input" data-selected={stepId === 'input'}><th scope="rowgroup" colSpan={3}>
               <span className="trace-turn-dot" aria-hidden="true" />{turn === undefined ? 'Turn' : `Turn ${turn}`}
               <span className="control-muted"> · {inputSummary}</span>
             </th><td><RunStatus outcome={run} /></td><td>{duration ?? '—'}</td>
-              <td>{totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(run.startedAt ?? run.acceptedAt)}</td></tr>
-            {filtered.map(({ item, index }) => <tr key={item.id} className="trace-step" data-selected={item.id === stepId}
+              <td>{totalTokens?.toLocaleString() ?? '—'}</td><td>{stepClock(run.acceptedAt ?? run.startedAt)}</td></tr>
+            {filtered.map(({ item, index }) => <tr key={item.id} className="trace-step" data-step-id={item.id} data-selected={item.id === stepId}
               data-nested={item.kind === 'tool' && /-nested-\d+$/.test(item.id)} onClick={() => setStepId(item.id)}>
               <td>{index + 1}</td>
               <td><span className="badge badge-ghost badge-sm">{kinds[item.kind]}</span></td>
