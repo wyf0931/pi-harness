@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { isMap, parseDocument } from 'yaml'
 import { DEFAULT_SKILL_DISCOVERY } from '../../packages/protocol/index.ts'
-import type { SkillDiscoveryPolicy } from '../../packages/protocol/index.ts'
+import type { SkillDiscoveryDirectories, SkillDiscoveryPolicy } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
 function skillMetadata(content: string): { name?: string; description?: string } {
@@ -20,10 +20,19 @@ function skillMetadata(content: string): { name?: string; description?: string }
   }
 }
 
+function piSkillsDirectory() {
+  return join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent'), 'skills')
+}
+
 export function manageSkillDiscovery(store: PreferenceStore) {
   const settings = () => store.read().skillDiscovery ?? DEFAULT_SKILL_DISCOVERY
   return {
     settings,
+    directories: (): SkillDiscoveryDirectories => ({
+      piHome: process.env.PI_CODING_AGENT_DIR ? piSkillsDirectory() : '~/.pi/agent/skills',
+      agentsUser: join(homedir(), '.agents', 'skills'),
+      separator: sep,
+    }),
     list: (workspace?: string) => listSkills(workspace, settings()),
     async save(policy: SkillDiscoveryPolicy) {
       const userPaths = policy.userPaths.map(path => path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
@@ -46,10 +55,9 @@ export function manageSkillDiscovery(store: PreferenceStore) {
 }
 
 export async function listSkills(workspace?: string, policy: SkillDiscoveryPolicy = DEFAULT_SKILL_DISCOVERY) {
-  const pi = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent')
   const workspaceRoot = workspace ? await realpath(workspace).catch(() => undefined) : undefined
   const roots = [
-    ...(policy.includePiHome ? [{ source: 'Pi', path: join(pi, 'skills') }] : []),
+    ...(policy.includePiHome ? [{ source: 'Pi', path: piSkillsDirectory() }] : []),
     ...policy.userPaths.map(path => ({ source: 'User', path })),
     ...(workspaceRoot ? policy.workspacePaths.map(path => ({ source: 'Workspace', path: join(workspaceRoot, path) })) : []),
   ]
