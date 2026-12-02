@@ -16,7 +16,7 @@
 - **F01 · 在授权工作区开始编程**：作为开发者，我选择工作区提交问题，看到流式回答与工具结果；可停止、去重，Host 异常重启后恢复。
 - **F02 · 浏览器工作台**：作为开发者，我在 Chrome 中发消息、展开工具结果、刷新恢复会话，窄屏下切换会话与工作区；Plugins/Skills 卡片网格，控制面按钮与弹窗一致。
 - **F04 · 配置模型与工作台**：作为本地开发者，我配置 Provider 与默认模型、切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
-- **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills 与 MCP 范围由会话持久保存。
+- **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills、MCP 范围与工具组合由会话持久保存。
 - **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。
 - **F07 · Library 交付物**：作为开发者，我在 Library 查找和预览聊天交付、团队交接与文件快照，并跳回来源会话。
 - **F08 · Skill 扫描目录**：作为开发者，我设置技能扫描目录，保存后同步到浏览、Profile 选择与 Pi Durable 加载。
@@ -55,7 +55,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm test",
-      "verifiedAt": "2026-12-02T05:22:07.949Z",
+      "verifiedAt": "2026-12-02T05:49:19.137Z",
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
@@ -70,7 +70,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-02T05:45:58.605Z",
+      "verifiedAt": "2026-12-02T05:48:05.040Z",
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
@@ -104,12 +104,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F05",
     "stage": "delivered",
-    "behavior": "从侧栏创建 Agent Profile；在新聊天中选择它，生效的指令、Skills 与 MCP 范围由会话持久保存。",
+    "behavior": "从侧栏创建 Agent Profile；在新聊天中选择它，生效的指令、Skills、MCP 范围与工具组合由会话持久保存。",
     "verification": "npm run test:profiles",
     "state": "passing",
     "evidence": {
       "command": "npm run test:profiles",
-      "verifiedAt": "2026-12-02T05:47:12.992Z",
+      "verifiedAt": "2026-12-02T05:48:13.765Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -124,7 +124,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:teams",
-      "verifiedAt": "2026-12-02T02:44:06.890Z",
+      "verifiedAt": "2026-12-02T05:50:20.557Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -169,7 +169,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-runs",
-      "verifiedAt": "2026-12-02T05:47:21.573Z",
+      "verifiedAt": "2026-12-02T05:48:22.679Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
@@ -254,7 +254,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:codemode",
-      "verifiedAt": "2026-12-02T05:45:17.568Z",
+      "verifiedAt": "2026-12-02T05:48:32.433Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -270,7 +270,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:file-tools",
-      "verifiedAt": "2026-12-02T05:45:25.791Z",
+      "verifiedAt": "2026-12-02T05:48:43.253Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -286,7 +286,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:tool-search",
-      "verifiedAt": "2026-12-02T05:47:27.391Z",
+      "verifiedAt": "2026-12-02T05:48:51.296Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,

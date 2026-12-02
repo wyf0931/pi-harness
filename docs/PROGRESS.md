@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-02 · Scheduled tasks 与 Profile 工具
+
+#17–#21 已批量合入本地 `develop`（`4abb47b`）。Scheduled tasks 保留单任务历史，暂停时显示灰点。新会话使用所选 Profile 的工具组合，已有自定义 Profile 可以重新保存工具选择。默认文件工具包含 `grep`、`find`、`ls`，CodeMode 和 MCP 延迟发现按 Profile 开启。
+
+CodeMode 使用 Pi Durable 的恢复日志。MCP 延迟发现沿用现有 Profile 的工作区绑定和 MCP 选择，验证覆盖模型直调与 CodeMode 嵌套调用。合入后 F02、F05、F09、F17–F19 均通过，F01 和 F06 回归通过。F06 首轮并行测试的负责人未返回结果，重跑通过。下一步是人工 UAT。 [功能清单](features.md)
+
 ## 2026-12-02 · MCP 类型与默认编码工具
 
 #15（`4759156`）在浏览器和 Host 之间共享 MCP 新建请求类型，保留浏览器存储不可用时的插件兜底。#16（`abc9f10`）默认为新会话启用 `read`、`write`、`edit` 和 `bash`，可通过 `PI_ENABLE_CODING=0` 关闭。
