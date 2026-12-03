@@ -64,6 +64,8 @@ Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 rea
 
 模型/Provider：[#52](https://github.com/wyf0931/pi-harness/issues/52) 选择器联动 Settings（只列显式配置，修 OpenRouter 环境变量泄漏，p1）；[#53](https://github.com/wyf0931/pi-harness/issues/53) 自定义 Provider（OpenAI 兼容/Anthropic，复用 createProvider，p1）。
 
+聊天图表：[#56](https://github.com/wyf0931/pi-harness/issues/56)（F30）。在 AI 回复中预览 Mermaid 流程图和时序图，支持源码切换、复制以及中断恢复。
+
 字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。已 UAT 关闭。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)

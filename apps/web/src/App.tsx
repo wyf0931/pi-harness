@@ -1,3 +1,4 @@
+import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -391,7 +392,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       {active && <div ref={transcript} className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
         {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
-        {snapshot?.partial && <TranscriptMessage message={{ id: 'live', kind: 'assistant', text: snapshot.partial, createdAt: 0 }} />}
+        {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
@@ -481,5 +482,5 @@ function TranscriptMessage({ message }: { message: Message }) {
   if (message.kind === 'user') return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
     {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
   </span>}{message.text}</div>
-  return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>
+  return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
 }

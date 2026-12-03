@@ -26,7 +26,8 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
   }
 
   const files = tar(['-tzf', archive])
-  for (const path of ['runtime/node', 'dist/web/index.html', 'LICENSE.md', 'licenses/deepseek-harness.txt']) {
+  for (const path of ['runtime/node', 'dist/web/index.html', 'LICENSE.md', 'licenses/deepseek-harness.txt',
+    'licenses/mermaid-tiny.txt', 'licenses/mermaid-tiny-notices.txt']) {
     assert.ok(files.split('\n').includes('ohmyagent/' + path), path)
   }
   assert.doesNotMatch(files, /(^|\/)(\.env(?:\.[^\s/]*)?|\.pi-harness|sessions\.sqlite(?:-wal|-shm)?|preferences\.json|auth\.json)(?:\s|\/|$)/m)
@@ -53,7 +54,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
       choices: [{ index: 0, delta, finish_reason }],
     })
     response.end([
-      'data: ' + JSON.stringify(frame({ role: 'assistant', content: 'Packaged reply' }, null)),
+      'data: ' + JSON.stringify(frame({ role: 'assistant', content: 'Packaged reply\n\n```mermaid\nflowchart LR\n  A --> B\n```' }, null)),
       'data: ' + JSON.stringify(frame({}, 'stop')),
       'data: [DONE]', '',
     ].join('\n\n'))
@@ -124,7 +125,8 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     await json(host, `/sessions/${session.id}/messages`, {
       body: { requestId: randomUUID(), text: 'Hello from the installed app' }, status: 202,
     })
-    await eventUntil(host, session.id, snapshot => JSON.stringify(snapshot).includes('Packaged reply'))
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByRole('img', { name: 'Mermaid diagram preview' }).waitFor({ timeout: 20_000 })
     assert.throws(() => cli(executable, ['--port', new URL(host.url).port]), /is in use/)
     await browser.close()
     browser = undefined
