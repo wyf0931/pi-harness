@@ -26,7 +26,7 @@ test('real Qwen streams a workspace tool and reply, deduplicates, stops, and res
     const { workspaces, configured, model } = await json(host, '/settings')
     assert.equal(configured, true)
     assert.match(model, /qwen.*flash/i)
-    assert.deepEqual(workspaces.map(item => item.label), ['workspace-one', 'workspace-two'])
+    assert.deepEqual(workspaces.map(item => item.label), ['workspace-one', 'workspace-two', 'Default workspace'])
     assert.ok(workspaces.every(item => !('path' in item)))
     await json(host, '/sessions', { body: { workspace: '/tmp' }, status: 404 })
     await json(host, '/sessions', {

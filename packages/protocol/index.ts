@@ -1,5 +1,5 @@
 export type Workspace = { id: string; label: string }
-export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[] }
+export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string }
 export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string

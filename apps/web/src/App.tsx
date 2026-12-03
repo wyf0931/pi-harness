@@ -38,12 +38,8 @@ export function App() {
   const trace = chat.trace
   const session = sessions.find(item => item.id === selected)
   const sessionWorkspace = session?.workspace
-  const workspace = sessionWorkspace ?? draftWorkspace
+  const workspace = sessionWorkspace ?? (draftWorkspace || settings?.defaultWorkspace || '')
   const currentWorkspace = settings?.workspaces.find(item => item.id === workspace)
-
-  useEffect(() => {
-    if (sessionWorkspace) setWorkspace(sessionWorkspace)
-  }, [sessionWorkspace])
 
   function load() {
     setError('')
@@ -52,7 +48,6 @@ export function App() {
       setSessions(existing)
       setProfiles(availableProfiles)
       setTeams(availableTeams)
-      setWorkspace(current => current || config.workspaces[0]?.id || '')
     }).catch(error => setError(errorText(error)))
   }
 
@@ -109,7 +104,8 @@ export function App() {
     } catch (cause) { setError(errorText(cause)) }
   }
 
-  function startDraft(text = '') {
+  function startDraft(text = '', workspaceId = '') {
+    setWorkspace(workspaceId)
     select(null)
     setPrefill({ text, id: crypto.randomUUID() })
   }
@@ -183,7 +179,7 @@ export function App() {
             if (target) select(target, run)
           }).catch(cause => setError(errorText(cause)))
         },
-        useSkill: startDraft,
+        useSkill: content => startDraft(content, workspace),
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
         session={session} workspaceName={currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
