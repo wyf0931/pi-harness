@@ -40,19 +40,19 @@
 
 Settings 优化：[#26](https://github.com/wyf0931/pi-harness/issues/26) Skill discovery 默认目录开关化（Pi/Agents/Workspace switch）+ VI 优化（p2），保持 F08 行为与协议兼容；[#27](https://github.com/wyf0931/pi-harness/issues/27) Appearance 颜色模式三卡片带 icon（p2，参考 DeepSeek AppearanceRow）。均已 UAT 关闭。
 
-Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。#29 已 UAT 关闭；#28 已实现待 UAT。
+Chat 增强：[#28](https://github.com/wyf0931/pi-harness/issues/28) AI 回复 action 行（复制/赞/踩/用量明细卡/时间戳）+ 反馈记录（p1，复用 F10 usage 通路，反馈供未来 #6 评估）；[#29](https://github.com/wyf0931/pi-harness/issues/29) sidebar session 置顶 pin（p2，workspace 内按 pinnedAt 倒序）。两者均需扩展共享协议。#29、#28 已 UAT 关闭。
 
 架构隔离：[#32](https://github.com/wyf0931/pi-harness/issues/32) ReplyActions 插件化（新增 transcript.reply-actions 插槽，p2），反馈数据留 Host；原则见 [DESIGN 扩展入口](DESIGN.md#扩展入口) 与 DECISIONS。已 UAT 关闭。
 
 Trace 呈现：[#33](https://github.com/wyf0931/pi-harness/issues/33) timeline 表格化 + turn 分组（p1，自主优化设计）；[#34](https://github.com/wyf0931/pi-harness/issues/34) 顶部三行时长概览（p2，可行性已判定：model/tool 有 durationMs、input 为点，缺时长降级；依赖 #33）。
 
-Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（composer / 触发 + autocomplete + 执行 + 注册表，p1）；[#36](https://github.com/wyf0931/pi-harness/issues/36) 管理（Plugins Commands tab，p2，依赖 #35）。来源分类 built-in/prompt/skill/plugin，参考 Pi CLI slash-commands 与 DeepSeek registerCommands。
+Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（composer / 触发 + autocomplete + 执行 + 注册表，p1）；[#36](https://github.com/wyf0931/pi-harness/issues/36) 管理（Plugins Commands tab，p2，依赖 #35）。来源分类 built-in/prompt/skill/plugin，参考 Pi CLI slash-commands 与 DeepSeek registerCommands。均已 UAT 关闭。
 
-导航 URL：[#37](https://github.com/wyf0931/pi-harness/issues/37) 导航状态进 URL（query 方案，p1）：page/tab/session/trace 可深链、刷新保留、前进/后退可用。
+导航 URL：[#37](https://github.com/wyf0931/pi-harness/issues/37) 导航状态进 URL（query 方案，p1）：page/tab/session/trace 可深链、刷新保留、前进/后退可用。已 UAT 关闭。
 
 Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递核心 + composer 运行中发送（whenBusy + Enter 行为设置，p1）；[#39](https://github.com/wyf0931/pi-harness/issues/39) 队列管理 UI（QueueDock 等价，p2，依赖 #38）。复用 durable inbox/whenBusy。
 
-Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33/#34 已实现待 UAT。
+Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33 已 UAT 关闭；#34 已实现待 UAT。
 
 Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。均已 UAT 关闭。
 
