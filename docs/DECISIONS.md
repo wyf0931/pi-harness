@@ -74,6 +74,10 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 核实 Pi Durable submit `whenBusy: steer|followUp|reject` + inbox 投影；steer=当前 turn 工具后/下次 LLM 前，followUp=stop 后。我方原 busy 禁发。决定：协议透传 whenBusy（#38），composer 运行中可发送 + Enter 行为设置（steer/followUp，对齐 DeepSeek EnterBehaviorRow）；队列可视管理（编辑/移除/立即发送）=#39，投影自 durable inbox。**投递时序严格由 durable 决定，Host/UI 不自造调度**。
 
+## 2026-12-02 · Trace 开发者密度：详情 params/output 与宽度例外
+
+Trace 面向开发者、信息密度高。决定：详情卡补 model/tools 的 params/input/output（#40，仅投影 durable 已有记录，缺则省略不伪造；折叠/等宽/换行/滚动/复制/脱敏，排版安全）；Trace 页宽度单独 **1080**（#41），作为共享 `--page-width`(960) 的显式例外，其它页保持 960；DESIGN 宽度约定注明例外。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。

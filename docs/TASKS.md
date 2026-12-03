@@ -52,4 +52,6 @@ Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（c
 
 Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递核心 + composer 运行中发送（whenBusy + Enter 行为设置，p1）；[#39](https://github.com/wyf0931/pi-harness/issues/39) 队列管理 UI（QueueDock 等价，p2，依赖 #38）。复用 durable inbox/whenBusy。
 
+Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33/#34 已实现待 UAT。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
