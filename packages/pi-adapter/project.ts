@@ -36,6 +36,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         turnUsage = usage
         const text = textOf(message.content)
         if (text) messages.push({ id, kind: 'assistant', text, createdAt: message.timestamp,
+          interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
           usage: usage.totalTokens > 0 ? usage : undefined })
         for (const call of message.content) {
           if (call.type !== 'toolCall') continue
