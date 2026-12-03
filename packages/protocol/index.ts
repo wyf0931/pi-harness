@@ -111,6 +111,9 @@ export type TraceStep = {
   artifactId?: number
   upstream?: string[]
   attempt?: number
+  params?: string
+  input?: string
+  output?: string
 }
 export type TracePage = {
   runs: TraceRun[]

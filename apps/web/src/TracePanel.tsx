@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import type { ArtifactPreview, TracePage } from '../../../packages/protocol/index.ts'
+import { useClipboardFeedback } from './useClipboardFeedback.ts'
 import { TraceOverview } from './TraceOverview.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
@@ -151,6 +152,9 @@ function TraceTimeline({ selected, turn, openArtifact }: {
           <div><dt>Duration</dt><dd>{runDuration(0, step.durationMs) ?? 'Unavailable'}</dd></div>
           {step.totalTokens !== undefined && <div><dt>Tokens</dt><dd>{step.totalTokens.toLocaleString()}</dd></div>}
         </dl>
+        {step.params !== undefined && <StepPayload key={step.id + '-params'} label="Parameters" text={step.params} />}
+        {step.input !== undefined && <StepPayload key={step.id + '-input'} label="Input" text={step.input} />}
+        {step.output !== undefined && <StepPayload key={step.id + '-output'} label="Output" text={step.output} />}
         {Boolean(step.upstream?.length) && <p className="control-muted">From {step.upstream?.join(', ')}</p>}
         {step.artifactId !== undefined && <button type="button" className="btn btn-ghost"
           onClick={() => openArtifact(step.artifactId!)}><FileText size={14} /> View artifact<span className="sr-only"> for {step.name}</span></button>}
@@ -158,4 +162,18 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     </div>
     {truncated && <p className="control-muted">Showing the first recorded steps from this run.</p>}
   </section>
+}
+
+function StepPayload({ label, text }: { label: string; text: string }) {
+  const { copy, status } = useClipboardFeedback()
+  return <details className="trace-payload">
+    <summary>{label}</summary>
+    <pre aria-label={label} tabIndex={0}>{text}</pre>
+    <div className="control-actions">
+      <span role="status">{status === 'copied' ? 'Copied' : ''}</span>
+      {status === 'failed' && <span role="alert">Could not copy the trace detail.</span>}
+      <button type="button" className="btn btn-ghost btn-sm" aria-label={'Copy ' + label.toLowerCase()}
+        onClick={() => void copy(text)}>Copy</button>
+    </div>
+  </details>
 }

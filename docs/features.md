@@ -185,7 +185,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F10",
     "stage": "delivered",
-    "behavior": "启用 Developer tools 后，聊天 Trace 显示可选择的执行和安全的模型、工具及交接证据。Scheduled tasks 可定位对应运行，切换标签保留草稿。",
+    "behavior": "启用 Developer tools 后，聊天 Trace 显示模型、工具及交接步骤，详情可展开和复制已脱敏的记录。Scheduled tasks 可定位对应运行，切换标签保留草稿。",
     "verification": "npm run test:trace",
     "state": "passing",
     "evidence": {
