@@ -48,6 +48,8 @@
 
 - **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
 
+- **F35 · 工具轮次上限**（[#61](https://github.com/wyf0931/pi-harness/issues/61)）：Settings 可分别设置聊天和 Team 的工具轮次上限，两项默认不限。验收命令为 `npm run test:turn-limits`。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -471,6 +473,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "command": "npm run test:session-files",
       "verifiedAt": "2026-12-03T16:53:46.687Z",
       "exitCode": 0
+    }
+  },
+  {
+    "id": "F35",
+    "issue": 61,
+    "stage": "planned",
+    "behavior": "分别保存聊天和 Team 工具轮次上限，默认不限，旧会话后续运行采用当前设置。",
+    "verification": "npm run test:turn-limits",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:turn-limits",
+      "verifiedAt": "2026-12-03T17:05:58.607Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
     }
   },
   {

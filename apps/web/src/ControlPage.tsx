@@ -1,4 +1,4 @@
-import type { BusyInputMode } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, TurnLimits } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
@@ -20,6 +20,7 @@ const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugin
 type SettingsProps = {
   changed: () => void
   skillDiscoveryChanged: () => void
+  turnLimits: TurnLimits
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
@@ -81,7 +82,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits }: SettingsProps) {
   const [section, setSection] = useState<'models' | 'general' | 'skills' | 'workspaces'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
@@ -97,6 +98,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
       <Appearance />
       <div className="divider settings-group-divider" aria-hidden="true" />
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
+      <TurnLimitPreference limits={turnLimits} changed={changed} />
     </>}</div>}
   </div>
 }
@@ -167,4 +169,45 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
       {error && <p role="alert">{error}</p>}
     </div>
   </section>
+}
+
+function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed: () => void }) {
+  const [values, setValues] = useState({
+    chat: String(limits?.chat ?? ''), team: String(limits?.team ?? ''),
+  })
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const hint = useId()
+
+  async function save() {
+    setSaving(true)
+    setSaved(false)
+    setError('')
+    try {
+      await api.setTurnLimits({ chat: values.chat ? Number(values.chat) : null, team: values.team ? Number(values.team) : null })
+      setSaved(true)
+      changed()
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setSaving(false) }
+  }
+
+  return <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
+    <h3>Tool round limits</h3>
+    <p className="control-muted" id={hint}>A round is one batch of tool calls. Leave blank for no limit. The Team setting applies to each member and leader.</p>
+    {([['chat', 'Chat maximum tool rounds'], ['team', 'Team maximum tool rounds']] as const).map(([key, label]) =>
+      <label key={key}>{label}
+        <input className="input" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1}
+          aria-describedby={hint} placeholder="Unlimited" value={values[key]} disabled={saving}
+          onChange={event => {
+            setValues({ ...values, [key]: event.target.value })
+            setSaved(false)
+          }} />
+      </label>)}
+    {error && <p role="alert">{error}</p>}
+    <div className="control-actions">
+      <span role="status">{saved ? 'Saved' : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save limits'}</button>
+    </div>
+  </form>
 }
