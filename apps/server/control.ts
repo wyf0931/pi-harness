@@ -132,6 +132,13 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     await models.addCustom(input.data)
     return models.settings()
   })
+  server.post('/api/models/custom-provider/:provider/update', async (request, reply) => {
+    const { provider } = z.object({ provider: token }).parse(request.params)
+    const input = customProviderInput.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ error: 'Check the endpoint, protocol, model details, and headers.' })
+    if (!await models.updateCustom(provider, input.data)) return reply.code(404).send({ error: 'Custom provider not found.' })
+    return models.settings()
+  })
   server.post('/api/models/custom-provider/remove', async (request, reply) => {
     const { provider } = z.object({ provider: token }).parse(request.body)
     if (!await models.deleteCustom(provider)) return reply.code(404).send({ error: 'Custom provider not found.' })

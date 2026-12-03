@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, Pencil, Plus, RefreshCw, X } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import type { CustomProviderInput, ModelChoice, ModelSettings, ProviderSummary } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, IconAction, useLoad } from './control-ui.tsx'
@@ -42,12 +42,19 @@ export function ModelsPage({ changed }: { changed: () => void }) {
             onClick={() => { setAdding(undefined); setEditing(editing === provider.id ? undefined : provider.id) }}>
             {editing === provider.id ? <X size={16} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />}
           </IconAction>
-          {provider.custom && <button className="btn btn-ghost destructive-trigger" type="button" disabled={busy}
-            onClick={() => setDeleting(provider)}>Delete provider<span className="sr-only"> {provider.name}</span></button>}
+          {provider.custom && <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={busy}
+            aria-label={`Delete provider ${provider.name}`} title="Delete provider"
+            onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
           {!provider.custom && provider.id !== 'deepseek' && <button className="btn btn-ghost destructive-trigger" type="button" disabled={busy}
             onClick={() => void save(() => controls.unlistProvider(provider.id))}>Remove from list<span className="sr-only"> {provider.name}</span></button>}
         </div>
-        {editing === provider.id && <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />}
+        {editing === provider.id && <>
+          {provider.custom && <CustomProviderForm initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+            busy={busy} close={() => setEditing(undefined)} submit={async input => {
+              if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
+            }} />}
+          <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />
+        </>}
       </div>)}
       {adding === 'builtin' && <div className="provider-editor">
         <h4>Third-party model provider</h4>
@@ -82,10 +89,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
   </section>
 }
 
-function CustomProviderForm({ busy, close, submit }: {
+function CustomProviderForm({ initial, stored, busy, close, submit }: {
+  initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
-  const [rows, setRows] = useState(['first'])
+  const [rows, setRows] = useState<{ id: string; model?: CustomProviderInput['models'][number] }[]>(() =>
+    initial?.models.map(model => ({ id: model.id, model })) ?? [{ id: 'first' }])
   const [error, setError] = useState('')
   return <form className="provider-editor control-form" onSubmit={event => {
     const form = capture(event)
@@ -107,7 +116,7 @@ function CustomProviderForm({ busy, close, submit }: {
     void submit({
       name: fieldValue(form, 'name').trim(), baseUrl: fieldValue(form, 'baseUrl').trim(), api,
       key: fieldValue(form, 'key').trim() || undefined, headers,
-      models: rows.map(row => ({
+      models: rows.map(({ id: row }) => ({
         id: fieldValue(form, `id-${row}`).trim(),
         name: fieldValue(form, `name-${row}`).trim(),
         contextWindow: Number(fieldValue(form, `context-${row}`)),
@@ -115,32 +124,33 @@ function CustomProviderForm({ busy, close, submit }: {
       })),
     })
   }}>
-    <h4>Custom provider</h4>
-    <label>Provider name<input className="input" name="name" required maxLength={96} /></label>
-    <label>Endpoint URL<input className="input" name="baseUrl" type="url" required placeholder="https://example.com/v1" /></label>
-    <label>Protocol<select className="select" name="api">
+    <h4>{initial ? 'Edit custom provider' : 'Custom provider'}</h4>
+    <label>Provider name<input className="input" name="name" required maxLength={96} defaultValue={initial?.name} /></label>
+    <label>Endpoint URL<input className="input" name="baseUrl" type="url" required defaultValue={initial?.baseUrl} placeholder="https://example.com/v1" /></label>
+    <label>Protocol<select className="select" name="api" defaultValue={initial?.api}>
       <option value="openai-completions">OpenAI compatible</option>
       <option value="anthropic-messages">Anthropic Messages</option>
     </select></label>
-    <label>API key (optional)<input className="input" name="key" type="password" autoComplete="off" /></label>
+    <label>API key (optional)<input className="input" name="key" type="password" autoComplete="off"
+      placeholder={stored ? 'Leave blank to keep the saved API key' : undefined} /></label>
     <details className="provider-advanced">
       <summary><ChevronRight size={15} /> Advanced settings</summary>
       <label>Request headers (optional JSON)<textarea className="textarea" name="headers" autoComplete="off"
-        placeholder={'{"X-Gateway": "value"}'} /></label>
+        placeholder={initial ? 'Leave blank to keep saved headers, or enter {} to clear them' : '{"X-Gateway": "value"}'} /></label>
     </details>
-    {rows.map((row, index) => <fieldset key={row} className="fieldset control-form">
+    {rows.map(({ id: row, model }, index) => <fieldset key={row} className="fieldset control-form">
       <legend className="fieldset-legend">Model {index + 1}</legend>
-      <label>Model ID<input className="input" name={`id-${row}`} required maxLength={240} /></label>
-      <label>Model name<input className="input" name={`name-${row}`} required maxLength={96} /></label>
-      <label>Context window<input className="input" name={`context-${row}`} type="number" min={1} required /></label>
-      <label>Max output tokens<input className="input" name={`output-${row}`} type="number" min={1} required /></label>
+      <label>Model ID<input className="input" name={`id-${row}`} required maxLength={240} defaultValue={model?.id} /></label>
+      <label>Model name<input className="input" name={`name-${row}`} required maxLength={96} defaultValue={model?.name} /></label>
+      <label>Context window<input className="input" name={`context-${row}`} type="number" min={1} required defaultValue={model?.contextWindow} /></label>
+      <label>Max output tokens<input className="input" name={`output-${row}`} type="number" min={1} required defaultValue={model?.maxTokens} /></label>
       {rows.length > 1 && <button className="btn btn-ghost" type="button" disabled={busy}
-        onClick={() => setRows(current => current.filter(item => item !== row))}>Remove model {index + 1}</button>}
+        onClick={() => setRows(current => current.filter(item => item.id !== row))}>Remove model {index + 1}</button>}
     </fieldset>)}
     {error && <p className="control-message" role="alert">{error}</p>}
     <div className="control-actions">
       <button className="btn btn-ghost" type="button" disabled={busy || rows.length >= 100}
-        onClick={() => { const id = crypto.randomUUID(); setRows(current => [...current, id]) }}>Add model</button>
+        onClick={() => { const id = crypto.randomUUID(); setRows(current => [...current, { id }]) }}>Add model</button>
       <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>Cancel</button>
       <button className="btn btn-primary" disabled={busy}>Save provider</button>
     </div>
@@ -179,7 +189,7 @@ function ProviderEditor({ provider, active, busy, save, confirmRemove }: {
   const [revision, setRevision] = useState(0)
   const current = modelId || (active.provider === provider.id ? active.modelId : provider.models[0]?.id ?? '')
   return <div className="provider-editor">
-    {provider.fields.length > 0 && <Credentials key={revision} provider={provider} busy={busy} submitLabel="Save credentials" submit={async fields => {
+    {!provider.custom && provider.fields.length > 0 && <Credentials key={revision} provider={provider} busy={busy} submitLabel="Save credentials" submit={async fields => {
       if (Object.keys(fields).length && await save(() => controls.provider(provider.id, fields))) setRevision(value => value + 1)
     }} />}
     {provider.stored && <button className="btn btn-ghost destructive-trigger" type="button" disabled={busy}

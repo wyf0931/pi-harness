@@ -21,7 +21,11 @@ const secondaryFields: Record<string, ProviderField[]> = {
 }
 
 function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
-  const { api, baseUrl, headers, name } = config
+  const { api, headers, name } = config
+  const url = new URL(config.baseUrl)
+  const suffix = api === 'anthropic-messages' ? '/v1/messages' : '/chat/completions'
+  const path = url.pathname.replace(/\/+$/, '')
+  const baseUrl = url.origin + (path.endsWith(suffix) ? path.slice(0, -suffix.length) : path)
   const keyAuth = envApiKeyAuth('API key', [])
   return createProvider({
     id, name, baseUrl,
@@ -87,6 +91,11 @@ export async function configureModels(store: PreferenceStore) {
 
   const managedProviders = (preferences = store.read()) => preferences.managedProviders ?? ['deepseek']
   const isCustom = (id: string, preferences = store.read()) => Object.hasOwn(preferences.customProviders ?? {}, id)
+  function publicCustomConfig(id: string) {
+    if (!isCustom(id)) return undefined
+    const { api, baseUrl, models } = store.read().customProviders![id]
+    return { api, baseUrl, models }
+  }
   const enabled = (id: string, preferences = store.read()) => id === preferred || managedProviders(preferences).includes(id) ||
     preferences.defaultModel?.provider === id
 
@@ -116,7 +125,7 @@ export async function configureModels(store: PreferenceStore) {
         name: provider.name ?? provider.id,
         configured: await configured(provider.id),
         enabled: enabled(provider.id),
-        custom: isCustom(provider.id) || undefined,
+        custom: publicCustomConfig(provider.id),
         stored: Object.hasOwn(store.read().credentials, provider.id),
         fields: keyFields(provider.id),
         models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
@@ -149,6 +158,23 @@ export async function configureModels(store: PreferenceStore) {
         if (key) draft.credentials[id] = { type: 'api_key', key }
       })
       models.setProvider(provider)
+    },
+    async updateCustom(id: string, { key, headers, ...config }: CustomProviderInput) {
+      const provider = await store.update(draft => {
+        if (!isCustom(id, draft)) return undefined
+        const configs = draft.customProviders!
+        const next = { ...config, headers: headers ?? configs[id].headers }
+        const registered = customProvider(id, next)
+        configs[id] = next
+        if (key) draft.credentials[id] = { type: 'api_key', key }
+        if (draft.defaultModel?.provider === id && !next.models.some(model => model.id === draft.defaultModel?.modelId)) {
+          draft.defaultModel = { provider: id, modelId: next.models[0].id }
+        }
+        return registered
+      })
+      if (!provider) return false
+      models.setProvider(provider)
+      return true
     },
     async deleteCustom(id: string) {
       if (!isCustom(id)) return false

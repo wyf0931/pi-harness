@@ -44,7 +44,7 @@ export type ProviderSummary = {
   name: string
   configured: boolean
   enabled: boolean
-  custom?: boolean
+  custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
   models: { id: string; name: string }[]
