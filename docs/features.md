@@ -476,7 +476,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-files",
-      "verifiedAt": "2026-12-03T17:36:21.854Z",
+      "verifiedAt": "2026-12-03T18:56:22.699Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -507,7 +507,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:turn-process",
-      "verifiedAt": "2026-12-03T16:57:04.485Z",
+      "verifiedAt": "2026-12-03T18:56:18.129Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
