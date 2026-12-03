@@ -30,10 +30,11 @@ export type Snapshot = {
 }
 
 export type ModelChoice = { provider: string; modelId: string }
+export const CUSTOM_PROVIDER_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
 export type CustomProviderInput = {
   name: string
   baseUrl: string
-  api: 'openai-completions' | 'anthropic-messages'
+  api: typeof CUSTOM_PROVIDER_APIS[number]
   models: { id: string; name: string; contextWindow: number; maxTokens: number }[]
   key?: string
   headers?: Record<string, string>

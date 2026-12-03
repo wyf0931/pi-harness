@@ -135,7 +135,7 @@ test('Chrome model picker requires explicit OpenRouter activation', { timeout: 2
   } finally { await browser?.close(); await working.close() }
 })
 
-test('Chrome saves, streams from, and deletes both custom provider protocols', { timeout: 40_000 }, async () => {
+test('Chrome saves, streams from, and deletes all three custom provider protocols', { timeout: 40_000 }, async () => {
   const working = await fixture()
   const requests = []
   const endpoint = createServer(async (request, response) => {
@@ -156,6 +156,21 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
       ].join('\n\n'))
       return
     }
+    if (request.url === '/responses/v1/responses') {
+      const item = { type: 'message', id: 'msg_responses', role: 'assistant',
+        content: [{ type: 'output_text', text: 'Responses fixture reply', annotations: [] }] }
+      const events = [
+        { type: 'response.created', response: { id: 'resp_fixture' } },
+        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+        { type: 'response.content_part.added', part: { type: 'output_text', text: '' } },
+        { type: 'response.output_text.delta', delta: 'Responses fixture reply' },
+        { type: 'response.output_item.done', output_index: 0, item },
+        { type: 'response.completed', response: { id: 'resp_fixture', status: 'completed', output: [item],
+          usage: { input_tokens: 1, output_tokens: 4 } } },
+      ]
+      response.end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+      return
+    }
     const frames = [
       { type: 'message_start', message: { id: 'msg_fixture', type: 'message', role: 'assistant', model: payload.model,
         content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } },
@@ -173,9 +188,11 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
     await once(endpoint, 'listening')
     const base = `http://127.0.0.1:${endpoint.address().port}`
     const cases = [
-      { name: 'Local OpenAI', route: '/openai/v1', api: 'openai-completions', model: 'local-openai', reply: 'OpenAI fixture reply' },
-      { name: 'Local Anthropic', route: '/anthropic', api: 'anthropic-messages', model: 'local-anthropic',
+      { name: 'Local OpenAI', route: '/openai/v1/chat/completions', api: 'openai-completions', model: 'local-openai', reply: 'OpenAI fixture reply' },
+      { name: 'Local Anthropic', route: '/anthropic/v1/messages', api: 'anthropic-messages', model: 'local-anthropic',
         reply: 'Anthropic fixture reply', key: 'fixture-secret-key', header: 'fixture-secret-header' },
+      { name: 'Local Responses', route: '/responses/v1/responses', api: 'openai-responses',
+        model: 'local-responses', reply: 'Responses fixture reply' },
     ]
     let host = await working.start()
     const invalid = { name: 'Invalid configuration', baseUrl: 'invalid URL', api: 'openai-completions',
@@ -196,7 +213,7 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
     for (const provider of cases) {
       await settings.getByRole('button', { name: 'Add custom provider' }).click()
       await settings.getByLabel('Provider name').fill(provider.name)
-      await settings.getByLabel('Endpoint URL').fill(base + provider.route + (provider.key ? '/v1/messages' : '/chat/completions'))
+      await settings.getByLabel('Endpoint URL').fill(base + provider.route)
       await settings.getByLabel('Protocol').selectOption(provider.api)
       await settings.getByLabel('Model ID').fill(provider.model)
       await settings.getByLabel('Model name').fill(provider.model)
@@ -245,7 +262,7 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
       await page.getByText(provider.reply, { exact: true }).waitFor()
       const request = requests.at(-1)
-      assert.equal(request.path, provider.route + (provider.key ? '/v1/messages' : '/chat/completions'))
+      assert.equal(request.path, provider.route)
       assert.equal(request.model, provider.model)
       assert.equal(request.stream, true)
       assert.equal(request.headers.authorization, undefined)
@@ -253,6 +270,16 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
       assert.equal(request.headers['x-gateway'], provider.header)
       await page.getByRole('button', { name: 'New chat', exact: true }).click()
     }
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Edit Local Responses', exact: true }).click()
+    assert.equal(await settings.getByLabel('Protocol').inputValue(), 'openai-responses')
+    await settings.getByLabel('Endpoint URL').fill(base + '/responses/v1')
+    await settings.getByRole('button', { name: 'Save provider' }).click()
+    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/models')).providers.find(item => item.name === 'Local Responses').custom.baseUrl,
+      base + '/responses/v1')
+    await page.keyboard.press('Escape')
 
     const custom = data.providers.find(item => item.name === cases[1].name)
     await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })

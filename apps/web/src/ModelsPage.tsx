@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import type { CustomProviderInput, ModelChoice, ModelSettings, ProviderSummary } from '../../../packages/protocol/index.ts'
+import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type ModelChoice, type ModelSettings, type ProviderSummary } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, IconAction, useLoad } from './control-ui.tsx'
 
@@ -112,7 +112,8 @@ function CustomProviderForm({ initial, stored, busy, close, submit }: {
       }
     }
     setError('')
-    const api = fieldValue(form, 'api') === 'anthropic-messages' ? 'anthropic-messages' : 'openai-completions'
+    const api = CUSTOM_PROVIDER_APIS.find(api => api === fieldValue(form, 'api'))
+    if (!api) return
     void submit({
       name: fieldValue(form, 'name').trim(), baseUrl: fieldValue(form, 'baseUrl').trim(), api,
       key: fieldValue(form, 'key').trim() || undefined, headers,
@@ -128,7 +129,8 @@ function CustomProviderForm({ initial, stored, busy, close, submit }: {
     <label>Provider name<input className="input" name="name" required maxLength={96} defaultValue={initial?.name} /></label>
     <label>Endpoint URL<input className="input" name="baseUrl" type="url" required defaultValue={initial?.baseUrl} placeholder="https://example.com/v1" /></label>
     <label>Protocol<select className="select" name="api" defaultValue={initial?.api}>
-      <option value="openai-completions">OpenAI compatible</option>
+      <option value="openai-completions">OpenAI Chat Completions</option>
+      <option value="openai-responses">OpenAI Responses</option>
       <option value="anthropic-messages">Anthropic Messages</option>
     </select></label>
     <label>API key (optional)<input className="input" name="key" type="password" autoComplete="off"
