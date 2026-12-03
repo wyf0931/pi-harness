@@ -130,7 +130,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:teams",
-      "verifiedAt": "2026-12-03T08:51:08.601Z",
+      "verifiedAt": "2026-12-03T09:12:27.121Z",
       "exitCode": 1
     }
   },

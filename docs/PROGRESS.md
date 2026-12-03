@@ -6,6 +6,12 @@
 
 已合入本地 `develop`（`ce06c11`）。类型检查、Lint 和 Chrome 弹窗专项通过，覆盖两种模式的保存、顺序、成员数量限制及 320px 窄屏。F06 的两项真实模型用例受 Qwen 配额耗尽（429）影响。F02 在合入前基线和合入后均为 7 项通过、3 项依赖模型回复的用例失败。下一步在 `develop` 做人工 UAT，配额恢复后补跑 F06/F02。
 
+### UAT 布局调整
+
+Workflow instructions 移到 Team name 下方，与团队配置集中呈现。Members 区包含组织图和编辑表单，Deliverable 与 Handoff instructions 各占一行。成员卡片右下角提供删除按钮，桌面悬停或键盘聚焦时显示，触屏常显。Member name 用于在工作流中称呼成员，并沿用 Team 数据的 role 字段。
+
+已合入本地 `develop`（`306bf68`）。类型检查、Lint、构建及 Chrome 弹窗专项通过，覆盖桌面悬停、键盘聚焦、触屏删除和两种模式保存，并检查了 320px 触屏编辑。合入后的 F06 为 1 项通过、2 项模型用例失败，任务分支 F02 为 7 项通过、3 项模型用例失败，复现 Qwen 配额耗尽（429）。下一步人工复验弹窗，配额恢复后补跑模型用例。
+
 ## 2026-12-03 · Provider UAT 反馈
 
 自定义 Provider 的删除操作改用垃圾桶图标，编辑复用新增表单，可修改端点和追加模型。留空密钥和请求头会保留原值。Host 兼容完整的 Chat Completions 与 Anthropic Messages 请求 URL，避免 SDK 重复追加路径。
