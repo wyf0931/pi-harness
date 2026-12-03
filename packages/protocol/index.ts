@@ -22,8 +22,8 @@ export type ReplyFeedback = { sessionId: number; messageId: string; vote: ReplyV
 export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
-export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; delivery?: BusyInputMode }
+export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; endedAt?: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
+export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: { mime: string }[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 export type Snapshot = {
@@ -32,7 +32,7 @@ export type Snapshot = {
   before?: number
   busy: boolean
   partial: string
-  thinking?: boolean
+  thinking?: string
   failure?: { reason: string; detail?: string }
 }
 

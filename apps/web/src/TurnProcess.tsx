@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { Message, ToolMessage } from '../../../packages/protocol/index.ts'
 
 export const toolStatus: Record<ToolMessage['status'], string> = {
@@ -45,15 +45,23 @@ export function transcriptTurns(messages: Message[]) {
   return turns
 }
 
-export function TurnProcess({ messages, busy, thinking, failed, pauseFollow, renderMessage }: {
+function elapsedTime(milliseconds: number) {
+  const seconds = Math.floor(milliseconds / 1000)
+  if (seconds < 1) return '<1s'
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  return [hours && hours + 'h', minutes && minutes + 'm', seconds % 60 + 's'].filter(Boolean).join(' ')
+}
+
+export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, renderMessage }: {
   messages: Message[]
   busy: boolean
-  thinking: boolean
-  failed: boolean
+  thinking?: string
+  failure?: string
   pauseFollow: () => void
   renderMessage: (message: Exclude<Message, { kind: 'thinking' }>) => ReactNode
 }) {
-  const [expanded, setExpanded] = useState<boolean>()
+  const [open, setOpen] = useState(false)
   const process = messages.filter(isProcess)
   const tools = process.filter(message => message.kind === 'tool')
   const issues = ['error', 'stopped', 'unknown'] as const
@@ -62,45 +70,45 @@ export function TurnProcess({ messages, busy, thinking, failed, pauseFollow, ren
     return count ? [count + ' ' + toolStatus[status].toLowerCase()] : []
   })
   const hasReply = hasFinalReply(messages)
-  const open = expanded ?? (!busy && (failed || !hasReply))
   const activeTool = tools.findLast(tool => ['running', 'waiting', 'queued'].includes(tool.status))
   const latest = activeTool ?? tools.at(-1)
-  const count = tools.length === 1 ? '1 tool call' : tools.length + ' tool calls'
-  const detail = thinking ? 'Thinking…' : busy
-    ? [activeTool ? undefined : 'Working…', latest && (latest.summary ?? latest.name) + ' · ' + toolStatus[latest.status]]
-      .filter(Boolean).join(' · ')
-    : tools.length ? count : 'Thinking'
-  const issue = [...attention, ...(!busy && !failed && !hasReply ? ['No final reply'] : [])].join(' · ')
+  const activity = latest?.summary ?? latest?.name
+  const startedAt = messages.find(message => message.kind === 'user')?.createdAt
+  const endedAt = messages.findLast(message => message.kind === 'assistant')?.endedAt
+  const duration = hasReply && startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt
+    ? elapsedTime(endedAt - startedAt) : undefined
+  const status = failure === 'aborted' ? 'Stopped' : failure === 'turn_limit' ? 'Turn limit reached'
+    : failure ? 'Run ended' : hasReply ? 'Completed' : 'No final reply'
+  const working = activeTool ? toolStatus[activeTool.status] : 'Working…'
+  const detail = busy ? thinking ? 'Thinking…' : [working, activity].filter(Boolean).join(' · ') : status
+  const issue = attention.join(' · ')
   const first = process[0]
-  const chevron = open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />
+  const chevron = open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />
   const toggle = <button type="button" className="btn btn-ghost btn-sm turn-process-toggle"
     aria-expanded={open} onClick={() => {
       pauseFollow()
-      setExpanded(!open)
+      setOpen(!open)
     }}>
-    {chevron}
-    <span className="turn-process-label">Process <span className="turn-process-detail">· {detail}</span></span>
+    <span className="turn-process-label">{detail}{!busy && !failure && duration && ' · ' + duration}</span>
     {issue && <span className="turn-process-issue">{issue}</span>}
+    {chevron}
   </button>
 
   const rows = messages.map(message => <Fragment key={message.id}>
     {message.kind === 'tool' || message.kind === 'thinking'
       ? <div hidden={!open} className="turn-process-step" onFocus={() => {
         pauseFollow()
-        setExpanded(true)
+        setOpen(true)
       }}>
-        {message.kind === 'tool' ? renderMessage(message) : <details className="tool-card">
-          <summary>Thinking</summary>
-          <div className="tool-detail"><pre>{message.text}</pre></div>
-        </details>}
+        {message.kind === 'tool' ? renderMessage(message) : <p className="turn-thought">{message.text}</p>}
       </div>
       : renderMessage(message)}
   </Fragment>)
   if (first || thinking) rows.splice(first ? messages.indexOf(first) : rows.length, 0,
     <Fragment key="process-toggle">{toggle}</Fragment>)
   return <>{rows}
-    {open && thinking && <p className="run-state">Thinking…</p>}
-    {!first && !busy && !failed && !hasReply && messages.some(message => message.kind === 'user') &&
+    {open && thinking && <p className="turn-thought">{thinking}</p>}
+    {!first && !busy && !failure && !hasReply && messages.some(message => message.kind === 'user') &&
       <p className="run-state">No final reply</p>}
   </>
 }

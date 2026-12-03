@@ -93,6 +93,7 @@ test('Chrome applies independent content and code sizes with a responsive headin
     assert.deepEqual(await typography(composer), ['22px', '32px'])
     assert.deepEqual(await typography(code), ['16px', '23px'])
     assert.equal((await typography(markdown.locator('p code')))[0], '16px')
+    await page.locator('button.turn-process-toggle').click()
     await page.locator('.tool-card summary').click()
     assert.equal((await typography(page.locator('.tool-detail pre').first()))[0], '16px')
 

@@ -186,7 +186,7 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await page.getByRole('textbox', { name: 'Message' }).fill('Call load_skill for explain-fixture and then give the final reply.')
     await page.getByRole('button', { name: 'Send message' }).click()
     await page.locator('.assistant-message').getByText(/PROFILE_ACTIVE/).last().waitFor(wait)
-    const processToggle = page.getByRole('button', { name: /^Process/ }).last()
+    const processToggle = page.locator('button.turn-process-toggle').last()
     if (await processToggle.getAttribute('aria-expanded') === 'false') await processToggle.click()
     const tool = page.locator('.tool-card').filter({ has: page.getByText('Load skill', { exact: true }) }).last()
     await tool.locator('summary').click()
