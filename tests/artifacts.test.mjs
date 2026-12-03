@@ -131,3 +131,76 @@ test('Library registers real text deliverables and file snapshots with a source 
     await page.waitForURL(url => url.searchParams.get('session') === String(session.id))
   } finally { await browser?.close(); await temporary.close() }
 })
+
+test('Library keeps the latest canonical file and named text while Trace preserves old writes', { timeout: 120_000 }, async () => {
+  const working = await fixture()
+  try {
+    let host = await working.start({ coding: true })
+    const [workspace, otherWorkspace] = (await json(host, '/settings')).workspaces
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name: 'Artifact revisions', description: '', instructions: 'Follow the exact tool calls specified. Give a brief reply after completing them.',
+      skillIds: [], mcpServers: [],
+    } })
+    const create = selected => json(host, '/sessions', { status: 201, body: { workspace: selected.id, profile: profile.id } })
+    const first = await create(workspace)
+    const second = await create(workspace)
+    const other = await create(otherWorkspace)
+    const fileTitle = 'revisions.txt'
+    const textTitle = 'Revision brief'
+
+    async function publish(session, path, fileText, text, expectedReplies = 1) {
+      const requestId = randomUUID()
+      const prompt = ['Call write with path ' + JSON.stringify(path) + ' and content ' + JSON.stringify(fileText) + '.']
+      if (text) prompt.push('Call publish_artifact with title ' + JSON.stringify(textTitle) + ' and text ' + JSON.stringify(text) + '.')
+      prompt.push('Use no other tools. Then reply DONE.')
+      await json(host, '/sessions/' + session.id + '/messages', { status: 202, body: { requestId, text: prompt.join(' ') } })
+      const result = await eventUntil(host, session.id, frame => !frame.busy &&
+        (frame.failure || frame.messages.filter(message => message.kind === 'assistant').length >= expectedReplies))
+      assert.equal(result.failure, undefined)
+      const trace = await json(host, '/sessions/' + session.id + '/trace?run=' + requestId)
+      const write = trace.selected.steps.find(step => step.kind === 'tool' && step.name === 'write')
+      assert.ok(write?.artifactId)
+      return write.artifactId
+    }
+
+    const original = await publish(first, fileTitle, 'ORIGINAL_FILE', 'ORIGINAL_TEXT')
+    const initial = await json(host, '/artifacts')
+    const firstText = initial.find(item => item.title === textTitle)
+    const firstFile = initial.find(item => item.id === original)
+    assert.ok(firstText && firstFile)
+    const alias = join(working.paths[0], 'revision-alias.txt')
+    await symlink(fileTitle, alias)
+    const revised = 'UPDATED_THROUGH_ALIAS'
+    const aliased = await publish(first, alias, revised, 'UPDATED_NAMED_TEXT', 2)
+    const afterAlias = await json(host, '/artifacts')
+    const sameFile = afterAlias.filter(item => item.source === 'file')
+    assert.deepEqual(sameFile.map(item => [item.id, item.title]), [[aliased, fileTitle]])
+    assert.ok(sameFile[0].createdAt > firstFile.createdAt)
+    assert.equal(sameFile[0].size, Buffer.byteLength(revised))
+    const sameText = afterAlias.filter(item => item.source === 'text')
+    assert.equal(sameText.length, 1)
+    assert.ok(sameText[0].id > firstText.id)
+    assert.ok(sameText[0].createdAt > firstText.createdAt)
+    assert.equal((await json(host, '/artifacts/' + sameText[0].id)).text, 'UPDATED_NAMED_TEXT')
+    assert.equal(await (await fetch(host.url + '/api/artifacts/' + sameText[0].id + '/download')).text(), 'UPDATED_NAMED_TEXT')
+
+    const current = 'LATEST_FILE_FROM_ANOTHER_CHAT'
+    const [newest, separate] = await Promise.all([
+      publish(second, fileTitle, current),
+      publish(other, fileTitle, 'OTHER_WORKSPACE', 'OTHER_CHAT_TEXT'),
+    ])
+    await host.stop()
+    host = await working.start({ coding: true })
+    const restored = await json(host, '/artifacts')
+    assert.deepEqual(restored.filter(item => item.source === 'file').map(item => item.id).sort((a, b) => a - b),
+      [newest, separate].sort((a, b) => a - b))
+    const row = restored.find(item => item.id === newest)
+    assert.equal(row.sessionId, second.id)
+    assert.equal(row.size, Buffer.byteLength(current))
+    assert.equal((await json(host, '/artifacts/' + newest)).text, current)
+    assert.equal(await (await fetch(host.url + '/api/artifacts/' + newest + '/download')).text(), current)
+    assert.equal((await json(host, '/artifacts/' + original)).text, 'ORIGINAL_FILE')
+    assert.equal((await json(host, '/artifacts/' + aliased)).text, revised)
+    assert.equal(restored.filter(item => item.title === textTitle).length, 2)
+  } finally { await working.close() }
+})

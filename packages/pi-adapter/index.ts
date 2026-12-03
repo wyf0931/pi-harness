@@ -1,6 +1,7 @@
 import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
@@ -175,8 +176,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return workspacePath && path ? openArtifactFile(workspacePath, path) : undefined
   }
 
-  async function artifactSummary(id: number, session: NonNullable<Awaited<ReturnType<typeof artifactSession>>>,
-    content: NonNullable<ReturnType<typeof artifactFrom>>): Promise<ArtifactSummary> {
+  type ArtifactRecord = {
+    id: EntryId
+    session: NonNullable<Awaited<ReturnType<typeof artifactSession>>>
+    content: NonNullable<ReturnType<typeof artifactFrom>>
+  }
+
+  async function artifactSummary({ id, session, content }: ArtifactRecord): Promise<ArtifactSummary> {
     const { workspacePath, ...source } = session
     const { text, ...record } = content
     const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
@@ -190,7 +196,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const content = entry && artifactFrom(entry)
     if (!entry || !content) return
     const session = await artifactSession(entry.conversationId)
-    return session ? { content, session } : undefined
+    return session ? { id: entry.id, content, session } : undefined
   }
 
   return {
@@ -216,34 +222,45 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return result
     },
     async artifacts(): Promise<ArtifactSummary[]> {
-      const result: ArtifactSummary[] = []
+      const latest = new Map<string, ArtifactRecord>()
       let cursor: Cursor | undefined
       do {
         const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
-        const batches = await Promise.all(page.items.map(async record => {
+        await Promise.all(page.items.map(async record => {
           const session = await artifactSession(record.id)
-          if (!session) return []
-          const records: ArtifactSummary[] = []
+          if (!session) return
           let next: Cursor | undefined
           do {
             const entries = await harness.commit(tx => tx.scanEntries({ conversationId: record.id, order: 'descending' }, 200, next), ctx)
             for (const entry of entries.items) {
-              const artifact = artifactFrom(entry)
-              if (artifact) records.push(await artifactSummary(entry.id, session, artifact))
+              const content = artifactFrom(entry)
+              if (!content) continue
+              // The write hook stores paths relative to the canonical workspace after resolving symlinks.
+              const key = content.source === 'file' && content.path
+                ? JSON.stringify(session.workspacePath
+                  ? ['file', resolve(session.workspacePath, content.path)]
+                  : ['unavailable-file', session.workspace, content.path])
+                : content.source === 'text' ? JSON.stringify(['text', session.sessionId, content.title])
+                  : 'entry:' + entry.id
+              const previous = latest.get(key)
+              if (!previous || previous.id < entry.id) latest.set(key, { id: entry.id, session, content })
             }
             next = entries.next
           } while (next)
-          return records
         }))
-        result.push(...batches.flat())
         cursor = page.next
       } while (cursor)
-      return result.sort((a, b) => b.id - a.id)
+
+      const result: ArtifactSummary[] = []
+      for (const record of [...latest.values()].sort((a, b) => b.id - a.id)) {
+        result.push(await artifactSummary(record))
+      }
+      return result
     },
     async artifact(id: number): Promise<ArtifactPreview | undefined> {
       const record = await readArtifact(id)
       if (!record) return
-      const summary = await artifactSummary(id, record.session, record.content)
+      const summary = await artifactSummary(record)
       if (summary.kind === 'unsupported') return summary
       const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
       return { ...summary, text: text.slice(0, maxArtifactPreview),
