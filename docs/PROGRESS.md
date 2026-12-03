@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #45 默认工作区
+
+新聊天默认使用 Host 数据目录中的 `workspaces/default`。Settings → Workspaces 可修改默认路径，已有聊天保留工作区，用户仍可显式选择项目。已合入本地 `develop`（`b57cfff`），静态检查、F23、F01、F04 通过。下一步在本地进行人工 UAT。
+
 ## 2026-12-03 · PM 第十轮：补关闭 #34，develop/main 对齐
 
 用户补确认 #28/#33/#34 UAT 完成；#28/#33 上轮已关，#34（TraceOverview 三行概览）本轮核实落地后关闭。上轮 develop push 遇 SSL 瞬时失败致 origin/develop 落后 main，本轮补推对齐（origin/develop=origin/main）。
