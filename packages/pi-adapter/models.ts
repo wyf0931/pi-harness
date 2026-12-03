@@ -51,6 +51,10 @@ export async function configureModels(store: PreferenceStore) {
       ((preferred === qwenLocalId || preferred.startsWith('qwen-')) ? qwenDefault : models.getModels(preferred)[0]?.id ?? ''),
   }
 
+  const managedProviders = () => store.read().managedProviders ?? ['deepseek']
+  const enabled = (id: string) => id === preferred || managedProviders().includes(id) ||
+    store.read().defaultModel?.provider === id
+
   const keyFields = (id: string): ProviderField[] => {
     const auth = models.getProvider(id)?.auth.apiKey
     return !auth?.login ? [] : [
@@ -76,11 +80,12 @@ export async function configureModels(store: PreferenceStore) {
         id: provider.id,
         name: provider.name ?? provider.id,
         configured: await configured(provider.id),
+        enabled: enabled(provider.id),
         stored: Object.hasOwn(store.read().credentials, provider.id),
         fields: keyFields(provider.id),
         models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
       })))
-      return { selected: await current(), managedProviders: store.read().managedProviders ?? ['deepseek'], providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
+      return { selected: await current(), managedProviders: managedProviders(), providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
     },
     async configure(id: string, fields: Record<string, string>, add = false) {
       const allowed = keyFields(id)
@@ -92,14 +97,17 @@ export async function configureModels(store: PreferenceStore) {
           const { key, ...env } = fields
           draft.credentials[id] = { type: 'api_key', key: key || previous?.key, env: { ...previous?.env, ...env } }
         }
-        if (add) draft.managedProviders = [...new Set([...(draft.managedProviders ?? ['deepseek']), id])]
+        if (add || Object.keys(fields).length) draft.managedProviders = [...new Set([...(draft.managedProviders ?? ['deepseek']), id])]
       })
       return true
     },
     remove: credentials.delete,
     async unlist(id: string) {
       if (id === 'deepseek') return
-      await store.update(draft => { draft.managedProviders = (draft.managedProviders ?? ['deepseek']).filter(item => item !== id) })
+      await store.update(draft => {
+        draft.managedProviders = (draft.managedProviders ?? ['deepseek']).filter(item => item !== id)
+        if (draft.defaultModel?.provider === id && id !== preferred) delete draft.defaultModel
+      })
     },
     async refresh(id: string) {
       if (!models.getProvider(id) || !await configured(id)) return false
@@ -107,7 +115,7 @@ export async function configureModels(store: PreferenceStore) {
       return !result.aborted && result.errors.size === 0
     },
     async select(choice: ModelChoice) {
-      if (!await available(choice)) return false
+      if (!enabled(choice.provider) || !await available(choice)) return false
       await store.update(draft => { draft.defaultModel = choice })
       return true
     },
