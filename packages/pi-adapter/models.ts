@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { envApiKeyAuth } from '@earendil-works/pi-ai'
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
+import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
 import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
@@ -20,16 +21,23 @@ const secondaryFields: Record<string, ProviderField[]> = {
   ],
 }
 
+const customAdapters = {
+  'openai-completions': { api: openAICompletionsApi, suffix: '/chat/completions' },
+  'openai-responses': { api: openAIResponsesApi, suffix: '/responses' },
+  'anthropic-messages': { api: anthropicMessagesApi, suffix: '/v1/messages' },
+}
+
 function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
   const { api, headers, name } = config
   const url = new URL(config.baseUrl)
-  const suffix = api === 'anthropic-messages' ? '/v1/messages' : '/chat/completions'
+  const adapter = customAdapters[api]
+  const { suffix } = adapter
   const path = url.pathname.replace(/\/+$/, '')
   const baseUrl = url.origin + (path.endsWith(suffix) ? path.slice(0, -suffix.length) : path)
   const keyAuth = envApiKeyAuth('API key', [])
   return createProvider({
     id, name, baseUrl,
-    api: api === 'anthropic-messages' ? anthropicMessagesApi() : openAICompletionsApi(),
+    api: adapter.api(),
     auth: {
       apiKey: {
         ...keyAuth,

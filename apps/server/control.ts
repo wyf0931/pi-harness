@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { CustomProviderInput, McpInput } from '../../packages/protocol/index.ts'
+import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -21,7 +21,7 @@ const customProviderInput = z.object({
     const url = URL.parse(value)
     return url !== null && !url.username && !url.password && !url.search && !url.hash
   }, 'Endpoint must not contain credentials, a query, or a fragment.'),
-  api: z.enum(['openai-completions', 'anthropic-messages']),
+  api: z.enum(CUSTOM_PROVIDER_APIS),
   models: z.array(z.object({
     id: z.string().trim().min(1).max(240), name,
     contextWindow: z.number().int().positive(),

@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #53 自定义 Provider 增加 OpenAI Responses
+
+新增和编辑表单支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages。Responses 复用 Pi AI 原生适配器，可填基础 URL 或完整的 `/responses` URL。类型检查、Lint、构建、三协议 Chrome 专项和 DeepSeek Responses 真实流式对话通过。下一步重启 UAT Host 后复验。
+
 ## 2026-12-03 · #46 Teams 新建弹窗
 
 新建团队时，串行成员沿水平管线排列，可在节点间或末尾插入。并行模式将 Leader 显示在树根，首次从未编辑的草稿切换时提供两个成员。节点支持编辑和移除，切换模式保留已有成员与顺序。弹窗最宽 880px，窄屏在图内横向滚动。

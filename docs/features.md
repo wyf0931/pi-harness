@@ -95,7 +95,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F04",
     "stage": "delivered",
-    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI 兼容和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
+    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
     "verification": "npm run test:control",
     "state": "failing",
     "evidence": {
