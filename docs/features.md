@@ -79,7 +79,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T03:19:32.121Z",
+      "verifiedAt": "2026-12-03T04:11:08.093Z",
       "exitCode": 0,
       "tests": 8,
       "pass": 8,
@@ -361,8 +361,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "planned",
     "behavior": "普通聊天运行中按 Enter 引导当前运行或排队下一轮，偏好跨重启保留，转录标注投递类型。",
     "verification": "npm run test:busy-input",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:busy-input",
+      "verifiedAt": "2026-12-03T04:10:31.406Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   },
   {
     "id": "F25",
