@@ -15,6 +15,12 @@
 - Settings 的颜色模式用三个带图标的按钮显示互斥选择，选中态反映已保存的 Light、Dark 或 System 偏好。
 - 列表页保持一个视觉主操作。Plugins、Profiles、Teams 和 Skills 共用卡片网格，内容区够宽时两列，窄屏一列。弹窗表单底部将 `Cancel` 放在提交按钮左边，长表单滚动时可同时看到两项操作。关闭后焦点回到发起操作的控件。
 
+## 操作反馈
+
+- 复制成功后，在触发按钮附近显示 `Copied`，或将复制图标暂时切换为对勾。成功反馈显示 3 秒后恢复，重复成功从最近一次重新计时。使用常驻的 `role="status"` 区域播报结果，键盘焦点留在原控件。复制交互复用 [useClipboardFeedback](../apps/web/src/useClipboardFeedback.ts)。 [WAI-ARIA status](https://w3c.github.io/aria/#status)
+- 复制失败时，在操作附近显示可读的错误并保留重试入口。错误保留到成功重试或离开当前界面。
+- 需要在页面角落集中呈现的通知可使用 daisyUI `toast` 容器。容器负责定位和堆叠，显示时长及清理由 React 管理。 [daisyUI Toast](https://daisyui.com/components/toast/)
+
 ## 维护检查
 
 桌面、窄屏及键盘各检查一遍。核对按钮短到可快速扫描，仍能从标题或无障碍名称识别操作对象，且同一动作在不同页面使用相同词汇。

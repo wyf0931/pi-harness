@@ -3,6 +3,7 @@ import { Check, Copy, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { AssistantMessage, ReplyVote } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 const tokenCount = new Intl.NumberFormat()
 const compactTokens = new Intl.NumberFormat('en-US', { notation: 'compact' })
@@ -11,9 +12,8 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const copyReset = useRef<number | undefined>(undefined)
-  const [copyError, setCopyError] = useState('')
+  const { copy, status: copyStatus } = useClipboardFeedback()
+  const copied = copyStatus === 'copied'
   const [feedbackError, setFeedbackError] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
   const usageId = useId()
@@ -54,18 +54,6 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     }
   }, [usageOpen])
 
-  useEffect(() => () => window.clearTimeout(copyReset.current), [])
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setCopyError('')
-      window.clearTimeout(copyReset.current)
-      copyReset.current = window.setTimeout(() => setCopied(false), 1500)
-    } catch { setCopyError('Could not copy the reply.') }
-  }
-
   async function rate(next: ReplyVote) {
     if (loading || saving) return
     setSaving(true)
@@ -80,7 +68,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   return <>
     <div className="reply-actions" role="group" aria-label="Reply actions">
       <button className="btn btn-ghost icon-button" type="button" aria-label={copied ? 'Reply copied' : 'Copy reply'}
-        title={copied ? 'Reply copied' : 'Copy reply'} onClick={() => void copy()}>
+        title={copied ? 'Reply copied' : 'Copy reply'} onClick={() => void copy(text)}>
         {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
       </button>
       {([{ value: 'up', label: 'Like reply', Icon: ThumbsUp }, { value: 'down', label: 'Dislike reply', Icon: ThumbsDown }] as const)
@@ -109,7 +97,8 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
         <dt>Output</dt><dd>{tokenCount.format(usage.output)}</dd>
       </dl>
     </div>}
-    {copyError && <p role="alert">{copyError}</p>}
+    <span className="sr-only" role="status">{copied ? 'Reply copied' : ''}</span>
+    {copyStatus === 'failed' && <p role="alert">Could not copy the reply.</p>}
     {feedbackError && <p role="alert">{feedbackError}</p>}
   </>
 }

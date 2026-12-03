@@ -117,6 +117,11 @@ test('Library registers real text deliverables and file snapshots with a source 
     await preview.getByText('LIBRARY_TEXT_MARKER', { exact: true }).waitFor()
     await preview.getByRole('button', { name: 'Copy', exact: true }).click()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'LIBRARY_TEXT_MARKER')
+    const copied = preview.getByText('Copied', { exact: true })
+    await copied.waitFor()
+    await copied.waitFor({ state: 'hidden', timeout: 5000 })
+    await preview.getByRole('button', { name: 'Copy', exact: true }).click()
+    await copied.waitFor()
     const textDownload = page.waitForEvent('download')
     await preview.getByRole('link', { name: 'Download' }).click()
     const savedText = await textDownload
