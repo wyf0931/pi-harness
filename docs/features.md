@@ -440,7 +440,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:distribution",
-      "verifiedAt": "2026-12-03T15:12:34.473Z",
+      "verifiedAt": "2026-12-03T15:20:10.027Z",
       "exitCode": 0
     }
   },
@@ -450,7 +450,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "AI 回复中的 Mermaid 流程图和时序图默认预览，可切换和复制源码。生成期间延迟渲染，停止或预览失败时源码仍可见。图表在本地安全渲染，适配明暗主题和窄屏。",
     "verification": "npm run test:mermaid",
-    "state": "pending"
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:mermaid",
+      "verifiedAt": "2026-12-03T15:19:33.371Z",
+      "exitCode": 0
+    }
   }
 ]
 ```
