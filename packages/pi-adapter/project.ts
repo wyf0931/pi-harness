@@ -18,6 +18,7 @@ const toolActions: Record<string, readonly [string, string?]> = {
   read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
   grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
   tool_search: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
+  workspace_files: ['List workspace files'], list_skills: ['List skills'],
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {
@@ -53,7 +54,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
         const upload = ChatUploadEntry.is(entry)
         const text = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
-        if (text || files.length) messages.push({ id, kind: 'user', text, files: files.length ? files : undefined,
+        if (text || files.length) messages.push({ id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
           delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
       }
       if (message.role === 'assistant') {
@@ -70,6 +71,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         for (const [partIndex, call] of message.content.entries()) {
           if (partIndex === firstText && text.trim()) messages.push({
             id, kind: 'assistant', final, text, createdAt: message.timestamp,
+            endedAt: final && message.durationMs !== undefined ? message.timestamp + message.durationMs : undefined,
             interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
             usage: usage.totalTokens > 0 ? usage : undefined,
           })
@@ -125,6 +127,7 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
 
 export function projectView(view: ConversationView): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
+  const thought = live?.generation?.message?.content.at(-1)
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
     messages: projectEntries(view.entries, live),
@@ -132,7 +135,7 @@ export function projectView(view: ConversationView): Snapshot {
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
-    thinking: live?.generation?.message?.content.at(-1)?.type === 'thinking' || undefined,
+    thinking: thought?.type === 'thinking' ? redactTextFields(thought.thinking) : undefined,
     failure: live?.runFailure ? { reason: live.runFailure.reason, detail: live.runFailure.detail }
       : team === 'failed' ? { reason: 'team_leader_failed' } : team === 'aborted' ? { reason: 'aborted' } : undefined,
   }

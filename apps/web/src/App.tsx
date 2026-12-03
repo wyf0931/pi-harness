@@ -467,7 +467,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           const current = index === turns.length - 1
           const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
           return <TurnProcess key={anchor.id} messages={turn} busy={current && busy}
-            failed={current && Boolean(snapshot?.failure)} thinking={current && Boolean(snapshot?.thinking)}
+            failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
             pauseFollow={() => { follow.current = false }} reveal={source}
             renderMessage={message => <TranscriptMessage message={message} />} />
         })}

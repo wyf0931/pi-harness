@@ -72,8 +72,8 @@ test('Chrome groups durable chat activity and preserves manual expansion, replie
     const openChat = () => page.goto(host.url + '?session=' + session.id)
     await openChat()
     const requestId = await send('Inspect the fixture')
-    const processToggle = page.getByRole('button', { name: /^Process/ })
-    await processToggle.first().filter({ hasText: /Run command · Running/ }).waitFor()
+    const processToggle = page.locator('button.turn-process-toggle')
+    await processToggle.first().filter({ hasText: /Running · Run command/ }).waitFor()
     await page.getByText('I will check the workspace.').waitFor()
     assert.equal(await processToggle.first().getAttribute('aria-expanded'), 'false')
     await processToggle.first().press('Enter')
@@ -81,9 +81,10 @@ test('Chrome groups durable chat activity and preserves manual expansion, replie
     await read.press('Enter')
     await page.getByText('A local test fixture', { exact: true }).waitFor()
     await page.locator('.tool-card summary').filter({ hasText: 'Search · local test fixture' }).waitFor()
-    const thinking = page.locator('.tool-card summary').getByText('Thinking', { exact: true })
-    await thinking.press('Enter')
-    await page.getByText('Consider the file and search results.', { exact: true }).waitFor()
+    await page.locator('.turn-thought').getByText('Consider the file and search results.', { exact: true }).waitFor()
+    assert.equal(await read.textContent().then(text => text.trim()), 'Read · example.txt')
+    assert.equal(await read.locator('svg').count(), 1)
+    assert.equal(await read.locator('xpath=../..').evaluate(element => getComputedStyle(element).borderInlineStartWidth), '0px')
     await send('Steer this request', 'steer')
     await send('Queued second request', 'followUp')
     const timeline = page.locator('.timeline')
@@ -118,8 +119,11 @@ test('Chrome groups durable chat activity and preserves manual expansion, replie
     assert.equal(missing.status, 'error')
     assert.doesNotMatch(JSON.stringify(errors), /fixture-sensitive-value/)
     const unknown = page.locator('.tool-card summary').filter({ hasText: 'MCP tool · unknown tool' })
+    const ended = processToggle.last()
+    await ended.filter({ hasText: /No final reply.*2 failed/ }).waitFor()
+    assert.equal(await ended.getAttribute('aria-expanded'), 'false')
+    await ended.press('Enter')
     await unknown.waitFor()
-    await page.getByText(/No final reply/).waitFor()
     assert.match(await unknown.textContent(), /Failed/)
     assert.equal(await processToggle.count(), 2)
     assert.equal(await page.getByText('Final fixture reply.', { exact: true }).count(), 1)
@@ -128,7 +132,8 @@ test('Chrome groups durable chat activity and preserves manual expansion, replie
     await eventUntil(host, session.id, frame => frame.messages.findLast(message => message.kind === 'tool')?.status === 'running')
     await page.getByRole('button', { name: 'Stop generation' }).click()
     await page.getByText('Generation stopped.', { exact: true }).waitFor()
-    await page.locator('.tool-card summary').filter({ hasText: /Run command\s*Stopped/ }).waitFor()
+    await processToggle.last().filter({ hasText: /^Stopped/ }).press('Enter')
+    await page.locator('.tool-card summary').filter({ hasText: /Run command\s*· Stopped/ }).waitFor()
   } finally {
     await browser?.close()
     await working.close()
@@ -151,7 +156,7 @@ test('Loading an older transcript page joins a split tool call and result in ord
       name: 'read', summary: 'Read', text: 'Result in the newer page',
     }
     const snapshot = { queue: [], busy: false, partial: '', before: 3, messages: [
-      result, { id: '5:0', kind: 'assistant', text: 'Answer in the newer page.', createdAt: 1, final: true },
+      result, { id: '5:0', kind: 'assistant', text: 'Answer in the newer page.', createdAt: 90_000, endedAt: 92_000, final: true },
     ] }
     await page.addInitScript(frame => {
       window.EventSource = class {
@@ -163,14 +168,14 @@ test('Loading an older transcript page joins a split tool call and result in ord
     }, snapshot)
     await page.route('**/api/sessions/' + session.id + '/history?before=3', route => route.fulfill({
       json: { messages: [
-        { id: '1:0', kind: 'user', text: 'Read a file.' },
+        { id: '1:0', kind: 'user', text: 'Read a file.', createdAt: 1000 },
         { id: '3:0:split-read', kind: 'tool', callId: result.callId, status: 'unknown', name: 'read',
           summary: 'Read · example.txt', input: '{ "path": "example.txt" }', text: '' },
       ] },
     }))
     await page.goto(host.url + '?session=' + session.id)
     await page.getByText('Answer in the newer page.', { exact: true }).waitFor()
-    const toggle = page.getByRole('button', { name: 'Process · 1 tool call' })
+    const toggle = page.getByRole('button', { name: /^Completed/ })
     await toggle.press('Enter')
     const card = page.locator('.tool-card')
     await card.locator('summary').press('Enter')
@@ -179,7 +184,8 @@ test('Loading an older transcript page joins a split tool call and result in ord
     await page.getByText('Read a file.', { exact: true }).waitFor()
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
     assert.equal(await card.count(), 1)
-    await card.locator('summary').filter({ hasText: /Read · example.txt\s*Completed/ }).waitFor()
+    await page.getByRole('button', { name: 'Completed · 1m 31s' }).waitFor()
+    await card.locator('summary').getByText('Read · example.txt', { exact: true }).waitFor()
     await card.getByText('{ "path": "example.txt" }', { exact: true }).waitFor()
     await card.getByText('Result in the newer page', { exact: true }).waitFor()
   } finally { await browser?.close(); await working.close() }
