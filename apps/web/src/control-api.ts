@@ -19,6 +19,8 @@ export const controls = {
   addProvider: (provider: string, fields: Record<string, string>) => request<ModelSettings>('/models/provider', { provider, fields, add: true }),
   unlistProvider: (provider: string) => request<ModelSettings>('/models/provider', { provider, unlist: true }),
   addCustomProvider: (input: CustomProviderInput) => request<ModelSettings>('/models/custom-provider', input),
+  updateCustomProvider: (provider: string, input: CustomProviderInput) =>
+    request<ModelSettings>(`/models/custom-provider/${encodeURIComponent(provider)}/update`, input),
   removeCustomProvider: (provider: string) => request<ModelSettings>('/models/custom-provider/remove', { provider }),
   refreshModels: (provider: string) => request<ModelSettings>('/models/refresh', { provider }),
   defaultWorkspace: () => request<WorkspaceDetails>('/workspaces/default'),

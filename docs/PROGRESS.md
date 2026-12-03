@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-03 · Provider UAT 反馈
+
+自定义 Provider 的删除操作改用垃圾桶图标，编辑复用新增表单，可修改端点和追加模型。留空密钥和请求头会保留原值。Host 兼容完整的 Chat Completions 与 Anthropic Messages 请求 URL，避免 SDK 重复追加路径。
+
+会话 603 的 SenseNova 配置使用了完整的 `/v1/messages`。重复路径返回 404，正确路径返回 200。隔离 Host 用相同配置完成真实流式对话。类型检查、Lint、构建和 Chrome 专项通过。下一步刷新 UAT Host 后复验会话 603，待 Qwen 配额恢复后补跑完整 F02/F04。
+
 ## 2026-12-03 · #52、#53 Provider 启用与自定义端点
 
 聊天模型选择器只列已启用且可用的 Provider。Settings 仍可浏览内置目录，环境变量中的 OpenRouter key 不会自动启用该 Provider。保留 Host 默认 Provider 与既有默认模型。Settings → Models 可新增和删除 OpenAI 兼容及 Anthropic Messages 自定义 Provider，支持多个手工配置的模型、可选 API key 和请求头。Host 重启后恢复配置，模型设置响应省略凭据。

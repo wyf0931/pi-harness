@@ -196,7 +196,7 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
     for (const provider of cases) {
       await settings.getByRole('button', { name: 'Add custom provider' }).click()
       await settings.getByLabel('Provider name').fill(provider.name)
-      await settings.getByLabel('Endpoint URL').fill(base + provider.route)
+      await settings.getByLabel('Endpoint URL').fill(base + provider.route + (provider.key ? '/v1/messages' : '/chat/completions'))
       await settings.getByLabel('Protocol').selectOption(provider.api)
       await settings.getByLabel('Model ID').fill(provider.model)
       await settings.getByLabel('Model name').fill(provider.model)
@@ -215,6 +215,18 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
       await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor()
     }
 
+    await settings.getByRole('button', { name: 'Edit Local Anthropic', exact: true }).click()
+    assert.equal(await settings.getByLabel('Model ID').inputValue(), 'local-anthropic')
+    assert.equal(await settings.getByLabel('API key (optional)').inputValue(), '')
+    await settings.getByRole('button', { name: 'Add model', exact: true }).click()
+    const addedModel = settings.getByRole('group', { name: 'Model 2' })
+    await addedModel.getByLabel('Model ID').fill('local-anthropic-second')
+    await addedModel.getByLabel('Model name').fill('Second Anthropic model')
+    await addedModel.getByLabel('Context window').fill('8192')
+    await addedModel.getByLabel('Max output tokens').fill('1024')
+    await settings.getByRole('button', { name: 'Save provider' }).click()
+    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+
     await host.stop()
     host = await working.start()
     const data = await json(host, '/models')
@@ -222,11 +234,12 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
     await page.goto(host.url)
     for (const provider of cases) {
       const entry = data.providers.find(item => item.name === provider.name)
-      assert.equal(entry.custom, true)
+      assert.equal(entry.custom.api, provider.api)
       assert.equal(entry.enabled && entry.configured, true)
       assert.equal(entry.stored, Boolean(provider.key))
       const picker = page.getByRole('button', { name: /^Select model/ })
       await picker.click()
+      if (provider.key) await page.getByRole('button', { name: 'Second Anthropic model', exact: true }).waitFor()
       await page.getByRole('button', { name: provider.model, exact: true }).click()
       await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the custom provider test')
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
@@ -245,7 +258,9 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
     await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     for (const provider of cases) {
-      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).click()
+      const trash = settings.getByRole('button', { name: 'Delete provider ' + provider.name })
+      await trash.locator('svg.lucide-trash-2').waitFor()
+      await trash.click()
       const dialog = page.getByRole('dialog', { name: 'Delete custom provider?' })
       await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
