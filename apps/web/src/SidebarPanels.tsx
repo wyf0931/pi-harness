@@ -1,8 +1,8 @@
-import { useState } from 'react'
-import { Blocks, CalendarClock, ChevronDown, ChevronRight, Folder, LibraryBig, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
-import type { Session } from '../../../packages/protocol/index.ts'
+import type { Session, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 
@@ -30,12 +30,13 @@ export function FooterLinks({ page, open }: { page: ControlPage | null; open: (p
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, selectWorkspace, selectSession, deleteSession, pinSession, added }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, defaultWorkspace, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, added, workspaceChanged }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Session>()
+  const [editing, setEditing] = useState<{ item: Workspace; action: 'rename' | 'remove' }>()
   const [pinning, setPinning] = useState<ReadonlySet<number>>(new Set())
   const search = query.trim().toLowerCase()
 
@@ -76,6 +77,11 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
             selectWorkspace(item.id)
             setOverrides(current => ({ ...current, [item.id]: true }))
           }}><Folder size={15} /><span>{item.label}</span></button>
+          <WorkspaceActions label={item.label} removable={item.id !== defaultWorkspace}
+            edit={action => setEditing({ item, action })} newChat={() => {
+              newChat(item.id)
+              setOverrides(current => ({ ...current, [item.id]: true }))
+            }} />
         </div>
         {expanded && <div className="workspace-sessions">
           {!rows.length && <p className="none">No sessions yet</p>}
@@ -99,7 +105,64 @@ export function WorkspaceSidebar({ workspaces, sessions, workspace, selected, se
     {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
       close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
     {adding && <WorkspaceDialog close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
+    {editing?.action === 'rename' && <RenameWorkspaceDialog workspace={editing.item} close={() => setEditing(undefined)}
+      renamed={() => workspaceChanged()} />}
+    {editing?.action === 'remove' && <DeleteDialog title="Remove workspace?" action="Remove"
+      description={<>Remove <strong>{editing.item.label}</strong> from the workspace list? The folder and chats will be kept.
+        Its chats will appear under <strong>{workspaces.find(item => item.id === defaultWorkspace)?.label ?? 'the default workspace'}</strong> and keep their original working folder.</>}
+      close={() => setEditing(undefined)} remove={async () => {
+        const { defaultWorkspace: fallback } = await controls.removeWorkspace(editing.item.id)
+        await workspaceChanged(editing.item.id)
+        setOverrides(current => ({ ...current, [fallback.id]: true }))
+      }} />}
   </nav>
+}
+
+function WorkspaceActions({ label, removable, newChat, edit }: {
+  label: string; removable: boolean; newChat: () => void; edit: (action: 'rename' | 'remove') => void
+}) {
+  const id = useId()
+  const menu = useRef<HTMLUListElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  function choose(action: 'rename' | 'remove') {
+    menu.current?.hidePopover()
+    trigger.current?.focus()
+    edit(action)
+  }
+
+  return <div className="workspace-actions">
+    <button className="btn btn-ghost icon-button" type="button" ref={trigger} popoverTarget={id}
+      aria-label={`Workspace actions for ${label}`} title="Workspace actions"><Ellipsis size={16} aria-hidden="true" /></button>
+    <ul className="dropdown menu workspace-menu" aria-label={`Workspace actions for ${label}`} id={id} popover="auto" ref={menu}>
+      <li><button type="button" onClick={() => choose('rename')}><Pencil size={14} aria-hidden="true" />Rename</button></li>
+      {removable && <li><button className="text-error" type="button" onClick={() => choose('remove')}>
+        <Trash2 size={14} aria-hidden="true" />Delete workspace</button></li>}
+    </ul>
+    <button className="btn btn-ghost icon-button" type="button" aria-label={`New chat in ${label}`} title="New chat"
+      onClick={newChat}><Plus size={17} aria-hidden="true" /></button>
+  </div>
+}
+
+function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Workspace; close: () => void; renamed: () => Promise<void> }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <Overlay title="Rename workspace" close={close} busy={busy}>
+    <form className="control-form" onSubmit={async event => {
+      const form = capture(event)
+      setBusy(true)
+      setError('')
+      try {
+        await controls.renameWorkspace(workspace.id, { label: fieldValue(form, 'label') })
+        await renamed()
+        close()
+      } catch (cause) { setError(errorText(cause)); setBusy(false) }
+    }}>
+      <label>Name<input className="input" name="label" defaultValue={workspace.label} maxLength={96} required autoFocus /></label>
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action="Save" close={close} busy={busy} />
+    </form>
+  </Overlay>
 }
 
 function WorkspaceDialog({ close, saved }: { close: () => void; saved: (id: string) => void }) {

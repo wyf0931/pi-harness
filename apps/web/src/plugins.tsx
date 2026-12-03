@@ -27,13 +27,16 @@ export type ControlProps = {
 export type WorkspaceSidebarProps = {
   workspace: string
   workspaces: Workspace[]
+  defaultWorkspace?: string
   selected: number | null
   sessions: Session[]
   selectWorkspace: (id: string) => void
+  newChat: (workspace: string) => void
   selectSession: (session: Session) => void
   pinSession: (id: number, pinned: boolean) => Promise<void>
   deleteSession: (id: number) => Promise<void>
   added: (id: string) => void
+  workspaceChanged: (removed?: string) => Promise<void>
 }
 type SidebarLinks = { page: ControlPage | null; open: (page: ControlPage) => void }
 

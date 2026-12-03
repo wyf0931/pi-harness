@@ -54,6 +54,10 @@
 
 UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)–[#14](https://github.com/wyf0931/pi-harness/issues/14)，p0）是对已交付 F02/F04 的交互与布局修正，完成后重跑对应验证器验收；不改主题令牌（主题抽离见 [#1](https://github.com/wyf0931/pi-harness/issues/1)）。
 
+## 工作区操作
+
+- **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
+
 ```json
 [
   {
@@ -79,8 +83,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T08:53:02.967Z",
-      "exitCode": 1
+      "verifiedAt": "2026-12-03T09:22:42.196Z",
+      "exitCode": 1,
+      "tests": 11,
+      "pass": 8,
+      "fail": 3
     }
   },
   {
@@ -100,10 +107,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-03T07:47:14.360Z",
+      "verifiedAt": "2026-12-03T09:25:04.851Z",
       "exitCode": 1,
-      "tests": 11,
-      "pass": 7,
+      "tests": 12,
+      "pass": 8,
       "fail": 4
     }
   },
@@ -375,6 +382,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "evidence": {
       "command": "npm run test:queue-dock",
       "verifiedAt": "2026-12-03T05:41:44.385Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F27",
+    "issue": 51,
+    "stage": "planned",
+    "behavior": "工作区行在悬停、键盘聚焦和触屏下提供新聊天及菜单。重命名即时更新显示并保留路径；移除需确认，旧聊天归默认工作区，文件夹保留，默认工作区不可移除。",
+    "verification": "npm run test:workspace-actions",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:workspace-actions",
+      "verifiedAt": "2026-12-03T09:20:31.120Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
