@@ -25,3 +25,10 @@ export function redactOutput(text: string, preserveFormatting = false) {
   }
   return redactTextFields(text)
 }
+
+export function redactToolInput(name: string, args: Record<string, unknown>) {
+  if (name === 'codemode' && typeof args.code === 'string' && /generate_image|classify/.test(args.code)) {
+    return 'Parameters hidden for auxiliary model calls.'
+  }
+  return redactStructured(args)
+}

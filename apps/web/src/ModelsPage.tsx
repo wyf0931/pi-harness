@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type ModelChoice, type ModelSettings, type ProviderSummary } from '../../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type AuxiliaryModelKind, type AuxiliaryModelSettings, type CustomProviderInput, type ModelChoice, type ModelSettings, type ProviderSummary } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, IconAction, useLoad } from './control-ui.tsx'
 
@@ -78,6 +78,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={16} aria-hidden="true" /> Add custom provider</button>
       </div>}
     </div>}
+    {data && AUXILIARY_MODEL_KINDS.map(kind => {
+      const settings = data.auxiliary[kind]
+      return <AuxiliaryModelForm key={JSON.stringify([kind, settings.enabled, settings.choice])}
+        kind={kind} settings={settings} providers={data.providers} busy={busy}
+        submit={input => save(() => controls.auxiliary(kind, input))} />
+    })}
     {deleting && <DeleteDialog title="Delete custom provider?" action="Delete"
       description={<>Delete <strong>{deleting.name}</strong>, its models, and its saved credentials?</>}
       close={() => setDeleting(undefined)}
@@ -87,6 +93,54 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       close={() => setRemoving(undefined)}
       remove={async () => { setData(await controls.provider(removing.id)); changed() }} />}
   </section>
+}
+
+function AuxiliaryModelForm({ kind, settings, providers, busy, submit }: {
+  kind: AuxiliaryModelKind; settings: AuxiliaryModelSettings; providers: ProviderSummary[]; busy: boolean
+  submit: (input: Pick<AuxiliaryModelSettings, 'choice' | 'enabled'>) => Promise<boolean>
+}) {
+  const title = kind === 'image' ? 'Image generation' : 'Decision model'
+  const [enabled, setEnabled] = useState(settings.enabled)
+  const [provider, setProvider] = useState(settings.choice?.provider ?? '')
+  const [modelId, setModelId] = useState(settings.choice?.modelId ?? '')
+  const providerIds = new Set(settings.options.map(option => option.provider))
+  const models = settings.options.filter(option => option.provider === provider)
+  const providerConfigured = providers.find(item => item.id === provider)?.configured
+  const valid = models.some(model => model.modelId === modelId)
+  const changed = enabled !== settings.enabled || provider !== (settings.choice?.provider ?? '') || modelId !== (settings.choice?.modelId ?? '')
+  const status = {
+    disabled: 'Off', unconfigured: 'Choose a model', unavailable: 'Saved model unavailable',
+    'needs-credentials': 'Needs credentials', ready: 'Ready',
+  }[settings.status]
+  return <form className="provider-editor control-form" aria-label={title} onSubmit={event => {
+    event.preventDefault()
+    void submit({ enabled, choice: valid ? { provider, modelId } : undefined })
+  }}>
+    <h4>{title}</h4>
+    <p className="control-muted">Requires CodeMode and the matching tool in Profiles. The selected provider receives
+      {kind === 'image' ? ' the image prompt' : ' the classification data and questions'} and may charge for requests.</p>
+    <p role="status" className="control-muted">{status}</p>
+    <label className="check-field">
+      <input className="checkbox checkbox-sm" type="checkbox" checked={enabled} disabled={busy}
+        onChange={event => setEnabled(event.target.checked)} />Enable {title.toLowerCase()}
+    </label>
+    <label>Provider<select className="select w-full" value={provider} disabled={busy}
+      onChange={event => { setProvider(event.target.value); setModelId('') }}>
+      <option value="">Choose a provider</option>
+      {provider && !providerIds.has(provider) && <option value={provider}>{provider} (unavailable)</option>}
+      {providers.filter(item => providerIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>
+    <label>Model<select className="select w-full" value={modelId} disabled={!provider || busy}
+      onChange={event => setModelId(event.target.value)}>
+      <option value="">Choose a model</option>
+      {modelId && !valid && <option value={modelId}>{modelId} (unavailable)</option>}
+      {models.map(item => <option key={item.modelId} value={item.modelId}>{item.name} ({item.modelId})</option>)}
+    </select></label>
+    {providerIds.has(provider) && !providerConfigured && <p className="control-muted">Add or edit this provider above to configure its credentials.</p>}
+    <div className="control-actions">
+      <button className="btn" type="submit" disabled={busy || !changed || (enabled && !valid)}>Save {title.toLowerCase()}</button>
+    </div>
+  </form>
 }
 
 function CustomProviderForm({ initial, stored, busy, close, submit }: {

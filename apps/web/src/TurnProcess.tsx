@@ -111,7 +111,7 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
           {renderMessage(message)}
         </div> : <p className="turn-thought">{message.text}</p>}
       </div>
-      : message.kind === 'user' || message.kind === 'team-artifact'
+      : message.kind === 'user' || message.kind === 'team-artifact' || message.kind === 'generated-image'
         ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
         : renderMessage(message)}
   </Fragment>)

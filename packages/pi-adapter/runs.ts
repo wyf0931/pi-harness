@@ -64,3 +64,12 @@ export const CommandReceipt = defineDocFamily<{ accepted: boolean }, null>({
   kind: 'app.command-receipt', scope: 'conversation', family: true, version: 1,
   history: 'latest', fork: 'initial', checkpointWhen: () => false, initial: () => ({ accepted: false }),
 })
+
+export const GeneratedImageEntry = defineEntry<{
+  title: string; data: string; mime: string; size: number; at: number
+}>('app.generated-image')
+
+export const AuxiliaryModelEntry = defineEntry<{
+  kind: 'image' | 'classifier'; provider: string; model: string; at: number; durationMs: number
+  status: 'succeeded' | 'failed' | 'stopped'; totalTokens?: number; cost?: number; billed?: boolean
+}>('app.auxiliary-model')

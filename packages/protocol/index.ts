@@ -24,7 +24,7 @@ export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; endedAt?: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[] }
+export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[] }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 export type Snapshot = {
@@ -58,7 +58,19 @@ export type ProviderSummary = {
   fields: ProviderField[]
   models: { id: string; name: string }[]
 }
-export type ModelSettings = { selected: ModelChoice; providers: ProviderSummary[]; managedProviders: string[] }
+export const AUXILIARY_MODEL_KINDS = ['image', 'classifier'] as const
+export type AuxiliaryModelKind = typeof AUXILIARY_MODEL_KINDS[number]
+export type AuxiliaryModelInput = { enabled: boolean; choice?: ModelChoice }
+export type AuxiliaryModelSettings = AuxiliaryModelInput & {
+  status: 'disabled' | 'unconfigured' | 'unavailable' | 'needs-credentials' | 'ready'
+  options: (ModelChoice & { name: string })[]
+}
+export type ModelSettings = {
+  selected: ModelChoice
+  providers: ProviderSummary[]
+  managedProviders: string[]
+  auxiliary: Record<AuxiliaryModelKind, AuxiliaryModelSettings>
+}
 export type WorkspaceDetails = Workspace & { path: string }
 export type McpConfig = {
   name: string
@@ -142,7 +154,7 @@ export type TracePage = {
 }
 
 export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls'] as const
-export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'tool_search'] as const
+export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'tool_search', 'generate_image', 'classify'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
 export type ProfileRef = { id: string; name: string }
@@ -170,13 +182,13 @@ export type TeamInput = {
 export type AgentTeam = TeamInput & { id: string; workspace?: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
 
-export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'unsupported'
+export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'unsupported' | 'image'
 export type ArtifactSummary = {
   id: number
   sessionId: number
   sessionTitle: string
   title: string
-  source: 'team' | 'text' | 'file'
+  source: 'team' | 'text' | 'file' | 'image'
   workspace: string
   workspaceLabel?: string
   createdAt?: number
@@ -195,7 +207,7 @@ export type ChatFile = {
   id: string
   group: 'input' | 'output'
   title: string
-  kind: ArtifactKind | 'image'
+  kind: ArtifactKind
   size?: number
   path?: string
   available: boolean

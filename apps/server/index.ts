@@ -131,6 +131,12 @@ server.get('/api/artifacts/:id', async (request, reply) => {
   const artifact = await pi.artifact(params.parse(request.params).id)
   return artifact ?? reply.code(404).send({ error: 'Artifact not found' })
 })
+server.get('/api/artifacts/:id/image', async (request, reply) => {
+  const image = await pi.artifactImage(params.parse(request.params).id)
+  if (!image) return reply.code(404).send({ error: 'Image unavailable' })
+  return reply.type(image.mime).header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store').send(image.bytes)
+})
 server.get('/api/artifacts/:id/download', async (request, reply) => {
   const artifact = await pi.artifactDownload(params.parse(request.params).id)
   if (!artifact) return reply.code(404).send({ error: 'File is unavailable for download' })
