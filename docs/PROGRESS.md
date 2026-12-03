@@ -4,9 +4,9 @@
 
 Settings → Models 分别配置生图和决策模型，两项默认关闭。Profiles → Tools 独立授权，使用 Pi 1.7.0 的模型目录、凭据和 Durable 嵌套工具。文本生成的图片保存在会话数据库，聊天、Chat files 和 Library 支持预览及下载。决策调用返回结构化估计，Trace 记录 Provider、模型及可用用量。
 
-隔离验收覆盖凭据缺失、错误认证、模型不可用、禁用、Profile 授权、取消和超时。重启测试确认已完成的生图保留且未重发，进行中的付费调用未重发。Chrome 通过设置保存、聊天内图片和 Chat files 预览及下载，也通过既有聊天文件、过程折叠和轮次上限回归。
+隔离验收覆盖凭据缺失、错误认证、模型不可用、禁用、Profile 授权、取消和超时。重启测试确认已完成的生图保留且未重发，进行中的付费调用未重发。Chrome 通过设置保存，以及聊天、Chat files 和 Library 的图片预览及下载，也通过既有聊天文件、过程折叠和轮次上限回归。普通 CodeMode 在受控 Provider 下通过文件读取和重启恢复。默认 Qwen 返回限流，现有 F17 真模型用例在合入前后均未进入工具步骤。
 
-真实 OpenRouter 的 FLUX.2 Klein 4B 完成生图和重启后同字节下载，Jev 1.14 返回 choice、bool 及 token 用量。Gemini 2.5 Flash Image 返回凭据或账户权限错误。下一步在本地 `develop` 做人工 UAT。
+真实 OpenRouter 的 FLUX.2 Klein 4B 完成生图和重启后同字节下载，Jev 1.14 返回 choice、bool 及 token 用量。Gemini 2.5 Flash Image 返回凭据或账户权限错误。已合入本地 `develop`（`90d389f`），类型检查、Lint、构建与 F33、F34 验证器通过。下一步在本地 `develop` 做人工 UAT。
 
 ## 2026-12-04 · #61 工具轮次上限
 

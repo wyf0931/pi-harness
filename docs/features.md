@@ -514,7 +514,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "独立配置生图模型，授权的 CodeMode Profile 可生成、预览和下载图片，重启后保留交付物。",
     "verification": "npm run test:image-model",
-    "state": "pending"
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:image-model",
+      "verifiedAt": "2026-12-03T17:16:40.286Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   },
   {
     "id": "F34",
@@ -522,7 +530,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "独立配置决策模型，授权的 CodeMode Profile 可按需分类，返回结构化结果和可用用量。",
     "verification": "npm run test:decision-model",
-    "state": "pending"
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:decision-model",
+      "verifiedAt": "2026-12-03T17:16:49.186Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   }
 ]
 ```
