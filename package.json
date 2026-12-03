@@ -19,6 +19,7 @@
     "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs",
     "test:profiles": "npm run build && node --test tests/profiles.test.mjs",
     "test:teams": "npm run build && node --test tests/teams.test.mjs",
+    "test:typography": "npm run build && node --test tests/typography.test.mjs",
     "test:queue-dock": "npm run build && node --test tests/queue-dock.test.mjs",
     "test:busy-input": "npm run build && node --test tests/busy-input.test.mjs",
     "test:default-workspace": "npm run build && node --test tests/default-workspace.test.mjs",

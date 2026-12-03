@@ -1,0 +1,97 @@
+import { strict as assert } from 'node:assert'
+import { existsSync } from 'node:fs'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { fixture, json } from './host.mjs'
+
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+test('Chrome applies independent content and code sizes with a responsive heading scale', { timeout: 35_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const session = await json(host, '/sessions', { body: {}, status: 201 })
+    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('ohmyagent.appearance')) {
+        localStorage.setItem('ohmyagent.appearance', JSON.stringify({ theme: 'warm', appearance: 'light' }))
+      }
+    })
+    const reply = [
+      '# Heading one', '', '## Heading two', '', '### Heading three', '', '#### Heading four', '',
+      'Example with `inline code`.', '', '```text', 'long-'.repeat(150), '```',
+    ].join('\n')
+    const snapshot = {
+      busy: false, queue: [], partial: '',
+      messages: [
+        { kind: 'user', id: 'user', text: 'Example question' },
+        { kind: 'assistant', id: 'assistant', text: reply, createdAt: Date.now() },
+        { kind: 'tool', id: 'tool', name: 'write', status: 'done', input: '{}', text: 'Tool output' },
+      ],
+    }
+    const serveTranscript = target => target.route('**/api/sessions/' + session.id + '/events', route => route.fulfill({
+      contentType: 'text/event-stream', body: 'data: ' + JSON.stringify(snapshot) + '\n\n',
+    }))
+    await serveTranscript(page)
+    await page.goto(host.url + '?session=' + session.id)
+    const markdown = page.locator('.assistant-message .markdown')
+    await markdown.getByRole('heading', { name: 'Heading one' }).waitFor()
+    const headingSizes = () => markdown.getByRole('heading').evaluateAll(elements =>
+      elements.map(element => Number.parseFloat(getComputedStyle(element).fontSize)))
+    const typography = locator => locator.evaluate(element => {
+      const { fontSize, lineHeight } = getComputedStyle(element)
+      return [fontSize, lineHeight]
+    })
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+    const bubble = page.getByText('Example question', { exact: true })
+    const code = markdown.locator('pre')
+    assert.deepEqual(await headingSizes(), [21, 19, 18, 14])
+    assert.deepEqual(await typography(markdown.locator('p')), ['14px', '24px'])
+    assert.deepEqual(await typography(code), ['11px', '18px'])
+    assert.deepEqual(await typography(composer), ['14px', '24px'])
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'General', exact: true }).click()
+    const content = settings.getByLabel('Content font size')
+    const codeSize = settings.getByLabel('Code font size')
+    assert.deepEqual(await content.locator('option').evaluateAll(options => options.map(option => Number(option.value))),
+      Array.from({ length: 13 }, (_, index) => 10 + index))
+    assert.equal(await codeSize.locator('option').count(), 7)
+    await content.selectOption('22')
+    await codeSize.selectOption('16')
+    await settings.getByRole('button', { name: 'Close dialog' }).click()
+    await composer.waitFor()
+    assert.deepEqual(await headingSizes(), [29, 27, 26, 22])
+    assert.deepEqual(await typography(markdown.locator('p')), ['22px', '32px'])
+    assert.deepEqual(await typography(bubble), ['22px', '32px'])
+    assert.deepEqual(await typography(composer), ['22px', '32px'])
+    assert.deepEqual(await typography(code), ['16px', '23px'])
+    assert.equal((await typography(markdown.locator('p code')))[0], '16px')
+    await page.locator('.tool-card summary').click()
+    assert.equal((await typography(page.locator('.tool-detail pre').first()))[0], '16px')
+
+    await page.reload()
+    await code.waitFor()
+    assert.deepEqual(await headingSizes(), [29, 27, 26, 22])
+    assert.deepEqual(await typography(code), ['16px', '23px'])
+    await page.setViewportSize({ width: 375, height: 720 })
+    assert.equal((await typography(composer))[0], '22px')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth))
+    assert.ok(await code.evaluate(element => element.scrollWidth > element.clientWidth))
+    await page.evaluate(() => {
+      localStorage.setItem('ohmyagent.appearance', JSON.stringify({ contentFontSize: 10, codeFontSize: 1000 }))
+    })
+    await page.reload()
+    await code.waitFor()
+    assert.deepEqual(await headingSizes(), [17, 15, 14, 10])
+    assert.equal((await typography(code))[0], '11px')
+    const mobile = await browser.newPage({ viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true,
+      storageState: await page.context().storageState() })
+    await serveTranscript(mobile)
+    await mobile.goto(page.url())
+    assert.equal((await typography(mobile.getByRole('textbox', { name: 'Message', exact: true })))[0], '16px')
+  } finally { await browser?.close(); await working.close() }
+})
