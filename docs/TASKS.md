@@ -60,4 +60,6 @@ Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 
 
 Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 realpath 归一绝对 path 同文件不重复进 Library（keep-latest，p1）；text 按 title upsert；参考 DeepSeek path 引用 + byPath keep-latest。
 
+字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
