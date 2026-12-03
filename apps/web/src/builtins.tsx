@@ -6,7 +6,7 @@ import { McpPage } from './McpPage.tsx'
 import type { UiPluginDefinition } from './plugins.tsx'
 import { ControlFrame, SettingsDialog } from './ControlPage.tsx'
 import { FooterLinks, PanelLinks, WorkspaceSidebar } from './SidebarPanels.tsx'
-import { ChevronDown, Folder, Terminal } from 'lucide-react'
+import { ChevronDown, Folder } from 'lucide-react'
 import type { ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 import type { Context } from '@deepseek-ai/cordis'
 
@@ -31,8 +31,9 @@ function ToolCard({ message }: { message: ToolMessage }) {
   const status = toolStatus[message.status]
   return <details className="tool-card">
     <summary>
-      <Terminal size={16} aria-hidden="true" /><span className="tool-label">{message.summary ?? message.name}</span>
-      <span className="tool-status" data-status={message.status}>{status}</span><ChevronDown size={15} aria-hidden="true" />
+      <span className="tool-label">{message.summary ?? message.name}</span>
+      {message.status !== 'done' && <span className="tool-status" data-status={message.status}>· {status}</span>}
+      <ChevronDown size={13} aria-hidden="true" />
     </summary>
     <div className="tool-detail">
       {message.summary && <code>{message.name}</code>}

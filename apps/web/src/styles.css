@@ -126,19 +126,21 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .markdown table { display: block; max-width: 100%; overflow: auto; }
 .markdown td, .markdown th { padding: 4px 8px; border: 1px solid var(--line); }
 .tool-card { min-width: 0; color: var(--muted); }
-.tool-card summary { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.tool-card summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 3px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .tool-card summary:hover, .tool-card[open] summary { background: var(--hover); }
-.tool-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-label { min-width: 0; overflow-wrap: anywhere; }
 .tool-card summary svg { flex-shrink: 0; }
-.tool-status[data-status="done"] { color: var(--success); }
+.tool-status { flex: none; font-size: 12px; }
+.tool-card[open] summary svg { transform: rotate(180deg); }
 .tool-status[data-status="error"], .tool-status[data-status="stopped"] { color: var(--error); }
 .tool-card summary span[data-status="running"] { color: var(--accent); }
-.turn-process-toggle { align-self: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 2rem; color: var(--muted); }
+.turn-process-toggle { align-self: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 2rem; padding-inline: 4px; font-weight: normal; color: var(--muted); }
 .turn-process-toggle svg { flex-shrink: 0; }
 .turn-process-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.turn-process-detail { font-weight: normal; }
 .turn-process-issue { flex: 0 1 auto; min-width: 0; max-width: 50%; white-space: normal; color: var(--error); font-size: 11px; }
-.turn-process-step { min-width: 0; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+.turn-process-step { min-width: 0; }
+.turn-process-step:not([hidden]) + .turn-process-step:not([hidden]) { margin-top: -6px; }
+.turn-thought { margin: 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-detail code { overflow-wrap: anywhere; }
 .tool-detail { padding: 6px; font-size: 13px; }
 .tool-detail p { margin: 4px 0; }
