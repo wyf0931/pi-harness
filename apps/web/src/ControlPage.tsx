@@ -91,7 +91,11 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <><Appearance /><BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} /></>}</div>}
+    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <>
+      <Appearance />
+      <div className="divider settings-group-divider" aria-hidden="true" />
+      <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
+    </>}</div>}
   </div>
 }
 
@@ -131,6 +135,7 @@ function WorkspaceSettings({ changed }: { changed: () => void }) {
 }
 
 function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {
+  const headingId = useId()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -142,12 +147,15 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
     finally { setSaving(false) }
   }
 
-  return <div className="control-form">
-    <label>Enter while Pi is running<select className="select" value={mode} disabled={saving}
-      onChange={event => void update(event.target.value === 'steer' ? 'steer' : 'followUp')}>
-      <option value="followUp">Queue for the next run</option>
-      <option value="steer">Steer the current run</option>
-    </select></label>
-    {error && <p role="alert">{error}</p>}
-  </div>
+  return <section className="control-list" aria-labelledby={headingId}>
+    <div className="control-heading"><h2 id={headingId}>Conversation</h2></div>
+    <div className="control-form">
+      <label>Enter while Pi is running<select className="select" value={mode} disabled={saving}
+        onChange={event => void update(event.target.value === 'steer' ? 'steer' : 'followUp')}>
+        <option value="followUp">Queue for the next run</option>
+        <option value="steer">Steer the current run</option>
+      </select></label>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  </section>
 }
