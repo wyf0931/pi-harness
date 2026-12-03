@@ -7,3 +7,21 @@ export function redactTextFields(text: string) {
       prefix + field + (value.startsWith('"') ? '"***"' : value.startsWith("'") ? "'***'" : '***'),
   )
 }
+
+export function redactStructured(value: object) {
+  return JSON.stringify(value, (name, item: unknown) =>
+    sensitiveField.test(name) ? '***' : typeof item === 'string' ? redactTextFields(item) : item, 2)
+}
+
+export function redactOutput(text: string, preserveFormatting = false) {
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      const value: unknown = JSON.parse(text)
+      if (value && typeof value === 'object') {
+        const redacted = redactStructured(value)
+        return preserveFormatting && redacted === JSON.stringify(value, null, 2) ? text : redacted
+      }
+    } catch { return redactTextFields(text) }
+  }
+  return redactTextFields(text)
+}

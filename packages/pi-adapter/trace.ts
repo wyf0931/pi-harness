@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
 import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
-import { redactTextFields, sensitiveField } from './redaction.ts'
+import { redactOutput, redactStructured } from './redaction.ts'
 import { artifactFrom } from './artifacts.ts'
 import { submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
@@ -47,19 +47,11 @@ function limitDetail(text: string) {
 }
 
 function structuredDetail(value: object) {
-  return limitDetail(JSON.stringify(value, (name, item: unknown) =>
-    sensitiveField.test(name) ? '***' : typeof item === 'string' ? redactTextFields(item) : item, 2))
+  return limitDetail(redactStructured(value))
 }
 
 function recordedOutput(content: readonly { type: string; text?: string }[]) {
-  const text = content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
-  if (/^\s*[[{]/.test(text)) {
-    try {
-      const value: unknown = JSON.parse(text)
-      if (value && typeof value === 'object') return structuredDetail(value)
-    } catch { /* A textual result can start with brackets. */ }
-  }
-  return limitDetail(redactTextFields(text))
+  return limitDetail(redactOutput(content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')))
 }
 
 function modelOutput(content: Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>['content']) {

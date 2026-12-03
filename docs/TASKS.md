@@ -76,3 +76,5 @@ Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 rea
 [Issue #54](https://github.com/wyf0931/pi-harness/issues/54) 的首版使用 macOS arm64 安装包。Host 和 Node.js 随包提供，用户数据在首次启动时创建，安装包通过 GitHub Releases 分发。
 
 `npm run verify:feature -- F29` 检查安装包内容、浏览器启动、工作区和模型交互、重启、更新以及卸载保留数据。发布由 `main` 的 GitHub Actions 构建。版本的主、次版本号取自 `package.json`，补丁号使用 workflow 运行编号。更新命令读取最新 Release 并校验 GitHub 提供的资产摘要。
+
+聊天过程：[#57](https://github.com/wyf0931/pi-harness/issues/57)（F31）按轮折叠思考和工具活动，保留正文和失败状态，待人工 UAT。
