@@ -72,6 +72,26 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     assert.equal(focus.outlineStyle, 'solid')
     assert.equal(focus.outlineOffset, '-2px')
     assert.equal(focus.outlineColor, 'rgb(65, 118, 230)')
+
+    const [workspace] = await json(host, '/workspaces')
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name: 'Review profile', description: '', instructions: 'Review changes.', skillIds: [], mcpServers: [],
+    } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
+    await page.goto(host.url + '?session=' + session.id)
+    const topbar = page.locator('.conversation > header')
+    await topbar.getByText(profile.name, { exact: true }).waitFor()
+    const meta = topbar.locator('.topbar-meta')
+    assert.deepEqual(await meta.evaluateAll(elements => elements.map(element => {
+      const style = getComputedStyle(element)
+      return [element.textContent, style.color, style.fontSize, style.gap, style.cursor,
+        element.querySelector('svg')?.getAttribute('aria-hidden')]
+    })), [[profile.name, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true'],
+      [workspace.label, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true']])
+    assert.equal(await topbar.locator('.topbar-profile svg.lucide-user-round').count(), 1)
+    assert.equal(await topbar.getByRole('button', { name: profile.name, exact: true }).count(), 0)
+    assert.equal(await topbar.locator('select').count(), 0)
+
   } finally { await browser?.close(); await working.close() }
 })
 
@@ -622,7 +642,28 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await uninstall.getAttribute('title'), 'Uninstall Skills')
     assert.equal(await uninstall.locator('svg').count(), 1)
     assert.equal(await uninstall.textContent(), '')
+    const skillsCard = installedPlugins.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Skills', exact: true }) })
+    const opacity = () => uninstall.evaluate(element => getComputedStyle(element).opacity)
+    await page.mouse.move(1, 1)
+    await page.getByRole('tab', { name: 'Plugins', exact: true }).focus()
+    assert.equal(await opacity(), '0')
+    assert.ok(await uninstall.evaluate(button => {
+      const buttonRect = button.getBoundingClientRect()
+      const cardRect = button.closest('article').getBoundingClientRect()
+      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20
+    }))
+    await skillsCard.hover()
+    assert.equal(await opacity(), '1')
+    await page.mouse.move(1, 1)
+    await uninstall.focus()
+    assert.equal(await opacity(), '1')
     await assertTrashTrigger(page, uninstall, 'rgb(198, 69, 69)')
+
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await touch.goto(host.url + '?page=plugins')
+    assert.equal(await touch.getByRole('button', { name: 'Uninstall Skills' })
+      .evaluate(element => getComputedStyle(element).opacity), '1')
+    await touch.close()
     await uninstall.click()
     await skillsTab.waitFor({ state: 'hidden' })
     await page.reload()
