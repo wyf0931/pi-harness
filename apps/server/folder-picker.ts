@@ -12,7 +12,7 @@ if (!app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)) {
   throw new Error('The macOS desktop is unavailable.')
 }
 const panel = $.NSOpenPanel.openPanel
-panel.title = 'Add workspace'
+panel.title = 'Choose workspace folder'
 panel.prompt = 'Choose'
 panel.canChooseFiles = false
 panel.canChooseDirectories = true

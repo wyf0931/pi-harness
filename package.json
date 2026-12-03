@@ -24,7 +24,7 @@
     "test:busy-input": "npm run build && node --test tests/busy-input.test.mjs",
     "test:default-workspace": "npm run build && node --test tests/default-workspace.test.mjs",
     "test:workspace-actions": "npm run build && node --test --test-name-pattern=\"Chrome workspace actions\" tests/browser.test.mjs",
-    "test:workspace-folder-picker": "npm run build && node --test --test-name-pattern=\"Chrome Add workspace\" tests/browser.test.mjs",
+    "test:workspace-folder-picker": "npm run build && node --test --test-name-pattern=\"Chrome (Add workspace|Settings workspace)\" tests/browser.test.mjs",
     "test:artifacts": "npm run build && node --test tests/artifacts.test.mjs",
     "test:skill-discovery": "npm run build && node --test tests/skill-discovery.test.mjs",
     "test:automation-runs": "npm run build && node --test tests/automation-runs.test.mjs",

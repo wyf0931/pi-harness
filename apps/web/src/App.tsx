@@ -204,6 +204,7 @@ export function App() {
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter,
+      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
