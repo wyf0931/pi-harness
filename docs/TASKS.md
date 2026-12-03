@@ -56,4 +56,6 @@ Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡�
 
 Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。
 
+Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 workspace 专用目录 + Settings 配置（p1，生成文件不混入项目）；[#46](https://github.com/wyf0931/pi-harness/issues/46) Teams dialog 组织形态可视化（串行管线/并行树，p2）。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
