@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #38 运行中消息投递
+
+普通聊天运行中可 Steer 或 Queue，Settings → General 保存 Enter 与发送按钮的行为。转录显示实际投递方式。已合入本地 `develop`（`6b616ed`），静态检查、F24 和 F02 通过。下一步是 #39 队列管理和人工 UAT。
+
 ## 2026-12-03 · #45 默认工作区
 
 新聊天默认使用 Host 数据目录中的 `workspaces/default`。Settings → Workspaces 可修改默认路径，已有聊天保留工作区，用户仍可显式选择项目。已合入本地 `develop`（`b57cfff`），静态检查、F23、F01、F04 通过。下一步在本地进行人工 UAT。
