@@ -62,6 +62,14 @@ function recordedOutput(content: readonly { type: string; text?: string }[]) {
   return limitDetail(redactTextFields(text))
 }
 
+function modelOutput(content: Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>['content']) {
+  const text = recordedOutput(content)
+  const calls = content.flatMap(part => part.type === 'toolCall' ? [publicLabel(part.name)] : [])
+  if (!calls.length) return text
+  const summary = 'Tool calls:\n' + calls.map(name => '- ' + name).join('\n')
+  return limitDetail(text ? summary + '\n\n' + text : summary)
+}
+
 function recordedParams(message: { thinkingLevel?: string; providerThinkingLevel?: string }) {
   const { thinkingLevel, providerThinkingLevel } = message
   if (thinkingLevel === undefined && providerThinkingLevel === undefined) return
@@ -79,7 +87,7 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
         steps.push({ id: stepId, kind: 'model', name: usage.model, provider: usage.provider,
           status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
           at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(usage.totalTokens), seat,
-          params: recordedParams(message), output: recordedOutput(message.content) })
+          params: recordedParams(message), output: modelOutput(message.content) })
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
           const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat,

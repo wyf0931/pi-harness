@@ -52,6 +52,9 @@ test('real Qwen model and write steps survive restart, project redacted details,
     assert.equal(JSON.parse(write.input).content.trim(), privateText + '\npassword: ***')
     assert.match(write.output, /trace-deliverable\.txt/)
     assert.ok(history.selected.steps.some(step => step.kind === 'model' && step.output?.includes('WRITTEN_OK')))
+    const callingModel = history.selected.steps.find(step => step.kind === 'model' && write.id.startsWith(step.id + '-tool-'))
+    assert.match(callingModel?.output, /^Tool calls:\n- write/)
+    assert.ok(!callingModel.output.includes(contents))
     const safeResponse = JSON.stringify(history)
     for (const privateValue of [secret, 'SECOND_TRACE_OK', 'errorMessage', 'arguments']) {
       assert.ok(!safeResponse.includes(privateValue), privateValue)
