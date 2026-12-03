@@ -54,4 +54,6 @@ Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递�
 
 Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33/#34 已实现待 UAT。
 
+Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
