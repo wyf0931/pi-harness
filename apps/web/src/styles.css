@@ -126,7 +126,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .markdown table { display: block; max-width: 100%; overflow: auto; }
 .markdown td, .markdown th { padding: 4px 8px; border: 1px solid var(--line); }
 .tool-card { min-width: 0; color: var(--muted); }
-.tool-card summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 3px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.tool-card summary, .turn-thought { font-size: 13px; }
+.tool-card summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 3px 4px; border-radius: 6px; cursor: pointer; }
 .tool-card summary:hover, .tool-card[open] summary { background: var(--hover); }
 .tool-label { min-width: 0; overflow-wrap: anywhere; }
 .tool-card summary svg { flex-shrink: 0; }

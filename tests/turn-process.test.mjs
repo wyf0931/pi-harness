@@ -81,7 +81,10 @@ test('Chrome groups durable chat activity and preserves manual expansion, replie
     await read.press('Enter')
     await page.getByText('A local test fixture', { exact: true }).waitFor()
     await page.locator('.tool-card summary').filter({ hasText: 'Search · local test fixture' }).waitFor()
-    await page.locator('.turn-thought').getByText('Consider the file and search results.', { exact: true }).waitFor()
+    const thought = page.locator('.turn-thought').getByText('Consider the file and search results.', { exact: true })
+    await thought.waitFor()
+    assert.equal(await thought.evaluate(element => getComputedStyle(element).fontSize),
+      await read.evaluate(element => getComputedStyle(element).fontSize))
     assert.equal(await read.textContent().then(text => text.trim()), 'Read · example.txt')
     assert.equal(await read.locator('svg').count(), 1)
     assert.equal(await read.locator('xpath=../..').evaluate(element => getComputedStyle(element).borderInlineStartWidth), '0px')
