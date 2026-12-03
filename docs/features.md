@@ -486,7 +486,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:turn-limits",
-      "verifiedAt": "2026-12-03T17:06:46.497Z",
+      "verifiedAt": "2026-12-03T17:31:33.414Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
