@@ -60,7 +60,7 @@ Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 
 
 Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 realpath 归一绝对 path 同文件不重复进 Library（keep-latest，p1）；text 按 title upsert；参考 DeepSeek path 引用 + byPath keep-latest。
 
-细节 UI/Workspace：[#49](https://github.com/wyf0931/pi-harness/issues/49) 顶栏 meta 一致性（p2）；[#50](https://github.com/wyf0931/pi-harness/issues/50) Plugins 卸载 trash hover 化（p2）；[#51](https://github.com/wyf0931/pi-harness/issues/51) Workspace hover …/＋（p1，需后端补 rename/remove）。
+细节 UI/Workspace：[#49](https://github.com/wyf0931/pi-harness/issues/49) 顶栏 meta 一致性（p2）；[#50](https://github.com/wyf0931/pi-harness/issues/50) Plugins 卸载 trash hover 化（p2）；[#51](https://github.com/wyf0931/pi-harness/issues/51) Workspace hover …/＋（p1，需后端补 rename/remove）。#49、#50 已 UAT 关闭。
 
 模型/Provider：[#52](https://github.com/wyf0931/pi-harness/issues/52) 选择器联动 Settings（只列显式配置，修 OpenRouter 环境变量泄漏，p1）；[#53](https://github.com/wyf0931/pi-harness/issues/53) 自定义 Provider（OpenAI 兼容/Anthropic，复用 createProvider，p1）。
 
