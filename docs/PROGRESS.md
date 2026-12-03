@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-04 · 文件夹选择按钮样式
+
+Add workspace 和 Settings → Workspaces 共用主题细边框与内嵌键盘焦点环。Add workspace 打开时聚焦路径输入框。Chrome 深色窄屏覆盖两处样式、焦点、取消和选择流程。
+
 ## 2026-12-04 · 统一 React 标签样式
 
 Models、Chat / Trace、Chat files、Plugins、Profiles 和 MCP 配置统一使用 DeepSeek Harness 主题令牌渲染 React 标签。Models 使用应用的表单边框、按钮和焦点样式。Chrome 检查选中色、键盘焦点、明暗主题、390px 设置界面及各标签相关流程。Profiles 已在隔离浏览器验证编辑和保存。
