@@ -1,3 +1,5 @@
+import type { BusyInputMode } from '../../../packages/protocol/index.ts'
+import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
 import { ArrowLeft, BookOpen, Cpu, Folder, Palette } from 'lucide-react'
@@ -14,9 +16,16 @@ const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
 
 const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
-export function SettingsDialog({ changed, skillDiscoveryChanged, close }: { changed: () => void; skillDiscoveryChanged: () => void; close: () => void }) {
+type SettingsProps = {
+  changed: () => void
+  skillDiscoveryChanged: () => void
+  busyEnter: BusyInputMode
+  busyEnterChanged: (mode: BusyInputMode) => void
+}
+
+export function SettingsDialog({ close, ...props }: SettingsProps & { close: () => void }) {
   return <Overlay title="Settings" close={close} className="settings-dialog">
-    <SettingsPage changed={changed} skillDiscoveryChanged={skillDiscoveryChanged} />
+    <SettingsPage {...props} />
   </Overlay>
 }
 
@@ -70,7 +79,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged }: { changed: () => void; skillDiscoveryChanged: () => void }) {
+function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged }: SettingsProps) {
   const [section, setSection] = useState<'models' | 'general' | 'skills' | 'workspaces'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
@@ -82,7 +91,7 @@ function SettingsPage({ changed, skillDiscoveryChanged }: { changed: () => void;
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <Appearance />}</div>}
+    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <><Appearance /><BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} /></>}</div>}
   </div>
 }
 
@@ -119,4 +128,26 @@ function WorkspaceSettings({ changed }: { changed: () => void }) {
       </button>
     </div>
   </form>
+}
+
+function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function update(next: BusyInputMode) {
+    setSaving(true)
+    setError('')
+    try { changed((await api.setBusyEnter(next)).mode) }
+    catch (cause) { setError(errorText(cause)) }
+    finally { setSaving(false) }
+  }
+
+  return <div className="control-form">
+    <label>Enter while Pi is running<select className="select" value={mode} disabled={saving}
+      onChange={event => void update(event.target.value === 'steer' ? 'steer' : 'followUp')}>
+      <option value="followUp">Queue for the next run</option>
+      <option value="steer">Steer the current run</option>
+    </select></label>
+    {error && <p role="alert">{error}</p>}
+  </div>
 }

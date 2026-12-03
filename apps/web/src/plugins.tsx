@@ -1,3 +1,4 @@
+import type { BusyInputMode } from '../../../packages/protocol/index.ts'
 import type { ModelPickerProps } from './ModelPicker.tsx'
 import { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
@@ -43,7 +44,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins' | 'commands'> }
   'transcript.tool': { message: ToolMessage }

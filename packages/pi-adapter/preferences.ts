@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { AgentProfile, AgentTeam, Automation, AutomationRun, CustomCommand, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, WorkspaceDetails } from '../protocol/index.ts'
 
 export type Preferences = {
   commands?: CustomCommand[]
@@ -14,6 +14,7 @@ export type Preferences = {
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
   defaultWorkspace?: string
+  busyEnter?: BusyInputMode
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]
   automations: Automation[]

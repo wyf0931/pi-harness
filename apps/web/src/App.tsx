@@ -1,7 +1,7 @@
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, ListEnd, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
@@ -193,7 +193,8 @@ export function App() {
         }} />}
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {showSettings && <Slot name="settings.dialog" props={{ close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
+    {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter,
+      busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
 
@@ -261,6 +262,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
   const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
+  const whenBusy = busy && !session?.team ? settings.busyEnter : undefined
+  const deliveryLabel = whenBusy === 'steer' ? 'Steer' : 'Queue'
+  const deliveryHint = whenBusy === 'steer' ? 'Steer the current run…' : 'Queue a message for the next run…'
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
 
   useEffect(() => {
@@ -292,7 +296,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   async function send(event?: FormEvent) {
     event?.preventDefault()
     const text = draft.trim()
-    if (!text || posting || busy || !canSend || (session && !connected)) return
+    if (!text || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
     const execution = slash.execution
     const requestId = retry.current?.text === text ? retry.current.id : crypto.randomUUID()
     retry.current = { text, id: requestId }
@@ -301,8 +305,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     try {
       const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
       if (!session) createdSession.current = target
-      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId }, target.id)
-      else await api.send(target.id, text, requestId)
+      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy }, target.id)
+      else await api.send(target.id, text, requestId, whenBusy)
       retry.current = null
       setDraft(current => current.trim() === text ? '' : current)
       follow.current = true
@@ -406,7 +410,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
           onBlur={() => slash.setFocused(false)}
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
-          aria-label="Message" aria-describedby={slash.execution?.command.argumentHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder="Message Pi…" rows={2} maxLength={64000}
+          aria-label="Message" aria-describedby={slash.execution?.command.argumentHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : "Message Pi…"} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -424,12 +428,20 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             disabled: busy || posting || changingModel,
             onSelect: chooseModel,
           }} />
-          {busy
-            ? <button className="btn btn-primary icon-button send" type="button" title="Stop" aria-label="Stop generation" disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
-            : <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message" disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
+          {busy && <div className="ml-auto flex items-center gap-2">
+            <button className="btn btn-ghost icon-button send" type="button" title="Stop" aria-label="Stop generation"
+              disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
+            {whenBusy && <button className="btn btn-primary btn-sm" type="submit" title={deliveryHint}
+              disabled={!draft.trim() || posting || !canSend || !connected}>
+              {whenBusy === 'steer' ? <ArrowUp size={16} aria-hidden="true" /> : <ListEnd size={16} aria-hidden="true" />}
+              {deliveryLabel}
+            </button>}
+          </div>}
+          {!busy && <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message"
+            disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
         </div>
       </form>
-      <span id="composer-keys" className="sr-only">Enter to send. Shift + Enter for a new line.</span>
+      <span id="composer-keys" className="sr-only">Enter to {whenBusy ? deliveryLabel.toLowerCase() : 'send'}. Shift + Enter for a new line.</span>
     </div>
     </div>
     {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}
@@ -451,6 +463,8 @@ function TranscriptMessage({ message }: { message: Message }) {
   if (message.kind === 'command') return <p className="control-muted slash-record">
     /{message.name}{message.args ? ' ' + message.args : ''} · Accepted
   </p>
-  if (message.kind === 'user') return <div className="user-message">{message.text}</div>
+  if (message.kind === 'user') return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
+    {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
+  </span>}{message.text}</div>
   return <article className="assistant-message"><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div></article>
 }

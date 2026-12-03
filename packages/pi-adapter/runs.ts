@@ -1,6 +1,8 @@
 import { defineDocFamily, defineEntry } from '@earendil-works/pi-durable'
 import type { ConversationId, LiveState, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
-import type { CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
+import type { BusyInputMode, CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
+
+export const BusyInputEntry = defineEntry<{ mode: BusyInputMode }>('app.busy-input')
 
 export const AutomationSession = defineDocFamily<{ sessionId: ConversationId }, ConversationId>({
   kind: 'app.automation-session', scope: 'session', family: true, version: 1,

@@ -1,4 +1,4 @@
-import type { CommandRun } from '../protocol/index.ts'
+import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
@@ -22,7 +22,7 @@ import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, op
 import { teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectView } from './project.ts'
-import { CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
+import { BusyInputEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { conversationTrace, teamTrace } from './trace.ts'
 
 export type HostWorkspace = WorkspaceDetails
@@ -351,7 +351,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       return (await harness.snapshot(SessionInfo, conversation.id, ctx))?.workspace
     },
-    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun) {
+    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode) {
       const agent = await conversation.agent(ctx)
       const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
       return conversation.commit(async tx => {
@@ -376,6 +376,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           await record()
           return teamRunner.submit(tx, conversation.id, state, { requestId, prompt: content, recent, model: agent.model })
         }
+        if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted'
+        const live = await tx.doc(LiveDoc, conversation.id)
+        const mode = live.run ? whenBusy ?? 'followUp' : undefined
         const agentConfig = await tx.doc(AgentDoc, conversation.id)
         const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
         const required = [artifacts.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
@@ -384,7 +387,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
-        await conversation.admit(tx, { type: 'input', content, requestId })
+        await conversation.admit(tx, {
+          type: 'input', content, requestId, whenBusy,
+          entry: mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
+        })
         await record()
         return 'accepted'
       }, ctx)

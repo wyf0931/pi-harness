@@ -64,7 +64,15 @@ server.setErrorHandler((error, request, reply) => {
   request.log.error(error)
   return reply.code(500).send({ error: 'The workspace host could not complete the request' })
 })
-server.get('/api/settings', async () => ({ ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id }))
+const busyInput = z.enum(['steer', 'followUp'])
+server.get('/api/settings', async () => ({
+  ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, busyEnter: preferences.read().busyEnter ?? 'followUp',
+}))
+server.post('/api/settings/busy-enter', async request => {
+  const { mode } = z.object({ mode: busyInput }).parse(request.body)
+  await preferences.update(draft => { draft.busyEnter = mode })
+  return { mode }
+})
 registerControl(server, { workspaces, models, mcp: pi.mcp, automations, profiles, teams, skillDiscovery })
 server.get('/api/sessions', async () => pi.list())
 const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
@@ -92,7 +100,7 @@ server.post('/api/sessions', async (request, reply) => {
 
 const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const params = z.object({ id })
-const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid() })
+const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid(), whenBusy: busyInput.optional() })
 
 server.get('/api/artifacts', async () => pi.artifacts())
 server.get('/api/artifacts/:id', async (request, reply) => {
@@ -184,9 +192,9 @@ server.post('/api/commands/delete', async (request, reply) => {
   return { deleted: true }
 })
 server.post('/api/commands/run', async (request, reply) => {
-  const { name, args, requestId, sessionId } = z.object({
+  const { name, args, requestId, sessionId, whenBusy } = z.object({
     name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
-    requestId: z.uuid(), sessionId: z.number().int().positive(),
+    requestId: z.uuid(), sessionId: z.number().int().positive(), whenBusy: busyInput.optional(),
   }).parse(request.body)
   const conversation = await pi.find(sessionId)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
@@ -198,7 +206,7 @@ server.post('/api/commands/run', async (request, reply) => {
   try { prompt = (await command.expand(args)).trim() }
   catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }
   if (!prompt || prompt.length > 64_000) return reply.code(400).send({ error: 'The expanded prompt must contain 1–64,000 characters.' })
-  const result = await pi.send(conversation, prompt, requestId, 'chat', run)
+  const result = await pi.send(conversation, prompt, requestId, 'chat', run, whenBusy)
   if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
@@ -207,7 +215,7 @@ server.post('/api/sessions/:id/messages', async (request, reply) => {
   const body = input.parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
-  const result = await pi.send(conversation, body.text, body.requestId)
+  const result = await pi.send(conversation, body.text, body.requestId, 'chat', undefined, body.whenBusy)
   if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
