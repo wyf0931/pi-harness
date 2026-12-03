@@ -4,7 +4,7 @@
 
 Settings → Models 使用 Chat、Image、Decision 三个标签页。默认打开 Chat，可统一管理 Provider 凭据和默认聊天模型。Image 与 Decision 保留各自的编辑草稿，缺少凭据时可直接进入 Chat 中对应的 Provider 编辑器。
 
-Chrome 专项覆盖默认标签页、键盘焦点和切换、草稿保留、保存、缺失凭据跳转及 390px 窄屏表单。
+Chrome 专项覆盖默认标签页、键盘焦点和切换、草稿保留、保存、缺失凭据跳转及 390px 窄屏表单。已合入本地 `develop`（`55aff9e`），类型检查、Lint、构建、F33、F34、模型选择器和自定义 Provider 回归通过。下一步在本地 `develop` 做人工 UAT。
 
 ## 2026-12-04 · #59/#60 CodeMode 辅助模型
 

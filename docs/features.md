@@ -517,7 +517,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:image-model",
-      "verifiedAt": "2026-12-03T17:16:40.286Z",
+      "verifiedAt": "2026-12-03T17:30:15.519Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -533,7 +533,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:decision-model",
-      "verifiedAt": "2026-12-03T17:16:49.186Z",
+      "verifiedAt": "2026-12-03T17:30:24.384Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
