@@ -33,7 +33,7 @@ const ProfileScope = defineDoc<{ skillIds?: string[] }>({
   fork: 'current', checkpointWhen: () => false, initial: () => ({}),
 })
 
-const SessionInfo = defineDoc<Omit<Session, 'id'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId }>({
+const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
@@ -44,9 +44,16 @@ const MessageFeedback = defineDocFamily<{ record?: ReplyFeedback }, null>({
 })
 
 export async function openPi(file: string, workspaces: () => HostWorkspace[], coding: boolean, modelManager: ModelManager, store: PreferenceStore,
-  readSkills: (workspace?: string) => Promise<(Skill & { content: string })[]>) {
+  readSkills: (workspace?: string) => Promise<(Skill & { content: string })[]>, defaultWorkspace?: () => string) {
   const { models } = modelManager
   const registry = createRegistry()
+  // Removed folders still belong to the chats that were created in them.
+  const sessionWorkspaces = () => [...workspaces(), ...(store.read().removedWorkspaces ?? [])]
+  function groupedSession(session: Session): Session {
+    const original = store.read().removedWorkspaces?.find(item => item.id === session.workspace)
+    if (!original || !defaultWorkspace) return session
+    return { ...session, workspace: defaultWorkspace(), originalWorkspace: { id: original.id, label: original.label } }
+  }
   const inspect = defineExtension({
     name: 'workspace',
     tools: [defineTool({
@@ -55,7 +62,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       parameters: obj({}),
       execute: async (_input, api) => {
         const agent = await api.agent(ctx)
-        const directory = workspaces().find(workspace => workspace.path === agent.cwd)?.path
+        const directory = sessionWorkspaces().find(workspace => workspace.path === agent.cwd)?.path
         if (!directory) throw new Error('Workspace is unavailable')
         const files = await readdir(directory, { withFileTypes: true })
         const output = files.filter(file => !file.name.startsWith('.')).map(file =>
@@ -104,7 +111,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   const artifacts = artifactExtension(async id => {
     const info = await harness.snapshot(SessionInfo, id, ctx)
-    return !info?.deleted ? workspaces().find(item => item.id === info?.workspace)?.path : undefined
+    return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace)?.path : undefined
   })
   registry.install(artifacts)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
@@ -139,7 +146,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const harness = await Harness.open(storage, {
     models, registry,
     env: target => {
-      if (!target.cwd || !workspaces().some(workspace => workspace.path === target.cwd)) {
+      if (!target.cwd || !sessionWorkspaces().some(workspace => workspace.path === target.cwd)) {
         throw new Error('Workspace is unavailable')
       }
       return new NodeExecutionEnv({ cwd: target.cwd })
@@ -147,7 +154,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   }, ctx)
   async function visibleSkills(id: ConversationId) {
     const [info, scope] = await Promise.all([harness.snapshot(SessionInfo, id, ctx), harness.snapshot(ProfileScope, id, ctx)])
-    const workspace = workspaces().find(item => item.id === info?.workspace)
+    const workspace = sessionWorkspaces().find(item => item.id === info?.workspace)
     if (!workspace || info?.deleted) return []
     const available = await readSkills(workspace.path)
     if (!scope?.skillIds && (!info?.profile || info.profile.id === DEFAULT_PROFILE_ID)) return available
@@ -167,7 +174,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!info?.workspace || info.deleted || (info.internal && !info.parent)) return undefined
     const session = info.parent ? await harness.snapshot(SessionInfo, info.parent, ctx) : info
     if (!session?.workspace || session.deleted || session.internal) return undefined
-    const workspace = workspaces().find(item => item.id === info.workspace)
+    const workspace = sessionWorkspaces().find(item => item.id === info.workspace)
     return { sessionId: info.parent ?? id, sessionTitle: session.title, workspace: info.workspace,
       workspaceLabel: workspace?.label, workspacePath: workspace?.path }
   }
@@ -219,7 +226,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         result.push(...items.filter(item => item !== undefined))
         cursor = page.next
       } while (cursor)
-      return result
+      return result.map(groupedSession)
     },
     async artifacts(): Promise<ArtifactSummary[]> {
       const latest = new Map<string, ArtifactRecord>()
@@ -354,7 +361,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }, ctx)
     },
     async setModel(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, choice: ModelChoice) {
-      return conversation.commit(async tx => {
+      const session = await conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
         if (info.deleted || (await tx.doc(LiveDoc, conversation.id)).run || (info.team && (await teamState(tx, conversation.id)).active)) return
         await configure(tx, conversation.id, { model: choice })
@@ -364,9 +371,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
       }, ctx)
+      return session && groupedSession(session)
     },
     async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
-      return (await harness.snapshot(SessionInfo, conversation.id, ctx))?.workspace
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace) : undefined
     },
     async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode) {
       const agent = await conversation.agent(ctx)

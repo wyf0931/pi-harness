@@ -194,6 +194,17 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .workspace-section h2 { margin: 0; }
 .workspace-section .icon-button, .workspace-row .icon-button { width: 24px; height: 26px; min-height: 26px; }
 .workspace-row > .session-item { padding-inline: 5px; }
+.workspace-actions { display: flex; flex: none; opacity: 0; }
+.workspace-row:is(:hover, :focus-within, :has(.workspace-menu:popover-open)) .workspace-actions { opacity: 1; }
+.workspace-row .workspace-actions .icon-button { width: 30px; height: 32px; }
+.workspace-menu[popover] { inset: auto; margin: 4px 0; position-area: bottom span-left; position-try-fallbacks: flip-block;
+  width: max-content; padding: 4px; border: 1px solid var(--stroke); border-radius: 8px;
+  background: var(--input); color: var(--ink); box-shadow: 0 6px 24px rgb(0 0 0 / 12%); }
+.workspace-menu:not(:popover-open) { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .workspace-actions { opacity: 1; }
+  .workspace-row .workspace-actions .icon-button { width: 36px; height: 36px; }
+}
 .workspace-sessions { display: grid; gap: 4px; padding: 2px 0 4px 25px; }
 .workspace-sessions .session-item { height: 30px; min-height: 30px; }
 .session-record { position: relative; min-width: 0; }

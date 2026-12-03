@@ -14,6 +14,7 @@ export type Preferences = {
   customProviders?: Record<string, Omit<CustomProviderInput, 'key'>>
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
+  removedWorkspaces?: WorkspaceDetails[]
   defaultWorkspace?: string
   busyEnter?: BusyInputMode
   mcp: Record<string, McpConfig>

@@ -29,7 +29,8 @@ const profiles = manageProfiles(preferences)
 const teams = manageTeams(preferences, profiles.find)
 const skillDiscovery = manageSkillDiscovery(preferences)
 const commands = manageCommands(preferences, skillDiscovery)
-const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1', models, preferences, skillDiscovery.list)
+const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1',
+  models, preferences, skillDiscovery.list, () => workspaces.currentDefault().id)
 const server = fastify({ logger: true })
 server.decorate('registerCommand', commands.register)
 const automations = await manageAutomations(preferences, {
@@ -162,6 +163,13 @@ server.get('/api/commands', async (request, reply) => {
   if (!target) return reply.code(404).send({ error: 'Workspace not found' })
   return commands.list(target.path)
 })
+server.get('/api/sessions/:id/commands', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const workspace = await pi.sessionWorkspace(conversation)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.list(workspace.path)
+})
 server.get('/api/commands/catalog', async (request, reply) => {
   const { workspace } = z.object({ workspace: z.string() }).parse(request.query)
   const target = workspaces.list().find(item => item.id === workspace)
@@ -199,7 +207,7 @@ server.post('/api/commands/run', async (request, reply) => {
   const conversation = await pi.find(sessionId)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   const workspace = await pi.sessionWorkspace(conversation)
-  const command = await commands.resolve(name, workspaces.list().find(item => item.id === workspace)?.path)
+  const command = await commands.resolve(name, workspace?.path)
   if (!command) return reply.code(404).send({ error: 'Unknown command: /' + name })
   const run = { name, args, outcome: 'accepted' as const }
   let prompt: string

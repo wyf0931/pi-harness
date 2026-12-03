@@ -1,7 +1,9 @@
 export type Workspace = { id: string; label: string }
+export type WorkspaceRename = { label: string }
+export type WorkspaceRemoval = { defaultWorkspace: Workspace }
 export type BusyInputMode = 'steer' | 'followUp'
 export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; busyEnter: BusyInputMode }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
+export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string
   kind: 'tool'

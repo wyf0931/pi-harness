@@ -15,7 +15,8 @@ export async function request<T>(path: string, body?: object): Promise<T> {
 }
 
 export const api = {
-  commands: (workspace: string) => request<CommandInfo[]>('/commands?' + new URLSearchParams({ workspace })),
+  commands: (workspace: string, session?: number) => request<CommandInfo[]>(session === undefined
+    ? '/commands?' + new URLSearchParams({ workspace }) : `/sessions/${session}/commands`),
   commandCatalog: (workspace: string) => request<CommandCatalog>('/commands/catalog?' + new URLSearchParams({ workspace })),
   saveCommand: (body: CommandSave) => request<CustomCommand>('/commands/save', body),
   deleteCommand: (name: string) => request<{ deleted: boolean }>('/commands/delete', { name }),

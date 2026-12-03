@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput } from '../../packages/protocol/index.ts'
+import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -161,6 +161,17 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const workspace = await workspaces.add(path, label, create)
     if (!workspace) return reply.code(400).send({ error: 'Enter an accessible absolute folder path. For a new folder, its parent must exist.' })
     return reply.code(201).send(workspace)
+  })
+  server.post('/api/workspaces/:id/rename', async (request, reply) => {
+    const { id } = z.object({ id: token }).parse(request.params)
+    const { label } = (z.object({ label: name }) satisfies z.ZodType<WorkspaceRename>).parse(request.body)
+    return await workspaces.rename(id, label) ?? reply.code(404).send({ error: 'Workspace not found' })
+  })
+  server.post('/api/workspaces/:id/remove', async (request, reply) => {
+    const { id } = z.object({ id: token }).parse(request.params)
+    const result: WorkspaceRemoval | 'default' | undefined = await workspaces.remove(id)
+    if (result === 'default') return reply.code(409).send({ error: 'The default workspace cannot be removed.' })
+    return result ?? reply.code(404).send({ error: 'Workspace not found' })
   })
   server.get('/api/skills/discovery', async () => skillDiscovery.settings())
   server.get('/api/skills/discovery/directories', async () => skillDiscovery.directories())

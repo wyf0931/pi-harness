@@ -38,8 +38,8 @@ export function App() {
   const selected = chat.session ?? null
   const trace = chat.trace
   const session = sessions.find(item => item.id === selected)
-  const sessionWorkspace = session?.workspace
-  const workspace = sessionWorkspace ?? (draftWorkspace || settings?.defaultWorkspace || '')
+  const activeDraft = settings?.workspaces.find(item => item.id === draftWorkspace)
+  const workspace = session?.workspace ?? activeDraft?.id ?? settings?.defaultWorkspace ?? ''
   const currentWorkspace = settings?.workspaces.find(item => item.id === workspace)
 
   function load() {
@@ -111,11 +111,14 @@ export function App() {
     setPrefill({ text, id: crypto.randomUUID() })
   }
 
+  async function refresh() {
+    const [config, existing] = await Promise.all([api.settings(), api.sessions()])
+    setSettings(config)
+    setSessions(existing)
+  }
+
   function reload() {
-    void Promise.all([api.settings(), api.sessions()]).then(([config, existing]) => {
-      setSettings(config)
-      setSessions(existing)
-    }).catch(cause => setError(errorText(cause)))
+    void refresh().catch(cause => setError(errorText(cause)))
   }
 
   function selectWorkspace(id: string) { setWorkspace(id); select(null) }
@@ -145,8 +148,13 @@ export function App() {
       <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> New chat</button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
-        workspaces: settings?.workspaces ?? [], sessions, workspace, selected,
-        selectWorkspace, selectSession: select, deleteSession, pinSession, added: id => { selectWorkspace(id); reload() },
+        workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, workspace, selected,
+        selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession,
+        added: id => { selectWorkspace(id); reload() },
+        workspaceChanged: async removed => {
+          await refresh()
+          if (removed) setWorkspace(current => current === removed ? '' : current)
+        },
       }} />
       <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage }} />
     </aside>
@@ -183,7 +191,7 @@ export function App() {
         useSkill: content => startDraft(content, workspace),
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} workspaceName={currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles.filter(profile => !profile.workspace || profile.workspace === workspace)}
         teams={teams.filter(team => !team.workspace || team.workspace === workspace)}
@@ -213,7 +221,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(initialDraft)
-  const slash = useSlashMenu(workspace, draft, setDraft, visible)
+  const slash = useSlashMenu(workspace, draft, setDraft, visible, session?.originalWorkspace ? session.id : undefined)
   const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
