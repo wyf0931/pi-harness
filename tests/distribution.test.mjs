@@ -129,6 +129,8 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     })
     await page.goto(host.url + '?session=' + session.id)
     await page.getByRole('img', { name: 'Mermaid diagram preview' }).waitFor({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Zoom in' }).click()
+    assert.equal(await page.getByLabel('Zoom level').textContent(), '125%')
     assert.throws(() => cli(executable, ['--port', new URL(host.url).port]), /is in use/)
     await browser.close()
     browser = undefined
