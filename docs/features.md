@@ -79,7 +79,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T04:54:56.527Z",
+      "verifiedAt": "2026-12-03T05:27:22.018Z",
       "exitCode": 0,
       "tests": 8,
       "pass": 8,
@@ -103,7 +103,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-03T04:08:37.158Z",
+      "verifiedAt": "2026-12-03T05:28:03.744Z",
       "exitCode": 0,
       "tests": 9,
       "pass": 9,
@@ -393,8 +393,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "planned",
     "behavior": "在 Appearance 配置正文和代码字号，聊天与 Markdown 标题按角色缩放，浏览器刷新后保留设置。",
     "verification": "npm run test:typography",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:typography",
+      "verifiedAt": "2026-12-03T05:26:44.753Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   }
 ]
 ```
