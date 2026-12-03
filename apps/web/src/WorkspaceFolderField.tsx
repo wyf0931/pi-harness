@@ -37,9 +37,10 @@ export function WorkspaceFolderField({ path, changePath, picker, disabled, autoF
   return <div className="workspace-folder-field">
     <label htmlFor={id}>Folder path</label>
     <div className="workspace-folder-controls">
-      <input className="input" id={id} value={path} placeholder={placeholder} autoFocus={autoFocus && !picker}
+      <input className="workspace-folder-path" id={id} value={path} placeholder={placeholder}
+        ref={input => { if (input) input.autofocus = Boolean(autoFocus) }}
         required maxLength={4096} disabled={disabled} onChange={event => changePath(event.target.value)} />
-      {picker && <button className="btn btn-outline" type="button" autoFocus={autoFocus} disabled={disabled} aria-disabled={picker.picking}
+      {picker && <button className="settings-action workspace-folder-chooser" type="button" disabled={disabled} aria-disabled={picker.picking}
         onClick={() => void picker.chooseFolder()}><FolderOpen size={15} aria-hidden="true" />{picker.picking ? 'Opening…' : 'Choose folder…'}</button>}
     </div>
   </div>

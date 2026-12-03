@@ -482,6 +482,19 @@ test('Chrome workspace actions open drafts, rename, and regroup chats after remo
   } finally { await browser?.close(); await working.close() }
 })
 
+async function assertWorkspaceChooserStyle(page, path, chooser) {
+  await chooser.waitFor()
+  assert.equal(await chooser.evaluate(button => getComputedStyle(button).borderTopWidth), '1px')
+  assert.equal(await chooser.evaluate(button => getComputedStyle(button).boxShadow), 'none')
+  await path.focus()
+  await page.keyboard.press('Tab')
+  assert.deepEqual(await chooser.evaluate(button => {
+    const style = getComputedStyle(button)
+    return [button === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineOffset]
+  }), [true, 'solid', '2px', '-2px'])
+  assert.equal(await chooser.evaluate(button => button.scrollWidth <= button.clientWidth), true)
+}
+
 test('Chrome Add workspace uses the folder choice and supports manual paths', { timeout: 25_000 }, async () => {
   const working = await fixture()
   let browser
@@ -492,7 +505,7 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
     await Promise.all([mkdir(selectedPath), mkdir(secondPath)])
     const choices = [null, { path: selectedPath, label: 'Local_project_' }, { path: secondPath, label: 'Other_folder' }]
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' })
     await page.route('**/api/settings', async route => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
@@ -519,6 +532,8 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
     }
 
     await openDialog()
+    await page.waitForFunction(() => document.activeElement?.matches('.workspace-folder-path'))
+    await assertWorkspaceChooserStyle(page, path, chooser)
     await path.fill('Unsubmitted folder path')
     await choose()
     assert.equal(await path.inputValue(), 'Unsubmitted folder path')
@@ -570,7 +585,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     const selection = { path: selectedPath, label: 'Default_project' }
     const choices = [selection, null, selection]
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' })
     await page.route('**/api/settings', async route => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
@@ -592,6 +607,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
     await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, initial.path)
     assert.equal(await save.isEnabled(), false)
+    await assertWorkspaceChooserStyle(page, path, chooser)
     await choose()
     assert.equal(await path.inputValue(), selectedPath)
     assert.equal(await save.isEnabled(), true)

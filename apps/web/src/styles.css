@@ -262,7 +262,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .control-form label.check-field { display: flex; align-items: center; gap: 8px; }
 .workspace-folder-field { display: grid; gap: 4px; }
 .workspace-folder-controls { display: flex; align-items: center; gap: 8px; }
-.workspace-folder-controls .btn { flex: none; }
+.workspace-folder-chooser.settings-action { flex: none; border: 1px solid var(--stroke); white-space: nowrap; }
+.workspace-folder-chooser[aria-disabled="true"] { opacity: .55; cursor: default; }
 .control-form :is(.input, .textarea, .select) {
   min-width: 0; width: 100%; color: var(--ink); background-color: var(--canvas);
   border: 1px solid var(--field-border); border-radius: 10px; box-shadow: none;
@@ -411,13 +412,13 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .appearance-font-caption { display: flex; justify-content: space-between; gap: 8px; }
 .appearance-font-value { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .model-tabs { margin-bottom: 16px; }
-.model-settings :is(select, textarea, input:not([type="checkbox"])) {
+.workspace-folder-path, .model-settings :is(select, textarea, input:not([type="checkbox"])) {
   width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--field-border);
   border-radius: 10px; background: var(--canvas); color: var(--ink); font-size: 14px;
 }
 .model-settings select { appearance: auto; }
 .model-settings textarea { min-height: 72px; }
-.model-settings :is(input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.workspace-folder-path:focus-visible, .model-settings :is(input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .model-settings input[type="checkbox"] { appearance: auto; width: 16px; height: 16px; accent-color: var(--accent); }
 .settings-action {
   display: inline-flex; justify-content: center; align-items: center; gap: 6px; min-height: 36px;
@@ -429,7 +430,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .settings-icon-action { width: 32px; min-height: 32px; padding: 0; }
 .settings-action-primary { background: var(--action); color: var(--on-action); }
 @media (hover: hover) {
-  .settings-action:not(:disabled):hover { background: var(--hover); }
+  .settings-action:where(:not(:disabled, [aria-disabled="true"])):hover { background: var(--hover); }
   .settings-action-primary:not(:disabled):hover { background: var(--action-hover); }
   .settings-action.destructive-trigger:not(:disabled):hover { color: var(--error); background: transparent; }
 }
