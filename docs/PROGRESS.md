@@ -2,7 +2,7 @@
 
 ## 2026-12-04 · 文件夹选择按钮样式
 
-Add workspace 和 Settings → Workspaces 共用主题细边框与内嵌键盘焦点环。Add workspace 打开时聚焦路径输入框。Chrome 深色窄屏覆盖两处样式、焦点、取消和选择流程。
+Add workspace 和 Settings → Workspaces 共用主题细边框与内嵌键盘焦点环。Add workspace 打开时聚焦路径输入框。Chrome 深色窄屏覆盖两处样式、焦点、取消和选择流程。已合入本地 `develop`（`050bb37`），类型检查、Lint、构建、F28 和控制面回归通过。下一步在本地 Host 人工复验原生文件夹面板。
 
 ## 2026-12-04 · 统一 React 标签样式
 
