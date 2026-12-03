@@ -370,6 +370,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 1,
       "fail": 0
     }
+  },
+  {
+    "id": "F25",
+    "issue": 39,
+    "stage": "planned",
+    "behavior": "在会话中查看 Durable 排队输入，折叠队列、编辑或移除消息，并提升下一轮输入到当前轮可用边界。",
+    "verification": "npm run test:queue-dock",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

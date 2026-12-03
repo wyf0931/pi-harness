@@ -1,7 +1,7 @@
 import { BusyInputEntry, CommandEntry } from './runs.ts'
-import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
+import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
-import type { Message, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { modelUsage } from './trace.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
@@ -65,11 +65,22 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
   return messages
 }
 
+export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInput[] {
+  return (inbox?.items ?? []).flatMap(item => item.mode === 'write' ? [] : [{
+    id: item.id,
+    mode: item.mode,
+    text: textOf(item.content),
+    attachments: typeof item.content === 'string' ? [] : item.content.flatMap(block =>
+      block.type === 'image' ? [{ mime: block.mimeType }] : []),
+  }])
+}
+
 export function projectView(view: ConversationView): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
     messages: projectEntries(view.entries, live),
+    queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',

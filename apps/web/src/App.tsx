@@ -1,3 +1,4 @@
+import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -402,6 +403,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       </>}
       {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
+      {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
         {slash.menu}
         <textarea ref={slash.input} className="textarea" value={draft}

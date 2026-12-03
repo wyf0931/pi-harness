@@ -543,3 +543,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .artifact-content :is(.hljs-string, .hljs-regexp) { color: var(--success); }
 .artifact-content :is(.hljs-number, .hljs-literal, .hljs-attr) { color: var(--accent); }
 .artifact-content :is(.hljs-comment, .hljs-quote) { color: var(--muted); font-style: italic; }
+
+.queue-dock { margin-bottom: 8px; border: 1px solid var(--stroke); border-radius: 12px; background: var(--input); }
+.queue-dock .collapse-title { min-height: 0; padding-block: 8px; font-size: 13px; font-weight: 600; }
+.queue-dock .collapse-title::after { top: 13px; }
+.queue-list { max-height: 32dvh; overflow: auto; }
+.queue-row { padding-block: 8px; border-top: 1px solid var(--stroke); }
+.queue-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  margin-block: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
