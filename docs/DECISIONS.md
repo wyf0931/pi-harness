@@ -70,6 +70,10 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 侧栏导航原不写 URL 致刷新丢页（#37）。因 prod 经 `@fastify/static` serveStatic **无 index SPA 回退**（path 路由刷新 404），决定用 **query 参数**（page/tab/session/trace）反映导航态，不改 Host 静态回退；page 与 session 互斥，pushState+popstate 支持前进/后退。若未来改 path 路由需另立 issue 加 prod SPA 回退。
 
+## 2026-12-02 · Steer/FollowUp：复用 durable inbox，不自造调度
+
+核实 Pi Durable submit `whenBusy: steer|followUp|reject` + inbox 投影；steer=当前 turn 工具后/下次 LLM 前，followUp=stop 后。我方原 busy 禁发。决定：协议透传 whenBusy（#38），composer 运行中可发送 + Enter 行为设置（steer/followUp，对齐 DeepSeek EnterBehaviorRow）；队列可视管理（编辑/移除/立即发送）=#39，投影自 durable inbox。**投递时序严格由 durable 决定，Host/UI 不自造调度**。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
