@@ -87,8 +87,11 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
         const usage = modelUsage(message)
         steps.push({ id: stepId, kind: 'model', name: usage.model, provider: usage.provider,
           status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
-          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(usage.totalTokens), seat,
-          params: recordedParams(message), output: modelOutput(message.content) })
+          at: message.timestamp, durationMs: message.durationMs,
+          totalTokens: availableTokens(usage.totalTokens),
+          inputTokens: availableTokens(usage.input),
+          outputTokens: availableTokens(usage.output),
+          seat, params: recordedParams(message), output: modelOutput(message.content) })
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
           const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat,
@@ -134,10 +137,14 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
 
 function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean): NonNullable<TracePage['selected']> {
   const tokens = steps.reduce((total, step) => total + (step.totalTokens ?? 0), 0)
+  const inputTokens = steps.reduce((total, step) => total + (step.inputTokens ?? 0), 0)
+  const outputTokens = steps.reduce((total, step) => total + (step.outputTokens ?? 0), 0)
   return {
     run,
     steps: steps.slice(0, stepLimit),
     totalTokens: availableTokens(tokens),
+    inputTokens: availableTokens(inputTokens),
+    outputTokens: availableTokens(outputTokens),
     truncated: truncated || steps.length > stepLimit || undefined,
   }
 }

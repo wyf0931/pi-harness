@@ -140,6 +140,8 @@ export type TraceStep = {
   durationMs?: number
   provider?: string
   totalTokens?: number
+  inputTokens?: number
+  outputTokens?: number
   seat?: string
   artifactId?: number
   upstream?: string[]
@@ -151,7 +153,14 @@ export type TraceStep = {
 export type TracePage = {
   runs: TraceRun[]
   next?: string
-  selected?: { run: TraceRun; steps: TraceStep[]; totalTokens?: number; truncated?: boolean }
+  selected?: {
+    run: TraceRun
+    steps: TraceStep[]
+    totalTokens?: number
+    inputTokens?: number
+    outputTokens?: number
+    truncated?: boolean
+  }
 }
 
 export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls'] as const
