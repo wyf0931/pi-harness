@@ -90,6 +90,10 @@ Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—
 
 根因：publish_artifact/write 逐 call 生成独立 entry，Library 逐条列出致同文件重复。决定（#47）：file artifact 按 **realpath 归一绝对 path** 键控、保留最新（投影/记录层去重，不删 durable 历史 entry，trace 仍见每次写入）；text deliverable 按 title upsert。参考 DeepSeek deliverable=path 引用（内容 live 自 path）+ forge lenses byPath keep-latest。与 #42–44 协调：去重后表格一行/文件。
 
+## 2026-12-03 · 字体体系对齐 DeepSeek（纠正 16px 假设）
+
+核实 DeepSeek `DEFAULT_FONT_SIZE=14`（10–22 可配），**非 16**；16 仅个别 UI token。我方正文 14 已与其默认一致；真正差距 = markdown 标题无显式字号（浏览器默认 28/21/16.4 vs DeepSeek 21/19/18/h4=base）、无 role 可配置字号、code 13 vs 11、行高不随字号缩放。决定（#48）：对齐 DeepSeek role 字号令牌（content 14/code 11/terminal 13 可配）+ markdown 标题 scale + 行高 24+delta；Settings 加字号控制；不盲目改默认 16。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
