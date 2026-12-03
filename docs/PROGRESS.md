@@ -6,6 +6,10 @@
 
 #39 复验了队列折叠、编辑、移除、Send now 及 Host 重启恢复。代码已合入本地 `develop`（`b665df7`）。
 
+## 2026-12-03 · PM 第十一轮：UAT 关闭 #40/41/48/45 并发布 main
+
+#40（Trace 详情 params/output）、#41（Trace 1080）、#48（字体体系对齐）、#45（默认 workspace 专用目录+配置）经 UAT 确认关闭。main 快进到 develop tip。#38/#39 已实现并开发复验，待人工 UAT。
+
 ## 2026-12-03 · General 设置分组与字号滑块外观
 
 General 用分隔线区分 Appearance 和 Conversation，运行中 Enter 设置归入 Conversation。字号滑块沿用 daisyUI Range，使用主题色的无描边实心圆点并保留键盘焦点。已在 Chrome 检查浅色和深色外观，代码已合入本地 `develop`（`7f912b8`），类型检查、Lint、F26 和 F04 通过。下一步进行人工 UAT。
