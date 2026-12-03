@@ -1,0 +1,72 @@
+name: ohmyagent release
+
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+          cache: npm
+      - name: Choose release version
+        id: version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          version="$base.$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "OHMYAGENT_BUILD_VERSION=$version" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run check && npm run lint
+      - run: npm run build:distribution
+      - run: npm run test:distribution
+        env:
+          OHMYAGENT_TEST_PREBUILT: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ohmyagent
+          path: dist/release/ohmyagent-*-darwin-arm64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ohmyagent
+      - name: Publish version and installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "A newer main commit is queued for release."
+            exit 0
+          fi
+          tag="v$VERSION"
+          archive="ohmyagent-$VERSION-darwin-arm64.tar.gz"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already exists."
+            exit 0
+          fi
+          sha256sum "$archive" > "$archive.sha256"
+          gh release create "$tag" "$archive" "$archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes --latest

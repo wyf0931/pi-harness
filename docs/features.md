@@ -429,6 +429,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 1,
       "fail": 0
     }
+  },
+  {
+    "id": "F29",
+    "issue": 54,
+    "stage": "planned",
+    "behavior": "macOS arm64 用户可从独立安装包启动本地工作台，首次运行创建自己的数据。更新和卸载保留数据库、配置和工作区。",
+    "verification": "npm run test:distribution",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:distribution",
+      "verifiedAt": "2026-12-03T15:11:15.956Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

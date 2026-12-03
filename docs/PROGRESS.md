@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-03 · #54 独立安装与更新
+
+macOS arm64 安装包随应用提供 Node 22 和 Web 资源。首次启动创建独立的数据库与默认工作区。用户可用 `ohmyagent update` 从 GitHub 拉取经摘要校验的新版本，卸载会保留本地数据。[分发调研](distribution-research.md)
+
+GitHub Actions 在 `develop` 构建和验证安装包，并在 `main` 通过同样的验证后发布版本标签、安装包和校验文件。下一步从 `develop` 安装包进行人工 UAT，确认后再推进 `main`。
+
 ## 2026-12-03 · PM 第十二轮：UAT 关闭 #38/39/46 并发布 main
 
 #38（Steer/FollowUp 投递，F24）、#39（队列管理 UI，F25）、#46（Teams 组织可视化）经 UAT 确认关闭。main 同步到 develop tip。三者代码均已核实落地（App/QueueDock/TeamsPage）。

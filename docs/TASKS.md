@@ -67,3 +67,10 @@ Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 rea
 字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。已 UAT 关闭。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
+
+
+## 5. 独立安装与更新（F29）
+
+[Issue #54](https://github.com/wyf0931/pi-harness/issues/54) 的首版使用 macOS arm64 安装包。Host 和 Node.js 随包提供，用户数据在首次启动时创建，安装包通过 GitHub Releases 分发。
+
+`npm run verify:feature -- F29` 检查安装包内容、浏览器启动、工作区和模型交互、重启、更新以及卸载保留数据。发布由 `main` 的 GitHub Actions 构建。版本的主、次版本号取自 `package.json`，补丁号使用 workflow 运行编号。更新命令读取最新 Release 并校验 GitHub 提供的资产摘要。

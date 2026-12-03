@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+entry=$0
+while [ -L "$entry" ]; do
+  target=$(/usr/bin/readlink "$entry")
+  case "$target" in
+    /*) entry=$target ;;
+    *) entry=$(/usr/bin/dirname "$entry")/$target ;;
+  esac
+done
+root=$(CDPATH= cd -- "$(/usr/bin/dirname "$entry")" && pwd -P)
+exec "$root/runtime/node" "$root/cli.mjs" "$@"
