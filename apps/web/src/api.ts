@@ -1,4 +1,4 @@
-import type { BusyInputMode, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -31,7 +31,12 @@ export const api = {
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
-  send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode) => request(`/sessions/${id}/messages`, { text, requestId, whenBusy }),
+  send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode, files?: ChatUpload[]) =>
+    request(`/sessions/${id}/messages`, { text, requestId, whenBusy, files }),
+  chatFiles: (id: number, signal?: AbortSignal) => request<ChatFile[]>(`/sessions/${id}/files`, undefined, signal),
+  chatFile: (id: number, file: string, signal?: AbortSignal) =>
+    request<ChatFilePreview>(`/sessions/${id}/files/${file}`, undefined, signal),
+  chatFileDownload: (id: number, file: string) => `/api/sessions/${id}/files/${file}/download`,
   changeQueuedInput: (session: number, item: number, update: QueueAction) =>
     request<{ updated: boolean }>('/sessions/' + session + '/inbox/' + item, update),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),

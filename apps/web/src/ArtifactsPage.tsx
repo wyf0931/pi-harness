@@ -1,22 +1,12 @@
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import { Download, Eye, MessageSquare, Search } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { ArtifactPreview } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
-const ArtifactCode = lazy(() => import('./ArtifactCode.tsx'))
-const ArtifactCsv = lazy(() => import('./ArtifactCsv.tsx'))
+import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 const downloadUrl = (id: number) => '/api/artifacts/' + id + '/download'
-
-function formatSize(size: number | undefined) {
-  if (size === undefined) return '—'
-  if (size < 1024) return size + ' B'
-  if (size < 1024 ** 2) return (size / 1024).toFixed(1) + ' KiB'
-  return (size / 1024 ** 2).toFixed(1) + ' MiB'
-}
 
 export function ArtifactsPage({ openSession }: { openSession: (id: number) => void }) {
   const { data, error, setError } = useLoad(controls.artifacts)
@@ -82,15 +72,7 @@ export function ArtifactDialog({ preview, close, openSession }: {
     {text === undefined ? <p>Preview is unavailable for this file type. Download the file to open it locally.</p> :
       <>
         {preview.excerpt && <p className="control-muted">Showing a preview of up to 60,000 characters.</p>}
-        <div className="artifact-content" tabIndex={0} role="region" aria-label="Preview content">
-          <Suspense fallback={<p role="status">Loading preview…</p>}>
-            {preview.kind === 'markdown' ? <div className="markdown">
-              <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{text}</Markdown>
-            </div> : preview.kind === 'code' ? <ArtifactCode name={preview.path ?? preview.title} text={text} />
-              : preview.kind === 'csv' ? <ArtifactCsv text={text} />
-                : <pre className="skill-preview">{text}</pre>}
-          </Suspense>
-        </div>
+        <ArtifactContents kind={preview.kind} name={preview.path ?? preview.title} text={text} />
       </>}
     <div className="control-actions dialog-actions">
       <span role="status">{status === 'copied' ? 'Copied' : ''}</span>

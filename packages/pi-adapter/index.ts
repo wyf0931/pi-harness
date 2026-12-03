@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId, SubmissionId } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskId, UserInput } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
@@ -14,17 +14,18 @@ import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-searc
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
-import { teamState, teamWorkflow } from './team.ts'
+import { TeamRunEntry, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
-import { BusyInputEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
+import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { conversationTrace, teamTrace } from './trace.ts'
+import { describeUpload, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
 
 export type HostWorkspace = WorkspaceDetails
 
@@ -206,6 +207,59 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return session ? { id: entry.id, content, session } : undefined
   }
 
+  async function previewArtifact(record: ArtifactRecord): Promise<ArtifactPreview> {
+    const summary = await artifactSummary(record)
+    if (summary.kind === 'unsupported') return summary
+    const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
+    return { ...summary, text: text.slice(0, maxArtifactPreview),
+      excerpt: summary.excerpt || text.length > maxArtifactPreview || undefined }
+  }
+
+  async function downloadArtifact({ content, session }: ArtifactRecord) {
+    if (content.source === 'file') {
+      const opened = await artifactFile(session.workspacePath, content.path)
+      if (!opened) return
+      return { name: content.title, body: opened.file.createReadStream() }
+    }
+    const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + '.txt'
+    return { name, body: content.text }
+  }
+
+  function artifactKey({ id, session, content }: ArtifactRecord) {
+    // The write hook stores paths relative to the canonical workspace after resolving symlinks.
+    if (content.source === 'file' && content.path) return JSON.stringify(session.workspacePath
+      ? ['file', resolve(session.workspacePath, content.path)]
+      : ['unavailable-file', session.workspace, content.path])
+    return content.source === 'text' ? JSON.stringify(['text', session.sessionId, content.title]) : 'entry:' + id
+  }
+
+  async function scanEntries(conversationId: ConversationId, visit: (entry: EntryRecord) => void) {
+    let cursor: Cursor | undefined
+    do {
+      const page = await harness.commit(tx => tx.scanEntries({ conversationId, order: 'descending' }, 200, cursor), ctx)
+      for (const entry of page.items) visit(entry)
+      cursor = page.next
+    } while (cursor)
+  }
+
+  function outputFile(summary: ArtifactSummary, messageId?: string): ChatFile {
+    const { id, title, kind, size, path } = summary
+    return { id: 'output-' + id, group: 'output', title, kind, size, path, messageId,
+      available: summary.source !== 'file' || size !== undefined }
+  }
+
+  function inputFile(entry: EntryRecord, index: number, file: ChatUpload, kind: ChatFile['kind'], size: number): ChatFile {
+    return { id: `input-${entry.id}-${index}`, group: 'input', title: file.name, kind, size,
+      available: true, messageId: `${entry.id}:0` }
+  }
+
+  async function readChatUpload(conversationId: ConversationId, id: number, index: number) {
+    const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
+    if (entry?.conversationId !== conversationId) return
+    const file = uploadedFiles(entry)[index]
+    if (file) return { entry, file, ...describeUpload(file) }
+  }
+
   return {
     mcp,
     async settings() {
@@ -236,24 +290,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         await Promise.all(page.items.map(async record => {
           const session = await artifactSession(record.id)
           if (!session) return
-          let next: Cursor | undefined
-          do {
-            const entries = await harness.commit(tx => tx.scanEntries({ conversationId: record.id, order: 'descending' }, 200, next), ctx)
-            for (const entry of entries.items) {
-              const content = artifactFrom(entry)
-              if (!content) continue
-              // The write hook stores paths relative to the canonical workspace after resolving symlinks.
-              const key = content.source === 'file' && content.path
-                ? JSON.stringify(session.workspacePath
-                  ? ['file', resolve(session.workspacePath, content.path)]
-                  : ['unavailable-file', session.workspace, content.path])
-                : content.source === 'text' ? JSON.stringify(['text', session.sessionId, content.title])
-                  : 'entry:' + entry.id
-              const previous = latest.get(key)
-              if (!previous || previous.id < entry.id) latest.set(key, { id: entry.id, session, content })
-            }
-            next = entries.next
-          } while (next)
+          await scanEntries(record.id, entry => {
+            const content = artifactFrom(entry)
+            if (!content) return
+            const current = { id: entry.id, session, content }
+            const key = artifactKey(current)
+            const previous = latest.get(key)
+            if (!previous || previous.id < entry.id) latest.set(key, current)
+          })
         }))
         cursor = page.next
       } while (cursor)
@@ -266,24 +310,74 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     async artifact(id: number): Promise<ArtifactPreview | undefined> {
       const record = await readArtifact(id)
-      if (!record) return
-      const summary = await artifactSummary(record)
-      if (summary.kind === 'unsupported') return summary
-      const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
-      return { ...summary, text: text.slice(0, maxArtifactPreview),
-        excerpt: summary.excerpt || text.length > maxArtifactPreview || undefined }
+      if (record) return previewArtifact(record)
     },
     async artifactDownload(id: number) {
       const record = await readArtifact(id)
-      if (!record) return
-      const { content, session } = record
-      if (content.source === 'file') {
-        const opened = await artifactFile(session.workspacePath, content.path)
-        if (!opened) return
-        return { name: content.title, body: opened.file.createReadStream() }
+      if (record) return downloadArtifact(record)
+    },
+    async chatFiles(conversationId: ConversationId): Promise<ChatFile[]> {
+      const session = await artifactSession(conversationId)
+      if (!session) return []
+      const inputs = new Map<string, ChatFile>()
+      const outputs = new Map<string, ArtifactRecord & { messageId?: string }>()
+      const tasks = new Set<TaskId>()
+      function collectOutput(entry: EntryRecord, owner: typeof session, fromParent: boolean) {
+        const content = artifactFrom(entry)
+        if (!content || !owner) return
+        const message = entry.model?.[0]
+        const messageId = fromParent ? (message?.role === 'toolResult' ? 'output-' + entry.id : String(entry.id)) : undefined
+        const record = { id: entry.id, content, session: owner, messageId }
+        const key = artifactKey(record)
+        const previous = outputs.get(key)
+        if (!previous || previous.id < entry.id) outputs.set(key, record)
       }
-      const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + '.txt'
-      return { name, body: content.text }
+      await scanEntries(conversationId, entry => {
+        collectOutput(entry, session, true)
+        if (TeamRunEntry.is(entry) && entry.data?.taskId !== undefined) tasks.add(entry.data.taskId)
+        for (const [index, file] of uploadedFiles(entry).entries()) {
+          const key = uploadKey(file)
+          if (inputs.has(key)) continue
+          const { bytes, kind } = describeUpload(file)
+          inputs.set(key, inputFile(entry, index, file, kind, bytes.length))
+        }
+      })
+      for (const taskId of tasks) {
+        // Each team run has at most one leader and the configured members.
+        const children = await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId }, 20), ctx)
+        for (const child of children.items) {
+          const owner = await artifactSession(child.id)
+          if (owner?.sessionId === conversationId) await scanEntries(child.id, entry => collectOutput(entry, owner, false))
+        }
+      }
+      const result = [...inputs.values()]
+      for (const record of [...outputs.values()].sort((a, b) => b.id - a.id)) {
+        result.push(outputFile(await artifactSummary(record), record.messageId))
+      }
+      return result
+    },
+    async chatFile(conversationId: ConversationId, id: number, index?: number): Promise<ChatFilePreview | undefined> {
+      if (index === undefined) {
+        const record = await readArtifact(id)
+        if (record?.session.sessionId !== conversationId) return
+        const preview = await previewArtifact(record)
+        return { ...outputFile(preview), text: preview.text, excerpt: preview.excerpt }
+      }
+      const upload = await readChatUpload(conversationId, id, index)
+      if (!upload) return
+      const { entry, file, bytes, kind, mime, text } = upload
+      return { ...inputFile(entry, index, file, kind, bytes.length), text: text?.slice(0, maxArtifactPreview),
+        excerpt: text === undefined ? undefined : text.length > maxArtifactPreview,
+        image: mime ? `data:${mime};base64,${bytes.toString('base64')}` : undefined }
+    },
+    async chatFileDownload(conversationId: ConversationId, id: number, index?: number) {
+      if (index === undefined) {
+        const record = await readArtifact(id)
+        if (record?.session.sessionId === conversationId) return downloadArtifact(record)
+      } else {
+        const upload = await readChatUpload(conversationId, id, index)
+        if (upload) return { name: upload.file.name, body: upload.bytes }
+      }
     },
     async automationEvidence(runId: string) {
       const binding = await harness.snapshot(AutomationSession, runId, ctx)
@@ -377,7 +471,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
       return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace) : undefined
     },
-    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode) {
+    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode, files: ChatUpload[] = []) {
       const agent = await conversation.agent(ctx)
       const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
       return conversation.commit(async tx => {
@@ -400,7 +494,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ).slice(-8).join('\n')
           if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
           await record()
-          return teamRunner.submit(tx, conversation.id, state, { requestId, prompt: content, recent, model: agent.model })
+          const prompt = [content, ...uploadContext(files)].join('\n\n')
+          return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files)
         }
         if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted'
         const live = await tx.doc(LiveDoc, conversation.id)
@@ -413,9 +508,12 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
+        const modelInput: UserInput = files.length
+          ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
         await conversation.admit(tx, {
-          type: 'input', content, requestId, whenBusy,
-          entry: mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
+          type: 'input', content: modelInput, requestId, whenBusy,
+          entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
+            : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
         })
         await record()
         return 'accepted'
@@ -434,14 +532,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (!item || item.mode === 'write') return false
         if (update.action === 'edit') {
           item.content = typeof item.content === 'string' ? update.text : [
-            { type: 'text', text: update.text }, ...item.content.filter(block => block.type !== 'text'),
+            { type: 'text', text: update.text }, ...(item.entry?.kind === ChatUploadEntry.kind
+              ? item.content.slice(1) : item.content.filter(block => block.type !== 'text')),
           ]
         } else if (update.action === 'remove') {
           tx.settleSubmission(id as SubmissionId, { status: 'unanswered', reason: 'aborted' })
           inbox.items.splice(index, 1)
         } else {
           item.mode = 'steer'
-          item.entry = { kind: BusyInputEntry.kind, data: { mode: 'steer' } }
+          item.entry = item.entry?.kind === ChatUploadEntry.kind && item.entry.data && typeof item.entry.data === 'object'
+            ? { ...item.entry, data: { ...item.entry.data, mode: 'steer' } }
+            : { kind: BusyInputEntry.kind, data: { mode: 'steer' } }
           const live = await tx.doc(LiveDoc, conversation.id)
           if (!live.run) await conversation.admit(tx, { type: 'continue' })
         }

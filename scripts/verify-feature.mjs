@@ -26,6 +26,7 @@ const checks = new Map([
   ['F27', ['run', 'test:workspace-actions']],
   ['F29', ['run', 'test:distribution']],
   ['F31', ['run', 'test:turn-process']],
+  ['F32', ['run', 'test:session-files']],
   ['F30', ['run', 'test:mermaid']],
   ['F28', ['run', 'test:workspace-folder-picker']],
   ['F25', ['run', 'test:queue-dock']],

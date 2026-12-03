@@ -61,6 +61,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
 - **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
 - **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
+- **F32 · 聊天文件**：在聊天右侧查看当前聊天的上传文件和交付物，预览、下载并定位来源。
 
 ```json
 [
@@ -457,6 +458,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "command": "npm run test:mermaid",
       "verifiedAt": "2026-12-03T16:09:55.713Z",
       "exitCode": 0
+    }
+  },
+  {
+    "id": "F32",
+    "issue": 55,
+    "stage": "active",
+    "behavior": "聊天文件抽屉按 Input 和 Output 列出持久记录。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏键盘操作。",
+    "verification": "npm run test:session-files",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-files",
+      "verifiedAt": "2026-12-03T16:50:05.849Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
     }
   },
   {

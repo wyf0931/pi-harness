@@ -1,6 +1,6 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { ReplyFeedbackUpdate, SessionPinUpdate } from '../../packages/protocol/index.ts'
-import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
+import type { FastifyReply } from 'fastify'
 import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
@@ -103,6 +104,27 @@ server.post('/api/sessions', async (request, reply) => {
 const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const params = z.object({ id })
 const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid(), whenBusy: busyInput.optional() })
+const upload = z.object({
+  name: z.string().min(1).max(255).refine(name => !/[\\/\p{Cc}]/u.test(name) && name !== '.' && name !== '..', 'Invalid attachment name'),
+  data: z.base64().max(Math.ceil(MAX_CHAT_FILE_BYTES / 3) * 4),
+})
+const messageInput = input.extend({ files: z.array(upload).max(MAX_CHAT_FILES).optional() }).superRefine(({ files }, ctx) => {
+  if (files?.some(file => Buffer.from(file.data, 'base64').toString('base64') !== file.data)) {
+    ctx.addIssue({ code: 'custom', message: 'Invalid attachment data' })
+  }
+  if (files && files.reduce((sum, file) => sum + Buffer.byteLength(file.data, 'base64'), 0) > MAX_CHAT_FILE_BYTES) {
+    ctx.addIssue({ code: 'custom', message: 'Attachments can be up to 512 KiB total.' })
+  }
+})
+const fileParams = params.extend({ file: z.string().regex(/^(?:input-[1-9]\d{0,15}-\d{1,6}|output-[1-9]\d{0,15})$/) })
+
+function sendFileDownload(reply: FastifyReply, file: { name: string; body: unknown }) {
+  return reply.type('application/octet-stream')
+    .header('Content-Disposition', contentDisposition(file.name))
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store')
+    .send(file.body)
+}
 
 server.get('/api/artifacts', async () => pi.artifacts())
 server.get('/api/artifacts/:id', async (request, reply) => {
@@ -112,11 +134,30 @@ server.get('/api/artifacts/:id', async (request, reply) => {
 server.get('/api/artifacts/:id/download', async (request, reply) => {
   const artifact = await pi.artifactDownload(params.parse(request.params).id)
   if (!artifact) return reply.code(404).send({ error: 'File is unavailable for download' })
-  return reply.type('application/octet-stream')
-    .header('Content-Disposition', contentDisposition(artifact.name))
-    .header('X-Content-Type-Options', 'nosniff')
-    .header('Cache-Control', 'no-store')
-    .send(artifact.body)
+  return sendFileDownload(reply, artifact)
+})
+server.get('/api/sessions/:id/files', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Chat not found' })
+  return reply.header('Cache-Control', 'no-store').send(await pi.chatFiles(conversation.id))
+})
+server.get('/api/sessions/:id/files/:file', async (request, reply) => {
+  const { id: sessionId, file } = fileParams.parse(request.params)
+  const [, entry, index] = file.split('-')
+  const conversation = await pi.find(sessionId)
+  const preview = conversation && Number.isSafeInteger(Number(entry)) &&
+    await pi.chatFile(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
+  if (!preview) return reply.code(404).send({ error: 'File record not found' })
+  return reply.header('Cache-Control', 'no-store').send(preview)
+})
+server.get('/api/sessions/:id/files/:file/download', async (request, reply) => {
+  const { id: sessionId, file } = fileParams.parse(request.params)
+  const [, entry, index] = file.split('-')
+  const conversation = await pi.find(sessionId)
+  const download = conversation && Number.isSafeInteger(Number(entry)) &&
+    await pi.chatFileDownload(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
+  if (!download) return reply.code(404).send({ error: 'File is unavailable for download' })
+  return sendFileDownload(reply, download)
 })
 server.post('/api/sessions/:id/delete', async (request, reply) => {
   const sessionId = params.parse(request.params).id
@@ -220,11 +261,11 @@ server.post('/api/commands/run', async (request, reply) => {
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
 })
-server.post('/api/sessions/:id/messages', async (request, reply) => {
-  const body = input.parse(request.body)
+server.post('/api/sessions/:id/messages', { bodyLimit: 1_200_000 }, async (request, reply) => {
+  const body = messageInput.parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
-  const result = await pi.send(conversation, body.text, body.requestId, 'chat', undefined, body.whenBusy)
+  const result = await pi.send(conversation, body.text, body.requestId, 'chat', undefined, body.whenBusy, body.files)
   if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
