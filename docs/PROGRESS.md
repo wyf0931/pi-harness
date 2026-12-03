@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · PM 第九轮：UAT 关闭 #28/33/35/36/37 并发布 main
+
+#28（回复 action+反馈）、#33（Trace 表格+turn）、#35（slash 核心）、#36（Commands tab）、#37（URL 导航）经 UAT 确认关闭。main 快进到 develop tip。#34（Trace 概览）代码已在 main 但 issue 仍 open 待 UAT。
+
 ## 2026-12-03 · PM 第八轮：UAT 关闭 #42–#44 并发布 main
 
 #42（Library 表格）、#43（预览白名单+渲染）、#44（Download 另存为）经 UAT 确认关闭。main 快进到 develop tip（含 #42–#44 批次）；此前 main 已在 `4e96d76`（含更早实现工作），故本次仅新增本批。
