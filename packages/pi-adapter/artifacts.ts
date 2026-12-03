@@ -67,20 +67,23 @@ export function artifactFrom(entry: EntryRecord) {
   } as const
 }
 
-export async function workspaceFile(workspace: string, path: string) {
+async function workspaceFile(workspace: string, path: string) {
   try {
     const candidate = resolve(workspace, path)
     const within = (file: string) => {
       const name = relative(workspace, file)
       return name && !isAbsolute(name) && !name.split(sep).some(part => part.startsWith('.'))
     }
-    if (!within(candidate) || await realpath(workspace) !== workspace) return
+    // Write tools may return absolute paths through a system alias, such as /var on macOS.
+    if (!isAbsolute(path) && !within(candidate)) return
+    if (await realpath(workspace) !== workspace) return
     const canonical = await realpath(candidate)
     if (within(canonical)) return canonical
   } catch { return undefined }
 }
 
 export async function openArtifactFile(workspace: string, path: string) {
+  if (isAbsolute(path)) return
   const canonical = await workspaceFile(workspace, path)
   if (!canonical) return
   try {
