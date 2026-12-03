@@ -520,7 +520,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     const group = options.getByRole('region', { name: primary.name, exact: true })
     await group.waitFor(wait)
     assert.deepEqual(await options.getByRole('heading').allTextContents(),
-      catalog.providers.filter(item => item.configured && item.models.length).map(item => item.name))
+      catalog.providers.filter(item => item.enabled && item.configured && item.models.length).map(item => item.name))
     const search = options.getByRole('searchbox', { name: 'Search models' })
     await search.fill(expected.id)
     const current = group.getByRole('button', { name: expected.name, exact: true })
