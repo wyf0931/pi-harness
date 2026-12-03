@@ -263,7 +263,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
   const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
-  const whenBusy = busy && !session?.team ? settings.busyEnter : undefined
+  const busyPreference = session?.team ? undefined : settings.busyEnter
+  const whenBusy = busy ? busyPreference : undefined
   const deliveryLabel = whenBusy === 'steer' ? 'Steer' : 'Queue'
   const deliveryHint = whenBusy === 'steer' ? 'Steer the current run…' : 'Queue a message for the next run…'
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
@@ -307,8 +308,10 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     try {
       const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
       if (!session) createdSession.current = target
-      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy }, target.id)
-      else await api.send(target.id, text, requestId, whenBusy)
+      // The Host may have started a run before the corresponding SSE update reaches this tab.
+      const mode = target.team ? undefined : busyPreference
+      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy: mode }, target.id)
+      else await api.send(target.id, text, requestId, mode)
       retry.current = null
       setDraft(current => current.trim() === text ? '' : current)
       follow.current = true
