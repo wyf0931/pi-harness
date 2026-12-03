@@ -114,6 +114,12 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (!await models.refresh(provider)) return reply.code(422).send({ error: 'The provider catalog could not be refreshed.' })
     return models.settings()
   })
+  server.get('/api/workspaces/default', async () => workspaces.currentDefault())
+  server.post('/api/workspaces/default', async (request, reply) => {
+    const { path } = workspaceInput.pick({ path: true }).parse(request.body)
+    const workspace = await workspaces.setDefault(path)
+    return workspace ?? reply.code(400).send({ error: 'Enter an accessible absolute folder path.' })
+  })
   server.get('/api/workspaces', async () => workspaces.list())
   server.post('/api/workspaces', async (request, reply) => {
     const { path, label, create } = workspaceInput.parse(request.body)

@@ -338,6 +338,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-02T12:27:59.780Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F23",
+    "issue": 45,
+    "stage": "active",
+    "behavior": "新聊天默认使用 Host 专用工作区，可在 Settings 修改路径并保留项目工作区的显式选择。",
+    "verification": "npm run test:default-workspace",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

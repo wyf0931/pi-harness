@@ -1,10 +1,11 @@
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Cpu, Palette } from 'lucide-react'
+import { ArrowLeft, BookOpen, Cpu, Folder, Palette } from 'lucide-react'
 import { Appearance } from './Appearance.tsx'
 import { PluginsPage } from './LibraryPages.tsx'
 import { ModelsPage } from './ModelsPage.tsx'
-import { Overlay } from './control-ui.tsx'
+import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { controls } from './control-api.ts'
 import { Slot, useUiPlugins } from './plugins.tsx'
 import type { ControlProps } from './plugins.tsx'
 
@@ -70,15 +71,52 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
 }
 
 function SettingsPage({ changed, skillDiscoveryChanged }: { changed: () => void; skillDiscoveryChanged: () => void }) {
-  const [section, setSection] = useState<'models' | 'general' | 'skills'>('models')
+  const [section, setSection] = useState<'models' | 'general' | 'skills' | 'workspaces'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
       <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> General</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> Models</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> Skills</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'workspaces' ? 'page' : undefined}
+        onClick={() => setSection('workspaces')}><Folder size={16} /> Workspaces</button>
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : <Appearance />}</div>}
+    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <Appearance />}</div>}
   </div>
+}
+
+function WorkspaceSettings({ changed }: { changed: () => void }) {
+  const { data, setData, error, setError } = useLoad(controls.defaultWorkspace)
+  const [draft, setDraft] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const path = draft ?? data?.path ?? ''
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    try {
+      setData(await controls.setDefaultWorkspace(path))
+      setDraft(undefined)
+      setSaved(true)
+      changed()
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setBusy(false) }
+  }
+
+  return <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
+    <h3>Default workspace</h3>
+    <p className="control-muted">New chats use this folder unless you select a project workspace.</p>
+    <label>Folder path<input className="input" required maxLength={4096} value={path} disabled={busy}
+      onChange={event => { setDraft(event.target.value); setSaved(false) }} /></label>
+    {error && <p role="alert">{error}</p>}
+    <div className="control-actions">
+      <span role="status">{saved ? 'Saved' : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={busy || !path.trim() || path === data?.path}>
+        {busy ? 'Saving…' : 'Save'}
+      </button>
+    </div>
+  </form>
 }

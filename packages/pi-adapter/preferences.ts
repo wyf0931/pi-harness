@@ -13,6 +13,7 @@ export type Preferences = {
   managedProviders?: string[]
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
+  defaultWorkspace?: string
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]
   automations: Automation[]
