@@ -9,6 +9,8 @@ export type PluginTab = 'plugins' | 'skills' | 'integrations' | 'commands'
 export type ContentPage = Exclude<ControlPage, 'settings'>
 export type ControlProps = {
   page: ContentPage
+  pluginTab: PluginTab
+  choosePluginTab: (tab: PluginTab) => void
   workspace: string
   workspaces: Workspace[]
   profiles: AgentProfile[]

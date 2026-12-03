@@ -1,5 +1,5 @@
 import { useSlashMenu } from './SlashMenu.tsx'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
@@ -9,27 +9,41 @@ import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, 
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
-import type { ContentPage, ControlPage } from './plugins.tsx'
+import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
-const initialSelection = () => Number(new URLSearchParams(location.search).get('session')) || null
+import { draftRoute, useNavigation } from './navigation.ts'
 
 export function App() {
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
   const [teams, setTeams] = useState<AgentTeam[]>([])
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
-  const [selected, setSelected] = useState(initialSelection)
-  const [trace, setTrace] = useState(() => new URLSearchParams(location.search).get('trace') ?? undefined)
   const developerTools = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
-  const [workspace, setWorkspace] = useState('')
+  const [draftWorkspace, setWorkspace] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ohmyagent.sidebar-collapsed') === 'true')
   const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
-  const [showSettings, setShowSettings] = useState(false)
-  const [page, setPage] = useState<ContentPage | null>(null)
   const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
+
+  const onPop = useCallback(() => { setDrawer(false); setError('') }, [])
+  const navigation = useNavigation(onPop)
+  const { route, navigate } = navigation
+  const showSettings = route.kind === 'settings'
+  const control = route.kind === 'control' ? route : showSettings ? navigation.settingsFrom : undefined
+  const page = control?.page ?? null
+  const chat = route.kind === 'chat' ? route : navigation.chat ?? draftRoute
+  const selected = chat.session ?? null
+  const trace = chat.trace
+  const session = sessions.find(item => item.id === selected)
+  const sessionWorkspace = session?.workspace
+  const workspace = sessionWorkspace ?? draftWorkspace
+  const currentWorkspace = settings?.workspaces.find(item => item.id === workspace)
+
+  useEffect(() => {
+    if (sessionWorkspace) setWorkspace(sessionWorkspace)
+  }, [sessionWorkspace])
 
   function load() {
     setError('')
@@ -38,9 +52,7 @@ export function App() {
       setSessions(existing)
       setProfiles(availableProfiles)
       setTeams(availableTeams)
-      const previous = existing.find(session => session.id === initialSelection())
-      setSelected(previous?.id ?? null)
-      setWorkspace(previous?.workspace ?? config.workspaces[0]?.id ?? '')
+      setWorkspace(current => current || config.workspaces[0]?.id || '')
     }).catch(error => setError(errorText(error)))
   }
 
@@ -64,27 +76,14 @@ export function App() {
   }, [])
 
   function select(session: Session | null, run?: string) {
-    setPage(null)
     setPrefill({ text: '', id: '' })
-    setSelected(session?.id ?? null)
-    setTrace(run)
-    if (session) setWorkspace(session.workspace)
-    const url = new URL(location.href)
-    if (session) url.searchParams.set('session', String(session.id))
-    else url.searchParams.delete('session')
-    if (run) url.searchParams.set('trace', run)
-    else url.searchParams.delete('trace')
-    history.replaceState(null, '', url)
+    navigate(session ? { kind: 'chat', session: session.id, trace: run } : draftRoute)
     setError('')
     setDrawer(false)
   }
 
   function chooseTrace(run?: string) {
-    setTrace(run)
-    const url = new URL(location.href)
-    if (run) url.searchParams.set('trace', run)
-    else url.searchParams.delete('trace')
-    history.replaceState(null, '', url)
+    if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
   async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID) {
@@ -97,7 +96,9 @@ export function App() {
   async function deleteSession(id: number) {
     await api.deleteSession(id)
     setSessions(items => items.filter(item => item.id !== id))
-    if (initialSelection() === id) select(null)
+    if (new URLSearchParams(location.search).get('session') === String(id)) {
+      navigate(draftRoute, {}, true)
+    }
   }
 
   async function pinSession(id: number, pinned: boolean) {
@@ -113,9 +114,6 @@ export function App() {
     setPrefill({ text, id: crypto.randomUUID() })
   }
 
-  const session = sessions.find(item => item.id === selected)
-  const currentWorkspace = settings?.workspaces.find(item => item.id === (session?.workspace ?? workspace))
-
   function reload() {
     void Promise.all([api.settings(), api.sessions()]).then(([config, existing]) => {
       setSettings(config)
@@ -125,9 +123,18 @@ export function App() {
 
   function selectWorkspace(id: string) { setWorkspace(id); select(null) }
   function openPage(target: ControlPage) {
-    if (target === 'settings') setShowSettings(true)
-    else setPage(target)
+    if (target === 'settings') navigate({ kind: 'settings' }, { chat, settingsFrom: control })
+    else if (target !== page) navigate({ kind: 'control', page: target }, { chat })
     setDrawer(false)
+  }
+
+  function choosePluginTab(tab: PluginTab) {
+    navigate({ kind: 'control', page: 'plugins', tab }, { chat })
+  }
+
+  function closeSettings() {
+    if (navigation.chat) history.back()
+    else navigate(draftRoute, {}, true)
   }
 
   return <div className="app-shell" data-sidebar-collapsed={collapsed}>
@@ -159,7 +166,7 @@ export function App() {
         </div>
       </div>
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
-      {page && <Slot name="control.page" props={{ page, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => setPage(null),
+      {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'plugins', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
         teamAdded: team => setTeams(current => [...current, team]),
         profileAdded: profile => {
           setProfiles(current => current.some(item => item.id === profile.id)
@@ -190,7 +197,7 @@ export function App() {
         }} />}
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {showSettings && <Slot name="settings.dialog" props={{ close: () => setShowSettings(false), changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
+    {showSettings && <Slot name="settings.dialog" props={{ close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
 
