@@ -68,6 +68,15 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 } })
     page.setDefaultTimeout(10_000)
+    async function assertUserBubbleAligned(text) {
+      const bubble = page.locator('.user-message').filter({ hasText: text })
+      assert.equal(await bubble.evaluate(element => {
+        const bounds = element.getBoundingClientRect()
+        const column = element.closest('.transcript').getBoundingClientRect()
+        return Math.abs(bounds.right - column.right) < 1 && bounds.left > column.left &&
+          element.scrollWidth <= element.clientWidth
+      }), true)
+    }
     const openChat = id => page.goto(host.url + '?session=' + id)
     await openChat(first.id)
     const toggle = page.getByRole('button', { name: 'Chat files', exact: true })
@@ -113,6 +122,7 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     assert.ok(requests.some(content => JSON.stringify(content).includes('Original input content.')))
     const frame = await eventUntil(host, first.id, snapshot => !snapshot.busy && snapshot.messages.some(message => message.kind === 'assistant'))
     assert.doesNotMatch(JSON.stringify(frame), /Original input content\./)
+    await assertUserBubbleAligned('Make files')
 
     await outputTab.press('ArrowLeft')
     const briefRow = input.getByRole('listitem').filter({ hasText: 'brief.md' })
@@ -139,8 +149,9 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     const send = (session, text, files, requestId = randomUUID()) =>
       json(host, `/sessions/${session.id}/messages`, { status: 202, body: { text, requestId, files } })
     const requestId = randomUUID()
-    await send(first, 'Revise files', [repeat, revised], requestId)
-    await send(first, 'Revise files', [repeat, revised], requestId)
+    const longMessage = 'Revise files\n\n' + 'https://example.test/' + 'long-path-'.repeat(35)
+    await send(first, longMessage, [repeat, revised], requestId)
+    await send(first, longMessage, [repeat, revised], requestId)
     await eventUntil(host, first.id, snapshot => !snapshot.busy && snapshot.messages.filter(message => message.kind === 'assistant').length === 2)
     await send(second, 'Hold for queued file')
     await eventUntil(host, second.id, snapshot => snapshot.busy)
@@ -203,6 +214,7 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     await page.locator('.chat-files-toggle:focus').waitFor()
+    await assertUserBubbleAligned('Revise files')
     const restored = await json(host, firstFiles)
     assert.deepEqual(restored.map(file => file.id), all.map(file => file.id))
     await openChat(second.id)
