@@ -45,7 +45,7 @@ Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、�
 
 Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。代码、预格式化文本、工具输出与预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
 
-Settings → General 将显示类偏好归在 Appearance，运行中 Enter 等对话交互归在独立的 Conversation 分组，中间用分隔线。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
+Settings → General 的 Appearance 管理显示偏好。Settings → Conversation 分为 Message delivery 和 Tool round limits，聊天和 Team 轮次字段在宽屏并排、窄屏堆叠。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
 Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
 

@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-04 · Conversation 设置布局
+
+Settings 新增独立 Conversation 菜单。Message delivery 和 Tool round limits 使用同级标题，并用留白和分隔线区分。聊天与 Team 上限在宽屏同一行显示，在窄屏堆叠。Chrome 验收检查两种布局及设置保存，General 保留外观设置。
+
 ## 2026-12-04 · #59/#60 CodeMode 辅助模型
 
 Settings → Models 分别配置生图和决策模型，两项默认关闭。Profiles → Tools 独立授权，使用 Pi 1.7.0 的模型目录、凭据和 Durable 嵌套工具。文本生成的图片保存在会话数据库，聊天、Chat files 和 Library 支持预览及下载。决策调用返回结构化估计，Trace 记录 Provider、模型及可用用量。
