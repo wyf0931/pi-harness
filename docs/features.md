@@ -58,7 +58,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 
 - **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
 - **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
-- **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览与源码复制。流式生成期间提供源码，预览失败时保留源码。
+- **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
 
 ```json
 [
@@ -448,7 +448,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F30",
     "issue": 56,
     "stage": "active",
-    "behavior": "AI 回复中的 Mermaid 流程图、时序图和思维导图默认预览，可切换和复制源码。生成期间延迟渲染，停止或预览失败时源码仍可见。图表在本地安全渲染，适配明暗主题和窄屏。",
+    "behavior": "AI 回复中的 Mermaid 流程图、时序图和思维导图默认预览，可逐图缩放，支持切换和复制源码。生成期间延迟渲染，停止或预览失败时源码仍可见。图表在本地安全渲染，适配明暗主题和窄屏。",
     "verification": "npm run test:mermaid",
     "state": "passing",
     "evidence": {

@@ -1,8 +1,10 @@
 import { useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { ZoomIn, ZoomOut } from 'lucide-react'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 type Preview = { url: string; width: number; height: number } | { error: string }
 const renderError = 'Could not render this Mermaid diagram. View the source.'
+const zoomLevels = [1, 2, 5, 10, 15, 25, 33, 50, 67, 80, 100, 125, 150, 200, 250, 300]
 const darkMode = matchMedia('(prefers-color-scheme: dark)')
 
 function usesDarkMode() {
@@ -27,6 +29,8 @@ export function MermaidBlock({ source, streaming, interrupted }: {
 }) {
   const id = useId()
   const [showSource, setShowSource] = useState(false)
+  const [zoomIndex, setZoomIndex] = useState(() => zoomLevels.indexOf(100))
+  const zoom = zoomLevels[zoomIndex]
   const [preview, setPreview] = useState<Preview>()
   const { copy, status } = useClipboardFeedback()
   const dark = useSyncExternalStore(watchDarkMode, usesDarkMode)
@@ -80,10 +84,23 @@ export function MermaidBlock({ source, streaming, interrupted }: {
     <div id={id}>
       {sourceVisible ? <pre className="max-h-96"><code className="language-mermaid">{source}</code></pre>
         : streaming ? <p className="px-3 py-2">Preview available after generation.</p>
-        : preview && 'url' in preview ? <div role="region" aria-label="Diagram preview" tabIndex={0}
-          className="max-h-[32rem] overflow-auto p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-          <img src={preview.url} width={preview.width} height={preview.height} alt="Mermaid diagram preview" className="max-w-none" />
-        </div>
+        : preview && 'url' in preview ? <>
+          <div id={id + '-preview'} role="region" aria-label="Diagram preview" tabIndex={0}
+            className="max-h-[32rem] overflow-auto p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+            <img src={preview.url} width={Math.max(1, Math.round(preview.width * zoom / 100))}
+              height={Math.max(1, Math.round(preview.height * zoom / 100))}
+              alt="Mermaid diagram preview" className="max-w-none" />
+          </div>
+          <div role="group" aria-label="Diagram zoom" className="flex items-center justify-end gap-1 px-2 pb-1">
+            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label="Zoom out" title="Zoom out"
+              aria-controls={id + '-preview'} disabled={zoomIndex === 0}
+              onClick={() => setZoomIndex(index => Math.max(0, index - 1))}><ZoomOut size={16} aria-hidden="true" /></button>
+            <output aria-label="Zoom level" className="min-w-9 text-center text-xs tabular-nums">{zoom}%</output>
+            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label="Zoom in" title="Zoom in"
+              aria-controls={id + '-preview'} disabled={zoomIndex === zoomLevels.length - 1}
+              onClick={() => setZoomIndex(index => Math.min(zoomLevels.length - 1, index + 1))}><ZoomIn size={16} aria-hidden="true" /></button>
+          </div>
+        </>
         : <p role="status" className="px-3 py-2">{preview?.error ?? 'Rendering diagram…'}</p>}
     </div>
   </div>
