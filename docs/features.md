@@ -79,7 +79,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T04:11:08.093Z",
+      "verifiedAt": "2026-12-03T04:14:08.636Z",
       "exitCode": 0,
       "tests": 8,
       "pass": 8,
@@ -364,7 +364,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:busy-input",
-      "verifiedAt": "2026-12-03T04:10:31.406Z",
+      "verifiedAt": "2026-12-03T04:13:34.657Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -377,8 +377,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "planned",
     "behavior": "在会话中查看 Durable 排队输入，折叠队列、编辑或移除消息，并提升下一轮输入到当前轮可用边界。",
     "verification": "npm run test:queue-dock",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:queue-dock",
+      "verifiedAt": "2026-12-03T04:13:24.499Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   }
 ]
 ```
