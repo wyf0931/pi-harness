@@ -433,7 +433,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
-        {session && developerTools && <div className="tabs tabs-box conversation-tabs" role="tablist" aria-label="Conversation views"
+        {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label="Conversation views"
           onKeyDown={event => {
             const key = event.key
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
@@ -443,10 +443,10 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             event.currentTarget.querySelectorAll('button')[next ? 1 : 0]?.focus()
           }}>
           <button type="button" role="tab" id={tabsId + '-chat'} aria-controls={tabsId + '-chat-content'}
-            aria-selected={!tracing} tabIndex={tracing ? -1 : 0} className={tracing ? 'tab' : 'tab tab-active'}
+            aria-selected={!tracing} tabIndex={tracing ? -1 : 0}
             onClick={() => chooseTrace()}>Chat</button>
           <button type="button" role="tab" id={tabsId + '-trace'} aria-controls={tabsId + '-trace-content'}
-            aria-selected={tracing} tabIndex={tracing ? 0 : -1} className={tracing ? 'tab tab-active' : 'tab'}
+            aria-selected={tracing} tabIndex={tracing ? 0 : -1}
             onClick={() => chooseTrace(trace ?? 'latest')}>Trace</button>
         </div>}
         {!tracing && <button ref={filesToggle} className="btn btn-ghost icon-button chat-files-toggle" type="button"

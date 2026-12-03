@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-04 · 统一 React 标签样式
+
+Models、Chat / Trace、Chat files、Plugins、Profiles 和 MCP 配置统一使用 DeepSeek Harness 主题令牌渲染 React 标签。Models 使用应用的表单边框、按钮和焦点样式。Chrome 检查选中色、键盘焦点、明暗主题、390px 设置界面及各标签相关流程。Profiles 已在隔离浏览器验证编辑和保存。
+
 ## 2026-12-04 · Conversation 设置布局
 
 Settings 新增独立 Conversation 菜单。Message delivery 和 Tool round limits 使用同级标题，并用留白和分隔线区分。聊天与 Team 上限在宽屏同一行显示，在窄屏堆叠。Chrome 验收检查两种布局及设置保存，General 保留外观设置。

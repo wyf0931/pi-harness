@@ -130,7 +130,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
         </div>
       </div>
     </div>}
-    <div className="tabs tabs-border chat-files-tabs" role="tablist" aria-label="File groups" hidden={Boolean(selected)}
+    <div className="app-tabs chat-files-tabs" role="tablist" aria-label="File groups" hidden={Boolean(selected)}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
@@ -141,7 +141,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
       }}>
       {groups.map(group => <button key={group.key} type="button" role="tab" id={id + '-' + group.key + '-tab'}
         aria-controls={id + '-' + group.key + '-panel'} aria-selected={activeGroup === group.key}
-        tabIndex={activeGroup === group.key ? 0 : -1} className={activeGroup === group.key ? 'tab tab-active' : 'tab'}
+        tabIndex={activeGroup === group.key ? 0 : -1}
         onClick={() => chooseGroup(group.key)}>
         {group.label}{group.items && <span className="chat-files-count">{group.items.length}</span>}
       </button>)}
