@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #54 分发方案初探（未完成）
+
+macOS arm64、Bun 1.3.14 的单文件编译成功，但启动因 `node:sqlite` 不可用失败。Node 随包分发是待验证的替代方案；安装、更新、卸载、真实 Provider 与干净环境验收均未完成。下一步验证打包依赖闭包与可移植 Node 运行时，设计隔离数据目录和安全更新，再登记功能验收。详见 [分发调研](distribution-research.md)。本项尚未合入 develop。
+
 ## 2026-12-03 · PM 第十二轮：UAT 关闭 #38/39/46 并发布 main
 
 #38（Steer/FollowUp 投递，F24）、#39（队列管理 UI，F25）、#46（Teams 组织可视化）经 UAT 确认关闭。main 同步到 develop tip。三者代码均已核实落地（App/QueueDock/TeamsPage）。
