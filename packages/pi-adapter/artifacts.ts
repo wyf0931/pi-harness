@@ -7,6 +7,7 @@ import { obj, str } from '@earendil-works/pi-schema'
 import { parse as parseCsv } from 'csv-parse/sync'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { ArtifactKind } from '../protocol/index.ts'
+import { redactTextFields, sensitiveField } from './redaction.ts'
 import { TeamArtifactEntry } from './team.ts'
 
 export const maxArtifactPreview = 60_000
@@ -121,8 +122,6 @@ export function artifactFormat(name: string, text: string): { kind: ArtifactKind
   return { kind: 'text', mime: 'text/plain' }
 }
 
-const sensitiveField = /token|key|secret|password|credential|authorization/i
-
 export function redactArtifact(name: string, kind: ArtifactKind, text: string) {
   const extension = extname(name).toLowerCase()
   if (extension === '.json' || extension === '.yaml' || extension === '.yml') {
@@ -152,10 +151,5 @@ export function redactArtifact(name: string, kind: ArtifactKind, text: string) {
       if (sensitiveField.test(text.split(/\r?\n/, 1)[0])) return 'Preview withheld because CSV fields could not be read.'
     }
   }
-  // F11 masks sensitive field values in browser projections, including copied previews.
-  return text.replace(
-    /(^|[\s{,])(["']?[\w.-]*(?:token|key|secret|password|credential|authorization)[\w.-]*["']?\s*[:=][ \t]*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n,}]+)/gim,
-    (_match, prefix: string, field: string, value: string) =>
-      prefix + field + (value.startsWith('"') ? '"***"' : value.startsWith("'") ? "'***'" : '***'),
-  )
+  return redactTextFields(text)
 }

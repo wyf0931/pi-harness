@@ -15,7 +15,7 @@ function finished(host, sessionId, assistantCount = 1) {
   return eventUntil(host, sessionId, frame => !frame.busy && (frame.failure || frame.messages.filter(item => item.kind === 'assistant').length >= assistantCount))
 }
 
-test('real Qwen model and write steps survive restart, project safe metadata, and preserve drafts in Chrome', { timeout: 100_000 }, async () => {
+test('real Qwen model and write steps survive restart, project redacted details, and preserve drafts in Chrome', { timeout: 100_000 }, async () => {
   const working = await fixture()
   let browser
   try {
@@ -24,14 +24,16 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     const session = await json(host, '/sessions', { body: { workspace: workspace.id }, status: 201 })
     const file = join(working.paths[0], 'trace-deliverable.txt')
     const privateText = 'TRACE_PRIVATE_CONTENT_6F78'
+    const secret = 'TRACE_SECRET_VALUE_970'
+    const contents = privateText + '\npassword: ' + secret
     const firstId = randomUUID()
     const secondId = randomUUID()
     const submit = (requestId, text) => json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId, text } })
-    await submit(firstId, `Use the write tool to create the file ${file} with the exact contents ${privateText}. After it succeeds, say only WRITTEN_OK.`)
+    await submit(firstId, `Use the write tool to create the file ${file} with the exact two lines inside the delimiters:\n---\n${contents}\n---\n After it succeeds, say only WRITTEN_OK.`)
     const first = await finished(host, session.id)
     assert.equal(first.failure, undefined)
     assert.ok(first.messages.some(item => item.kind === 'tool' && item.name === 'write' && item.status === 'done'))
-    assert.equal((await readFile(file, 'utf8')).trim(), privateText)
+    assert.equal((await readFile(file, 'utf8')).trim(), contents)
     await submit(secondId, 'Respond with SECOND_TRACE_OK and use no tools.')
     const second = await finished(host, session.id, 2)
     assert.equal(second.failure, undefined)
@@ -47,8 +49,11 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.ok(write.durationMs >= 0)
     assert.ok(history.selected.steps.some(step => step.kind === 'model' && step.provider && step.totalTokens))
     assert.ok(!(await getTrace(secondId)).selected.steps.some(step => step.kind === 'tool'))
+    assert.equal(JSON.parse(write.input).content.trim(), privateText + '\npassword: ***')
+    assert.match(write.output, /trace-deliverable\.txt/)
+    assert.ok(history.selected.steps.some(step => step.kind === 'model' && step.output?.includes('WRITTEN_OK')))
     const safeResponse = JSON.stringify(history)
-    for (const privateValue of [file, privateText, 'WRITTEN_OK', 'SECOND_TRACE_OK', 'errorMessage', 'arguments']) {
+    for (const privateValue of [secret, 'SECOND_TRACE_OK', 'errorMessage', 'arguments']) {
       assert.ok(!safeResponse.includes(privateValue), privateValue)
     }
     await host.stop('SIGKILL')
@@ -68,7 +73,7 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal(foreign.selected, undefined)
 
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] })
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(host.url + '?session=' + session.id)
@@ -87,10 +92,11 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.equal(await trace.getAttribute('aria-selected'), 'true')
     const traceWidth = () => page.locator('.trace-panel').evaluate(element => parseFloat(getComputedStyle(element).width))
     await page.setViewportSize({ width: 1600, height: 900 })
-    assert.equal(await traceWidth(), 960)
+    assert.equal(await traceWidth(), 1080)
     await trace.focus()
     await page.keyboard.press('ArrowLeft')
     assert.equal(await chat.getAttribute('aria-selected'), 'true')
+    assert.equal(await page.locator('.composer-area').evaluate(element => parseFloat(getComputedStyle(element).width)), 960)
     await page.getByRole('textbox', { name: 'Message' }).fill('Draft across tabs')
     await trace.click()
     await page.getByRole('region', { name: 'Run details' }).waitFor()
@@ -113,6 +119,16 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     }))
     await timeline.getByRole('button', { name: 'write', exact: true }).click()
     await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'write' }).waitFor()
+    const stepDetails = page.getByRole('complementary', { name: 'Step details' })
+    const input = stepDetails.locator('pre[aria-label="Input"]')
+    await input.waitFor({ state: 'hidden' })
+    await stepDetails.getByText('Input', { exact: true }).click()
+    assert.equal(await input.textContent(), write.input)
+    await stepDetails.getByRole('button', { name: 'Copy input' }).click()
+    await stepDetails.getByText('Copied', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), write.input)
+    await stepDetails.getByText('Output', { exact: true }).click()
+    assert.equal(await stepDetails.locator('pre[aria-label="Output"]').textContent(), write.output)
     await page.getByRole('button', { name: 'View artifact for write' }).click()
     const artifact = page.getByRole('dialog', { name: 'trace-deliverable.txt' })
     await artifact.getByText(privateText).waitFor()
@@ -134,8 +150,9 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     const now = 1_800_000_000_000
     const run = { ...history.selected.run, acceptedAt: now, startedAt: now, endedAt: now + 1000, status: 'failed', reason: 'turn-limit' }
     const synthetic = { runs: [run], next: run.id, selected: { run, truncated: true, steps: [
-      { id: 'known-model', kind: 'model', name: 'Timed model', provider: 'Provider in details', status: 'succeeded', at: now + 100, durationMs: 200 },
-      { id: 'known-tool', kind: 'tool', name: 'mcp__chrome_devtools__evaluate_script', status: 'succeeded', at: now + 400, durationMs: 100 },
+      { id: 'known-model', kind: 'model', name: 'Timed model', provider: 'Provider in details', status: 'succeeded', at: now + 100, durationMs: 200,
+        params: '{"thinkingLevel":"high"}', output: 'MODEL_DETAIL_MARKER' },
+      { id: 'known-tool', kind: 'tool', name: 'mcp__chrome_devtools__evaluate_script', status: 'succeeded', at: now + 400, durationMs: 100, output: 'LONG_OUTPUT_'.repeat(600) },
       { id: 'known-tool-nested-0', kind: 'tool', name: 'Untimed child', status: 'succeeded', at: now + 450 },
       ...Array.from({ length: 30 }, (_, index) => ({ id: 'context-' + index, kind: 'member', name: 'Member ' + index, status: 'succeeded' })),
       { id: 'known-tool-nested-1', kind: 'tool', name: 'Unplaced child', status: 'succeeded', durationMs: 60 },
@@ -168,11 +185,25 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     assert.deepEqual([unplaced.shape, unplaced.left, unplaced.width], ['hollow', '', ''])
     await inputMark.click()
     await timeline.locator('.trace-turn[data-selected="true"]').waitFor()
+    await timeline.getByRole('button', { name: 'evaluate_script', exact: true }).click()
+    await stepDetails.getByText('Output', { exact: true }).click()
+    const longOutput = stepDetails.locator('pre[aria-label="Output"]')
+    for (const width of [1600, 375]) {
+      await page.setViewportSize({ width, height: 900 })
+      assert.ok(await longOutput.evaluate(element =>
+        element.scrollHeight > element.clientHeight && element.scrollWidth <= element.clientWidth))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    }
+    await page.setViewportSize({ width: 1600, height: 900 })
     await modelMark.click()
     const modelStep = timeline.getByRole('button', { name: 'Timed model', exact: true })
     assert.equal(await modelStep.evaluate(element => getComputedStyle(element).fontWeight), '400')
     assert.equal(await timeline.getByText('Provider in details').count(), 0)
-    await page.getByRole('complementary', { name: 'Step details' }).getByText('Provider in details').waitFor()
+    await stepDetails.getByText('Provider in details').waitFor()
+    await stepDetails.getByText('Parameters', { exact: true }).click()
+    assert.match(await stepDetails.locator('pre[aria-label="Parameters"]').textContent(), /thinkingLevel/)
+    await stepDetails.getByText('Output', { exact: true }).click()
+    await stepDetails.getByText('MODEL_DETAIL_MARKER', { exact: true }).waitFor()
     await toolMark.click()
     const mcpStep = timeline.locator('.trace-step[data-selected="true"]').getByRole('button', { name: 'evaluate_script', exact: true })
     await mcpStep.waitFor()
@@ -182,7 +213,6 @@ test('real Qwen model and write steps survive restart, project safe metadata, an
     await page.getByRole('complementary', { name: 'Step details' }).getByRole('heading', { name: 'mcp__chrome_devtools__evaluate_script' }).waitFor()
     assert.equal(await timeline.locator('.trace-step[data-nested="true"]').count(), 2)
     const tableScroll = page.getByRole('region', { name: 'Scroll timeline' })
-    const stepDetails = page.getByRole('complementary', { name: 'Step details' })
     const detailTop = await stepDetails.evaluate(element => element.getBoundingClientRect().top)
     const outerScroll = page.locator('.trace-host')
     const outerTop = await outerScroll.evaluate(element => element.scrollTop)
@@ -239,7 +269,8 @@ test('Team trace links real handoffs and counts child model tokens once', { time
     const modelSteps = trace.selected.steps.filter(step => step.kind === 'model')
     assert.equal(modelSteps.length, 3)
     assert.equal(trace.selected.totalTokens, modelSteps.reduce((sum, step) => sum + step.totalTokens, 0))
-    assert.ok(!JSON.stringify(trace).includes('TRACE_HANDOFF_OK'))
+    assert.ok(modelSteps.some(step => step.output?.includes('TRACE_HANDOFF_OK')))
+    assert.ok(handoffs.every(step => step.output === undefined))
     await setTimeout(100)
     assert.deepEqual(await json(host, `/sessions/${session.id}/trace`), trace)
   } finally { await working.close() }

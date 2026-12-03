@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
 import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
+import { redactTextFields, sensitiveField } from './redaction.ts'
 import { artifactFrom } from './artifacts.ts'
 import { submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
@@ -39,6 +40,34 @@ export function modelUsage(message: Extract<NonNullable<EntryRecord['model']>[nu
   }
 }
 
+const detailLimit = 8000
+
+function limitDetail(text: string) {
+  return text.length > detailLimit ? text.slice(0, detailLimit) + '\n…' : text || undefined
+}
+
+function structuredDetail(value: object) {
+  return limitDetail(JSON.stringify(value, (name, item: unknown) =>
+    sensitiveField.test(name) ? '***' : typeof item === 'string' ? redactTextFields(item) : item, 2))
+}
+
+function recordedOutput(content: readonly { type: string; text?: string }[]) {
+  const text = content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      const value: unknown = JSON.parse(text)
+      if (value && typeof value === 'object') return structuredDetail(value)
+    } catch { /* A textual result can start with brackets. */ }
+  }
+  return limitDetail(redactTextFields(text))
+}
+
+function recordedParams(message: { thinkingLevel?: string; providerThinkingLevel?: string }) {
+  const { thinkingLevel, providerThinkingLevel } = message
+  if (thinkingLevel === undefined && providerThinkingLevel === undefined) return
+  return structuredDetail({ thinkingLevel, providerThinkingLevel })
+}
+
 async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRecord[], live?: Readonly<LiveState>, seat?: string) {
   const steps: TraceStep[] = []
   const toolCalls = new Map<string, TraceStep>()
@@ -49,10 +78,12 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
         const usage = modelUsage(message)
         steps.push({ id: stepId, kind: 'model', name: usage.model, provider: usage.provider,
           status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
-          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(usage.totalTokens), seat })
+          at: message.timestamp, durationMs: message.durationMs, totalTokens: availableTokens(usage.totalTokens), seat,
+          params: recordedParams(message), output: recordedOutput(message.content) })
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
-          const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat }
+          const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat,
+            input: structuredDetail(part.arguments) }
           toolCalls.set(part.id, step)
           steps.push(step)
         }
@@ -62,6 +93,7 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
           durationMs: message.durationMs,
           status: message.isError ? 'failed' : 'succeeded',
           artifactId: artifactFrom(entry) ? entry.id : undefined,
+          output: recordedOutput(message.content),
         } as const
         const slot = toolCalls.get(message.toolCallId)
         if (slot) Object.assign(slot, metadata)
