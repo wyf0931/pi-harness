@@ -343,12 +343,15 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setPosting(false) }
   }
 
+  const profileName = session?.team?.name ?? (session?.profile?.id !== DEFAULT_PROFILE_ID ? session?.profile?.name : undefined)
+
   return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
     <header className={session ? 'topbar' : 'topbar topbar-blank'}>
       {session && <><div className="topbar-title">{session.title}</div>
-        {(session?.team || (session?.profile && session.profile.id !== DEFAULT_PROFILE_ID)) &&
-          <span className="control-muted active-profile">{session.team?.name ?? session.profile?.name}</span>}
-        <span className="topbar-workspace" title={workspaceName}>
+        {profileName && <span className="topbar-meta topbar-profile" title={profileName}>
+          <UserRound size={16} aria-hidden="true" /><span>{profileName}</span>
+        </span>}
+        <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
         {session && developerTools && <div className="tabs tabs-box conversation-tabs" role="tablist" aria-label="Conversation views"

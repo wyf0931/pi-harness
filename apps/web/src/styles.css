@@ -67,9 +67,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .topbar { min-height: 50px; border-bottom: .5px solid var(--line); padding: 10px 28px 10px 20px; display: flex; flex: none; gap: 10px; align-items: center; }
 .topbar-blank { min-height: 40px; border: 0; padding-bottom: 0; }
 .topbar-title { flex: 1; font-size: 14px; font-weight: 500; }
-.topbar-workspace { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(48vw, 340px); font-size: 13px; font-weight: 500; }
-.topbar-workspace svg { flex: none; }
-.topbar-workspace span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.topbar-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; font-weight: 500; }
+.topbar-meta svg { flex: none; }
+.topbar-meta span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.topbar-workspace { max-width: min(48vw, 340px); }
+.topbar-profile { max-width: 20vw; }
 .workspace-switch { position: relative; display: inline-flex; align-items: center; color: var(--ink); min-width: 0; border-radius: 8px; }
 .workspace-switch > svg { position: absolute; left: 8px; pointer-events: none; z-index: 1; }
 .workspace-switch .workspace-chevron { left: auto; right: 8px; width: 12px; }
@@ -389,7 +391,11 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .plugin-card-title { display: flex; align-items: center; gap: 8px; }
 .plugin-card-title > svg { flex: none; color: var(--muted); }
 .plugin-group { display: grid; gap: 8px; }
-.plugin-uninstall { margin-inline-start: auto; flex: none; }
+.plugin-uninstall { align-self: flex-end; margin-block-start: auto; flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  .plugin-card .plugin-uninstall { opacity: 0; }
+  .plugin-card:is(:hover, :focus-within) .plugin-uninstall { opacity: 1; }
+}
 .plugin-group > h2 { font-size: 14px; font-weight: 600; }
 .plugin-options { display: grid; gap: 8px; }
 .plugin-options p { overflow-wrap: anywhere; }
@@ -428,7 +434,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 @media (max-width: 520px) {
   .profile-basic, .profile-resource-list { grid-template-columns: 1fr; }
 }
-.active-profile { max-width: 20vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .team-seat, .team-roster { display: grid; gap: 8px; }
 .team-seat legend { padding-inline: 5px; font-weight: 550; }
@@ -526,7 +531,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .run-badge[data-run-status="failed"], .run-badge[data-run-status="interrupted"] { --badge-color: var(--error); }
 @media (max-width: 470px) {
   .topbar:has(.conversation-tabs) .topbar-workspace { max-width: 24vw; }
-  .topbar:has(.conversation-tabs) .active-profile { display: none; }
+  .topbar:has(.conversation-tabs) .topbar-profile { display: none; }
 }
 
 .skill-directory-settings { display: grid; gap: 16px; }
