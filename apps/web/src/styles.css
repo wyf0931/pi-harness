@@ -435,10 +435,77 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   .profile-basic, .profile-resource-list { grid-template-columns: 1fr; }
 }
 
-.team-seat, .team-roster { display: grid; gap: 8px; }
+.control-dialog.team-dialog { width: min(880px, 100% - 40px); }
+.team-diagram {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.team-layout { width: max-content; min-width: 100%; padding: 12px; }
+.team-leader { width: 176px; }
+.team-nodes { display: flex; }
+.team-branch { position: relative; }
+.team-pipeline .team-nodes { margin-top: 12px; align-items: center; gap: 6px; position: relative; }
+.team-pipeline .team-nodes::before {
+  content: "";
+  position: absolute;
+  inset: 50% 16px auto;
+  border-top: 1px solid var(--field-border);
+}
+.team-tree .team-leader { margin: 0 auto; }
+.team-tree .team-nodes { position: relative; justify-content: center; padding-top: 14px; }
+.team-tree .team-nodes::before,
+.team-tree .team-branch::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 14px;
+  border-left: 1px solid var(--field-border);
+}
+.team-tree .team-branch { padding: 14px 4px 0; }
+.team-tree .team-branch::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 1px solid var(--field-border);
+}
+.team-tree .team-branch:first-child::before { left: 50%; }
+.team-tree .team-branch:last-child::before { right: 50%; }
+.team-tree .team-branch-add { width: 56px; display: flex; justify-content: center; }
+.control-dialog .team-node.btn {
+  width: 156px;
+  height: 106px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 3px;
+  padding: 9px 10px;
+  text-align: left;
+  border: 1px solid var(--field-border);
+  background: var(--input);
+  color: var(--ink);
+}
+.team-node-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.team-node-heading svg { flex: none; }
+.team-node > span:not(:first-child) { font-size: 12px; color: var(--muted); }
+.team-node > span:not(:first-child), .team-node strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.control-dialog .team-node.btn:is(:hover, [aria-expanded="true"]),
+.control-dialog .team-insert.btn:hover { border-color: var(--accent); }
+.control-dialog .team-insert.btn {
+  position: relative;
+  width: 32px;
+  border: 1px solid var(--field-border);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--input);
+}
+.team-seat { min-width: 0; margin: 0; }
 .team-seat legend { padding-inline: 5px; font-weight: 550; }
-.team-remove.btn { justify-self: end; }
-.team-add.btn { justify-self: start; }
+.team-roster { display: grid; gap: 8px; }
 .field-note { margin-top: -6px; }
 .team-roster { margin-top: 8px; }
 .team-artifact summary { cursor: pointer; }
