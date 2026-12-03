@@ -62,6 +62,8 @@ Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 rea
 
 细节 UI/Workspace：[#49](https://github.com/wyf0931/pi-harness/issues/49) 顶栏 meta 一致性（p2）；[#50](https://github.com/wyf0931/pi-harness/issues/50) Plugins 卸载 trash hover 化（p2）；[#51](https://github.com/wyf0931/pi-harness/issues/51) Workspace hover …/＋（p1，需后端补 rename/remove）。
 
+模型/Provider：[#52](https://github.com/wyf0931/pi-harness/issues/52) 选择器联动 Settings（只列显式配置，修 OpenRouter 环境变量泄漏，p1）；[#53](https://github.com/wyf0931/pi-harness/issues/53) 自定义 Provider（OpenAI 兼容/Anthropic，复用 createProvider，p1）。
+
 字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。已 UAT 关闭。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
