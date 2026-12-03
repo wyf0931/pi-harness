@@ -1,4 +1,5 @@
 // Runs inside the opaque, network-restricted preview frame.
+const supportedDiagrams = new Set(['flowchart', 'flowchart-v2', 'sequence', 'mindmap'])
 let nextId = 0
 
 window.addEventListener('message', async event => {
@@ -19,8 +20,8 @@ window.addEventListener('message', async event => {
       sequence: { useMaxWidth: false },
     })
     const type = mermaid.detectType(source)
-    if (type !== 'flowchart' && type !== 'flowchart-v2' && type !== 'sequence') {
-      port.postMessage({ error: 'Preview supports flowcharts and sequence diagrams. View the source.' })
+    if (!supportedDiagrams.has(type)) {
+      port.postMessage({ error: 'Preview supports flowcharts, sequence diagrams, and mind maps. View the source.' })
       return
     }
     const { svg } = await mermaid.render('diagram-' + ++nextId, source, document.body)

@@ -15,6 +15,7 @@ test('Chrome previews assistant Mermaid diagrams through streaming, stop, and re
   const dev = process.env.PI_MERMAID_TEST_DEV === '1'
   const flow = 'flowchart LR\n  A[An intentionally wide first step] --> B[An intentionally wide second step] --> C[An intentionally wide third step]'
   const sequence = 'sequenceDiagram\n  Alice->>Bob: Hello\n'
+  const mindmap = 'mindmap\n  root((市政府办公厅<br/>正局级·行政编制100名))\n    综合政务\n      秘书处\n    内部保障\n      财务处'
   const partial = 'flowchart LR\n  StopHere['
   const external = 'https://mermaid-fixture.invalid/diagram-resource'
   const html = 'flowchart TD\n  A["<img src=\'' + external + '\' onerror=\'window.diagramRan=1\'> <script>window.diagramRan=1</script>"] --> B\n  click B href "' + external + '"'
@@ -24,7 +25,7 @@ test('Chrome previews assistant Mermaid diagrams through streaming, stop, and re
   const oversized = 'flowchart TD\n%% ' + 'x'.repeat(20_001)
   const finished = ['Completed reply', fence(flow), fence(sequence), fence(html), fence(directive),
     fence(frontmatter), fence(remoteImage), fence('flowchart TD\n  A['), fence('pie\n  "One": 1'),
-    fence(oversized), fence('const ordinary = true', 'js'), 'After the diagrams'].join('\n\n')
+    fence(oversized), fence(mindmap), fence('const ordinary = true', 'js'), 'After the diagrams'].join('\n\n')
   let finishReply
   const endpoint = createServer(async (request, response) => {
     const chunks = []
@@ -91,9 +92,13 @@ test('Chrome previews assistant Mermaid diagrams through streaming, stop, and re
     assert.match((await inspectSvg(preview(0))).labels, /intentionally\s*wide\s*first step/)
     assert.match((await inspectSvg(preview(1))).labels, /Hello/)
     assert.equal((await inspectSvg(preview(2))).activeMarkup, 0)
+    await preview(9).waitFor()
+    const mindmapSvg = await preview(9).evaluate(async image => (await (await fetch(image.src)).text()))
+    assert.match(mindmapSvg, /市政府办公厅/)
+    assert.match(mindmapSvg, /正局级·行政编制100名/)
     assert.equal(await renderer.count(), 1)
     assert.equal(await renderer.getAttribute('sandbox'), 'allow-scripts')
-    assert.match(await renderer.getAttribute('srcdoc'), /mermaid\.tiny/)
+    assert.match(await renderer.getAttribute('srcdoc'), /mermaid\.min/)
     await page.getByText('After the diagrams', { exact: true }).waitFor()
     assert.equal(await page.locator('pre code.language-js').textContent(), 'const ordinary = true\n')
     const showSource = index => diagrams.nth(index).getByRole('button', { name: 'Source', exact: true }).press('Enter')
@@ -156,6 +161,7 @@ test('Chrome previews assistant Mermaid diagrams through streaming, stop, and re
     await open(session.id)
     await preview(0).waitFor()
     await preview(1).waitFor()
+    await preview(9).waitFor()
     assert.deepEqual(externalRequests, [])
   } finally {
     await browser?.close()

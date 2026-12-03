@@ -27,7 +27,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
 
   const files = tar(['-tzf', archive])
   for (const path of ['runtime/node', 'dist/web/index.html', 'LICENSE.md', 'licenses/deepseek-harness.txt',
-    'licenses/mermaid-tiny.txt', 'licenses/mermaid-tiny-notices.txt']) {
+    'licenses/mermaid.txt', 'licenses/mermaid-notices.txt']) {
     assert.ok(files.split('\n').includes('ohmyagent/' + path), path)
   }
   assert.doesNotMatch(files, /(^|\/)(\.env(?:\.[^\s/]*)?|\.pi-harness|sessions\.sqlite(?:-wal|-shm)?|preferences\.json|auth\.json)(?:\s|\/|$)/m)
@@ -55,7 +55,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
       choices: [{ index: 0, delta, finish_reason }],
     })
     response.end([
-      'data: ' + JSON.stringify(frame({ role: 'assistant', content: 'Packaged reply\n\n```mermaid\nflowchart LR\n  A --> B\n```' }, null)),
+      'data: ' + JSON.stringify(frame({ role: 'assistant', content: 'Packaged reply\n\n```mermaid\nmindmap\n  Root\n    Child\n```' }, null)),
       'data: ' + JSON.stringify(frame({}, 'stop')),
       'data: [DONE]', '',
     ].join('\n\n'))

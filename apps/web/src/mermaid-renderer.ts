@@ -1,4 +1,4 @@
-import mermaidAsset from '@mermaid-js/tiny/dist/mermaid.tiny.js?url'
+import mermaidAsset from 'mermaid/dist/mermaid.min.js?url'
 import frameScript from './mermaid-frame.js?raw'
 
 type Preview = { svg: string; width: number; height: number } | { error: string }

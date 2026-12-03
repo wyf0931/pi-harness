@@ -448,7 +448,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F30",
     "issue": 56,
     "stage": "active",
-    "behavior": "AI 回复中的 Mermaid 流程图和时序图默认预览，可切换和复制源码。生成期间延迟渲染，停止或预览失败时源码仍可见。图表在本地安全渲染，适配明暗主题和窄屏。",
+    "behavior": "AI 回复中的 Mermaid 流程图、时序图和思维导图默认预览，可切换和复制源码。生成期间延迟渲染，停止或预览失败时源码仍可见。图表在本地安全渲染，适配明暗主题和窄屏。",
     "verification": "npm run test:mermaid",
     "state": "passing",
     "evidence": {
