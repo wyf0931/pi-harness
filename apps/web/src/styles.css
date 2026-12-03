@@ -123,7 +123,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .send.btn { border-radius: 50%; box-shadow: none; }
 .send.btn:disabled { color: var(--muted); background: var(--selected); }
 .transcript { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; }
-.user-message { align-self: end; white-space: pre-wrap; overflow-wrap: anywhere; max-width: min(82%, 70.2cqw, var(--page-width) * .702); background: var(--bubble); padding: 8px 12px; border-radius: 14px; font-size: var(--content-font-size); line-height: var(--content-line-height); }
+.user-message-row { align-self: end; max-width: min(82%, 70.2cqw, var(--page-width) * .702); }
+.user-message { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bubble); padding: 8px 12px; border-radius: 14px; font-size: var(--content-font-size); line-height: var(--content-line-height); }
 .markdown { min-width: 0; overflow-wrap: anywhere; font-size: var(--content-font-size); line-height: var(--content-line-height); }
 .markdown > * + * { margin-top: .7em; }
 .markdown ul, .markdown ol { padding-left: 1.45em; }

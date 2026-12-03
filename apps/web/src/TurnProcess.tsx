@@ -112,7 +112,8 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
         </div> : <p className="turn-thought">{message.text}</p>}
       </div>
       : message.kind === 'user' || message.kind === 'team-artifact' || message.kind === 'generated-image'
-        ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
+        ? <div className={message.kind === 'user' ? 'chat-file-source user-message-row' : 'chat-file-source'}
+          tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
         : renderMessage(message)}
   </Fragment>)
   if (first || thinking) rows.splice(first ? messages.indexOf(first) : rows.length, 0,
