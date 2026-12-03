@@ -76,14 +76,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "delivered",
     "behavior": "在 Chrome 中发送消息、展开工具结果、刷新恢复会话，在窄屏切换会话与工作区。Plugins 与 Skills 使用响应式卡片网格，侧栏 New chat 与品牌区分隔，控制面使用一致的按钮和弹窗。内置 UI 由 Cordis 插件挂载。",
     "verification": "npm run test:browser",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T05:52:26.171Z",
-      "exitCode": 0,
+      "verifiedAt": "2026-12-03T06:45:47.500Z",
+      "exitCode": 1,
       "tests": 8,
-      "pass": 8,
-      "fail": 0
+      "pass": 5,
+      "fail": 3
     }
   },
   {
