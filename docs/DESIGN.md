@@ -47,6 +47,8 @@ Settings → General → Appearance 可用滑块分别调整正文字号（默�
 
 Settings → General 将显示类偏好归在 Appearance，运行中 Enter 等对话交互归在独立的 Conversation 分组，中间用分隔线。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
+Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
+
 ## Host 边界
 
 - Pi AI 的内置 Provider 目录和凭据解析由 SDK 提供。本机指定的千问 profile 作为额外 Provider 保留 Pi 配置的请求协议。应用保存的凭据优先，在 Host 解析，接口仅返回状态。
