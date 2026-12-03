@@ -143,16 +143,23 @@ export type TeamInput = {
 export type AgentTeam = TeamInput & { id: string; workspace?: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
 
+export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'unsupported'
 export type ArtifactSummary = {
   id: number
   sessionId: number
   sessionTitle: string
   title: string
   source: 'team' | 'text' | 'file'
+  workspace: string
+  workspaceLabel?: string
+  createdAt?: number
+  size?: number
+  kind: ArtifactKind
+  mime: string
   path?: string
   excerpt?: boolean
 }
-export type ArtifactPreview = ArtifactSummary & { text: string }
+export type ArtifactPreview = ArtifactSummary & { text?: string }
 
 export type SkillDiscoveryPolicy = {
   includePiHome: boolean

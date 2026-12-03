@@ -152,8 +152,8 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
     <div className="control-heading"><h2>Scheduled tasks</h2><CollectionAction item="automation" onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
     {data?.length === 0 && <p className="control-empty">No automations yet</p>}
-    {Boolean(data?.length) && <div className="automation-table-scroll" role="region" aria-label="Scroll scheduled tasks" tabIndex={0}>
-      <table className="table automation-table" aria-label="Scheduled tasks">
+    {Boolean(data?.length) && <div className="collection-table-scroll" role="region" aria-label="Scroll scheduled tasks" tabIndex={0}>
+      <table className="table collection-table" aria-label="Scheduled tasks">
         <thead><tr>
           <th scope="col">Name</th><th scope="col">Workspace</th><th scope="col">Schedule</th>
           <th scope="col">Status</th><th scope="col">Next run</th><th scope="col">Actions</th>
@@ -166,7 +166,7 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
             <span className="status status-dot" aria-hidden="true" />{item.enabled ? 'Active' : 'Paused'}
           </span></td>
           <td>{item.enabled ? <time dateTime={new Date(item.nextAt).toISOString()}>{new Date(item.nextAt).toLocaleString()}</time> : '—'}</td>
-          <td><div className="control-actions automation-actions">
+          <td><div className="control-actions collection-actions">
             <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
               aria-label={`Run now: ${item.name}`} title="Run now" onClick={() => void update(item.id, { action: 'run' })}>
               <Play size={15} aria-hidden="true" /></button>

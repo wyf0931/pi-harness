@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -20,7 +20,15 @@ test('Library registers real text deliverables and file snapshots with a source 
     } })
     const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
     await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(),
-      text: 'Call publish_artifact with title Library brief and text LIBRARY_TEXT_MARKER. Also call write with path library-report.txt and content LIBRARY_FILE_MARKER. Do both before replying.',
+      text: [
+        'Call publish_artifact with title Library brief and text LIBRARY_TEXT_MARKER.',
+        'Call write once for each exact filename and content listed below. Complete all writes before replying.',
+        'library-report.txt: LIBRARY_FILE_MARKER',
+        'library-note.md: ## Library heading',
+        'library-code.js: const marker = "LIBRARY_CODE_MARKER";',
+        'library-data.csv: Name,Value,api_token\n"Blue, green",42,CSV_PRIVATE_MARKER',
+        'library-binary.zip: Placeholder bytes for the download test',
+      ].join('\n'),
     } })
     const result = await eventUntil(host, session.id, frame =>
       !frame.busy && (frame.failure || frame.messages.some(message => message.kind === 'assistant')))
@@ -32,19 +40,88 @@ test('Library registers real text deliverables and file snapshots with a source 
     assert.equal(text?.source, 'text')
     assert.equal(file?.source, 'file')
     assert.equal(file.sessionId, session.id)
+    assert.equal(file.workspace, workspace.id)
+    assert.equal(file.workspaceLabel, workspace.label)
+    assert.ok(file.createdAt > 0)
+    assert.equal(file.size, (await readFile(join(temporary.paths[0], file.path))).length)
+    assert.equal(text.size, Buffer.byteLength('LIBRARY_TEXT_MARKER'))
+    const markdown = items.find(item => item.title === 'library-note.md')
+    const code = items.find(item => item.title === 'library-code.js')
+    const csv = items.find(item => item.title === 'library-data.csv')
+    const binary = items.find(item => item.title === 'library-binary.zip')
+    assert.deepEqual([markdown?.kind, code?.kind, csv?.kind, binary?.kind], ['markdown', 'code', 'csv', 'unsupported'])
+    const binaryBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 255])
+    await writeFile(join(temporary.paths[0], binary.path), binaryBytes)
     assert.equal('text' in file, false)
     await host.stop()
     host = await temporary.start({ coding: true })
     assert.match((await json(host, `/artifacts/${file.id}`)).text, /LIBRARY_FILE_MARKER/)
 
+    assert.equal((await json(host, '/artifacts/' + binary.id)).text, undefined)
+    const csvPreview = await json(host, '/artifacts/' + csv.id)
+    assert.doesNotMatch(csvPreview.text, /CSV_PRIVATE_MARKER/)
+    assert.match(csvPreview.text, /\*\*\*/)
+    const binaryResponse = await fetch(host.url + '/api/artifacts/' + binary.id + '/download')
+    assert.equal(binaryResponse.status, 200)
+    assert.deepEqual(Buffer.from(await binaryResponse.arrayBuffer()), binaryBytes)
+
+    const report = join(temporary.paths[0], file.path)
+    const outside = join(temporary.paths[1], 'outside.txt')
+    await writeFile(outside, 'OUTSIDE_WORKSPACE_MARKER')
+    await unlink(report)
+    await symlink(outside, report)
+    assert.equal((await fetch(host.url + '/api/artifacts/' + file.id + '/download')).status, 404)
+    assert.equal((await json(host, '/artifacts')).find(item => item.id === file.id).size, undefined)
+    await unlink(report)
+    await writeFile(report, 'CURRENT_FILE_MARKER')
+    const fileResponse = await fetch(host.url + '/api/artifacts/' + file.id + '/download')
+    assert.equal(await fileResponse.text(), 'CURRENT_FILE_MARKER')
+    assert.match(fileResponse.headers.get('content-disposition'), /^attachment; filename="?library-report\.txt"?$/)
+
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
-    const page = await browser.newPage()
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] })
     await page.goto(host.url)
+    await page.getByRole('button', { name: 'Open navigation' }).click()
     await page.getByRole('button', { name: 'Library', exact: true }).click()
+    const table = page.getByRole('table', { name: 'Chat deliverables' })
+    await table.waitFor()
+    assert.deepEqual(await table.getByRole('columnheader').allTextContents(), ['Name', 'Workspace', 'Created', 'Size', 'Actions'])
+    const scroll = page.getByRole('region', { name: 'Scroll chat deliverables' })
+    assert.ok(await scroll.evaluate(element => element.scrollWidth > element.clientWidth))
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+
+    async function previewFile(name) {
+      await table.getByRole('button', { name: 'Preview ' + name, exact: true }).click()
+      return page.getByRole('dialog', { name })
+    }
+    const markdownDialog = await previewFile('library-note.md')
+    await markdownDialog.getByRole('heading', { name: 'Library heading' }).waitFor()
+    await markdownDialog.getByRole('button', { name: 'Close dialog' }).click()
+    const codeDialog = await previewFile('library-code.js')
+    await codeDialog.locator('.hljs-keyword').filter({ hasText: 'const' }).waitFor()
+    await codeDialog.getByRole('button', { name: 'Close dialog' }).click()
+    const csvDialog = await previewFile('library-data.csv')
+    await csvDialog.getByRole('table', { name: 'CSV preview' }).getByRole('cell', { name: 'Blue, green' }).waitFor()
+    await csvDialog.getByRole('button', { name: 'Close dialog' }).click()
+    const binaryDialog = await previewFile('library-binary.zip')
+    await binaryDialog.getByText(/Preview is unavailable/).waitFor()
+    const binaryDownload = page.waitForEvent('download')
+    await binaryDialog.getByRole('link', { name: 'Download' }).click()
+    const savedBinary = await binaryDownload
+    assert.equal(savedBinary.suggestedFilename(), 'library-binary.zip')
+    assert.deepEqual(await readFile(await savedBinary.path()), binaryBytes)
+    await binaryDialog.getByRole('button', { name: 'Close dialog' }).click()
     await page.getByRole('textbox', { name: 'Search deliverables' }).fill('Library brief')
     await page.getByRole('button', { name: 'Preview Library brief' }).click()
     const preview = page.getByRole('dialog', { name: 'Library brief' })
     await preview.getByText('LIBRARY_TEXT_MARKER', { exact: true }).waitFor()
+    await preview.getByRole('button', { name: 'Copy', exact: true }).click()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'LIBRARY_TEXT_MARKER')
+    const textDownload = page.waitForEvent('download')
+    await preview.getByRole('link', { name: 'Download' }).click()
+    const savedText = await textDownload
+    assert.equal(savedText.suggestedFilename(), 'Library brief.txt')
+    assert.equal(await readFile(await savedText.path(), 'utf8'), 'LIBRARY_TEXT_MARKER')
     await preview.getByRole('button', { name: 'Open chat' }).click()
     await page.waitForURL(url => url.searchParams.get('session') === String(session.id))
   } finally { await browser?.close(); await temporary.close() }
