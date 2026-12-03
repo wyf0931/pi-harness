@@ -102,6 +102,7 @@ export type AutomationRun = RunOutcome & {
   sessionAvailable?: boolean
 }
 export type TraceRun = RunOutcome & {
+  number: number
   id: string
   source: 'chat' | 'automation' | 'team'
   acceptedAt?: number

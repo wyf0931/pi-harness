@@ -19,15 +19,14 @@ function stepLabel(name: string, kind: string) {
 export function TracePanel({ sessionId, target, choose }: {
   sessionId: number; target?: string; choose: (id: string) => void
 }) {
-  const [pages, setPages] = useState<{ cursor: string; offset: number }[]>([])
+  const [pages, setPages] = useState<string[]>([])
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [artifactError, setArtifactError] = useState('')
-  const before = pages.at(-1)?.cursor
-  const offset = pages.at(-1)?.offset ?? 0
+  const before = pages.at(-1)
   const load = useCallback(() => api.trace(sessionId, target, before), [sessionId, target, before])
   const { data, error } = useLoad(load, 2500, true)
   const selected = data?.selected
-  const turn = data?.runs.findIndex(run => run.id === selected?.run.id) ?? -1
+  const onPage = data?.runs.some(run => run.id === selected?.run.id)
 
   async function viewArtifact(id: number) {
     setArtifactError('')
@@ -41,11 +40,11 @@ export function TracePanel({ sessionId, target, choose }: {
     {data && <>
       <section className="trace-runs" aria-label="Runs">
         <label className="trace-run-picker">Runs
-          <select className="select select-sm" aria-label="Select run" value={turn >= 0 ? selected?.run.id : ''}
+          <select className="select select-sm" aria-label="Select run" value={onPage ? selected?.run.id : ''}
             onChange={event => choose(event.target.value)} disabled={!data.runs.length}>
-            {turn < 0 && <option value="">{selected ? 'Selected run from another page' : 'No runs on this page'}</option>}
-            {data.runs.map((run, index) => <option value={run.id} key={run.id}>
-              {offset + index + 1} · {sourceLabels[run.source]} · {run.status} · {run.startedAt === undefined && run.acceptedAt === undefined
+            {!onPage && <option value="">{selected ? 'Selected run from another page' : 'No runs on this page'}</option>}
+            {data.runs.toReversed().map(run => <option value={run.id} key={run.id}>
+              {run.number} · {sourceLabels[run.source]} · {run.status} · {run.startedAt === undefined && run.acceptedAt === undefined
                 ? 'Time unavailable' : new Date((run.startedAt ?? run.acceptedAt)!).toLocaleString()}
             </option>)}
           </select>
@@ -53,13 +52,13 @@ export function TracePanel({ sessionId, target, choose }: {
         <div className="run-history-footer">
           {before && <button className="btn btn-ghost btn-sm" onClick={() => { setPages(current => current.slice(0, -1)); choose('latest') }}>Newer runs</button>}
           {data.next && <button className="btn btn-ghost btn-sm" onClick={() => {
-            setPages(current => [...current, { cursor: data.next!, offset: offset + data.runs.length }])
+            setPages(current => [...current, data.next!])
             choose('latest')
           }}>Older runs</button>}
         </div>
       </section>
       {artifactError && <p role="alert">{artifactError}</p>}
-      {selected ? <TraceTimeline key={selected.run.id} selected={selected} turn={turn < 0 ? undefined : offset + turn + 1}
+      {selected ? <TraceTimeline key={selected.run.id} selected={selected} turn={selected.run.number}
         openArtifact={id => void viewArtifact(id)} />
         : target && <p className="control-muted">This run could not be found in the current chat.</p>}
     </>}

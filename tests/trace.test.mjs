@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,6 +16,68 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 function finished(host, sessionId, assistantCount = 1) {
   return eventUntil(host, sessionId, frame => !frame.busy && (frame.failure || frame.messages.filter(item => item.kind === 'assistant').length >= assistantCount))
 }
+
+test('Trace numbers runs in trigger order across pages and defaults to the latest run', { timeout: 40_000 }, async () => {
+  const working = await fixture()
+  const upstream = createServer((request, response) => {
+    request.resume()
+    response.writeHead(400, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ error: { message: 'Trace numbering fixture' } }))
+  })
+  let browser
+  try {
+    upstream.listen(0, '127.0.0.1')
+    await once(upstream, 'listening')
+    const host = await working.start({ coding: false })
+    const { providers } = await json(host, '/models/custom-provider', { body: {
+      name: 'Trace fixture', api: 'openai-completions', baseUrl: `http://127.0.0.1:${upstream.address().port}`,
+      models: [{ id: 'test', name: 'Test', contextWindow: 8192, maxTokens: 1024 }],
+    } })
+    const model = { provider: providers.find(item => item.custom).id, modelId: 'test' }
+    const session = await json(host, '/sessions', { status: 201, body: { model } })
+    const path = `/sessions/${session.id}`
+    const ids = Array.from({ length: 27 }, () => randomUUID())
+    for (const requestId of ids) {
+      await json(host, path + '/messages', { status: 202, body: { requestId, text: 'Trace order fixture' } })
+      const deadline = Date.now() + 2000
+      let status
+      do {
+        status = (await json(host, path + '/trace?run=' + requestId)).selected?.run.status
+        if (status !== 'failed') await setTimeout(20)
+      } while (status !== 'failed' && Date.now() < deadline)
+      assert.equal(status, 'failed')
+    }
+    const latest = await json(host, path + '/trace')
+    assert.equal(latest.selected.run.number, 27)
+    const first = await json(host, path + '/trace?run=' + ids[0])
+    assert.equal(first.selected.run.number, 1)
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await page.getByRole('button', { name: 'Add plugin' }).click()
+    await page.getByRole('button', { name: 'Install Developer tools' }).click()
+    await page.goto(host.url + '?session=' + session.id + '&trace=latest')
+    const picker = page.getByRole('combobox', { name: 'Select run' })
+    const numbers = () => picker.getByRole('option').allTextContents().then(labels => labels.map(label => parseInt(label, 10)))
+    await picker.getByRole('option', { name: /^27 · / }).waitFor({ state: 'attached' })
+    assert.deepEqual(await numbers(), Array.from({ length: 25 }, (_, index) => index + 3))
+    assert.equal(await picker.inputValue(), ids[26])
+    await page.getByRole('button', { name: 'Older runs' }).click()
+    await picker.getByRole('option', { name: /^1 · / }).waitFor({ state: 'attached' })
+    assert.deepEqual(await numbers(), [1, 2])
+    await picker.selectOption(ids[0])
+    await page.waitForURL(url => url.searchParams.get('trace') === ids[0])
+    await page.reload()
+    await picker.getByRole('option', { name: 'Selected run from another page' }).waitFor({ state: 'attached' })
+    assert.equal((await json(host, path + '/trace?run=' + ids[0])).selected.run.number, 1)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (upstream.listening) await new Promise(resolve => upstream.close(resolve))
+  }
+})
 
 test('real Qwen model and write steps survive restart, project redacted details, and preserve drafts in Chrome', { timeout: 100_000 }, async () => {
   const working = await fixture()
