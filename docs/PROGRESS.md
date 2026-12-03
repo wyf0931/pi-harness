@@ -1,8 +1,59 @@
 # 项目进度
 
-## 2026-12-03 · #49、#50 细节 UI 配色对齐
+## 2026-12-03 · Settings 默认工作区文件夹选择
 
-Chat 顶栏 profile 改用 `control-muted`，与 workspace 一样不可选、无手势。Plugins 卡片卸载 icon 套用 `destructive-trigger`（默认 `--ink`、hover 红色、无额外背景）。已合入 `develop`（`7acee26`）并人工 UAT 关闭。注：#49 的 profile 前置 icon、workspace 灰黑同级，以及 #50 的右下角定位与 hover/focus-within 显现仍未落地，遗留项见后续 issue。
+Settings → Workspaces 的 Folder path 与 Add workspace 共用系统目录选择器。macOS 上可选择现有目录或在面板中新建目录，选中后填入路径，点击 Save 才更新新聊天的默认工作区。取消选择保留输入，表单也支持手动填写。选择器返回的路径保留文件夹名中的空格。
+
+类型检查、Lint、构建、F28 两项和 Chrome 控制面回归通过。浏览器验收模拟选择器结果，并验证实际保存、刷新恢复、新聊天默认选择及旧会话工作区关联。已合入本地 `develop`（`4179213`），合入后 F28、Chrome 控制面回归及静态检查通过。下一步重启 UAT Host 后复验系统面板。
+## 2026-12-03 · Settings 默认工作区文件夹选择
+
+Settings → Workspaces 的 Folder path 与 Add workspace 共用系统目录选择器。macOS 上可选择现有目录或在面板中新建目录，选中后填入路径，点击 Save 才更新新聊天的默认工作区。取消选择保留输入，表单也支持手动填写。选择器返回的路径保留文件夹名中的空格。
+
+类型检查、Lint、构建、F28 两项和 Chrome 控制面回归通过。浏览器验收模拟选择器结果，并验证实际保存、刷新恢复、新聊天默认选择及旧会话工作区关联。已合入本地 `develop`（`4179213`），合入后 F28、Chrome 控制面回归及静态检查通过。下一步重启 UAT Host 后复验系统面板。
+
+## 2026-12-03 · Add workspace 文件夹选择
+
+macOS 的 Add workspace 可打开系统文件夹选择器，支持选现有目录或使用系统面板的 New Folder。选择后 Name 默认为文件夹名，连续空白替换成一个下划线。Name 可编辑，目录路径原样保存。手动路径和创建目录仍可从同一弹窗使用。
+
+类型检查、Lint、构建、F28 和 F27 通过。隔离 Host 已验证系统面板启动，Chrome 专项通过模拟选择器结果验证选中、取消、编辑名称和后续实际写入工作区。已合入本地 `develop`（`8ce5b85`），合入后复跑 F28、F27、手动添加工作区的 Chrome 回归和静态检查通过。下一步重启 UAT Host，在系统面板内点选 New Folder。
+
+## 2026-12-03 · #51 侧栏工作区操作
+
+工作区行悬停或键盘聚焦时显示 `…` 和 `＋`，触屏常显。`＋` 以该工作区打开新聊天草稿；菜单可重命名或确认移除，当前默认工作区受保护。移除保留目录和聊天，旧聊天在侧栏归入当前默认工作区，并继续使用原目录执行。重新添加原目录后，旧聊天回到该工作区。
+
+类型检查、Lint、构建、差异检查和 F27 专项通过，覆盖默认工作区保护、取消移除、文件保留和重启恢复。隔离的本地 Provider 测试验证了旧聊天转录和原目录中的文件工具调用。F02 通过 8/11，F04 通过 8/12，依赖真实 Qwen 回复的用例收到月度配额耗尽的 429 或等待回复超时。默认工作区回归同样收到 429。已合入本地 `develop`（`652261c`），合入后类型检查、Lint、构建和 F27 专项通过。下一步人工 UAT，待 Qwen 配额恢复后重跑完整 F02/F04。
+
+## 2026-12-03 · #53 自定义 Provider 增加 OpenAI Responses
+
+新增和编辑表单支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages。Responses 复用 Pi AI 原生适配器，可填基础 URL 或完整的 `/responses` URL。类型检查、Lint、构建、三协议 Chrome 专项和 DeepSeek Responses 真实流式对话通过。下一步重启 UAT Host 后复验。
+
+## 2026-12-03 · #46 Teams 新建弹窗
+
+新建团队时，串行成员沿水平管线排列，可在节点间或末尾插入。并行模式将 Leader 显示在树根，首次从未编辑的草稿切换时提供两个成员。节点支持编辑和移除，切换模式保留已有成员与顺序。弹窗最宽 880px，窄屏在图内横向滚动。
+
+已合入本地 `develop`（`ce06c11`）。类型检查、Lint 和 Chrome 弹窗专项通过，覆盖两种模式的保存、顺序、成员数量限制及 320px 窄屏。F06 的两项真实模型用例受 Qwen 配额耗尽（429）影响。F02 在合入前基线和合入后均为 7 项通过、3 项依赖模型回复的用例失败。下一步在 `develop` 做人工 UAT，配额恢复后补跑 F06/F02。
+
+### UAT 布局调整
+
+Workflow instructions 移到 Team name 下方，与团队配置集中呈现。Members 区包含组织图和编辑表单，Deliverable 与 Handoff instructions 各占一行。成员卡片右下角提供删除按钮，桌面悬停或键盘聚焦时显示，触屏常显。Member name 用于在工作流中称呼成员，并沿用 Team 数据的 role 字段。
+
+已合入本地 `develop`（`306bf68`）。类型检查、Lint、构建及 Chrome 弹窗专项通过，覆盖桌面悬停、键盘聚焦、触屏删除和两种模式保存，并检查了 320px 触屏编辑。合入后的 F06 为 1 项通过、2 项模型用例失败，任务分支 F02 为 7 项通过、3 项模型用例失败，复现 Qwen 配额耗尽（429）。下一步人工复验弹窗，配额恢复后补跑模型用例。
+
+## 2026-12-03 · Provider UAT 反馈
+
+自定义 Provider 的删除操作改用垃圾桶图标，编辑复用新增表单，可修改端点和追加模型。留空密钥和请求头会保留原值。Host 兼容完整的 Chat Completions 与 Anthropic Messages 请求 URL，避免 SDK 重复追加路径。
+
+会话 603 的 SenseNova 配置使用了完整的 `/v1/messages`。重复路径返回 404，正确路径返回 200。隔离 Host 用相同配置完成真实流式对话。类型检查、Lint、构建和 Chrome 专项通过。下一步刷新 UAT Host 后复验会话 603，待 Qwen 配额恢复后补跑完整 F02/F04。
+
+## 2026-12-03 · #52、#53 Provider 启用与自定义端点
+
+聊天模型选择器只列已启用且可用的 Provider。Settings 仍可浏览内置目录，环境变量中的 OpenRouter key 不会自动启用该 Provider。保留 Host 默认 Provider 与既有默认模型。Settings → Models 可新增和删除 OpenAI 兼容及 Anthropic Messages 自定义 Provider，支持多个手工配置的模型、可选 API key 和请求头。Host 重启后恢复配置，模型设置响应省略凭据。
+
+代码已合入本地 `develop`（`38c8c14`）。类型检查、Lint、Chrome 专项和 DeepSeek 两种协议的真实流式对话通过。无效端点和模型配置返回 400，未写入配置。F02/F04 的 Qwen 用例遇到 429 或等待模型回复超时。下一步人工 UAT，待 Qwen 配额恢复后补跑完整验收。
+
+## 2026-12-03 · #49、#50 顶栏信息与插件卸载
+
+聊天顶栏的 Profile 和 Workspace 共用灰色、图标尺寸和间距，Profile 补人物图标。插件卸载移到卡片右下角，桌面悬停或键盘聚焦时显示，触屏常显。点击、卸载和重新安装沿用原流程。代码已合入本地 `develop`（`cad9d3d`）。类型检查、Lint 和五项无需模型生成的 Chrome 回归通过。完整 F02 因 Qwen 月度配额耗尽返回 429，模型生成用例未通过。下一步人工 UAT，待恢复配额后补跑完整 F02。
 
 ## 2026-12-03 · #47 Library 去重
 

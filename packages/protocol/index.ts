@@ -1,7 +1,10 @@
 export type Workspace = { id: string; label: string }
+export type WorkspaceFolderSelection = { path: string; label: string }
+export type WorkspaceRename = { label: string }
+export type WorkspaceRemoval = { defaultWorkspace: Workspace }
 export type BusyInputMode = 'steer' | 'followUp'
-export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; busyEnter: BusyInputMode }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
+export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; canChooseWorkspaceFolder: boolean; busyEnter: BusyInputMode }
+export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string
   kind: 'tool'
@@ -30,11 +33,22 @@ export type Snapshot = {
 }
 
 export type ModelChoice = { provider: string; modelId: string }
+export const CUSTOM_PROVIDER_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
+export type CustomProviderInput = {
+  name: string
+  baseUrl: string
+  api: typeof CUSTOM_PROVIDER_APIS[number]
+  models: { id: string; name: string; contextWindow: number; maxTokens: number }[]
+  key?: string
+  headers?: Record<string, string>
+}
 export type ProviderField = { id: string; label: string; secret?: boolean }
 export type ProviderSummary = {
   id: string
   name: string
   configured: boolean
+  enabled: boolean
+  custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
   models: { id: string; name: string }[]
@@ -92,6 +106,7 @@ export type AutomationRun = RunOutcome & {
   sessionAvailable?: boolean
 }
 export type TraceRun = RunOutcome & {
+  number: number
   id: string
   source: 'chat' | 'automation' | 'team'
   acceptedAt?: number

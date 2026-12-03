@@ -52,7 +52,7 @@ function ModelOptions({ id, choice, select }: {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { input.current?.focus() }, [])
   const needle = query.trim().toLowerCase()
-  const groups = data?.providers.filter(provider => provider.configured).flatMap(provider => {
+  const groups = data?.providers.filter(provider => provider.enabled && provider.configured).flatMap(provider => {
     const models = (provider.name + ' ' + provider.id).toLowerCase().includes(needle) ? provider.models
       : provider.models.filter(model => (model.name + ' ' + model.id).toLowerCase().includes(needle))
     return models.length ? [{ ...provider, models }] : []

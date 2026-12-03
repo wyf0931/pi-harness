@@ -4,7 +4,7 @@ import type { CommandInfo } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
 
-export function useSlashMenu(workspace: string, draft: string, setDraft: (text: string) => void, visible: boolean) {
+export function useSlashMenu(workspace: string, draft: string, setDraft: (text: string) => void, visible: boolean, session?: number) {
   const input = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   const [commands, setCommands] = useState<CommandInfo[]>([])
@@ -22,11 +22,11 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
   useEffect(() => {
     if (!visible || !workspace) return
     let current = true
-    api.commands(workspace).then(items => {
+    api.commands(workspace, session).then(items => {
       if (current) { setCommands(items); setError('') }
     }).catch(cause => { if (current) { setCommands([]); setError(errorText(cause)) } })
     return () => { current = false }
-  }, [workspace, visible])
+  }, [workspace, visible, session])
   useEffect(() => {
     if (open && options.length) document.getElementById(id + '-' + active)?.scrollIntoView({ block: 'nearest' })
   }, [open, active, id, options.length])

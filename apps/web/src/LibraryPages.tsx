@@ -35,11 +35,11 @@ export function PluginsPage() {
         {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
           <div className="plugin-card-title">
             <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
-            {plugin.optional && <button className="btn btn-ghost icon-button destructive-trigger plugin-uninstall" type="button" disabled={Boolean(pending)}
-              aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
-              onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
           </div>
           <p className="control-muted">{plugin.description}</p>
+          {plugin.optional && <button className="btn btn-ghost icon-button destructive-trigger plugin-uninstall" type="button" disabled={Boolean(pending)}
+              aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
+              onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
         </article>)}
       </div>
       {group.items.length === 0 && <p className="control-empty">No installed plugins</p>}

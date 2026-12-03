@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -18,11 +18,18 @@ export const controls = {
     request<ModelSettings>('/models/provider', { provider, fields, remove: !fields }),
   addProvider: (provider: string, fields: Record<string, string>) => request<ModelSettings>('/models/provider', { provider, fields, add: true }),
   unlistProvider: (provider: string) => request<ModelSettings>('/models/provider', { provider, unlist: true }),
+  addCustomProvider: (input: CustomProviderInput) => request<ModelSettings>('/models/custom-provider', input),
+  updateCustomProvider: (provider: string, input: CustomProviderInput) =>
+    request<ModelSettings>(`/models/custom-provider/${encodeURIComponent(provider)}/update`, input),
+  removeCustomProvider: (provider: string) => request<ModelSettings>('/models/custom-provider/remove', { provider }),
   refreshModels: (provider: string) => request<ModelSettings>('/models/refresh', { provider }),
   defaultWorkspace: () => request<WorkspaceDetails>('/workspaces/default'),
   setDefaultWorkspace: (path: string) => request<WorkspaceDetails>('/workspaces/default', { path }),
   workspaces: () => request<WorkspaceDetails[]>('/workspaces'),
+  chooseWorkspaceFolder: (signal: AbortSignal) => request<{ selection: WorkspaceFolderSelection | null }>('/workspaces/choose-folder', {}, signal),
   addWorkspace: (path: string, label: string, create: boolean) => request<WorkspaceDetails>('/workspaces', { path, label, create }),
+  renameWorkspace: (id: string, body: WorkspaceRename) => request<WorkspaceDetails>(`/workspaces/${encodeURIComponent(id)}/rename`, body),
+  removeWorkspace: (id: string) => request<WorkspaceRemoval>(`/workspaces/${encodeURIComponent(id)}/remove`, {}),
   skillDiscovery: () => request<SkillDiscoveryPolicy>('/skills/discovery'),
   skillDiscoveryDirectories: () => request<SkillDiscoveryDirectories>('/skills/discovery/directories'),
   saveSkillDiscovery: (policy: SkillDiscoveryPolicy) => request<SkillDiscoveryPolicy>('/skills/discovery', policy),

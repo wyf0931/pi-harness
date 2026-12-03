@@ -15,9 +15,9 @@
 
 - **F01 · 在授权工作区开始编程**：作为开发者，我选择工作区提交问题，看到流式回答与工具结果；可停止、去重，Host 异常重启后恢复。
 - **F02 · 浏览器工作台**：作为开发者，我在 Chrome 中发消息、展开工具结果、刷新恢复会话，窄屏下切换会话与工作区；Plugins/Skills 卡片网格，控制面按钮与弹窗一致。
-- **F04 · 配置模型与工作台**：作为本地开发者，我配置 Provider 与默认模型、切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
+- **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
 - **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills、MCP 范围与工具组合由会话持久保存。
-- **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。
+- **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。新建弹窗以串行管线或并行树显示成员，可插入、编辑和移除节点，切换形态保留成员与顺序。
 - **F07 · Library 交付物**：作为开发者，我在 Library 表格中搜索聊天交付、团队交接与文件快照，查看工作区、生成日期和大小，预览文本、下载文件并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。
 - **F08 · Skill 扫描目录**：作为开发者，我设置技能扫描目录，保存后同步到浏览、Profile 选择与 Pi Durable 加载。
 - **F09 · 自动化运行记录**：作为开发者，我查看定时任务的触发来源、时间、状态与来源聊天，记录在重启或计划删除后保留。
@@ -54,6 +54,11 @@
 
 UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)–[#14](https://github.com/wyf0931/pi-harness/issues/14)，p0）是对已交付 F02/F04 的交互与布局修正，完成后重跑对应验证器验收；不改主题令牌（主题抽离见 [#1](https://github.com/wyf0931/pi-harness/issues/1)）。
 
+## 工作区操作
+
+- **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
+- **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
+
 ```json
 [
   {
@@ -76,14 +81,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "delivered",
     "behavior": "在 Chrome 中发送消息、展开工具结果、刷新恢复会话，在窄屏切换会话与工作区。Plugins 与 Skills 使用响应式卡片网格，侧栏 New chat 与品牌区分隔，控制面使用一致的按钮和弹窗。内置 UI 由 Cordis 插件挂载。",
     "verification": "npm run test:browser",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T05:52:26.171Z",
-      "exitCode": 0,
-      "tests": 8,
+      "verifiedAt": "2026-12-03T09:22:42.196Z",
+      "exitCode": 1,
+      "tests": 11,
       "pass": 8,
-      "fail": 0
+      "fail": 3
     }
   },
   {
@@ -98,16 +103,16 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F04",
     "stage": "delivered",
-    "behavior": "管理 Pi AI 供应商与默认模型、搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
+    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
     "verification": "npm run test:control",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-03T05:36:22.162Z",
-      "exitCode": 0,
-      "tests": 9,
-      "pass": 9,
-      "fail": 0
+      "verifiedAt": "2026-12-03T09:25:04.851Z",
+      "exitCode": 1,
+      "tests": 12,
+      "pass": 8,
+      "fail": 4
     }
   },
   {
@@ -130,14 +135,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "delivered",
     "behavior": "创建和选择 Team，按顺序或并行运行成员，以具名产物完成交接并由 leader 汇总。",
     "verification": "npm run test:teams",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:teams",
-      "verifiedAt": "2026-12-02T09:41:59.886Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-03T09:12:27.121Z",
+      "exitCode": 1
     }
   },
   {
@@ -385,6 +387,31 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "tests": 1,
       "pass": 1,
       "fail": 0
+    }
+  },
+  {
+    "id": "F27",
+    "issue": 51,
+    "stage": "planned",
+    "behavior": "工作区行在悬停、键盘聚焦和触屏下提供新聊天及菜单。重命名即时更新显示并保留路径；移除需确认，旧聊天归默认工作区，文件夹保留，默认工作区不可移除。",
+    "verification": "npm run test:workspace-actions",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:workspace-actions",
+      "verifiedAt": "2026-12-03T10:31:12.702Z",
+      "exitCode": 0
+    }
+  },
+  {
+    "id": "F28",
+    "stage": "planned",
+    "behavior": "macOS 上可从 Add workspace 和 Settings → Workspaces 打开系统目录选择器，选中现有或新建的目录。添加时带出可编辑的名称，将空白默认换成下划线。默认目录在点击 Save 后保存，并应用于新聊天。取消选择保留表单，两处均可手动输入路径。",
+    "verification": "npm run test:workspace-folder-picker",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:workspace-folder-picker",
+      "verifiedAt": "2026-12-03T10:38:30.607Z",
+      "exitCode": 0
     }
   },
   {

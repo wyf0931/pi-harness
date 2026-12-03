@@ -1,7 +1,9 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -72,7 +74,237 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     assert.equal(focus.outlineStyle, 'solid')
     assert.equal(focus.outlineOffset, '-2px')
     assert.equal(focus.outlineColor, 'rgb(65, 118, 230)')
+
+    const [workspace] = await json(host, '/workspaces')
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name: 'Review profile', description: '', instructions: 'Review changes.', skillIds: [], mcpServers: [],
+    } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
+    await page.goto(host.url + '?session=' + session.id)
+    const topbar = page.locator('.conversation > header')
+    await topbar.getByText(profile.name, { exact: true }).waitFor()
+    const meta = topbar.locator('.topbar-meta')
+    assert.deepEqual(await meta.evaluateAll(elements => elements.map(element => {
+      const style = getComputedStyle(element)
+      return [element.textContent, style.color, style.fontSize, style.gap, style.cursor,
+        element.querySelector('svg')?.getAttribute('aria-hidden')]
+    })), [[profile.name, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true'],
+      [workspace.label, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true']])
+    assert.equal(await topbar.locator('.topbar-profile svg.lucide-user-round').count(), 1)
+    assert.equal(await topbar.getByRole('button', { name: profile.name, exact: true }).count(), 0)
+    assert.equal(await topbar.locator('select').count(), 0)
+
   } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome model picker requires explicit OpenRouter activation', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start({ providerEnv: { OPENROUTER_API_KEY: 'fixture-openrouter-key' } })
+    const { providers } = await json(host, '/models')
+    const openrouter = providers.find(provider => provider.id === 'openrouter')
+    assert.equal(openrouter.configured, true)
+    assert.equal(openrouter.enabled, false)
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url)
+    const picker = page.getByRole('button', { name: /^Select model/ })
+    async function checkPicker(visible) {
+      await picker.click()
+      const search = page.getByRole('searchbox', { name: 'Search models' })
+      await search.fill('OpenRouter')
+      if (visible) await page.locator('.model-groups section[aria-label="OpenRouter"]').waitFor()
+      else await page.getByText('No matching models.').waitFor()
+      await search.press('Escape')
+    }
+    await checkPicker(false)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'Add provider', exact: true }).click()
+    await settings.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openrouter')
+    await settings.getByRole('button', { name: 'Add', exact: true }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).waitFor()
+    await page.keyboard.press('Escape')
+    await checkPicker(true)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).waitFor({ state: 'hidden' })
+    await page.keyboard.press('Escape')
+    await checkPicker(false)
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome saves, streams from, and deletes all three custom provider protocols', { timeout: 40_000 }, async () => {
+  const working = await fixture()
+  const requests = []
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const payload = JSON.parse(body)
+    requests.push({ path: new URL(request.url, 'http://127.0.0.1').pathname, headers: request.headers, model: payload.model, stream: payload.stream })
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (request.url === '/openai/v1/chat/completions') {
+      const frame = (delta, finish_reason) => ({
+        id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: payload.model,
+        choices: [{ index: 0, delta, finish_reason }],
+      })
+      response.end([
+        `data: ${JSON.stringify(frame({ role: 'assistant', content: 'OpenAI fixture reply' }, null))}`,
+        `data: ${JSON.stringify(frame({}, 'stop'))}`,
+        'data: [DONE]', '',
+      ].join('\n\n'))
+      return
+    }
+    if (request.url === '/responses/v1/responses') {
+      const item = { type: 'message', id: 'msg_responses', role: 'assistant',
+        content: [{ type: 'output_text', text: 'Responses fixture reply', annotations: [] }] }
+      const events = [
+        { type: 'response.created', response: { id: 'resp_fixture' } },
+        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+        { type: 'response.content_part.added', part: { type: 'output_text', text: '' } },
+        { type: 'response.output_text.delta', delta: 'Responses fixture reply' },
+        { type: 'response.output_item.done', output_index: 0, item },
+        { type: 'response.completed', response: { id: 'resp_fixture', status: 'completed', output: [item],
+          usage: { input_tokens: 1, output_tokens: 4 } } },
+      ]
+      response.end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+      return
+    }
+    const frames = [
+      { type: 'message_start', message: { id: 'msg_fixture', type: 'message', role: 'assistant', model: payload.model,
+        content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Anthropic fixture reply' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } },
+      { type: 'message_stop' },
+    ]
+    response.end(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(''))
+  })
+  let browser
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const base = `http://127.0.0.1:${endpoint.address().port}`
+    const cases = [
+      { name: 'Local OpenAI', route: '/openai/v1/chat/completions', api: 'openai-completions', model: 'local-openai', reply: 'OpenAI fixture reply' },
+      { name: 'Local Anthropic', route: '/anthropic/v1/messages', api: 'anthropic-messages', model: 'local-anthropic',
+        reply: 'Anthropic fixture reply', key: 'fixture-secret-key', header: 'fixture-secret-header' },
+      { name: 'Local Responses', route: '/responses/v1/responses', api: 'openai-responses',
+        model: 'local-responses', reply: 'Responses fixture reply' },
+    ]
+    let host = await working.start()
+    const invalid = { name: 'Invalid configuration', baseUrl: 'invalid URL', api: 'openai-completions',
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 1024 }] }
+    for (const overrides of [
+      {}, { baseUrl: 'file:///tmp/model' }, { baseUrl: 'https://example.com?key=fixture' },
+      { baseUrl: base, models: [] }, { baseUrl: base, models: [...invalid.models, ...invalid.models] },
+    ]) {
+      await json(host, '/models/custom-provider', { status: 400, body: { ...invalid, ...overrides } })
+    }
+    assert.ok(!(await json(host, '/models')).providers.some(item => item.custom))
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+
+    for (const provider of cases) {
+      await settings.getByRole('button', { name: 'Add custom provider' }).click()
+      await settings.getByLabel('Provider name').fill(provider.name)
+      await settings.getByLabel('Endpoint URL').fill(base + provider.route)
+      await settings.getByLabel('Protocol').selectOption(provider.api)
+      await settings.getByLabel('Model ID').fill(provider.model)
+      await settings.getByLabel('Model name').fill(provider.model)
+      await settings.getByLabel('Context window').fill('8192')
+      await settings.getByLabel('Max output tokens').fill('1024')
+      if (provider.key) {
+        await settings.getByLabel('API key (optional)').fill(provider.key)
+        await settings.getByText('Advanced settings', { exact: true }).click()
+        await settings.getByLabel('Request headers (optional JSON)').fill(JSON.stringify({ 'X-Gateway': provider.header }))
+      }
+      const saved = page.waitForResponse(response => response.url().endsWith('/api/models/custom-provider'))
+      await settings.getByRole('button', { name: 'Save provider' }).click()
+      const response = await saved
+      assert.equal(response.status(), 200)
+      assert.doesNotMatch(await response.text(), /fixture-secret/)
+      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor()
+    }
+
+    await settings.getByRole('button', { name: 'Edit Local Anthropic', exact: true }).click()
+    assert.equal(await settings.getByLabel('Model ID').inputValue(), 'local-anthropic')
+    assert.equal(await settings.getByLabel('API key (optional)').inputValue(), '')
+    await settings.getByRole('button', { name: 'Add model', exact: true }).click()
+    const addedModel = settings.getByRole('group', { name: 'Model 2' })
+    await addedModel.getByLabel('Model ID').fill('local-anthropic-second')
+    await addedModel.getByLabel('Model name').fill('Second Anthropic model')
+    await addedModel.getByLabel('Context window').fill('8192')
+    await addedModel.getByLabel('Max output tokens').fill('1024')
+    await settings.getByRole('button', { name: 'Save provider' }).click()
+    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+
+    await host.stop()
+    host = await working.start()
+    const data = await json(host, '/models')
+    assert.doesNotMatch(JSON.stringify(data), /fixture-secret/)
+    await page.goto(host.url)
+    for (const provider of cases) {
+      const entry = data.providers.find(item => item.name === provider.name)
+      assert.equal(entry.custom.api, provider.api)
+      assert.equal(entry.enabled && entry.configured, true)
+      assert.equal(entry.stored, Boolean(provider.key))
+      const picker = page.getByRole('button', { name: /^Select model/ })
+      await picker.click()
+      if (provider.key) await page.getByRole('button', { name: 'Second Anthropic model', exact: true }).waitFor()
+      await page.getByRole('button', { name: provider.model, exact: true }).click()
+      await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the custom provider test')
+      await page.getByRole('button', { name: 'Send message', exact: true }).click()
+      await page.getByText(provider.reply, { exact: true }).waitFor()
+      const request = requests.at(-1)
+      assert.equal(request.path, provider.route)
+      assert.equal(request.model, provider.model)
+      assert.equal(request.stream, true)
+      assert.equal(request.headers.authorization, undefined)
+      assert.equal(request.headers['x-api-key'], provider.key)
+      assert.equal(request.headers['x-gateway'], provider.header)
+      await page.getByRole('button', { name: 'New chat', exact: true }).click()
+    }
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Edit Local Responses', exact: true }).click()
+    assert.equal(await settings.getByLabel('Protocol').inputValue(), 'openai-responses')
+    await settings.getByLabel('Endpoint URL').fill(base + '/responses/v1')
+    await settings.getByRole('button', { name: 'Save provider' }).click()
+    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/models')).providers.find(item => item.name === 'Local Responses').custom.baseUrl,
+      base + '/responses/v1')
+    await page.keyboard.press('Escape')
+
+    const custom = data.providers.find(item => item.name === cases[1].name)
+    await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    for (const provider of cases) {
+      const trash = settings.getByRole('button', { name: 'Delete provider ' + provider.name })
+      await trash.locator('svg.lucide-trash-2').waitFor()
+      await trash.click()
+      const dialog = page.getByRole('dialog', { name: 'Delete custom provider?' })
+      await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor({ state: 'hidden' })
+    }
+    await host.stop()
+    host = await working.start()
+    const after = await json(host, '/models')
+    assert.ok(!after.providers.some(item => item.custom))
+    assert.notEqual(after.selected.provider, custom.id)
+    assert.ok(!after.managedProviders.includes(custom.id))
+    assert.doesNotMatch(await readFile(join(working.data, 'preferences.json'), 'utf8'), /fixture-secret/)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
 })
 
 test('Chrome pins chats within their workspace and restores order after restart', { timeout: 35_000 }, async () => {
@@ -141,6 +373,259 @@ test('Chrome pins chats within their workspace and restores order after restart'
     await pin(rows.first(), oldest.id, false)
     await rows.first().getByRole('button', { name: 'Pin chat: New session', pressed: false }).waitFor()
     await checkOrder(newest.id, oldest.id)
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome workspace actions open drafts, rename, and regroup chats after removal', { timeout: 40_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    let host = await working.start()
+    const [project, other] = await json(host, '/workspaces')
+    const fallback = await json(host, '/workspaces/default', { body: { path: other.path } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: project.id } })
+    await json(host, `/sessions/${session.id}/pin`, { body: { pinned: true } })
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    const group = label => page.locator('.workspace-group').filter({
+      has: page.locator('.workspace-row').getByRole('button', { name: label, exact: true }),
+    })
+    const actions = label => page.getByRole('button', { name: `Workspace actions for ${label}`, exact: true })
+    const menu = label => page.getByRole('list', { name: `Workspace actions for ${label}`, exact: true })
+    const picker = page.getByRole('combobox', { name: 'Workspace' })
+    const message = page.getByRole('textbox', { name: 'Message' })
+    await page.goto(host.url + '?session=' + session.id)
+    const row = group(project.label).locator('.workspace-row')
+    const newChat = page.getByRole('button', { name: `New chat in ${project.label}` })
+    const opacity = button => button.evaluate(element => getComputedStyle(element.parentElement).opacity)
+    assert.equal(await opacity(actions(project.label)), '0')
+    await row.hover()
+    assert.equal(await opacity(actions(project.label)), '1')
+    assert.equal(await opacity(newChat), '1')
+    await newChat.click()
+    await picker.waitFor()
+    assert.equal(await picker.inputValue(), project.id)
+    assert.equal(new URL(page.url()).searchParams.has('session'), false)
+    assert.equal((await json(host, '/sessions')).length, 1)
+    await message.fill('Draft to replace')
+    await row.hover()
+    await newChat.click()
+    assert.equal(await message.inputValue(), '')
+
+    await page.mouse.move(600, 200)
+    await actions(project.label).focus()
+    assert.equal(await opacity(actions(project.label)), '1')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    const rename = page.getByRole('button', { name: 'Rename', exact: true })
+    assert.equal(await rename.evaluate(element => element === document.activeElement), true)
+    await page.keyboard.press('Enter')
+    const renameDialog = page.getByRole('dialog', { name: 'Rename workspace' })
+    assert.equal(await renameDialog.getByRole('textbox', { name: 'Name' }).inputValue(), project.label)
+    const renamed = 'Renamed project'
+    await renameDialog.getByRole('textbox', { name: 'Name' }).fill(renamed)
+    await renameDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await renameDialog.waitFor({ state: 'hidden' })
+    await group(renamed).waitFor()
+    assert.equal(await picker.inputValue(), project.id)
+    assert.deepEqual((await json(host, '/workspaces')).find(item => item.id === project.id), { ...project, label: renamed })
+
+    await actions(fallback.label).focus()
+    await actions(fallback.label).press('Enter')
+    await menu(fallback.label).waitFor()
+    assert.equal(await menu(fallback.label).getByRole('button', { name: 'Delete workspace', exact: true }).count(), 0)
+    await page.keyboard.press('Escape')
+    await menu(fallback.label).waitFor({ state: 'hidden' })
+    await json(host, `/workspaces/${fallback.id}/remove`, { body: {}, status: 409 })
+
+    await page.goto(host.url + '?session=' + session.id)
+    await group(renamed).locator('.workspace-row').hover()
+    await actions(renamed).click()
+    const remove = menu(renamed).getByRole('button', { name: 'Delete workspace', exact: true })
+    const menuBox = await remove.boundingBox()
+    const triggerBox = await actions(renamed).boundingBox()
+    assert.ok(menuBox.y > triggerBox.y && menuBox.x < triggerBox.x + triggerBox.width)
+    const confirm = page.getByRole('dialog', { name: 'Remove workspace?' })
+    await remove.click()
+    await confirm.getByText(renamed, { exact: true }).waitFor()
+    await confirm.getByText(fallback.label, { exact: true }).waitFor()
+    await confirm.getByText(/The folder and chats will be kept/).waitFor()
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await group(renamed).waitFor()
+    await actions(renamed).press('Enter')
+    await remove.click()
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+    await confirm.waitFor({ state: 'hidden' })
+    await group(renamed).waitFor({ state: 'detached' })
+    const oldChat = group(fallback.label).getByRole('button', { name: 'New session', exact: true })
+    await oldChat.waitFor()
+    assert.equal(await oldChat.getAttribute('aria-current'), 'page')
+    assert.equal(await readFile(join(project.path, 'example.txt'), 'utf8'), 'A local test fixture\n')
+
+    await host.stop()
+    host = await working.start()
+    await page.goto(host.url + '?session=' + session.id)
+    await oldChat.waitFor()
+    assert.equal(await group(renamed).count(), 0)
+    assert.equal((await json(host, '/sessions')).find(item => item.id === session.id).workspace, fallback.id)
+    assert.ok((await json(host, `/sessions/${session.id}/commands`)).some(item => item.name === 'skill:explain-fixture'))
+    await json(host, '/sessions', { status: 404, body: { workspace: project.id } })
+
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    await touch.goto(host.url)
+    await touch.getByRole('button', { name: 'Open navigation' }).tap()
+    const touchAction = touch.getByRole('button', { name: `Workspace actions for ${fallback.label}`, exact: true })
+    assert.equal(await opacity(touchAction), '1')
+    await touchAction.tap()
+    await touch.getByRole('button', { name: 'Rename', exact: true }).waitFor()
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome Add workspace uses the folder choice and supports manual paths', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const selectedPath = join(working.projects, 'Local  project ')
+    const secondPath = join(working.projects, 'Other folder')
+    await Promise.all([mkdir(selectedPath), mkdir(secondPath)])
+    const choices = [null, { path: selectedPath, label: 'Local_project_' }, { path: secondPath, label: 'Other_folder' }]
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
+    })
+    await page.route('**/api/workspaces/choose-folder', async route => {
+      assert.equal(route.request().method(), 'POST')
+      await route.fulfill({ json: { selection: choices.shift() } })
+    })
+    await page.goto(host.url)
+    const openDialog = async () => {
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
+    }
+    const dialog = page.getByRole('dialog', { name: 'Add workspace' })
+    const path = dialog.getByRole('textbox', { name: 'Folder path' })
+    const name = dialog.getByRole('textbox', { name: 'Name' })
+    const chooser = dialog.getByRole('button', { name: 'Choose folder…' })
+    const add = dialog.getByRole('button', { name: 'Add', exact: true })
+    async function choose() {
+      const response = page.waitForResponse(response => response.url().endsWith('/api/workspaces/choose-folder'))
+      await chooser.click()
+      await response
+      await chooser.waitFor()
+    }
+
+    await openDialog()
+    await path.fill('Unsubmitted folder path')
+    await choose()
+    assert.equal(await path.inputValue(), 'Unsubmitted folder path')
+    await dialog.getByRole('checkbox', { name: 'Create a new folder' }).check()
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    assert.equal(await name.inputValue(), 'Local_project_')
+    assert.equal(await dialog.getByRole('checkbox').isChecked(), false)
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    const selectedWorkspace = (await json(host, '/workspaces')).find(item => item.label === 'Local_project_')
+    assert.equal(selectedWorkspace?.path, await realpath(selectedPath))
+    assert.equal(await page.getByRole('combobox', { name: 'Workspace' }).inputValue(), selectedWorkspace.id)
+
+    await openDialog()
+    await choose()
+    await name.fill('My workspace name')
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/workspaces')).find(item => item.label === 'My workspace name')?.path, await realpath(secondPath))
+
+    await page.unroute('**/api/settings')
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: false } })
+    })
+    await page.reload()
+    await openDialog()
+    assert.equal(await chooser.count(), 0)
+    const newFolder = join(working.projects, 'New project folder')
+    await path.fill(newFolder)
+    await dialog.getByRole('checkbox', { name: 'Create a new folder' }).check()
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/workspaces')).find(item => item.label === 'New_project_folder')?.path, await realpath(newFolder))
+    assert.equal(choices.length, 0)
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome Settings workspace picker stages the folder until Save', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const initial = await json(host, '/workspaces/default')
+    const existing = await json(host, '/sessions', { body: {}, status: 201 })
+    const selectedPath = join(working.projects, process.platform === 'win32' ? 'Default project' : 'Default project ')
+    await mkdir(selectedPath)
+    const selection = { path: selectedPath, label: 'Default_project' }
+    const choices = [selection, null, selection]
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
+    })
+    await page.route('**/api/workspaces/choose-folder', route => route.fulfill({ json: { selection: choices.shift() } }))
+
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    const path = dialog.getByRole('textbox', { name: 'Folder path' })
+    const chooser = dialog.getByRole('button', { name: 'Choose folder…' })
+    const save = dialog.getByRole('button', { name: 'Save', exact: true })
+    async function choose() {
+      const response = page.waitForResponse(response => response.url().endsWith('/api/workspaces/choose-folder'))
+      await chooser.click()
+      await response
+      await chooser.waitFor()
+    }
+
+    await page.goto(host.url + '?page=settings')
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, initial.path)
+    assert.equal(await save.isEnabled(), false)
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    assert.equal(await save.isEnabled(), true)
+    assert.deepEqual(await json(host, '/workspaces/default'), initial)
+
+    await page.reload()
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await path.fill('unsaved path')
+    await choose()
+    assert.equal(await path.inputValue(), 'unsaved path')
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    await save.click()
+    await dialog.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+    const changed = await json(host, '/workspaces/default')
+    assert.equal(changed.path, await realpath(selectedPath))
+    assert.equal((await json(host, '/settings')).defaultWorkspace, changed.id)
+    assert.equal((await json(host, '/sessions', { body: {}, status: 201 })).workspace, changed.id)
+    assert.equal((await json(host, '/sessions')).find(item => item.id === existing.id).workspace, initial.id)
+
+    await page.unroute('**/api/settings')
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: false } })
+    })
+    await page.reload()
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, changed.path)
+    assert.equal(await chooser.count(), 0)
+    const manualPath = join(working.projects, 'Manual default')
+    await path.fill(` ${manualPath} `)
+    await save.click()
+    await dialog.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+    assert.equal((await json(host, '/workspaces/default')).path, await realpath(manualPath))
   } finally { await browser?.close(); await working.close() }
 })
 
@@ -339,7 +824,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     const group = options.getByRole('region', { name: primary.name, exact: true })
     await group.waitFor(wait)
     assert.deepEqual(await options.getByRole('heading').allTextContents(),
-      catalog.providers.filter(item => item.configured && item.models.length).map(item => item.name))
+      catalog.providers.filter(item => item.enabled && item.configured && item.models.length).map(item => item.name))
     const search = options.getByRole('searchbox', { name: 'Search models' })
     await search.fill(expected.id)
     const current = group.getByRole('button', { name: expected.name, exact: true })
@@ -622,7 +1107,28 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await uninstall.getAttribute('title'), 'Uninstall Skills')
     assert.equal(await uninstall.locator('svg').count(), 1)
     assert.equal(await uninstall.textContent(), '')
+    const skillsCard = installedPlugins.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Skills', exact: true }) })
+    const opacity = () => uninstall.evaluate(element => getComputedStyle(element).opacity)
+    await page.mouse.move(1, 1)
+    await page.getByRole('tab', { name: 'Plugins', exact: true }).focus()
+    assert.equal(await opacity(), '0')
+    assert.ok(await uninstall.evaluate(button => {
+      const buttonRect = button.getBoundingClientRect()
+      const cardRect = button.closest('article').getBoundingClientRect()
+      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20
+    }))
+    await skillsCard.hover()
+    assert.equal(await opacity(), '1')
+    await page.mouse.move(1, 1)
+    await uninstall.focus()
+    assert.equal(await opacity(), '1')
     await assertTrashTrigger(page, uninstall, 'rgb(198, 69, 69)')
+
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await touch.goto(host.url + '?page=plugins')
+    assert.equal(await touch.getByRole('button', { name: 'Uninstall Skills' })
+      .evaluate(element => getComputedStyle(element).opacity), '1')
+    await touch.close()
     await uninstall.click()
     await skillsTab.waitFor({ state: 'hidden' })
     await page.reload()
