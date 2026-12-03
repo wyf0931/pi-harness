@@ -2,7 +2,22 @@
 
 基于 Pi Durable 的本地 Web 编程工作台。通过浏览器在指定工作区与模型协作，查看工具结果、团队交付和执行记录。
 
-## 启动
+## 安装与启动
+
+首版安装包面向 Apple Silicon Mac。从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases) 下载当前版本的 `ohmyagent-<版本>-darwin-arm64.tar.gz`，解压后进入目录：
+
+```sh
+./ohmyagent install
+~/.local/bin/ohmyagent
+```
+
+安装包包含 Node.js 和运行依赖。命令会显示本机的 Web 地址，默认是 `http://127.0.0.1:4317`。端口被占用时可加 `--port 4320`。按 Ctrl+C 停止，重新运行可继续使用原来的数据。
+
+首次启动会创建自己的数据库和默认工作区。通过 **Settings → Models** 设置可用的模型和自己的 Provider 凭据。远程 Provider 和版本更新需要联网。数据默认保存在 `~/Library/Application Support/ohmyagent/`，也可用 `PI_DATA_DIR` 指定安装目录之外的位置。
+
+若已将 `~/.local/bin` 加入 PATH，可直接运行 `ohmyagent`。停止 Host 后，用 `~/.local/bin/ohmyagent update` 从 GitHub 更新，或用 `~/.local/bin/ohmyagent uninstall` 删除程序。两者均保留数据库、Provider 配置和工作区。
+
+## 从源码开发
 
 需要 Node.js ≥22.19.0。
 

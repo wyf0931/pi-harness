@@ -15,7 +15,7 @@
     "test:browser": "npm run build && node --test tests/browser.test.mjs",
     "test:reply-actions": "npm run build && node --test --test-name-pattern=\"Chrome reply actions\" tests/browser.test.mjs",
     "verify:feature": "node scripts/verify-feature.mjs",
-    "lint": "oxlint apps packages scripts tests vite.config.ts",
+    "lint": "oxlint apps packages release scripts tests vite.config.ts",
     "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs",
     "test:profiles": "npm run build && node --test tests/profiles.test.mjs",
     "test:teams": "npm run build && node --test tests/teams.test.mjs",
@@ -33,7 +33,9 @@
     "test:file-tools": "npm run build && node --test --test-name-pattern=\"file tools find\" tests/profile-tools.test.mjs",
     "test:tool-search": "npm run build && node --test --test-name-pattern=\"tool search loads\" tests/profile-tools.test.mjs",
     "test:slash": "npm run build && node --test --test-name-pattern=\"Chrome slash commands\" tests/browser.test.mjs",
-    "test:command-management": "npm run build && node --test --test-name-pattern=\"Chrome command management\" tests/browser.test.mjs"
+    "test:command-management": "npm run build && node --test --test-name-pattern=\"Chrome command management\" tests/browser.test.mjs",
+    "build:distribution": "node scripts/build-distribution.mjs",
+    "test:distribution": "node --test tests/distribution.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
