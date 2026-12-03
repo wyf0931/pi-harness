@@ -35,6 +35,7 @@ export type ProviderSummary = {
   id: string
   name: string
   configured: boolean
+  enabled: boolean
   stored: boolean
   fields: ProviderField[]
   models: { id: string; name: string }[]

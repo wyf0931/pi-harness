@@ -95,6 +95,44 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
   } finally { await browser?.close(); await working.close() }
 })
 
+test('Chrome model picker requires explicit OpenRouter activation', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start({ providerEnv: { OPENROUTER_API_KEY: 'fixture-openrouter-key' } })
+    const { providers } = await json(host, '/models')
+    const openrouter = providers.find(provider => provider.id === 'openrouter')
+    assert.equal(openrouter.configured, true)
+    assert.equal(openrouter.enabled, false)
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url)
+    const picker = page.getByRole('button', { name: /^Select model/ })
+    async function checkPicker(visible) {
+      await picker.click()
+      const search = page.getByRole('searchbox', { name: 'Search models' })
+      await search.fill('OpenRouter')
+      if (visible) await page.locator('.model-groups section[aria-label="OpenRouter"]').waitFor()
+      else await page.getByText('No matching models.').waitFor()
+      await search.press('Escape')
+    }
+    await checkPicker(false)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'Add provider', exact: true }).click()
+    await settings.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openrouter')
+    await settings.getByRole('button', { name: 'Add', exact: true }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).waitFor()
+    await page.keyboard.press('Escape')
+    await checkPicker(true)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).click()
+    await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).waitFor({ state: 'hidden' })
+    await page.keyboard.press('Escape')
+    await checkPicker(false)
+  } finally { await browser?.close(); await working.close() }
+})
+
 test('Chrome pins chats within their workspace and restores order after restart', { timeout: 35_000 }, async () => {
   const working = await fixture()
   let browser

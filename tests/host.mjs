@@ -42,9 +42,9 @@ export async function fixture() {
   const processes = []
   return {
     paths, projects, mcpScript, data,
-    async start({ dev = false, coding, home } = {}) {
+    async start({ dev = false, coding, home, providerEnv } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
-      const env = { ...process.env, PORT: '0',
+      const env = { ...process.env, ...providerEnv, PORT: '0',
         PI_WORKSPACES: paths.join(delimiter), PI_DATA_DIR: data, PI_MCP_CONFIG: mcpConfig }
       if (home) {
         env.PI_CODING_AGENT_DIR ??= join(homedir(), '.pi', 'agent')
