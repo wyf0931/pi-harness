@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { Message, ToolMessage } from '../../../packages/protocol/index.ts'
@@ -38,31 +38,38 @@ export function transcriptTurns(messages: Message[]) {
       ? results.get(message.callId) : undefined
     if (message.kind === 'tool' && result) {
       merged.add(result)
-      current.push({ ...message, id: result.id, status: result.status, text: result.text })
+      current.push({ ...message, id: result.id, status: result.status, text: result.text, artifactId: result.artifactId })
     } else current.push(message)
   }
   if (current.length) turns.push(current)
   return turns
 }
 
-export function TurnProcess({ messages, busy, thinking, failed, pauseFollow, renderMessage }: {
+export function fileSource(message: Message) {
+  return message.kind === 'tool' && message.artifactId ? 'output-' + message.artifactId : message.id
+}
+
+export function TurnProcess({ messages, busy, thinking, failed, pauseFollow, renderMessage, reveal }: {
   messages: Message[]
   busy: boolean
   thinking: boolean
   failed: boolean
   pauseFollow: () => void
   renderMessage: (message: Exclude<Message, { kind: 'thinking' }>) => ReactNode
+  reveal?: string
 }) {
   const [expanded, setExpanded] = useState<boolean>()
   const process = messages.filter(isProcess)
   const tools = process.filter(message => message.kind === 'tool')
+  const revealProcess = Boolean(reveal) && tools.some(tool => fileSource(tool) === reveal)
+  useLayoutEffect(() => { if (revealProcess) setExpanded(true) }, [revealProcess])
   const issues = ['error', 'stopped', 'unknown'] as const
   const attention = issues.flatMap(status => {
     const count = tools.filter(tool => tool.status === status).length
     return count ? [count + ' ' + toolStatus[status].toLowerCase()] : []
   })
   const hasReply = hasFinalReply(messages)
-  const open = expanded ?? (!busy && (failed || !hasReply))
+  const open = revealProcess || (expanded ?? (!busy && (failed || !hasReply)))
   const activeTool = tools.findLast(tool => ['running', 'waiting', 'queued'].includes(tool.status))
   const latest = activeTool ?? tools.at(-1)
   const count = tools.length === 1 ? '1 tool call' : tools.length + ' tool calls'
@@ -89,12 +96,16 @@ export function TurnProcess({ messages, busy, thinking, failed, pauseFollow, ren
         pauseFollow()
         setExpanded(true)
       }}>
-        {message.kind === 'tool' ? renderMessage(message) : <details className="tool-card">
+        {message.kind === 'tool' ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>
+          {renderMessage(message)}
+        </div> : <details className="tool-card">
           <summary>Thinking</summary>
           <div className="tool-detail"><pre>{message.text}</pre></div>
         </details>}
       </div>
-      : renderMessage(message)}
+      : message.kind === 'user' || message.kind === 'team-artifact'
+        ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
+        : renderMessage(message)}
   </Fragment>)
   if (first || thinking) rows.splice(first ? messages.indexOf(first) : rows.length, 0,
     <Fragment key="process-toggle">{toggle}</Fragment>)

@@ -13,6 +13,7 @@ export type ToolMessage = {
   summary?: string
   callId?: string
   resultOnly?: true
+  artifactId?: number
   input?: string
   text: string
 }
@@ -23,8 +24,8 @@ export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; delivery?: BusyInputMode }
-export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: { mime: string }[] }
+export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; delivery?: BusyInputMode; files?: string[] }
+export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 export type Snapshot = {
   queue: QueuedInput[]
@@ -186,6 +187,21 @@ export type ArtifactSummary = {
   excerpt?: boolean
 }
 export type ArtifactPreview = ArtifactSummary & { text?: string }
+
+export const MAX_CHAT_FILES = 4
+export const MAX_CHAT_FILE_BYTES = 512 * 1024
+export type ChatUpload = { name: string; data: string }
+export type ChatFile = {
+  id: string
+  group: 'input' | 'output'
+  title: string
+  kind: ArtifactKind | 'image'
+  size?: number
+  path?: string
+  available: boolean
+  messageId?: string
+}
+export type ChatFilePreview = ChatFile & { text?: string; excerpt?: boolean; image?: string }
 
 export type SkillDiscoveryPolicy = {
   includePiHome: boolean

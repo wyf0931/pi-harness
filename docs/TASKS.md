@@ -66,6 +66,8 @@ Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 rea
 
 聊天图表：[#56](https://github.com/wyf0931/pi-harness/issues/56)（F30）。在 AI 回复中预览 Mermaid 流程图、时序图和思维导图，支持缩放、源码切换、复制以及中断恢复。
 
+聊天文件：[#55](https://github.com/wyf0931/pi-harness/issues/55)（F32）。在聊天详情查看上传文件和已有交付记录。 [交互调研](session-files-research.md)
+
 字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。已 UAT 关闭。
 
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)

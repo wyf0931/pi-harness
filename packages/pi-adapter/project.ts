@@ -1,10 +1,12 @@
-import { BusyInputEntry, CommandEntry } from './runs.ts'
+import { BusyInputEntry, ChatUploadEntry, CommandEntry } from './runs.ts'
 import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactStructured, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
+import { artifactFrom } from './artifacts.ts'
+import { uploadedFiles } from './chat-uploads.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -48,8 +50,11 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
       const id = `${entry.id}:${index}`
       if (message.role === 'user') {
         turnUsage = undefined
-        const text = textOf(message.content)
-        if (text) messages.push({ id, kind: 'user', text, delivery: BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
+        const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
+        const upload = ChatUploadEntry.is(entry)
+        const text = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
+        if (text || files.length) messages.push({ id, kind: 'user', text, files: files.length ? files : undefined,
+          delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
       }
       if (message.role === 'assistant') {
         const usage = modelUsage(message)
@@ -94,6 +99,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
           kind: 'tool' as const, name: message.toolName,
           status: stopped ? 'stopped' as const : message.isError ? 'error' as const : 'done' as const,
           text: redactOutput(textOf(message.content), true),
+          artifactId: artifactFrom(entry) ? entry.id : undefined,
         }
         const call = tools.get(message.toolCallId)
         if (call) Object.assign(call, result)
@@ -108,8 +114,11 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   return (inbox?.items ?? []).flatMap(item => item.mode === 'write' ? [] : [{
     id: item.id,
     mode: item.mode,
-    text: textOf(item.content),
-    attachments: typeof item.content === 'string' ? [] : item.content.flatMap(block =>
+    text: textOf(item.entry?.kind === ChatUploadEntry.kind && typeof item.content !== 'string'
+      ? item.content.slice(0, 1) : item.content),
+    attachments: item.entry?.kind === ChatUploadEntry.kind
+      ? (item.entry.data as { files?: { name: string }[] } | undefined)?.files?.map(({ name }) => ({ name })) ?? []
+      : typeof item.content === 'string' ? [] : item.content.flatMap(block =>
       block.type === 'image' ? [{ mime: block.mimeType }] : []),
   }])
 }
