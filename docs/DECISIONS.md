@@ -94,6 +94,16 @@ Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—
 
 调研：我方无 workspace rename/remove 端点；默认 workspace 为专用 default（#45）。决定（#51）：workspace hover 显 …（rename/删除）+ ＋（新会话自动选该 workspace）；**删除仅从列表移除绑定，文件夹与会话记录保留，会话兑底归默认 workspace**（对齐 DeepSeek 未分组），默认 workspace 不可删；rename 仅改 label 不改目录路径；新增后端 rename/remove 端点+协议；删除 confirm 文案对齐 DeepSeek、按钮动词化。
 
+## 2026-12-03 · 仓库合并：pi-harness 为唯一项目
+
+原有两个仓库：`pi-harness`（12-01 早期 MVP 副本，3 提交，**16 个 open issues 在此**）与 `pi-harness-workbench`（12-02 起，100+ 提交，**代码在此**）。两者同源，旧 main 为 workbench develop 的祖先、可 fast-forward。决定以 **`pi-harness` 为准**：将 workbench 的 develop/main fast-forward 推送到 pi-harness（main 由 3 提交前进到 100+，历史保留），本地与 pm origin 改指向 pi-harness；issues 原已在 pi-harness 无需迁移；`pi-harness-workbench` **归档不删**（保留历史可查）。此后所有 git/gh 操作均落在 pi-harness。
+
+## 2026-12-03 · 模型选择只列显式配置 Provider；自定义 Provider 走 createProvider
+
+OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` 自动通过 `checkAuth` → `configured=true` → 内置目录大量 OpenRouter 模型进入选择器，与用户心智（Settings 配了才显）不符。决定（#52）：显示范围 = **Settings 显式配置/启用**的 Provider，环境变量自动通过不算；选择器与 Settings 联动。
+
+自定义 Provider（#53）：复用 pi-ai `createProvider`+`setProvider`（范例=本仓库 `local-qwen.ts`），首发支持 `openai-completions`/`anthropic-messages`，必填 endpoint+protocol+≥1 model，key 单独存；对齐 DeepSeek CustomProviderCard，不做 provider 级 reasoning-effort（per-model 能力）。
+
 ## 2026-12-03 · 字体体系对齐 DeepSeek（纠正 16px 假设）
 
 核实 DeepSeek `DEFAULT_FONT_SIZE=14`（10–22 可配），**非 16**；16 仅个别 UI token。我方正文 14 已与其默认一致；真正差距 = markdown 标题无显式字号（浏览器默认 28/21/16.4 vs DeepSeek 21/19/18/h4=base）、无 role 可配置字号、code 13 vs 11、行高不随字号缩放。决定（#48）：对齐 DeepSeek role 字号令牌（content 14/code 11/terminal 13 可配）+ markdown 标题 scale + 行高 24+delta；Settings 加字号控制；不盲目改默认 16。
