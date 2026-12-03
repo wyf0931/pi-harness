@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import type { ArtifactPreview } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 const ArtifactCode = lazy(() => import('./ArtifactCode.tsx'))
 const ArtifactCsv = lazy(() => import('./ArtifactCsv.tsx'))
@@ -73,15 +74,8 @@ export function ArtifactsPage({ openSession }: { openSession: (id: number) => vo
 export function ArtifactDialog({ preview, close, openSession }: {
   preview: ArtifactPreview; close: () => void; openSession?: (id: number) => void
 }) {
-  const [copyStatus, setCopyStatus] = useState('')
+  const { copy, status } = useClipboardFeedback()
   const { text } = preview
-  async function copy() {
-    if (text === undefined) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopyStatus('Copied')
-    } catch { setCopyStatus('Could not copy the preview.') }
-  }
 
   return <Overlay title={preview.title} close={close} className="artifact-dialog">
     {preview.path && <p className="control-muted artifact-path">{preview.path} · Snapshot from the write</p>}
@@ -99,8 +93,9 @@ export function ArtifactDialog({ preview, close, openSession }: {
         </div>
       </>}
     <div className="control-actions dialog-actions">
-      <span role="status">{copyStatus}</span>
-      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy()}>Copy</button>}
+      <span role="status">{status === 'copied' ? 'Copied' : ''}</span>
+      {status === 'failed' && <span role="alert">Could not copy the preview.</span>}
+      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy(text)}>Copy</button>}
       <a className="btn btn-ghost" href={downloadUrl(preview.id)} download>Download</a>
       {openSession && <button className="btn btn-primary" type="button"
         onClick={() => { close(); openSession(preview.sessionId) }}>Open chat</button>}

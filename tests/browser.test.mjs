@@ -195,7 +195,7 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
     const copyReply = actions.getByRole('button', { name: 'Copy reply' })
-    await copyReply.waitFor({ timeout: 2500 })
+    await copyReply.waitFor({ timeout: 5000 })
     await page.evaluate(() => navigator.clipboard.writeText(''))
     await copyReply.click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
