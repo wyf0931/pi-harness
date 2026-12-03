@@ -8,6 +8,7 @@ import { PluginsPage } from './LibraryPages.tsx'
 import { ModelsPage } from './ModelsPage.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { controls } from './control-api.ts'
+import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 import type { ControlProps } from './plugins.tsx'
 
@@ -21,6 +22,7 @@ type SettingsProps = {
   skillDiscoveryChanged: () => void
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
+  canChooseWorkspaceFolder: boolean
 }
 
 export function SettingsDialog({ close, ...props }: SettingsProps & { close: () => void }) {
@@ -79,7 +81,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder }: SettingsProps) {
   const [section, setSection] = useState<'models' | 'general' | 'skills' | 'workspaces'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
@@ -91,7 +93,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} /> : <>
+    </Suspense> : section === 'workspaces' ? <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} /> : <>
       <Appearance />
       <div className="divider settings-group-divider" aria-hidden="true" />
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
@@ -99,19 +101,26 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
   </div>
 }
 
-function WorkspaceSettings({ changed }: { changed: () => void }) {
+function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; canChooseFolder: boolean }) {
   const { data, setData, error, setError } = useLoad(controls.defaultWorkspace)
-  const [draft, setDraft] = useState<string>()
+  const [draft, setDraft] = useState<{ path: string; picked?: boolean }>()
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  const path = draft ?? data?.path ?? ''
+  const path = draft?.path ?? data?.path ?? ''
+  const pathToSave = draft?.picked ? path : path.trim()
+  const picker = useWorkspaceFolderPicker(selection => {
+    setDraft({ path: selection.path, picked: true })
+    setSaved(false)
+  }, setError)
+  const canSave = !busy && !picker.picking && Boolean(draft && pathToSave && pathToSave !== data?.path)
 
   async function save() {
+    if (!canSave) return
     setBusy(true)
     setError('')
     setSaved(false)
     try {
-      setData(await controls.setDefaultWorkspace(path))
+      setData(await controls.setDefaultWorkspace(pathToSave))
       setDraft(undefined)
       setSaved(true)
       changed()
@@ -122,12 +131,12 @@ function WorkspaceSettings({ changed }: { changed: () => void }) {
   return <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
     <h3>Default workspace</h3>
     <p className="control-muted">New chats use this folder unless you select a project workspace.</p>
-    <label>Folder path<input className="input" required maxLength={4096} value={path} disabled={busy}
-      onChange={event => { setDraft(event.target.value); setSaved(false) }} /></label>
+    <WorkspaceFolderField path={path} picker={canChooseFolder ? picker : undefined} disabled={busy}
+      changePath={path => { setDraft({ path }); setSaved(false) }} />
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
       <span role="status">{saved ? 'Saved' : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={busy || !path.trim() || path === data?.path}>
+      <button className="btn btn-primary" type="submit" disabled={!canSave}>
         {busy ? 'Saving…' : 'Save'}
       </button>
     </div>

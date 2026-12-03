@@ -558,6 +558,77 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
   } finally { await browser?.close(); await working.close() }
 })
 
+test('Chrome Settings workspace picker stages the folder until Save', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const initial = await json(host, '/workspaces/default')
+    const existing = await json(host, '/sessions', { body: {}, status: 201 })
+    const selectedPath = join(working.projects, process.platform === 'win32' ? 'Default project' : 'Default project ')
+    await mkdir(selectedPath)
+    const selection = { path: selectedPath, label: 'Default_project' }
+    const choices = [selection, null, selection]
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
+    })
+    await page.route('**/api/workspaces/choose-folder', route => route.fulfill({ json: { selection: choices.shift() } }))
+
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    const path = dialog.getByRole('textbox', { name: 'Folder path' })
+    const chooser = dialog.getByRole('button', { name: 'Choose folder…' })
+    const save = dialog.getByRole('button', { name: 'Save', exact: true })
+    async function choose() {
+      const response = page.waitForResponse(response => response.url().endsWith('/api/workspaces/choose-folder'))
+      await chooser.click()
+      await response
+      await chooser.waitFor()
+    }
+
+    await page.goto(host.url + '?page=settings')
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, initial.path)
+    assert.equal(await save.isEnabled(), false)
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    assert.equal(await save.isEnabled(), true)
+    assert.deepEqual(await json(host, '/workspaces/default'), initial)
+
+    await page.reload()
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await path.fill('unsaved path')
+    await choose()
+    assert.equal(await path.inputValue(), 'unsaved path')
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    await save.click()
+    await dialog.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+    const changed = await json(host, '/workspaces/default')
+    assert.equal(changed.path, await realpath(selectedPath))
+    assert.equal((await json(host, '/settings')).defaultWorkspace, changed.id)
+    assert.equal((await json(host, '/sessions', { body: {}, status: 201 })).workspace, changed.id)
+    assert.equal((await json(host, '/sessions')).find(item => item.id === existing.id).workspace, initial.id)
+
+    await page.unroute('**/api/settings')
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: false } })
+    })
+    await page.reload()
+    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, changed.path)
+    assert.equal(await chooser.count(), 0)
+    const manualPath = join(working.projects, 'Manual default')
+    await path.fill(` ${manualPath} `)
+    await save.click()
+    await dialog.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+    assert.equal((await json(host, '/workspaces/default')).path, await realpath(manualPath))
+  } finally { await browser?.close(); await working.close() }
+})
+
 test('Chrome reply actions copy text and persist feedback with Qwen usage', { timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser

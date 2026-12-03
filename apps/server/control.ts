@@ -153,7 +153,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.get('/api/workspaces/default', async () => workspaces.currentDefault())
   server.post('/api/workspaces/default', async (request, reply) => {
-    const { path } = z.object({ path: z.string().trim().min(1).max(4096) }).parse(request.body)
+    const { path } = workspaceInput.pick({ path: true }).parse(request.body)
     const workspace = await workspaces.setDefault(path)
     return workspace ?? reply.code(400).send({ error: 'Enter an accessible absolute folder path.' })
   })

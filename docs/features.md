@@ -57,7 +57,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 ## 工作区操作
 
 - **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
-- **F28 · 选择本地工作区文件夹**：在 Add workspace 中选择现有目录或新建目录，系统带出可编辑的工作区名称，名称中的空白默认换成下划线。
+- **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
 
 ```json
 [
@@ -405,12 +405,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F28",
     "stage": "planned",
-    "behavior": "macOS 上可从 Add workspace 打开系统目录选择器，选中现有或新建的目录，默认名称中的空白替换为下划线。名称可编辑，取消选择保留表单，手动输入路径仍可添加工作区。",
+    "behavior": "macOS 上可从 Add workspace 和 Settings → Workspaces 打开系统目录选择器，选中现有或新建的目录。添加时带出可编辑的名称，将空白默认换成下划线。默认目录在点击 Save 后保存，并应用于新聊天。取消选择保留表单，两处均可手动输入路径。",
     "verification": "npm run test:workspace-folder-picker",
     "state": "passing",
     "evidence": {
       "command": "npm run test:workspace-folder-picker",
-      "verifiedAt": "2026-12-03T10:31:05.263Z",
+      "verifiedAt": "2026-12-03T10:37:49.711Z",
       "exitCode": 0
     }
   },
