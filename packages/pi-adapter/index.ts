@@ -13,12 +13,12 @@ import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-searc
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ModelChoice, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ModelChoice, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
-import { artifactExtension, artifactFrom } from './artifacts.ts'
+import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
 import { teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectView } from './project.ts'
@@ -166,7 +166,31 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!info?.workspace || info.deleted || (info.internal && !info.parent)) return undefined
     const session = info.parent ? await harness.snapshot(SessionInfo, info.parent, ctx) : info
     if (!session?.workspace || session.deleted || session.internal) return undefined
-    return { sessionId: info.parent ?? id, sessionTitle: session.title }
+    const workspace = workspaces().find(item => item.id === info.workspace)
+    return { sessionId: info.parent ?? id, sessionTitle: session.title, workspace: info.workspace,
+      workspaceLabel: workspace?.label, workspacePath: workspace?.path }
+  }
+
+  function artifactFile(workspacePath: string | undefined, path: string | undefined) {
+    return workspacePath && path ? openArtifactFile(workspacePath, path) : undefined
+  }
+
+  async function artifactSummary(id: number, session: NonNullable<Awaited<ReturnType<typeof artifactSession>>>,
+    content: NonNullable<ReturnType<typeof artifactFrom>>): Promise<ArtifactSummary> {
+    const { workspacePath, ...source } = session
+    const { text, ...record } = content
+    const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
+    await file?.file.close()
+    const size = content.source === 'file' ? file?.size : record.excerpt ? undefined : Buffer.byteLength(text)
+    return { id, ...source, ...record, size, ...artifactFormat(record.path ?? record.title, text) }
+  }
+
+  async function readArtifact(id: number) {
+    const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
+    const content = entry && artifactFrom(entry)
+    if (!entry || !content) return
+    const session = await artifactSession(entry.conversationId)
+    return session ? { content, session } : undefined
   }
 
   return {
@@ -191,21 +215,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       } while (cursor)
       return result
     },
-    async artifacts(): Promise<ArtifactPreview[]> {
-      const result: ArtifactPreview[] = []
+    async artifacts(): Promise<ArtifactSummary[]> {
+      const result: ArtifactSummary[] = []
       let cursor: Cursor | undefined
       do {
         const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
         const batches = await Promise.all(page.items.map(async record => {
           const session = await artifactSession(record.id)
           if (!session) return []
-          const records: ArtifactPreview[] = []
+          const records: ArtifactSummary[] = []
           let next: Cursor | undefined
           do {
             const entries = await harness.commit(tx => tx.scanEntries({ conversationId: record.id, order: 'descending' }, 200, next), ctx)
             for (const entry of entries.items) {
               const artifact = artifactFrom(entry)
-              if (artifact) records.push({ id: entry.id, ...session, ...artifact })
+              if (artifact) records.push(await artifactSummary(entry.id, session, artifact))
             }
             next = entries.next
           } while (next)
@@ -217,11 +241,25 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return result.sort((a, b) => b.id - a.id)
     },
     async artifact(id: number): Promise<ArtifactPreview | undefined> {
-      const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
-      const content = entry && artifactFrom(entry)
-      if (!entry || !content) return
-      const session = await artifactSession(entry.conversationId)
-      return session ? { id, ...session, ...content } : undefined
+      const record = await readArtifact(id)
+      if (!record) return
+      const summary = await artifactSummary(id, record.session, record.content)
+      if (summary.kind === 'unsupported') return summary
+      const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
+      return { ...summary, text: text.slice(0, maxArtifactPreview),
+        excerpt: summary.excerpt || text.length > maxArtifactPreview || undefined }
+    },
+    async artifactDownload(id: number) {
+      const record = await readArtifact(id)
+      if (!record) return
+      const { content, session } = record
+      if (content.source === 'file') {
+        const opened = await artifactFile(session.workspacePath, content.path)
+        if (!opened) return
+        return { name: content.title, body: opened.file.createReadStream() }
+      }
+      const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + '.txt'
+      return { name, body: content.text }
     },
     async automationEvidence(runId: string) {
       const binding = await harness.snapshot(AutomationSession, runId, ctx)

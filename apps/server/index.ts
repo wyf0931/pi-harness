@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
+import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
 import { openPi } from '../../packages/pi-adapter/index.ts'
@@ -93,10 +94,19 @@ const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const params = z.object({ id })
 const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid() })
 
-server.get('/api/artifacts', async () => (await pi.artifacts()).map(({ text: _text, ...artifact }) => artifact))
+server.get('/api/artifacts', async () => pi.artifacts())
 server.get('/api/artifacts/:id', async (request, reply) => {
   const artifact = await pi.artifact(params.parse(request.params).id)
   return artifact ?? reply.code(404).send({ error: 'Artifact not found' })
+})
+server.get('/api/artifacts/:id/download', async (request, reply) => {
+  const artifact = await pi.artifactDownload(params.parse(request.params).id)
+  if (!artifact) return reply.code(404).send({ error: 'File is unavailable for download' })
+  return reply.type('application/octet-stream')
+    .header('Content-Disposition', contentDisposition(artifact.name))
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store')
+    .send(artifact.body)
 })
 server.post('/api/sessions/:id/delete', async (request, reply) => {
   const sessionId = params.parse(request.params).id

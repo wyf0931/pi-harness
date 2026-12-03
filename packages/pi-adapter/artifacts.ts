@@ -1,16 +1,20 @@
-import { realpath } from 'node:fs/promises'
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
+import { constants } from 'node:fs'
+import { open, realpath, stat } from 'node:fs/promises'
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { defineExtension, defineTool, hook, ToolTask } from '@earendil-works/pi-durable'
 import type { ConversationId, EntryRecord } from '@earendil-works/pi-durable'
 import { obj, str } from '@earendil-works/pi-schema'
+import { parse as parseCsv } from 'csv-parse/sync'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import type { ArtifactKind } from '../protocol/index.ts'
 import { TeamArtifactEntry } from './team.ts'
 
-const maxText = 60_000
+export const maxArtifactPreview = 60_000
 type Publication = { source: 'text' | 'file'; title: string; text: string; path?: string; excerpt?: boolean }
 
 function publication(source: Publication['source'], title: string, text: string, path?: string): Publication {
-  return { source, title, text: text.slice(0, maxText), ...(path ? { path } : {}),
-    ...(text.length > maxText ? { excerpt: true } : {}) }
+  return { source, title, text: source === 'file' ? text.slice(0, maxArtifactPreview) : text, ...(path ? { path } : {}),
+    ...(source === 'file' && text.length > maxArtifactPreview ? { excerpt: true } : {}) }
 }
 
 export function artifactExtension(workspacePath: (conversationId: ConversationId) => Promise<string | undefined>) {
@@ -33,11 +37,9 @@ export function artifactExtension(workspacePath: (conversationId: ConversationId
         if (typeof path !== 'string' || typeof content !== 'string') return
         const workspace = await workspacePath(api.conversationId)
         if (!workspace) return
-        const written = await realpath(resolve(workspace, path)).catch(() => undefined)
+        const written = await workspaceFile(workspace, path)
         if (!written) return
-        const relativePath = relative(workspace, written)
-        if (!relativePath || isAbsolute(relativePath) || relativePath.split(sep).some(part => part.startsWith('.'))) return
-        return { ...result, details: { artifact: publication('file', basename(written), content, relativePath) } }
+        return { ...result, details: { artifact: publication('file', basename(written), content, relative(workspace, written)) } }
       },
     })],
   })
@@ -45,7 +47,7 @@ export function artifactExtension(workspacePath: (conversationId: ConversationId
 
 export function artifactFrom(entry: EntryRecord) {
   if (TeamArtifactEntry.is(entry) && entry.data && !entry.data.failed) {
-    return { source: 'team' as const, title: entry.data.label, text: entry.data.text }
+    return { source: 'team' as const, title: entry.data.label, text: entry.data.text, createdAt: entry.data.at }
   }
   const message = entry.model?.[0]
   if (message?.role !== 'toolResult' || message.isError ||
@@ -57,9 +59,100 @@ export function artifactFrom(entry: EntryRecord) {
   if ((artifact.source !== 'text' && artifact.source !== 'file') || typeof artifact.title !== 'string' || typeof artifact.text !== 'string') return
   return {
     source: artifact.source,
+    createdAt: message.timestamp,
     title: artifact.title,
     text: artifact.text,
     path: 'path' in artifact && typeof artifact.path === 'string' ? artifact.path : undefined,
     excerpt: 'excerpt' in artifact && artifact.excerpt === true ? true : undefined,
   } as const
+}
+
+export async function workspaceFile(workspace: string, path: string) {
+  try {
+    const candidate = resolve(workspace, path)
+    const within = (file: string) => {
+      const name = relative(workspace, file)
+      return name && !isAbsolute(name) && !name.split(sep).some(part => part.startsWith('.'))
+    }
+    if (!within(candidate) || await realpath(workspace) !== workspace) return
+    const canonical = await realpath(candidate)
+    if (within(canonical)) return canonical
+  } catch { return undefined }
+}
+
+export async function openArtifactFile(workspace: string, path: string) {
+  const canonical = await workspaceFile(workspace, path)
+  if (!canonical) return
+  try {
+    const file = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    let keep = false
+    try {
+      const info = await file.stat()
+      if (!info.isFile() || await workspaceFile(workspace, path) !== canonical) return
+      const current = await stat(canonical)
+      if (info.dev !== current.dev || info.ino !== current.ino) return
+      keep = true
+      return { file, size: info.size }
+    } finally {
+      if (!keep) await file.close()
+    }
+  } catch { return undefined }
+}
+
+const codeExtensions = new Set('js jsx mjs cjs ts tsx mts cts py rb rs go java kt scala c h cpp hpp cc cs swift php lua sql html htm xml svg css scss less json jsonc yaml yml toml ini conf sh bash zsh fish ps1 bat dockerfile diff patch r vue svelte'.split(' '))
+const unsupportedExtensions = new Set('zip xlsx xls xlsm doc docx ppt pptx pdf exe dll so dmg iso bin wasm png jpg jpeg gif webp ico heic avif bmp tif tiff gz tgz bz2 xz tar 7z rar mp3 mp4 mov wav woff woff2 ttf otf db sqlite'.split(' '))
+
+export function artifactFormat(name: string, text: string): { kind: ArtifactKind; mime: string } {
+  const extension = extname(name).slice(1).toLowerCase()
+  const sample = text.slice(0, 8192)
+  // oxlint-disable-next-line eslint/no-control-regex -- Control bytes identify binary snapshots.
+  const controls = sample.match(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]/g)?.length ?? 0
+  if (unsupportedExtensions.has(extension) || text.includes('\0') || controls > sample.length * 0.05) {
+    return { kind: 'unsupported', mime: 'application/octet-stream' }
+  }
+  if (['md', 'markdown', 'mdx'].includes(extension)) return { kind: 'markdown', mime: 'text/markdown' }
+  if (extension === 'csv') return { kind: 'csv', mime: 'text/csv' }
+  if (codeExtensions.has(extension) || basename(name).toLowerCase() === 'dockerfile') {
+    return { kind: 'code', mime: extension === 'json' ? 'application/json' : 'text/plain' }
+  }
+  return { kind: 'text', mime: 'text/plain' }
+}
+
+const sensitiveField = /token|key|secret|password|credential|authorization/i
+
+export function redactArtifact(name: string, kind: ArtifactKind, text: string) {
+  const extension = extname(name).toLowerCase()
+  if (extension === '.json' || extension === '.yaml' || extension === '.yml') {
+    const json = extension === '.json'
+    let masked = false
+    try {
+      const input: unknown = json ? JSON.parse(text) : parseYaml(text)
+      const redact = (key: string, value: unknown) => {
+        if (!sensitiveField.test(key)) return value
+        masked = true
+        return '***'
+      }
+      const output = json ? JSON.stringify(input, redact, 2) : stringifyYaml(input, redact)
+      return masked ? output : text
+    } catch {
+      if (sensitiveField.test(text)) return 'Preview withheld because sensitive fields could not be read.'
+    }
+  }
+  if (kind === 'csv') {
+    try {
+      const [headers, ...rows]: string[][] = parseCsv(text, { bom: true, relax_column_count: true, skip_empty_lines: true })
+      if (!headers?.some(column => sensitiveField.test(column))) return text
+      return [headers, ...rows.map(row => row.map((value, index) =>
+        sensitiveField.test(headers[index] ?? '') ? '***' : value))]
+        .map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(',')).join('\n')
+    } catch {
+      if (sensitiveField.test(text.split(/\r?\n/, 1)[0])) return 'Preview withheld because CSV fields could not be read.'
+    }
+  }
+  // F11 masks sensitive field values in browser projections, including copied previews.
+  return text.replace(
+    /(^|[\s{,])(["']?[\w.-]*(?:token|key|secret|password|credential|authorization)[\w.-]*["']?\s*[:=][ \t]*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n,}]+)/gim,
+    (_match, prefix: string, field: string, value: string) =>
+      prefix + field + (value.startsWith('"') ? '"***"' : value.startsWith("'") ? "'***'" : '***'),
+  )
 }
