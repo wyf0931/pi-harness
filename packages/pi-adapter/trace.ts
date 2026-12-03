@@ -1,10 +1,11 @@
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
-import { LiveDoc } from '@earendil-works/pi-durable'
+import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
 import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
-import { redactOutput, redactStructured } from './redaction.ts'
+import { redactOutput, redactStructured, redactToolInput } from './redaction.ts'
+import { hasAuxiliaryModels } from './auxiliary-models.ts'
 import { artifactFrom } from './artifacts.ts'
-import { submissionOutcome, TraceAdmission } from './runs.ts'
+import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
 
 const pageSize = 25
@@ -70,8 +71,16 @@ function recordedParams(message: { thinkingLevel?: string; providerThinkingLevel
 
 async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRecord[], live?: Readonly<LiveState>, seat?: string) {
   const steps: TraceStep[] = []
+  const privateCode = hasAuxiliaryModels(await tx.doc(AgentDoc, id))
   const toolCalls = new Map<string, TraceStep>()
   for (const entry of entries) {
+    if (AuxiliaryModelEntry.is(entry) && entry.data) {
+      const { kind, provider, model, at, durationMs, status, totalTokens, cost, billed } = entry.data
+      steps.push({ id: `${id}-${entry.id}-auxiliary`, kind: 'model', name: publicLabel(model), provider: publicLabel(provider),
+        at, durationMs, status, totalTokens, seat,
+        params: kind === 'image' ? 'Image generation' : 'Decision model',
+        output: cost === undefined ? undefined : `${billed ? 'Provider-reported cost' : 'Catalog estimate'} · USD ${cost}` })
+    }
     for (const [index, message] of (entry.model ?? []).entries()) {
       const stepId = `${id}-${entry.id}-${index}`
       if (message.role === 'assistant') {
@@ -83,7 +92,7 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
           const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat,
-            input: structuredDetail(part.arguments) }
+            input: limitDetail(redactToolInput(part.name, part.arguments, privateCode)) }
           toolCalls.set(part.id, step)
           steps.push(step)
         }

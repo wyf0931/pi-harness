@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -13,6 +13,8 @@ export const controls = {
   saveProfile: (id: string, profile: ProfileInput) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}`, profile),
   saveDefaultProfile: (profile: DefaultProfileInput) => request<AgentProfile>('/profiles/default', profile),
   models: () => request<ModelSettings>('/models'),
+  auxiliary: (kind: AuxiliaryModelKind, input: AuxiliaryModelInput) =>
+    request<ModelSettings>('/models/auxiliary', { kind, ...input }),
   model: (choice: ModelChoice) => request<ModelSettings>('/models/default', choice),
   provider: (provider: string, fields?: Record<string, string>) =>
     request<ModelSettings>('/models/provider', { provider, fields, remove: !fields }),

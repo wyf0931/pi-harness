@@ -4,7 +4,7 @@ import type { ChatUpload } from '../protocol/index.ts'
 import { artifactFormat } from './artifacts.ts'
 import { ChatUploadEntry } from './runs.ts'
 
-const imageExtensions = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/webp', 'webp']])
+export const imageExtensions = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/webp', 'webp']])
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const maxModelFileText = 8_000
 

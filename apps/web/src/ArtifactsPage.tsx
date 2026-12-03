@@ -69,7 +69,8 @@ export function ArtifactDialog({ preview, close, openSession }: {
 
   return <Overlay title={preview.title} close={close} className="artifact-dialog">
     {preview.path && <p className="control-muted artifact-path">{preview.path} · Snapshot from the write</p>}
-    {text === undefined ? <p>Preview is unavailable for this file type. Download the file to open it locally.</p> :
+    {preview.kind === 'image' ? <img className="max-w-full" src={'/api/artifacts/' + preview.id + '/image'} alt={preview.title} />
+      : text === undefined ? <p>Preview is unavailable for this file type. Download the file to open it locally.</p> :
       <>
         {preview.excerpt && <p className="control-muted">Showing a preview of up to 60,000 characters.</p>}
         <ArtifactContents kind={preview.kind} name={preview.path ?? preview.title} text={text} />

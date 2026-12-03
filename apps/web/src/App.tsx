@@ -249,7 +249,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const follow = useRef(true)
   const scrollAdjustment = useRef<{ top: number; height: number } | null>(null)
   const filesRevision = snapshot?.messages.flatMap(message =>
-    message.kind === 'team-artifact' || (message.kind === 'user' && message.files?.length) ||
+    message.kind === 'generated-image' || message.kind === 'team-artifact' || (message.kind === 'user' && message.files?.length) ||
       (message.kind === 'tool' && message.artifactId) ? [fileSource(message)] : []).join(',') + ':' + snapshot?.busy
 
   useEffect(() => {
@@ -578,6 +578,13 @@ function readAttachment(file: File) {
 }
 
 function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thinking' }> }) {
+  if (message.kind === 'generated-image') {
+    const url = '/api/artifacts/' + message.artifactId
+    return <figure>
+      <img className="max-h-96 max-w-full rounded-box object-contain" src={url + '/image'} alt={message.title} loading="lazy" />
+      <figcaption><a className="btn btn-ghost btn-sm" href={url + '/download'} download>Download {message.title}</a></figcaption>
+    </figure>
+  }
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}

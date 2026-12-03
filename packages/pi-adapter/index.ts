@@ -13,8 +13,9 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
 import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
@@ -77,13 +78,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     defineExtension({ name: `profile-tool-${tool.name}`, tools: [tool] }))
   const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 }) : undefined
   const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
+  const auxiliary = createAuxiliaryModelExtensions(modelManager)
   const toolSearch = createToolSearchExtension()
   registry.install(toolSearch)
   if (coding) {
     registry.install(CodingTools)
     for (const extension of toolExtensions) registry.install(extension)
   }
-  if (codemode) registry.install(codemode)
+  if (codemode) {
+    registry.install(codemode)
+    for (const extension of Object.values(auxiliary)) registry.install(extension)
+  }
   const mcp = manageMcp(store, registry)
   const skills = defineExtension({
     name: 'profile-skills',
@@ -144,7 +149,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const deferred = selection.has('tool_search')
     return [artifacts, runLimits, inspect, skills,
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
-      ...(codemode && selection.has('codemode') ? [codemode] : []),
+      ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
+        .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
       ...(deferred ? [toolSearch] : []),
       ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false
         ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred))]
@@ -214,7 +220,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   async function artifactSummary({ id, session, content }: ArtifactRecord): Promise<ArtifactSummary> {
     const { workspacePath, ...source } = session
-    const { text, ...record } = content
+    const { text, image, ...record } = content
+    if (image) return { id, ...source, ...record, size: image.size, kind: 'image', mime: image.mime }
     const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
     await file?.file.close()
     const size = content.source === 'file' ? file?.size : record.excerpt ? undefined : Buffer.byteLength(text)
@@ -231,13 +238,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   async function previewArtifact(record: ArtifactRecord): Promise<ArtifactPreview> {
     const summary = await artifactSummary(record)
-    if (summary.kind === 'unsupported') return summary
+    if (summary.kind === 'unsupported' || summary.kind === 'image') return summary
     const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
     return { ...summary, text: text.slice(0, maxArtifactPreview),
       excerpt: summary.excerpt || text.length > maxArtifactPreview || undefined }
   }
 
   async function downloadArtifact({ content, session }: ArtifactRecord) {
+    if (content.image) return { name: content.title, body: Buffer.from(content.image.data, 'base64') }
     if (content.source === 'file') {
       const opened = await artifactFile(session.workspacePath, content.path)
       if (!opened) return
@@ -334,6 +342,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const record = await readArtifact(id)
       if (record) return previewArtifact(record)
     },
+    async artifactImage(id: number) {
+      const record = await readArtifact(id)
+      const image = record?.content.image
+      if (image) return { mime: image.mime, bytes: Buffer.from(image.data, 'base64') }
+    },
     async artifactDownload(id: number) {
       const record = await readArtifact(id)
       if (record) return downloadArtifact(record)
@@ -348,7 +361,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const content = artifactFrom(entry)
         if (!content || !owner) return
         const message = entry.model?.[0]
-        const messageId = fromParent ? (message?.role === 'toolResult' ? 'output-' + entry.id : String(entry.id)) : undefined
+        const messageId = fromParent ? (content.image || message?.role === 'toolResult' ? 'output-' + entry.id : String(entry.id)) : undefined
         const record = { id: entry.id, content, session: owner, messageId }
         const key = artifactKey(record)
         const previous = outputs.get(key)
@@ -383,7 +396,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const record = await readArtifact(id)
         if (record?.session.sessionId !== conversationId) return
         const preview = await previewArtifact(record)
-        return { ...outputFile(preview), text: preview.text, excerpt: preview.excerpt }
+        return { ...outputFile(preview), text: preview.text, excerpt: preview.excerpt,
+          image: preview.kind === 'image' ? '/api/artifacts/' + id + '/image' : undefined }
       }
       const upload = await readChatUpload(conversationId, id, index)
       if (!upload) return
@@ -581,13 +595,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const previous = page.next && entries[0]
         ? (await conversation.entries({ maxEntryId: (entries[0].id - 1) as EntryId }, 1, undefined, ctx)).items[0]?.id
         : undefined
-      return { messages: projectEntries(entries), before: previous }
+      const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
+      return { messages: projectEntries(entries, undefined, privateCode), before: previous }
     },
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
+      const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
-      publish(projectView(watch.value))
+      publish(projectView(watch.value, privateCode))
       watch.start(async call => {
-        if (call.kind === 'value') publish(projectView(call.value))
+        if (call.kind === 'value') publish(projectView(call.value, privateCode))
         else end()
       })
       return async () => { await watch.stop() }

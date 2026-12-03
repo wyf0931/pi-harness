@@ -63,6 +63,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
 - **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
 - **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
+- **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
+- **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
 - **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源。
 
 ```json
@@ -505,6 +507,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 2,
       "fail": 0
     }
+  },
+  {
+    "id": "F33",
+    "issue": 59,
+    "stage": "active",
+    "behavior": "独立配置生图模型，授权的 CodeMode Profile 可生成、预览和下载图片，重启后保留交付物。",
+    "verification": "npm run test:image-model",
+    "state": "pending"
+  },
+  {
+    "id": "F34",
+    "issue": 60,
+    "stage": "active",
+    "behavior": "独立配置决策模型，授权的 CodeMode Profile 可按需分类，返回结构化结果和可用用量。",
+    "verification": "npm run test:decision-model",
+    "state": "pending"
   }
 ]
 ```

@@ -8,6 +8,7 @@ import { parse as parseCsv } from 'csv-parse/sync'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { ArtifactKind } from '../protocol/index.ts'
 import { redactTextFields, sensitiveField } from './redaction.ts'
+import { GeneratedImageEntry } from './runs.ts'
 import { TeamArtifactEntry } from './team.ts'
 
 export const maxArtifactPreview = 60_000
@@ -47,6 +48,10 @@ export function artifactExtension(workspacePath: (conversationId: ConversationId
 }
 
 export function artifactFrom(entry: EntryRecord) {
+  if (GeneratedImageEntry.is(entry) && entry.data) {
+    const { title, at, ...image } = entry.data
+    return { source: 'image' as const, title, text: '', createdAt: at, image }
+  }
   if (TeamArtifactEntry.is(entry) && entry.data && !entry.data.failed) {
     return { source: 'team' as const, title: entry.data.label, text: entry.data.text, createdAt: entry.data.at }
   }

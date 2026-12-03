@@ -172,11 +172,11 @@ function selectedTools(form: FormData) {
 
 function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
   return <>
-    <p className="control-muted">Choose tools for new chats using this profile. Host settings also control coding tools.</p>
+    <p className="control-muted">Choose tools for new chats using this profile. Image generation and decision models also require CodeMode and configuration in Settings → Models.</p>
     <div className="profile-resource-list">
       {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
         <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-          defaultChecked={selected.includes(tool)} />{tool}
+          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify' ? 'Decision model' : tool}
       </label>)}
     </div>
   </>

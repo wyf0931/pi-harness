@@ -25,3 +25,7 @@ export function redactOutput(text: string, preserveFormatting = false) {
   }
   return redactTextFields(text)
 }
+
+export function redactToolInput(name: string, args: Record<string, unknown>, privateCode: boolean) {
+  return name === 'codemode' && privateCode ? 'Parameters hidden for auxiliary model calls.' : redactStructured(args)
+}

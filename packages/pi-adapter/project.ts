@@ -1,9 +1,9 @@
-import { BusyInputEntry, ChatUploadEntry, CommandEntry } from './runs.ts'
+import { BusyInputEntry, ChatUploadEntry, CommandEntry, GeneratedImageEntry } from './runs.ts'
 import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
-import { redactOutput, redactStructured, redactTextFields, sensitiveField } from './redaction.ts'
+import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
 import { uploadedFiles } from './chat-uploads.ts'
@@ -38,11 +38,14 @@ function toolSummary(name: string, args: Record<string, unknown>) {
   return label + ' · ' + (target.length > 80 ? target.slice(0, 79) + '…' : target)
 }
 
-export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
+export function projectEntries(entries: readonly EntryRecord[], live?: LiveState, privateCode = false): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
   for (const entry of entries) {
+    if (GeneratedImageEntry.is(entry) && entry.data) {
+      messages.push({ id: 'output-' + entry.id, kind: 'generated-image', artifactId: entry.id, title: entry.data.title })
+    }
     if (CommandEntry.is(entry) && entry.data) messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
@@ -83,7 +86,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
           const tool: ToolMessage = {
             id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
             summary: toolSummary(call.name, call.arguments),
-            input: redactStructured(call.arguments),
+            input: redactToolInput(call.name, call.arguments, privateCode),
             text: redactOutput(progress?.output ?? '', true),
             status: progress?.unoffered || progress?.status === 'pending' ? 'queued'
               : progress?.status === 'running' ? 'running'
@@ -125,12 +128,12 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
-    messages: projectEntries(view.entries, live),
+    messages: projectEntries(view.entries, live, privateCode),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',

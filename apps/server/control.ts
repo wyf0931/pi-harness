@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -120,6 +120,13 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.post('/api/models/default', async (request, reply) => {
     if (!await models.select(model.parse(request.body))) return reply.code(400).send({ error: 'Configure the provider and choose an available model.' })
     return models.settings()
+  })
+  server.post('/api/models/auxiliary', async (request, reply) => {
+    const { kind, ...input } = z.object({
+      kind: z.enum(AUXILIARY_MODEL_KINDS), enabled: z.boolean(), choice: model.optional(),
+    }).parse(request.body)
+    if (!await models.saveAuxiliary(kind, input)) return reply.code(400).send({ error: 'Choose a supported model for this capability.' })
+    return reply.header('Cache-Control', 'no-store').send(await models.settings())
   })
   server.post('/api/models/provider', async (request, reply) => {
     const { provider, fields, remove, add, unlist } = z.object({ provider: token, fields: values.optional(), remove: z.boolean().optional(), add: z.boolean().optional(), unlist: z.boolean().optional() }).parse(request.body)
