@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-03 · #52、#53 Provider 启用与自定义端点
+
+聊天模型选择器只列已启用且可用的 Provider。Settings 仍可浏览内置目录，环境变量中的 OpenRouter key 不会自动启用该 Provider。保留 Host 默认 Provider 与既有默认模型。Settings → Models 可新增和删除 OpenAI 兼容及 Anthropic Messages 自定义 Provider，支持多个手工配置的模型、可选 API key 和请求头。Host 重启后恢复配置，模型设置响应省略凭据。
+
+代码已合入本地 `develop`（`38c8c14`）。类型检查、Lint、Chrome 专项和 DeepSeek 两种协议的真实流式对话通过。无效端点和模型配置返回 400，未写入配置。F02/F04 的 Qwen 用例遇到 429 或等待模型回复超时。下一步人工 UAT，待 Qwen 配额恢复后补跑完整验收。
+
 ## 2026-12-03 · #49、#50 顶栏信息与插件卸载
 
 聊天顶栏的 Profile 和 Workspace 共用灰色、图标尺寸和间距，Profile 补人物图标。插件卸载移到卡片右下角，桌面悬停或键盘聚焦时显示，触屏常显。点击、卸载和重新安装沿用原流程。代码已合入本地 `develop`（`cad9d3d`）。类型检查、Lint 和五项无需模型生成的 Chrome 回归通过。完整 F02 因 Qwen 月度配额耗尽返回 429，模型生成用例未通过。下一步人工 UAT，待恢复配额后补跑完整 F02。

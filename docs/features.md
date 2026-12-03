@@ -79,10 +79,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T06:45:47.500Z",
+      "verifiedAt": "2026-12-03T07:49:13.841Z",
       "exitCode": 1,
-      "tests": 8,
-      "pass": 5,
+      "tests": 10,
+      "pass": 7,
       "fail": 3
     }
   },
@@ -100,14 +100,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "delivered",
     "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI 兼容和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
     "verification": "npm run test:control",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-03T05:36:22.162Z",
-      "exitCode": 0,
-      "tests": 9,
-      "pass": 9,
-      "fail": 0
+      "verifiedAt": "2026-12-03T07:47:14.360Z",
+      "exitCode": 1,
+      "tests": 11,
+      "pass": 7,
+      "fail": 4
     }
   },
   {
