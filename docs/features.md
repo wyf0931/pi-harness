@@ -364,7 +364,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:busy-input",
-      "verifiedAt": "2026-12-03T04:32:43.445Z",
+      "verifiedAt": "2026-12-03T05:41:36.822Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,
@@ -380,7 +380,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:queue-dock",
-      "verifiedAt": "2026-12-03T04:32:50.988Z",
+      "verifiedAt": "2026-12-03T05:41:44.385Z",
       "exitCode": 0,
       "tests": 1,
       "pass": 1,

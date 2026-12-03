@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-03 · #38、#39 复核与投递状态竞态
+
+浏览器收到运行状态前，Host 可能已经开始运行。普通聊天无论当前按钮显示何种状态，发送都携带设置中的运行中投递偏好，由 Host 按收到时的真实状态决定是否排队。Chrome 回归用第二个标签页模拟状态延迟，并核对 Durable inbox 实际记录为 Steer。
+
+#39 复验了队列折叠、编辑、移除、Send now 及 Host 重启恢复。代码已合入本地 `develop`（`b665df7`）。
+
 ## 2026-12-03 · General 设置分组与字号滑块外观
 
 General 用分隔线区分 Appearance 和 Conversation，运行中 Enter 设置归入 Conversation。字号滑块沿用 daisyUI Range，使用主题色的无描边实心圆点并保留键盘焦点。已在 Chrome 检查浅色和深色外观，代码已合入本地 `develop`（`7f912b8`），类型检查、Lint、F26 和 F04 通过。下一步进行人工 UAT。
