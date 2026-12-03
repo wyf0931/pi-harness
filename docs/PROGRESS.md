@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · PM 第十二轮：UAT 关闭 #38/39/46 并发布 main
+
+#38（Steer/FollowUp 投递，F24）、#39（队列管理 UI，F25）、#46（Teams 组织可视化）经 UAT 确认关闭。main 同步到 develop tip。三者代码均已核实落地（App/QueueDock/TeamsPage）。
+
 ## 2026-12-03 · Settings 默认工作区文件夹选择
 
 Settings → Workspaces 的 Folder path 与 Add workspace 共用系统目录选择器。macOS 上可选择现有目录或在面板中新建目录，选中后填入路径，点击 Save 才更新新聊天的默认工作区。取消选择保留输入，表单也支持手动填写。选择器返回的路径保留文件夹名中的空格。

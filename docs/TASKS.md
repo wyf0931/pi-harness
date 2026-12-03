@@ -50,13 +50,13 @@ Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（c
 
 导航 URL：[#37](https://github.com/wyf0931/pi-harness/issues/37) 导航状态进 URL（query 方案，p1）：page/tab/session/trace 可深链、刷新保留、前进/后退可用。已 UAT 关闭。
 
-Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递核心 + composer 运行中发送（whenBusy + Enter 行为设置，p1）；[#39](https://github.com/wyf0931/pi-harness/issues/39) 队列管理 UI（QueueDock 等价，p2，依赖 #38）。复用 durable inbox/whenBusy。
+Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递核心 + composer 运行中发送（whenBusy + Enter 行为设置，p1）；[#39](https://github.com/wyf0931/pi-harness/issues/39) 队列管理 UI（QueueDock 等价，p2，依赖 #38）。复用 durable inbox/whenBusy。#38/#39 已 UAT 关闭。
 
 Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33/34/40/41 已 UAT 关闭。
 
 Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。均已 UAT 关闭。
 
-Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 workspace 专用目录 + Settings 配置（p1，生成文件不混入项目）；[#46](https://github.com/wyf0931/pi-harness/issues/46) Teams dialog 组织形态可视化（串行管线/并行树，p2）。#45 已 UAT 关闭。
+Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 workspace 专用目录 + Settings 配置（p1，生成文件不混入项目）；[#46](https://github.com/wyf0931/pi-harness/issues/46) Teams dialog 组织形态可视化（串行管线/并行树，p2）。#45/#46 已 UAT 关闭。
 
 Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 realpath 归一绝对 path 同文件不重复进 Library（keep-latest，p1）；text 按 title upsert；参考 DeepSeek path 引用 + byPath keep-latest。
 
