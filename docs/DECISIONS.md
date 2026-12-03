@@ -78,6 +78,10 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 
 Trace 面向开发者、信息密度高。决定：详情卡补 model/tools 的 params/input/output（#40，仅投影 durable 已有记录，缺则省略不伪造；折叠/等宽/换行/滚动/复制/脱敏，排版安全）；Trace 页宽度单独 **1080**（#41），作为共享 `--page-width`(960) 的显式例外，其它页保持 960；DESIGN 宽度约定注明例外。
 
+## 2026-12-02 · Library：表格化、预览白名单、本地另存为
+
+Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—）；预览**仅文本类白名单**（code/txt/md/yaml/json/csv/log…），拒绝 zip/xlsx 等二进制/压缩（#43），code 高亮（引入轻量高亮库懒加载）/MD 复用 react-markdown/CSV 简单表格，dialog 加大；被拒类型引导下载。**Download = 本地另存为**（#44）：Host 流式下发 + Content-Disposition + 工作区路径校验，不做云同步/外链。协议扩展 workspace/createdAt/size/kind/mime 为三者共享。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
