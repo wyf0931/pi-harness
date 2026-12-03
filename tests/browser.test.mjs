@@ -570,7 +570,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await systemMode.click()
     await pressedMode('System')
     const appearance = await page.evaluate(() => JSON.parse(localStorage.getItem('ohmyagent.appearance')))
-    assert.deepEqual(appearance, { theme: 'warm', appearance: 'system' })
+    assert.deepEqual(appearance, { theme: 'warm', appearance: 'system', contentFontSize: 14, codeFontSize: 11 })
     await settings.getByRole('button', { name: 'Models', exact: true }).click()
     await settings.getByRole('button', { name: /Remove from list Qwen/ }).waitFor(wait)
     const navStyle = async element => {

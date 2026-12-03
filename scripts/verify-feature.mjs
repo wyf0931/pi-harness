@@ -22,6 +22,7 @@ const checks = new Map([
   ['F19', ['run', 'test:tool-search']],
   ['F20', ['run', 'test:reply-actions']],
   ['F21', ['run', 'test:slash']],
+  ['F26', ['run', 'test:typography']],
   ['F25', ['run', 'test:queue-dock']],
   ['F24', ['run', 'test:busy-input']],
   ['F23', ['run', 'test:default-workspace']],
