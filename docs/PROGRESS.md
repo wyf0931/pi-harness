@@ -2,7 +2,7 @@
 
 ## 2026-12-04 · 统一 React 标签样式
 
-Models、Chat / Trace、Chat files、Plugins、Profiles 和 MCP 配置统一使用 DeepSeek Harness 主题令牌渲染 React 标签。Models 使用应用的表单边框、按钮和焦点样式。Chrome 检查选中色、键盘焦点、明暗主题、390px 设置界面及各标签相关流程。Profiles 已在隔离浏览器验证编辑和保存。
+Models、Chat / Trace、Chat files、Plugins、Profiles 和 MCP 配置统一使用 DeepSeek Harness 主题令牌渲染 React 标签。Models 使用应用的表单边框、按钮和焦点样式。Chrome 检查选中色、键盘焦点、明暗主题、390px 设置界面及各标签相关流程。Profiles 已在隔离浏览器验证编辑和保存。已合入本地 `develop`（`a3e8fdb`），类型检查、Lint、构建、F32、F33、F34 和控制面导航回归通过。
 
 ## 2026-12-04 · Conversation 设置布局
 
