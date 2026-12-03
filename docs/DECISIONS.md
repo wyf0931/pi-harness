@@ -90,6 +90,10 @@ Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—
 
 根因：publish_artifact/write 逐 call 生成独立 entry，Library 逐条列出致同文件重复。决定（#47）：file artifact 按 **realpath 归一绝对 path** 键控、保留最新（投影/记录层去重，不删 durable 历史 entry，trace 仍见每次写入）；text deliverable 按 title upsert。参考 DeepSeek deliverable=path 引用（内容 live 自 path）+ forge lenses byPath keep-latest。与 #42–44 协调：去重后表格一行/文件。
 
+## 2026-12-03 · Workspace 删除兑底：归默认 workspace，不删盘
+
+调研：我方无 workspace rename/remove 端点；默认 workspace 为专用 default（#45）。决定（#51）：workspace hover 显 …（rename/删除）+ ＋（新会话自动选该 workspace）；**删除仅从列表移除绑定，文件夹与会话记录保留，会话兑底归默认 workspace**（对齐 DeepSeek 未分组），默认 workspace 不可删；rename 仅改 label 不改目录路径；新增后端 rename/remove 端点+协议；删除 confirm 文案对齐 DeepSeek、按钮动词化。
+
 ## 2026-12-03 · 字体体系对齐 DeepSeek（纠正 16px 假设）
 
 核实 DeepSeek `DEFAULT_FONT_SIZE=14`（10–22 可配），**非 16**；16 仅个别 UI token。我方正文 14 已与其默认一致；真正差距 = markdown 标题无显式字号（浏览器默认 28/21/16.4 vs DeepSeek 21/19/18/h4=base）、无 role 可配置字号、code 13 vs 11、行高不随字号缩放。决定（#48）：对齐 DeepSeek role 字号令牌（content 14/code 11/terminal 13 可配）+ markdown 标题 scale + 行高 24+delta；Settings 加字号控制；不盲目改默认 16。
