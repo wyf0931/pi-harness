@@ -30,12 +30,21 @@ export type Snapshot = {
 }
 
 export type ModelChoice = { provider: string; modelId: string }
+export type CustomProviderInput = {
+  name: string
+  baseUrl: string
+  api: 'openai-completions' | 'anthropic-messages'
+  models: { id: string; name: string; contextWindow: number; maxTokens: number }[]
+  key?: string
+  headers?: Record<string, string>
+}
 export type ProviderField = { id: string; label: string; secret?: boolean }
 export type ProviderSummary = {
   id: string
   name: string
   configured: boolean
   enabled: boolean
+  custom?: boolean
   stored: boolean
   fields: ProviderField[]
   models: { id: string; name: string }[]

@@ -1,6 +1,11 @@
+import { randomUUID } from 'node:crypto'
+import { envApiKeyAuth } from '@earendil-works/pi-ai'
+import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
+import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
+import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
-import type { ModelChoice, ModelSettings, ProviderField } from '../protocol/index.ts'
+import type { CustomProviderInput, ModelChoice, ModelSettings, ProviderField } from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
 
@@ -13,6 +18,34 @@ const secondaryFields: Record<string, ProviderField[]> = {
     { id: 'GOOGLE_CLOUD_LOCATION', label: 'Location' },
     { id: 'GOOGLE_APPLICATION_CREDENTIALS', label: 'Credentials file path' },
   ],
+}
+
+function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
+  const { api, baseUrl, headers, name } = config
+  const keyAuth = envApiKeyAuth('API key', [])
+  return createProvider({
+    id, name, baseUrl,
+    api: api === 'anthropic-messages' ? anthropicMessagesApi() : openAICompletionsApi(),
+    auth: {
+      apiKey: {
+        ...keyAuth,
+        async resolve(input) {
+          input.signal.throwIfAborted()
+          const key = input.credential?.key
+          const authHeader = api === 'anthropic-messages' ? 'x-api-key' : 'authorization'
+          // Satisfy the SDK's auth check and suppress its default auth header for keyless endpoints.
+          return {
+            auth: { apiKey: key || 'unused', headers: key ? headers : { [authHeader]: null, ...headers } },
+            source: 'custom provider',
+          }
+        },
+      },
+    },
+    models: config.models.map(model => ({
+      ...model, provider: id, baseUrl, api, reasoning: false, input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    })),
+  })
 }
 
 export async function configureModels(store: PreferenceStore) {
@@ -43,6 +76,7 @@ export async function configureModels(store: PreferenceStore) {
   const models = builtinModels({ credentials })
   const localQwen = await loadLocalQwen()
   if (localQwen) models.setProvider(localQwen)
+  for (const [id, config] of Object.entries(store.read().customProviders ?? {})) models.setProvider(customProvider(id, config))
   const preferred = process.env.PI_PROVIDER || (localQwen ? qwenLocalId : 'qwen-token-plan-cn')
   const defaults = new Map([['deepseek', 'deepseek-flash'], ['openai', 'gpt-5.4-mini']])
   const initial = {
@@ -51,9 +85,10 @@ export async function configureModels(store: PreferenceStore) {
       ((preferred === qwenLocalId || preferred.startsWith('qwen-')) ? qwenDefault : models.getModels(preferred)[0]?.id ?? ''),
   }
 
-  const managedProviders = () => store.read().managedProviders ?? ['deepseek']
-  const enabled = (id: string) => id === preferred || managedProviders().includes(id) ||
-    store.read().defaultModel?.provider === id
+  const managedProviders = (preferences = store.read()) => preferences.managedProviders ?? ['deepseek']
+  const isCustom = (id: string, preferences = store.read()) => Object.hasOwn(preferences.customProviders ?? {}, id)
+  const enabled = (id: string, preferences = store.read()) => id === preferred || managedProviders(preferences).includes(id) ||
+    preferences.defaultModel?.provider === id
 
   const keyFields = (id: string): ProviderField[] => {
     const auth = models.getProvider(id)?.auth.apiKey
@@ -81,6 +116,7 @@ export async function configureModels(store: PreferenceStore) {
         name: provider.name ?? provider.id,
         configured: await configured(provider.id),
         enabled: enabled(provider.id),
+        custom: isCustom(provider.id) || undefined,
         stored: Object.hasOwn(store.read().credentials, provider.id),
         fields: keyFields(provider.id),
         models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
@@ -89,23 +125,46 @@ export async function configureModels(store: PreferenceStore) {
     },
     async configure(id: string, fields: Record<string, string>, add = false) {
       const allowed = keyFields(id)
+      const custom = isCustom(id)
       if (!models.getProvider(id) || Object.keys(fields).some(name => !allowed.some(field => field.id === name))) return false
-      await store.update(draft => {
+      return store.update(draft => {
+        if (custom && !isCustom(id, draft)) return false
         if (Object.keys(fields).length) {
           const current = Object.hasOwn(draft.credentials, id) ? draft.credentials[id] : undefined
           const previous = current?.type === 'api_key' ? current : undefined
           const { key, ...env } = fields
           draft.credentials[id] = { type: 'api_key', key: key || previous?.key, env: { ...previous?.env, ...env } }
         }
-        if (add || Object.keys(fields).length) draft.managedProviders = [...new Set([...(draft.managedProviders ?? ['deepseek']), id])]
+        if (add || Object.keys(fields).length) draft.managedProviders = [...new Set([...managedProviders(draft), id])]
+        return true
       })
-      return true
     },
     remove: credentials.delete,
-    async unlist(id: string) {
-      if (id === 'deepseek') return
+    async addCustom({ key, ...config }: CustomProviderInput) {
+      const id = `custom-${randomUUID()}`
+      const provider = customProvider(id, config)
       await store.update(draft => {
-        draft.managedProviders = (draft.managedProviders ?? ['deepseek']).filter(item => item !== id)
+        (draft.customProviders ??= {})[id] = config
+        draft.managedProviders = [...managedProviders(draft), id]
+        if (key) draft.credentials[id] = { type: 'api_key', key }
+      })
+      models.setProvider(provider)
+    },
+    async deleteCustom(id: string) {
+      if (!isCustom(id)) return false
+      await store.update(draft => {
+        delete draft.customProviders?.[id]
+        delete draft.credentials[id]
+        draft.managedProviders = managedProviders(draft).filter(item => item !== id)
+        if (draft.defaultModel?.provider === id) delete draft.defaultModel
+      })
+      models.deleteProvider(id)
+      return true
+    },
+    async unlist(id: string) {
+      if (id === 'deepseek' || isCustom(id)) return
+      await store.update(draft => {
+        draft.managedProviders = managedProviders(draft).filter(item => item !== id)
         if (draft.defaultModel?.provider === id && id !== preferred) delete draft.defaultModel
       })
     },
@@ -116,8 +175,11 @@ export async function configureModels(store: PreferenceStore) {
     },
     async select(choice: ModelChoice) {
       if (!enabled(choice.provider) || !await available(choice)) return false
-      await store.update(draft => { draft.defaultModel = choice })
-      return true
+      return store.update(draft => {
+        if (!enabled(choice.provider, draft)) return false
+        draft.defaultModel = choice
+        return true
+      })
     },
   }
 }

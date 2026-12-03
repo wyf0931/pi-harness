@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
@@ -131,6 +133,127 @@ test('Chrome model picker requires explicit OpenRouter activation', { timeout: 2
     await page.keyboard.press('Escape')
     await checkPicker(false)
   } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome saves, streams from, and deletes both custom provider protocols', { timeout: 40_000 }, async () => {
+  const working = await fixture()
+  const requests = []
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const payload = JSON.parse(body)
+    requests.push({ path: new URL(request.url, 'http://127.0.0.1').pathname, headers: request.headers, model: payload.model, stream: payload.stream })
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (request.url === '/openai/v1/chat/completions') {
+      const frame = (delta, finish_reason) => ({
+        id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: payload.model,
+        choices: [{ index: 0, delta, finish_reason }],
+      })
+      response.end([
+        `data: ${JSON.stringify(frame({ role: 'assistant', content: 'OpenAI fixture reply' }, null))}`,
+        `data: ${JSON.stringify(frame({}, 'stop'))}`,
+        'data: [DONE]', '',
+      ].join('\n\n'))
+      return
+    }
+    const frames = [
+      { type: 'message_start', message: { id: 'msg_fixture', type: 'message', role: 'assistant', model: payload.model,
+        content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Anthropic fixture reply' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } },
+      { type: 'message_stop' },
+    ]
+    response.end(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(''))
+  })
+  let browser
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const base = `http://127.0.0.1:${endpoint.address().port}`
+    const cases = [
+      { name: 'Local OpenAI', route: '/openai/v1', api: 'openai-completions', model: 'local-openai', reply: 'OpenAI fixture reply' },
+      { name: 'Local Anthropic', route: '/anthropic', api: 'anthropic-messages', model: 'local-anthropic',
+        reply: 'Anthropic fixture reply', key: 'fixture-secret-key', header: 'fixture-secret-header' },
+    ]
+    let host = await working.start()
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+
+    for (const provider of cases) {
+      await settings.getByRole('button', { name: 'Add custom provider' }).click()
+      await settings.getByLabel('Provider name').fill(provider.name)
+      await settings.getByLabel('Endpoint URL').fill(base + provider.route)
+      await settings.getByLabel('Protocol').selectOption(provider.api)
+      await settings.getByLabel('Model ID').fill(provider.model)
+      await settings.getByLabel('Model name').fill(provider.model)
+      await settings.getByLabel('Context window').fill('8192')
+      await settings.getByLabel('Max output tokens').fill('1024')
+      if (provider.key) {
+        await settings.getByLabel('API key (optional)').fill(provider.key)
+        await settings.getByText('Advanced settings', { exact: true }).click()
+        await settings.getByLabel('Request headers (optional JSON)').fill(JSON.stringify({ 'X-Gateway': provider.header }))
+      }
+      const saved = page.waitForResponse(response => response.url().endsWith('/api/models/custom-provider'))
+      await settings.getByRole('button', { name: 'Save provider' }).click()
+      const response = await saved
+      assert.equal(response.status(), 200)
+      assert.doesNotMatch(await response.text(), /fixture-secret/)
+      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor()
+    }
+
+    await host.stop()
+    host = await working.start()
+    const data = await json(host, '/models')
+    assert.doesNotMatch(JSON.stringify(data), /fixture-secret/)
+    await page.goto(host.url)
+    for (const provider of cases) {
+      const entry = data.providers.find(item => item.name === provider.name)
+      assert.equal(entry.custom, true)
+      assert.equal(entry.enabled && entry.configured, true)
+      assert.equal(entry.stored, Boolean(provider.key))
+      const picker = page.getByRole('button', { name: /^Select model/ })
+      await picker.click()
+      await page.getByRole('button', { name: provider.model, exact: true }).click()
+      await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the custom provider test')
+      await page.getByRole('button', { name: 'Send message', exact: true }).click()
+      await page.getByText(provider.reply, { exact: true }).waitFor()
+      const request = requests.at(-1)
+      assert.equal(request.path, provider.route + (provider.key ? '/v1/messages' : '/chat/completions'))
+      assert.equal(request.model, provider.model)
+      assert.equal(request.stream, true)
+      assert.equal(request.headers.authorization, undefined)
+      assert.equal(request.headers['x-api-key'], provider.key)
+      assert.equal(request.headers['x-gateway'], provider.header)
+      await page.getByRole('button', { name: 'New chat', exact: true }).click()
+    }
+
+    const custom = data.providers.find(item => item.name === cases[1].name)
+    await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    for (const provider of cases) {
+      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).click()
+      const dialog = page.getByRole('dialog', { name: 'Delete custom provider?' })
+      await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor({ state: 'hidden' })
+    }
+    await host.stop()
+    host = await working.start()
+    const after = await json(host, '/models')
+    assert.ok(!after.providers.some(item => item.custom))
+    assert.notEqual(after.selected.provider, custom.id)
+    assert.ok(!after.managedProviders.includes(custom.id))
+    assert.doesNotMatch(await readFile(join(working.data, 'preferences.json'), 'utf8'), /fixture-secret/)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
 })
 
 test('Chrome pins chats within their workspace and restores order after restart', { timeout: 35_000 }, async () => {
