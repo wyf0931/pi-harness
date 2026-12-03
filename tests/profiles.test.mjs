@@ -149,7 +149,7 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     assert.equal(await edit.getByLabel('Name', { exact: true }).inputValue(), initial.name)
     assert.equal(await edit.getByRole('combobox', { name: 'Profile scope' }).inputValue(), initial.workspace)
     await edit.getByLabel('Name', { exact: true }).fill('Researcher')
-    await edit.getByLabel('Description').fill('Edited description')
+    await edit.getByLabel('Description', { exact: true }).fill('Edited description')
     const instructions = 'After reading the requested skill, include the exact token PROFILE_ACTIVE in the final reply.'
     await edit.getByLabel('Agent instructions').fill(instructions)
     await edit.getByRole('tab', { name: 'Tools', exact: true }).click()

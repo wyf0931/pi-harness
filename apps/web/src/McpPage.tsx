@@ -123,7 +123,7 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
   }
 
   return <Overlay title="Add MCP server" close={close} busy={busy}>
-    <div className="mcp-modes" role="tablist" aria-label="Configuration method"
+    <div className="app-tabs mcp-modes" role="tablist" aria-label="Configuration method"
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || busy) return
         event.preventDefault()
@@ -132,7 +132,7 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
         document.getElementById(`${id}-${next}-tab`)?.focus()
       }}>
       {(['json', 'manual'] as const).map(value => <button key={value} id={`${id}-${value}-tab`}
-        className="btn btn-ghost session-item" type="button" role="tab" aria-controls={`${id}-${value}-panel`}
+        type="button" role="tab" aria-controls={`${id}-${value}-panel`}
         aria-selected={mode === value} tabIndex={mode === value ? 0 : -1} disabled={busy} onClick={() => { setMode(value); setError('') }}>
         {value === 'json' ? 'Paste JSON' : 'Manual setup'}
       </button>)}

@@ -60,7 +60,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'plugins'
 
   return <>
-    <div className="tabs tabs-box plugins-tabs" role="tablist" aria-label="Plugin sections"
+    <div className="app-tabs plugins-tabs" role="tablist" aria-label="Plugin sections"
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
@@ -72,7 +72,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
       }}>
       {tabs.map(({ id: tab, label }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
         aria-controls={`${id}-${tab}-panel`} aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
-        className={active === tab ? 'tab tab-active' : 'tab'} onClick={() => choosePluginTab(tab)}>{label}</button>)}
+        onClick={() => choosePluginTab(tab)}>{label}</button>)}
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
