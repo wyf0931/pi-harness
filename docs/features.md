@@ -398,7 +398,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:workspace-actions",
-      "verifiedAt": "2026-12-03T10:29:33.838Z",
+      "verifiedAt": "2026-12-03T10:31:12.702Z",
       "exitCode": 0
     }
   },
@@ -410,7 +410,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:workspace-folder-picker",
-      "verifiedAt": "2026-12-03T10:30:09.420Z",
+      "verifiedAt": "2026-12-03T10:31:05.263Z",
       "exitCode": 0
     }
   },
