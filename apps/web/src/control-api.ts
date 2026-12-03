@@ -1,5 +1,5 @@
 import type {
-  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceRemoval, WorkspaceRename,
+  ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -26,6 +26,7 @@ export const controls = {
   defaultWorkspace: () => request<WorkspaceDetails>('/workspaces/default'),
   setDefaultWorkspace: (path: string) => request<WorkspaceDetails>('/workspaces/default', { path }),
   workspaces: () => request<WorkspaceDetails[]>('/workspaces'),
+  chooseWorkspaceFolder: (signal: AbortSignal) => request<{ selection: WorkspaceFolderSelection | null }>('/workspaces/choose-folder', {}, signal),
   addWorkspace: (path: string, label: string, create: boolean) => request<WorkspaceDetails>('/workspaces', { path, label, create }),
   renameWorkspace: (id: string, body: WorkspaceRename) => request<WorkspaceDetails>(`/workspaces/${encodeURIComponent(id)}/rename`, body),
   removeWorkspace: (id: string) => request<WorkspaceRemoval>(`/workspaces/${encodeURIComponent(id)}/remove`, {}),

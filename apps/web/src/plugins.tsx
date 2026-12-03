@@ -28,6 +28,7 @@ export type WorkspaceSidebarProps = {
   workspace: string
   workspaces: Workspace[]
   defaultWorkspace?: string
+  canChooseWorkspaceFolder?: boolean
   selected: number | null
   sessions: Session[]
   selectWorkspace: (id: string) => void

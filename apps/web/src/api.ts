@@ -1,8 +1,8 @@
 import type { BusyInputMode, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
-export async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch('/api' + path, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+  const response = await fetch('/api' + path, body === undefined ? { signal } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   })
   const result = await response.json().catch(() => undefined)
   if (!response.ok) {

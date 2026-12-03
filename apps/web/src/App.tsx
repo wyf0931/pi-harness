@@ -149,6 +149,7 @@ export function App() {
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, workspace, selected,
+        canChooseWorkspaceFolder: settings?.canChooseWorkspaceFolder,
         selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession,
         added: id => { selectWorkspace(id); reload() },
         workspaceChanged: async removed => {

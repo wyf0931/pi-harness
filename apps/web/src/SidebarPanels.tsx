@@ -1,8 +1,8 @@
-import { useId, useRef, useState } from 'react'
-import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
-import type { Session, Workspace } from '../../../packages/protocol/index.ts'
+import type { Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 
@@ -30,7 +30,7 @@ export function FooterLinks({ page, open }: { page: ControlPage | null; open: (p
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, defaultWorkspace, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, added, workspaceChanged }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, added, workspaceChanged }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
@@ -104,7 +104,7 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, sessions, works
     })}
     {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
       close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
-    {adding && <WorkspaceDialog close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
+    {adding && <WorkspaceDialog canChooseFolder={canChooseWorkspaceFolder} close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
     {editing?.action === 'rename' && <RenameWorkspaceDialog workspace={editing.item} close={() => setEditing(undefined)}
       renamed={() => workspaceChanged()} />}
     {editing?.action === 'remove' && <DeleteDialog title="Remove workspace?" action="Remove"
@@ -165,22 +165,65 @@ function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Works
   </Overlay>
 }
 
-function WorkspaceDialog({ close, saved }: { close: () => void; saved: (id: string) => void }) {
+function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: boolean; close: () => void; saved: (id: string) => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [folder, setFolder] = useState<WorkspaceFolderSelection>({ path: '', label: '' })
+  const [name, setName] = useState<string>()
+  const [create, setCreate] = useState(false)
+  const pathId = useId()
+  const nameInput = useRef<HTMLInputElement>(null)
+  const picker = useRef<AbortController>(null)
+  useEffect(() => () => picker.current?.abort(), [])
+
+  async function chooseFolder() {
+    if (picker.current) return
+    const request = new AbortController()
+    picker.current = request
+    setPicking(true)
+    setError('')
+    try {
+      const { selection } = await controls.chooseWorkspaceFolder(request.signal)
+      if (!selection || request.signal.aborted) return
+      setFolder(selection)
+      setName(current => current?.trim() ? current : undefined)
+      setCreate(false)
+      nameInput.current?.focus()
+    } catch (cause) {
+      if (!request.signal.aborted) setError(errorText(cause))
+    } finally {
+      picker.current = null
+      if (!request.signal.aborted) setPicking(false)
+    }
+  }
+
   return <Overlay title="Add workspace" close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
-      const form = capture(event)
-      setBusy(true); setError('')
-      try { saved((await controls.addWorkspace(fieldValue(form, 'path'), fieldValue(form, 'label'), form.has('create'))).id) }
+      event.preventDefault()
+      if (picking) return
+      setBusy(true)
+      setError('')
+      const path = folder.label ? folder.path : folder.path.trim()
+      try { saved((await controls.addWorkspace(path, name ?? '', create)).id) }
       catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <label>Folder path<input className="input" name="path" placeholder="/path/to/project" required /></label>
-      <label>Name <input className="input" name="label" placeholder="Optional" /></label>
-      <label className="check-field"><input type="checkbox" name="create" className="checkbox checkbox-sm" />Create a new folder</label>
+      <div className="workspace-folder-field">
+        <label htmlFor={pathId}>Folder path</label>
+        <div className="workspace-folder-controls">
+          <input className="input" id={pathId} placeholder="/path/to/project" value={folder.path} required autoFocus={!canChooseFolder}
+            onChange={event => setFolder({ path: event.target.value, label: '' })} />
+          {canChooseFolder && <button className="btn btn-outline" type="button" autoFocus disabled={busy} aria-disabled={picking}
+            onClick={() => void chooseFolder()}><FolderOpen size={15} aria-hidden="true" />{picking ? 'Opening…' : 'Choose folder…'}</button>}
+        </div>
+      </div>
+      <label>Name<input className="input" placeholder="Uses the folder name" maxLength={96} value={name ?? folder.label} ref={nameInput}
+        onChange={event => setName(event.target.value)} /></label>
+      <label className="check-field"><input type="checkbox" className="checkbox checkbox-sm" checked={create}
+        onChange={event => setCreate(event.target.checked)} />Create a new folder</label>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action="Add" close={close} busy={busy} />
+      <DialogActions action="Add" close={close} busy={busy} disabled={picking || !folder.path.trim()} />
     </form>
   </Overlay>
 }

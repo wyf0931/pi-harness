@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -479,6 +479,82 @@ test('Chrome workspace actions open drafts, rename, and regroup chats after remo
     assert.equal(await opacity(touchAction), '1')
     await touchAction.tap()
     await touch.getByRole('button', { name: 'Rename', exact: true }).waitFor()
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome Add workspace uses the folder choice and supports manual paths', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const selectedPath = join(working.projects, 'Local  project ')
+    const secondPath = join(working.projects, 'Other folder')
+    await Promise.all([mkdir(selectedPath), mkdir(secondPath)])
+    const choices = [null, { path: selectedPath, label: 'Local_project_' }, { path: secondPath, label: 'Other_folder' }]
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
+    })
+    await page.route('**/api/workspaces/choose-folder', async route => {
+      assert.equal(route.request().method(), 'POST')
+      await route.fulfill({ json: { selection: choices.shift() } })
+    })
+    await page.goto(host.url)
+    const openDialog = async () => {
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
+    }
+    const dialog = page.getByRole('dialog', { name: 'Add workspace' })
+    const path = dialog.getByRole('textbox', { name: 'Folder path' })
+    const name = dialog.getByRole('textbox', { name: 'Name' })
+    const chooser = dialog.getByRole('button', { name: 'Choose folder…' })
+    const add = dialog.getByRole('button', { name: 'Add', exact: true })
+    async function choose() {
+      const response = page.waitForResponse(response => response.url().endsWith('/api/workspaces/choose-folder'))
+      await chooser.click()
+      await response
+      await chooser.waitFor()
+    }
+
+    await openDialog()
+    await path.fill('Unsubmitted folder path')
+    await choose()
+    assert.equal(await path.inputValue(), 'Unsubmitted folder path')
+    await dialog.getByRole('checkbox', { name: 'Create a new folder' }).check()
+    await choose()
+    assert.equal(await path.inputValue(), selectedPath)
+    assert.equal(await name.inputValue(), 'Local_project_')
+    assert.equal(await dialog.getByRole('checkbox').isChecked(), false)
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    const selectedWorkspace = (await json(host, '/workspaces')).find(item => item.label === 'Local_project_')
+    assert.equal(selectedWorkspace?.path, await realpath(selectedPath))
+    assert.equal(await page.getByRole('combobox', { name: 'Workspace' }).inputValue(), selectedWorkspace.id)
+
+    await openDialog()
+    await choose()
+    await name.fill('My workspace name')
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/workspaces')).find(item => item.label === 'My workspace name')?.path, await realpath(secondPath))
+
+    await page.unroute('**/api/settings')
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: false } })
+    })
+    await page.reload()
+    await openDialog()
+    assert.equal(await chooser.count(), 0)
+    const newFolder = join(working.projects, 'New project folder')
+    await path.fill(newFolder)
+    await dialog.getByRole('checkbox', { name: 'Create a new folder' }).check()
+    await add.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal((await json(host, '/workspaces')).find(item => item.label === 'New_project_folder')?.path, await realpath(newFolder))
+    assert.equal(choices.length, 0)
   } finally { await browser?.close(); await working.close() }
 })
 
