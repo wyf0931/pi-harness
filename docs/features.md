@@ -347,6 +347,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "verification": "npm run test:default-workspace",
     "state": "pending",
     "evidence": null
+  },
+  {
+    "id": "F24",
+    "issue": 38,
+    "stage": "planned",
+    "behavior": "普通聊天运行中按 Enter 引导当前运行或排队下一轮，偏好跨重启保留，转录标注投递类型。",
+    "verification": "npm run test:busy-input",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

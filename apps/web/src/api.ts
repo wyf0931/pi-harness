@@ -1,4 +1,4 @@
-import type { CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? undefined : {
@@ -21,6 +21,7 @@ export const api = {
   deleteCommand: (name: string) => request<{ deleted: boolean }>('/commands/delete', { name }),
   runCommand: (command: CommandExecution, sessionId: number) =>
     request<{ accepted: boolean }>('/commands/run', { ...command, sessionId }),
+  setBusyEnter: (mode: BusyInputMode) => request<{ mode: BusyInputMode }>('/settings/busy-enter', { mode }),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
@@ -29,7 +30,7 @@ export const api = {
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
-  send: (id: number, text: string, requestId: string) => request(`/sessions/${id}/messages`, { text, requestId }),
+  send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode) => request(`/sessions/${id}/messages`, { text, requestId, whenBusy }),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),
   history: (id: number, before: number) => request<{ messages: Message[]; before?: number }>(`/sessions/${id}/history?before=${before}`),
   trace: (id: number, run?: string, before?: string) => {

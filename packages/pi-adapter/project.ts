@@ -1,4 +1,4 @@
-import { CommandEntry } from './runs.ts'
+import { BusyInputEntry, CommandEntry } from './runs.ts'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
@@ -24,7 +24,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
       if (message.role === 'user') {
         turnUsage = undefined
         const text = textOf(message.content)
-        if (text) messages.push({ id, kind: 'user', text })
+        if (text) messages.push({ id, kind: 'user', text, delivery: BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
       }
       if (message.role === 'assistant') {
         const usage = modelUsage(message)

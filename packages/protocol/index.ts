@@ -1,5 +1,6 @@
 export type Workspace = { id: string; label: string }
-export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string }
+export type BusyInputMode = 'steer' | 'followUp'
+export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; busyEnter: BusyInputMode }
 export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string
@@ -16,7 +17,7 @@ export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; usage?: ReplyUsage }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string }
+export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; delivery?: BusyInputMode }
 export type Snapshot = {
   messages: Message[]
   before?: number
@@ -188,7 +189,7 @@ export type CommandInfo = {
 export type CustomCommand = Pick<CommandInfo, 'name' | 'description' | 'argumentHint'> &
   ({ source: 'prompt'; body: string } | { source: 'skill'; skillId: string })
 export type CommandRun = { name: string; args: string; outcome: 'accepted' }
-export type CommandExecution = { name: string; args: string; requestId: string }
+export type CommandExecution = { name: string; args: string; requestId: string; whenBusy?: BusyInputMode }
 
 export type CommandCatalog = { commands: CommandInfo[]; custom: CustomCommand[]; skills: Skill[] }
 export type CommandSave = { workspace: string; previous?: string; command: CustomCommand }
