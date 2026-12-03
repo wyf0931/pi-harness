@@ -48,6 +48,8 @@
 
 - **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
 
+- **F35 · 工具轮次上限**（[#61](https://github.com/wyf0931/pi-harness/issues/61)）：Settings 可分别设置聊天和 Team 的工具轮次上限，两项默认不限。验收命令为 `npm run test:turn-limits`。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -63,7 +65,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
 - **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
 - **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
-- **F32 · 聊天文件**：在聊天右侧查看当前聊天的上传文件和交付物，预览、下载并定位来源。
+- **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源。
 
 ```json
 [
@@ -466,13 +468,29 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F32",
     "issue": 55,
     "stage": "active",
-    "behavior": "聊天文件抽屉按 Input 和 Output 列出持久记录。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏键盘操作。",
+    "behavior": "聊天文件抽屉为 Input 和 Output 提供独立标签、文件数量和键盘切换。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏操作。",
     "verification": "npm run test:session-files",
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-files",
-      "verifiedAt": "2026-12-03T16:53:46.687Z",
+      "verifiedAt": "2026-12-03T17:06:12.917Z",
       "exitCode": 0
+    }
+  },
+  {
+    "id": "F35",
+    "issue": 61,
+    "stage": "planned",
+    "behavior": "分别保存聊天和 Team 工具轮次上限，默认不限，旧会话后续运行采用当前设置。",
+    "verification": "npm run test:turn-limits",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:turn-limits",
+      "verifiedAt": "2026-12-03T17:06:46.497Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
     }
   },
   {

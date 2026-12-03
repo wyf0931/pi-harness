@@ -38,7 +38,7 @@ function toolSummary(name: string, args: Record<string, unknown>) {
   return label + ' · ' + (target.length > 80 ? target.slice(0, 79) + '…' : target)
 }
 
-export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
+export function projectEntries(entries: readonly EntryRecord[], live?: LiveState, privateCode = false): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
@@ -86,7 +86,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
           const tool: ToolMessage = {
             id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
             summary: toolSummary(call.name, call.arguments),
-            input: redactToolInput(call.name, call.arguments),
+            input: redactToolInput(call.name, call.arguments, privateCode),
             text: redactOutput(progress?.output ?? '', true),
             status: progress?.unoffered || progress?.status === 'pending' ? 'queued'
               : progress?.status === 'running' ? 'running'
@@ -128,12 +128,12 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
-    messages: projectEntries(view.entries, live),
+    messages: projectEntries(view.entries, live, privateCode),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',

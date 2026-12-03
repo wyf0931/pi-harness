@@ -4,7 +4,7 @@ import { readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
+  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskId, UserInput } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
@@ -15,7 +15,7 @@ import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
 import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
-import { auxiliaryTools, createAuxiliaryModelExtensions } from './auxiliary-models.ts'
+import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
@@ -115,6 +115,28 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   registry.install(skills)
 
+  const runLimits = defineExtension({
+    name: 'app-run-limits',
+    hooks: [hook(GenerationTask, {
+      async beforeRequest(_request, api, context) {
+        const live = await api.snapshot(LiveDoc, api.conversationId, context)
+        if (live?.run?.taskId !== api.taskId || live.run.turns !== 0) return
+        const id = api.conversationId
+        const info = await api.snapshot(SessionInfo, id, context)
+        const limits = store.read().turnLimits
+        const desired = (info?.internal && info.parent ? limits?.team : limits?.chat) ?? null
+        // The first request attempt chooses the limit for this run, including retries.
+        const maxTurns = await api.memo('app.run-limit', desired, context)
+        await harness.commit(async tx => {
+          const { run } = await tx.doc(LiveDoc, id)
+          if (run?.taskId !== api.taskId || run.turns !== 0) return
+          if (((await tx.doc(AgentDoc, id)).maxTurns ?? null) !== maxTurns) await configure(tx, id, { maxTurns })
+        }, context)
+      },
+    })],
+  })
+  registry.install(runLimits)
+
   const artifacts = artifactExtension(async id => {
     const info = await harness.snapshot(SessionInfo, id, ctx)
     return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace)?.path : undefined
@@ -125,7 +147,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const extensionsFor = (profile: AgentProfile) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const deferred = selection.has('tool_search')
-    return [artifacts, inspect, skills,
+    return [artifacts, runLimits, inspect, skills,
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -143,7 +165,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
     }
     await configure(tx, child, { model, extensions: extensionsFor(profile).map(extension =>
-      extension.name === artifacts.name ? teamFiles : extension), maxTurns: 8,
+      extension.name === artifacts.name ? teamFiles : extension),
       instructions: profile.instructions + '\n\nTeam role: ' + role +
         '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' })
   })
@@ -415,7 +437,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const conversation = await harness.createConversation({
         ownership: { kind: 'ownerless' },
         agent: {
-          model: ref, cwd: workspace.path, maxTurns: 12,
+          model: ref, cwd: workspace.path,
           extensions,
           instructions: instructionsFor(profile),
         },
@@ -516,7 +538,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const mode = live.run ? whenBusy ?? 'followUp' : undefined
         const agentConfig = await tx.doc(AgentDoc, conversation.id)
         const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-        const required = [artifacts.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
+        const required = [artifacts.name, runLimits.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
         if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
         if (replacement) await configure(tx, conversation.id, { model: replacement })
         if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
@@ -558,7 +580,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             ? { ...item.entry, data: { ...item.entry.data, mode: 'steer' } }
             : { kind: BusyInputEntry.kind, data: { mode: 'steer' } }
           const live = await tx.doc(LiveDoc, conversation.id)
-          if (!live.run) await conversation.admit(tx, { type: 'continue' })
+          if (!live.run) {
+            await configure(tx, conversation.id, { maxTurns: store.read().turnLimits?.chat ?? null })
+            await conversation.admit(tx, { type: 'continue' })
+          }
         }
         return true
       }, ctx)
@@ -570,13 +595,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const previous = page.next && entries[0]
         ? (await conversation.entries({ maxEntryId: (entries[0].id - 1) as EntryId }, 1, undefined, ctx)).items[0]?.id
         : undefined
-      return { messages: projectEntries(entries), before: previous }
+      const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
+      return { messages: projectEntries(entries, undefined, privateCode), before: previous }
     },
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
+      const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
-      publish(projectView(watch.value))
+      publish(projectView(watch.value, privateCode))
       watch.start(async call => {
-        if (call.kind === 'value') publish(projectView(call.value))
+        if (call.kind === 'value') publish(projectView(call.value, privateCode))
         else end()
       })
       return async () => { await watch.stop() }

@@ -28,6 +28,7 @@ const checks = new Map([
   ['F31', ['run', 'test:turn-process']],
   ['F33', ['run', 'test:image-model']],
   ['F34', ['run', 'test:decision-model']],
+  ['F35', ['run', 'test:turn-limits']],
   ['F32', ['run', 'test:session-files']],
   ['F30', ['run', 'test:mermaid']],
   ['F28', ['run', 'test:workspace-folder-picker']],

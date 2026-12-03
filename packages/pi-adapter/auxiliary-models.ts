@@ -1,7 +1,7 @@
 import type { Context } from '@earendil-works/chord/context'
 import type { Usage } from '@earendil-works/pi-ai'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
-import type { ToolExecutionApi, ToolExecutionResult } from '@earendil-works/pi-durable'
+import type { AgentState, ToolExecutionApi, ToolExecutionResult } from '@earendil-works/pi-durable'
 import { obj, str, unknown } from '@earendil-works/pi-schema'
 import { z } from 'zod'
 import type { AuxiliaryModelKind, ModelChoice } from '../protocol/index.ts'
@@ -10,6 +10,14 @@ import type { ModelManager } from './models.ts'
 import { AuxiliaryModelEntry, GeneratedImageEntry } from './runs.ts'
 
 export const auxiliaryTools = { image: 'generate_image', classifier: 'classify' } as const
+const extensions = { image: 'profile-image-generation', classifier: 'profile-decision-model' } as const
+
+export function hasAuxiliaryModels(agent: AgentState | undefined) {
+  const selection = agent?.extensions
+  const names = Array.isArray(selection) ? selection : selection?.add
+  return names?.some(name => name === extensions.image || name === extensions.classifier) ?? false
+}
+
 const capability = { image: 'Image generation', classifier: 'Decision model' }
 const requestTimeoutMs = 60_000
 const maxImageBytes = 12 * 1024 * 1024
@@ -140,7 +148,7 @@ export function createAuxiliaryModelExtensions(manager: ModelManager) {
     },
   })
   return {
-    image: defineExtension({ name: 'profile-image-generation', tools: [image] }),
-    classifier: defineExtension({ name: 'profile-decision-model', tools: [classifier] }),
+    image: defineExtension({ name: extensions.image, tools: [image] }),
+    classifier: defineExtension({ name: extensions.classifier, tools: [classifier] }),
   }
 }

@@ -40,7 +40,8 @@
     "test:turn-process": "npm run build && node --test tests/turn-process.test.mjs",
     "test:image-model": "npm run build && node --test --test-name-pattern='^image model' tests/auxiliary-models.test.mjs",
     "test:decision-model": "npm run build && node --test --test-name-pattern='^decision model' tests/auxiliary-models.test.mjs",
-    "test:session-files": "npm run build && node --test tests/session-files.test.mjs"
+    "test:session-files": "npm run build && node --test tests/session-files.test.mjs",
+    "test:turn-limits": "npm run build && node --test tests/turn-limits.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",

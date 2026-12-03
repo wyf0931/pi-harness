@@ -70,11 +70,18 @@ server.setErrorHandler((error, request, reply) => {
 const busyInput = z.enum(['steer', 'followUp'])
 server.get('/api/settings', async () => ({
   ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
+  turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
 }))
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
   await preferences.update(draft => { draft.busyEnter = mode })
   return { mode }
+})
+const turnLimit = z.number().int().positive().nullable()
+server.post('/api/settings/turn-limits', async request => {
+  const limits = z.object({ chat: turnLimit, team: turnLimit }).parse(request.body)
+  await preferences.update(draft => { draft.turnLimits = limits })
+  return limits
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, automations, profiles, teams, skillDiscovery })
 server.get('/api/sessions', async () => pi.list())

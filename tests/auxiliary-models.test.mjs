@@ -113,6 +113,14 @@ async function setup(t, { real = false } = {}) {
   return { get host() { return host }, start, catalog, calls, chat, profile, session, submit, completed, setting, configure, auxiliary, decision }
 }
 
+async function waitUntil(predicate, label) {
+  for (let attempts = 0; attempts < 100; attempts++) {
+    if (predicate()) return
+    await setTimeout(25)
+  }
+  assert.fail('Timed out waiting for ' + label)
+}
+
 function script(frame) {
   assert.equal(frame.failure, undefined)
   return frame.messages.findLast(message => message.kind === 'tool' && message.name === 'codemode')
@@ -141,6 +149,9 @@ test('image model settings, authorization, Chrome previews and recovery', { time
     await f.completed(denied)
     assert.ok(f.chat.at(-1).messages.every(message => message.role !== 'tool' || !String(message.content).includes('Generated')))
   }
+  const direct = await f.session(allowed)
+  await f.submit(direct, '', 'generate_image')
+  await f.completed(direct)
   assert.equal(f.calls.length, 0)
   const classifierOff = await f.session(allowed)
   await f.submit(classifierOff, decisionCode('fruit'))
@@ -148,12 +159,17 @@ test('image model settings, authorization, Chrome previews and recovery', { time
   assert.equal(f.calls.length, 0)
 
   const session = await f.session(allowed)
-  await f.submit(session, imageCode('fixture image'))
+  await f.submit(session, `const image = await tools.generate_image({ prompt: "fixture image" });
+try { await tools.generate_image({ prompt: "hold-provider for restart" }); } catch {}
+return image;`)
+  await waitUntil(() => f.calls.length === 2, 'second image request')
+  await f.host.stop('SIGKILL')
+  await f.start()
   const snapshot = await f.completed(session)
   assert.equal(script(snapshot).status, 'done', script(snapshot).text)
   const image = snapshot.messages.find(message => message.kind === 'generated-image')
   assert.ok(image)
-  assert.deepEqual(f.calls.map(call => [call.kind, call.body.model, call.authorized]), [['image', imageModel, true]])
+  assert.deepEqual(f.calls.map(call => [call.kind, call.body.model, call.authorized]), [['image', imageModel, true], ['image', imageModel, true]])
   assert.ok(!JSON.stringify(snapshot.messages.filter(message => message.kind !== 'user')).includes(png))
   const artifact = '/api/artifacts/' + image.artifactId
   assert.ok((await json(f.host, '/artifacts')).some(item => item.id === image.artifactId && item.kind === 'image'))
@@ -163,10 +179,8 @@ test('image model settings, authorization, Chrome previews and recovery', { time
   const unrelated = await f.session(allowed)
   await json(f.host, `/sessions/${unrelated.id}/files/${files[0].id}`, { status: 404 })
 
-  await f.host.stop()
-  await f.start()
   assert.equal((await json(f.host, '/models')).auxiliary.image.status, 'ready')
-  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls.length, 2)
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage()
@@ -190,6 +204,9 @@ test('image model settings, authorization, Chrome previews and recovery', { time
   await form.getByRole('button', { name: 'Save image generation' }).click()
   await form.getByText('Off', { exact: true }).waitFor()
   assert.deepEqual((await json(f.host, '/models')).selected, configured.selected)
+  await page.goto(f.host.url + '?page=library')
+  await page.getByRole('button', { name: 'Preview ' + image.title }).click()
+  await page.getByRole('dialog', { name: image.title }).getByRole('img', { name: image.title }).waitFor()
 })
 
 test('decision model settings, structured answers, errors, cancellation and restart', { timeout: 65_000 }, async t => {
@@ -229,13 +246,7 @@ test('decision model settings, structured answers, errors, cancellation and rest
     assert.match(result.text, pattern)
     assert.doesNotMatch(result.text, /raw-provider-payload|fixture-secret/)
   }
-  const waitUntilCalled = async item => {
-    for (let attempts = 0; attempts < 80; attempts++) {
-      if (f.calls.some(call => call.body.state?.item === item)) return
-      await setTimeout(25)
-    }
-    assert.fail('Provider never received ' + item)
-  }
+  const waitUntilCalled = item => waitUntil(() => f.calls.some(call => call.body.state?.item === item), item)
 
   const stopped = await f.session(allowed)
   await f.submit(stopped, decisionCode('hold-provider for cancellation'))
