@@ -436,6 +436,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 
 .control-dialog.team-dialog { width: min(880px, 100% - 40px); }
+.team-members { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--stroke); }
+.team-members > h3 { font-size: 14px; font-weight: 600; }
 .team-diagram {
   min-width: 0;
   overflow-x: auto;
@@ -475,6 +477,19 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .team-tree .team-branch:first-child::before { left: 50%; }
 .team-tree .team-branch:last-child::before { right: 50%; }
 .team-tree .team-branch-add { width: 56px; display: flex; justify-content: center; }
+.team-member { position: relative; }
+.control-dialog .team-remove.btn {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: 4px;
+  width: 32px;
+  color: var(--muted);
+}
+.control-dialog .team-remove.btn:hover { color: var(--error); }
+@media (hover: hover) and (pointer: fine) {
+  .team-remove { opacity: 0; }
+  .team-member:is(:hover, :focus-within) .team-remove { opacity: 1; }
+}
 .control-dialog .team-node.btn {
   width: 156px;
   height: 106px;
@@ -493,6 +508,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .team-node-heading svg { flex: none; }
 .team-node > span:not(:first-child) { font-size: 12px; color: var(--muted); }
 .team-node > span:not(:first-child), .team-node strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-node:has(+ .team-remove) > span:nth-child(4) { padding-inline-end: 28px; }
 .control-dialog .team-node.btn:is(:hover, [aria-expanded="true"]),
 .control-dialog .team-insert.btn:hover { border-color: var(--accent); }
 .control-dialog .team-insert.btn {
@@ -503,10 +519,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   color: var(--ink);
   background: var(--input);
 }
-.team-seat { min-width: 0; margin: 0; }
+.team-seat { min-width: 0; margin: 0; padding: 0 12px 8px; border: 1px solid var(--stroke); border-radius: 10px; }
 .team-seat legend { padding-inline: 5px; font-weight: 550; }
 .team-roster { display: grid; gap: 8px; }
-.field-note { margin-top: -6px; }
 .team-roster { margin-top: 8px; }
 .team-artifact summary { cursor: pointer; }
 .team-artifact summary span { margin-left: 6px; }
