@@ -39,6 +39,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
   const data = join(home, 'Library', 'Application Support', 'ohmyagent')
   const sample = join(temp, 'ohmyagent')
   const executable = join(home, '.local', 'bin', 'ohmyagent')
+  const short = join(home, '.local', 'bin', 'oma')
   const env = { HOME: home, PATH: '/usr/bin:/bin', PI_CODING_AGENT_DIR: join(temp, 'pi'), PI_ENABLE_CODING: '0' }
   const children = []
   let browser
@@ -61,7 +62,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
   })
 
   const start = async () => {
-    const child = spawn(executable, ['--port', '0'], { cwd: work, env })
+    const child = spawn(short, ['--port', '0'], { cwd: work, env })
     const exited = once(child, 'close')
     let stderr = ''
     child.stderr.on('data', chunk => { stderr += chunk })
@@ -99,6 +100,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     cli(installer, ['install'])
     await rm(sample, { recursive: true })
     assert.equal(cli(executable, ['--version']).trim(), '0.0.0')
+    assert.equal(cli(short, ['--version']).trim(), '0.0.0')
     assert.ok(!existsSync(data))
 
     let host = await start()
@@ -152,9 +154,15 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     const github = { NODE_OPTIONS: '--import=' + shim }
     assert.throws(() => cli(executable, ['update'], { ...github, BAD_DIGEST: '1' }), /checksum did not match/)
     assert.equal(cli(executable, ['--version']).trim(), '0.0.0')
+    await rm(short)
+    await writeFile(short, 'another program')
     assert.match(cli(executable, ['update'], github), /Updated ohmyagent/)
+    assert.equal(await readFile(short, 'utf8'), 'another program')
+    await rm(short)
+    cli(executable, ['install'])
     assert.equal(cli(executable, ['--version']).trim(), productionVersion)
-    assert.match(cli(executable, ['update'], github), /up to date/)
+    assert.equal(cli(short, ['--version']).trim(), productionVersion)
+    assert.match(cli(short, ['update'], github), /up to date/)
 
     host = await start()
     assert.ok((await json(host, '/sessions')).some(item => item.id === session.id))
@@ -165,8 +173,9 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
 
     const database = await readFile(join(data, 'sessions.sqlite'))
     const preferences = await readFile(join(data, 'preferences.json'))
-    cli(executable, ['uninstall'])
+    cli(short, ['uninstall'])
     assert.ok(!existsSync(executable))
+    assert.ok(!existsSync(short))
     assert.deepEqual(await readFile(join(data, 'sessions.sqlite')), database)
     assert.deepEqual(await readFile(join(data, 'preferences.json')), preferences)
     assert.ok(existsSync(workspace.path))

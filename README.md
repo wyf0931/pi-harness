@@ -15,7 +15,7 @@
 
 首次启动会创建自己的数据库和默认工作区。通过 **Settings → Models** 设置可用的模型和自己的 Provider 凭据。远程 Provider 和版本更新需要联网。数据默认保存在 `~/Library/Application Support/ohmyagent/`，也可用 `PI_DATA_DIR` 指定安装目录之外的位置。
 
-若已将 `~/.local/bin` 加入 PATH，可直接运行 `ohmyagent`。停止 Host 后，用 `~/.local/bin/ohmyagent update` 从 GitHub 更新，或用 `~/.local/bin/ohmyagent uninstall` 删除程序。两者均保留数据库、Provider 配置和工作区。
+安装时也会提供短命令 `oma`。若已将 `~/.local/bin` 加入 PATH，可直接用 `oma` 或 `ohmyagent`，两者支持相同的参数。如果 `~/.local/bin/oma` 已被占用，安装会保留现有文件。用早期测试包升级后，可运行一次 `~/.local/bin/ohmyagent install` 补上短命令。停止 Host 后，用 `~/.local/bin/ohmyagent update` 从 GitHub 更新，或用 `~/.local/bin/ohmyagent uninstall` 删除程序。两者均保留数据库、Provider 配置和工作区。
 
 ## 从源码开发
 

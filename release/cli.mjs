@@ -10,7 +10,9 @@ const root = dirname(fileURLToPath(import.meta.url))
 const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
 const installRoot = join(homedir(), '.local', 'share', 'ohmyagent')
 const bin = join(homedir(), '.local', 'bin', 'ohmyagent')
+const shortBin = join(dirname(bin), 'oma')
 const current = join(installRoot, 'current')
+const launcher = join(current, 'ohmyagent')
 const data = resolve(process.env.PI_DATA_DIR || join(homedir(), 'Library', 'Application Support', 'ohmyagent'))
 const repository = 'wyf0931/pi-harness'
 const versionPattern = /^\d+\.\d+\.\d+$/
@@ -21,6 +23,7 @@ Usage: ohmyagent [--port PORT]
        ohmyagent install | update | uninstall
        ohmyagent --version | --help
 
+The short command oma accepts the same arguments as ohmyagent.
 Starts the local Web workspace on 127.0.0.1. Press Ctrl+C to stop.
 Default port: 4317 (or PORT). Data: ${data}
 Stop the Host before updating or uninstalling. Both preserve user data.
@@ -33,8 +36,12 @@ async function exists(path) {
   })
 }
 
+async function ownsLauncher(path) {
+  return await readlink(path).catch(() => '') === launcher
+}
+
 async function checkLauncher() {
-  if (await exists(bin) && await readlink(bin).catch(() => '') !== join(current, 'ohmyagent')) {
+  if (await exists(bin) && !await ownsLauncher(bin)) {
     throw new Error(`Another file exists at ${bin}. Move it before installing.`)
   }
 }
@@ -86,7 +93,7 @@ async function install(source, nextVersion, stage, unpacked = false) {
   await mkdir(dirname(bin), { recursive: true })
   const addLauncher = !await exists(bin)
   let copied = false
-  let linked = false
+  const createdLinks = []
   try {
     if (!await exists(target)) {
       const candidate = unpacked ? source : join(stage, 'package')
@@ -96,12 +103,21 @@ async function install(source, nextVersion, stage, unpacked = false) {
       copied = true
     }
     if (addLauncher) {
-      await symlink(join(current, 'ohmyagent'), bin)
-      linked = true
+      await symlink(launcher, bin)
+      createdLinks.push(bin)
+    }
+    if (!await ownsLauncher(shortBin)) {
+      try {
+        await symlink(launcher, shortBin)
+        createdLinks.push(shortBin)
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        console.warn(`Kept existing ${shortBin}. Use ohmyagent to launch this installation.`)
+      }
     }
     await rename(pointer, current)
   } catch (error) {
-    if (linked) await rm(bin)
+    for (const path of createdLinks) await rm(path)
     if (copied) await rm(target, { recursive: true, force: true })
     throw error
   }
@@ -170,6 +186,7 @@ try {
   else if (args.length === 1 && command === 'update') await maintain(update)
   else if (args.length === 1 && command === 'uninstall') {
     await maintain(async () => {
+      if (await ownsLauncher(shortBin)) await rm(shortBin)
       await rm(bin, { force: true })
       await rm(current, { force: true })
       await rm(join(installRoot, 'versions'), { recursive: true, force: true })

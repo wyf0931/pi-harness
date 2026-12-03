@@ -435,12 +435,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F29",
     "issue": 54,
     "stage": "planned",
-    "behavior": "macOS arm64 用户可从独立安装包启动本地工作台，首次运行创建自己的数据。更新和卸载保留数据库、配置和工作区。",
+    "behavior": "macOS arm64 用户可从独立安装包启动本地工作台，首次运行创建自己的数据。ohmyagent 和 oma 支持相同命令，安装会保留已有的同名程序。更新和卸载保留数据库、配置和工作区。",
     "verification": "npm run test:distribution",
     "state": "passing",
     "evidence": {
       "command": "npm run test:distribution",
-      "verifiedAt": "2026-12-03T15:20:10.027Z",
+      "verifiedAt": "2026-12-03T15:21:47.718Z",
       "exitCode": 0
     }
   },
