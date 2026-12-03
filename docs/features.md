@@ -64,7 +64,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm test",
-      "verifiedAt": "2026-12-02T05:49:19.137Z",
+      "verifiedAt": "2026-12-03T04:07:58.185Z",
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
@@ -103,10 +103,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:control",
-      "verifiedAt": "2026-12-02T12:28:56.870Z",
+      "verifiedAt": "2026-12-03T04:08:37.158Z",
       "exitCode": 0,
-      "tests": 8,
-      "pass": 8,
+      "tests": 9,
+      "pass": 9,
       "fail": 0
     }
   },
@@ -345,8 +345,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "新聊天默认使用 Host 专用工作区，可在 Settings 修改路径并保留项目工作区的显式选择。",
     "verification": "npm run test:default-workspace",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:default-workspace",
+      "verifiedAt": "2026-12-03T04:07:22.611Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
   },
   {
     "id": "F24",
