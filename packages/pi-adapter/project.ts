@@ -1,13 +1,38 @@
 import { BusyInputEntry, CommandEntry } from './runs.ts'
+import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import { redactOutput, redactStructured, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
     ? content
     : content.flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
+}
+
+const toolActions: Record<string, readonly [string, string?]> = {
+  read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
+  grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
+  tool_search: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
+}
+
+function toolSummary(name: string, args: Record<string, unknown>) {
+  const action = Object.hasOwn(toolActions, name) ? toolActions[name] : undefined
+  if (!action) {
+    const mcp = name.startsWith('mcp__')
+    const label = mcp ? 'MCP tool' : 'Tool'
+    const readable = (mcp ? name.split('__').at(-1) ?? '' : name)
+      .replace(/\p{Cc}/gu, '').replaceAll('_', ' ').trim().slice(0, 80)
+    return readable ? label + ' · ' + readable : label
+  }
+  const [label, field] = action
+  const value = field ? args?.[field] : undefined
+  if (typeof value !== 'string' || !value.trim() || sensitiveField.test(value) ||
+    /[\p{Cc}]|https?:|[A-Za-z0-9_=-]{24,}/u.test(value)) return label
+  const target = value.trim()
+  return label + ' · ' + (target.length > 80 ? target.slice(0, 79) + '…' : target)
 }
 
 export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
@@ -35,31 +60,44 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         }
         turnUsage = usage
         const text = textOf(message.content)
-        if (text) messages.push({ id, kind: 'assistant', text, createdAt: message.timestamp,
-          interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
-          usage: usage.totalTokens > 0 ? usage : undefined })
-        for (const call of message.content) {
+        const final = message.stopReason === 'stop' && !message.content.some(part => part.type === 'toolCall')
+        const firstText = message.content.findIndex(part => part.type === 'text')
+        for (const [partIndex, call] of message.content.entries()) {
+          if (partIndex === firstText && text.trim()) messages.push({
+            id, kind: 'assistant', final, text, createdAt: message.timestamp,
+            interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
+            usage: usage.totalTokens > 0 ? usage : undefined,
+          })
+          if (call.type === 'thinking' && call.thinking) {
+            messages.push({ id: `${id}:thinking:${partIndex}`, kind: 'thinking', text: redactTextFields(call.thinking) })
+          }
           if (call.type !== 'toolCall') continue
           const progress = live?.tools?.find(slot => slot.callId === call.id)
           const tool: ToolMessage = {
-            id: `${id}:${call.id}`, kind: 'tool', name: call.name,
-            input: JSON.stringify(call.arguments, null, 2),
-            text: progress?.output ?? '',
-            status: live?.run ? 'running' : 'error',
+            id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
+            summary: toolSummary(call.name, call.arguments),
+            input: redactStructured(call.arguments),
+            text: redactOutput(progress?.output ?? '', true),
+            status: progress?.unoffered || progress?.status === 'pending' ? 'queued'
+              : progress?.status === 'running' ? 'running'
+              : progress?.status === 'waiting' || progress?.status === 'sleeping' ? 'waiting'
+              : live?.runFailure?.reason === 'aborted' && live.runFailure.first !== undefined && entry.id >= live.runFailure.first
+                ? 'stopped' : 'unknown',
           }
           messages.push(tool)
           tools.set(call.id, tool)
         }
       }
       if (message.role === 'toolResult') {
+        const stopped = ToolResultEntry.is(entry) && entry.data?.diagnostics.some(item => item.code === 'aborted')
         const result = {
           kind: 'tool' as const, name: message.toolName,
-          status: message.isError ? 'error' as const : 'done' as const,
-          text: textOf(message.content),
+          status: stopped ? 'stopped' as const : message.isError ? 'error' as const : 'done' as const,
+          text: redactOutput(textOf(message.content), true),
         }
         const call = tools.get(message.toolCallId)
         if (call) Object.assign(call, result)
-        else messages.push({ id, ...result })
+        else messages.push({ id, ...result, callId: message.toolCallId, resultOnly: true, summary: toolSummary(message.toolName, {}) })
       }
     }
   }
@@ -85,6 +123,7 @@ export function projectView(view: ConversationView): Snapshot {
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
+    thinking: live?.generation?.message?.content.at(-1)?.type === 'thinking' || undefined,
     failure: live?.runFailure ? { reason: live.runFailure.reason, detail: live.runFailure.detail }
       : team === 'failed' ? { reason: 'team_leader_failed' } : team === 'aborted' ? { reason: 'aborted' } : undefined,
   }

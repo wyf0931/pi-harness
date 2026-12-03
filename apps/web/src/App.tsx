@@ -1,3 +1,4 @@
+import { isProcess, transcriptTurns, TurnProcess } from './TurnProcess.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
@@ -272,6 +273,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
 
   const previous = older.anchor === snapshot?.before ? older.before : snapshot?.before
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
+  const turns = transcriptTurns(messages)
+  const recentIds = new Set(snapshot?.messages.map(message => message.id))
   const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
   const busyPreference = session?.team ? undefined : settings.busyEnter
@@ -391,9 +394,16 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     }}>
       {active && <div ref={transcript} className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
-        {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
+        {turns.map((turn, index) => {
+          const current = index === turns.length - 1
+          const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
+          return <TurnProcess key={anchor.id} messages={turn} busy={current && busy}
+            failed={current && Boolean(snapshot?.failure)} thinking={current && Boolean(snapshot?.thinking)}
+            pauseFollow={() => { follow.current = false }}
+            renderMessage={message => <TranscriptMessage message={message} />} />
+        })}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
-        {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
+        {busy && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
         {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
@@ -469,7 +479,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   </section>
 }
 
-function TranscriptMessage({ message }: { message: Message }) {
+function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thinking' }> }) {
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}

@@ -1,3 +1,4 @@
+import { toolStatus } from './TurnProcess.tsx'
 import { lazy, Suspense } from 'react'
 import { ModelPicker } from './ModelPicker.tsx'
 import { AutomationsPage, SkillsPage } from './LibraryPages.tsx'
@@ -27,12 +28,14 @@ function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Works
 }
 
 function ToolCard({ message }: { message: ToolMessage }) {
-  const status = { running: 'Running', done: 'Completed', error: 'Failed' }[message.status]
+  const status = toolStatus[message.status]
   return <details className="tool-card">
     <summary>
-      <Terminal size={16} /><code>{message.name}</code><span data-status={message.status}>{status}</span><ChevronDown size={15} />
+      <Terminal size={16} aria-hidden="true" /><span className="tool-label">{message.summary ?? message.name}</span>
+      <span className="tool-status" data-status={message.status}>{status}</span><ChevronDown size={15} aria-hidden="true" />
     </summary>
     <div className="tool-detail">
+      {message.summary && <code>{message.name}</code>}
       {message.input && <><p>Parameters</p><pre>{message.input}</pre></>}
       {message.text && <><p>Output</p><pre>{message.text}</pre></>}
       {!message.text && <p>{message.status === 'running' ? 'Waiting for output…' : 'No output.'}</p>}

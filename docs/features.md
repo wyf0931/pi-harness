@@ -46,6 +46,8 @@
 
 - **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
 
+- **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -455,6 +457,21 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "command": "npm run test:mermaid",
       "verifiedAt": "2026-12-03T16:09:55.713Z",
       "exitCode": 0
+    }
+  },
+  {
+    "id": "F31",
+    "stage": "planned",
+    "behavior": "按轮展开聊天过程，核对工具摘要、实际状态、最终答复和历史记录。",
+    "verification": "npm run test:turn-process",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:turn-process",
+      "verifiedAt": "2026-12-03T16:27:51.039Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
     }
   }
 ]
