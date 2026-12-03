@@ -220,6 +220,26 @@ server.post('/api/sessions/:id/messages', async (request, reply) => {
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
 })
+server.get('/api/sessions/:id/inbox', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return reply.header('Cache-Control', 'no-store').send(await pi.queue(conversation))
+})
+const queueAction = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('edit'), text: input.shape.text }),
+  z.object({ action: z.literal('remove') }),
+  z.object({ action: z.literal('send') }),
+])
+server.post('/api/sessions/:id/inbox/:item', async (request, reply) => {
+  const target = params.extend({ item: id }).parse(request.params)
+  const update = queueAction.parse(request.body)
+  const conversation = await pi.find(target.id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  if (!await pi.changeQueuedInput(conversation, target.item, update)) {
+    return reply.code(409).send({ error: 'This message is no longer waiting in the queue.' })
+  }
+  return { updated: true }
+})
 server.post('/api/sessions/:id/stop', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })

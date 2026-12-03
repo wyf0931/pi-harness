@@ -18,7 +18,10 @@ export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; usage?: ReplyUsage }
 export type Message = (CommandRun & { id: string; kind: 'command' }) | ToolMessage | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; delivery?: BusyInputMode }
+export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: { mime: string }[] }
+export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 export type Snapshot = {
+  queue: QueuedInput[]
   messages: Message[]
   before?: number
   busy: boolean

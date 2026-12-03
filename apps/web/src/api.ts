@@ -1,4 +1,4 @@
-import type { BusyInputMode, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, Settings, TracePage } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? undefined : {
@@ -31,6 +31,8 @@ export const api = {
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
   send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode) => request(`/sessions/${id}/messages`, { text, requestId, whenBusy }),
+  changeQueuedInput: (session: number, item: number, update: QueueAction) =>
+    request<{ updated: boolean }>('/sessions/' + session + '/inbox/' + item, update),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),
   history: (id: number, before: number) => request<{ messages: Message[]; before?: number }>(`/sessions/${id}/history?before=${before}`),
   trace: (id: number, run?: string, before?: string) => {

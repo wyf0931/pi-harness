@@ -3,9 +3,9 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
+  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, Harness,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, EntryId, SubmissionId } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
@@ -13,7 +13,7 @@ import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-searc
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ModelChoice, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
 import type { ModelManager } from './models.ts'
@@ -21,7 +21,7 @@ import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
 import { teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
-import { projectEntries, projectView } from './project.ts'
+import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { conversationTrace, teamTrace } from './trace.ts'
 
@@ -393,6 +393,33 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         })
         await record()
         return 'accepted'
+      }, ctx)
+    },
+    async queue(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
+      return projectInbox(await harness.snapshot(InboxDoc, conversation.id, ctx))
+    },
+    async changeQueuedInput(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, id: number, update: QueueAction) {
+      return conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted || info.team) return false
+        const inbox = await tx.doc(InboxDoc, conversation.id)
+        const index = inbox.items.findIndex(item => item.id === id)
+        const item = inbox.items[index]
+        if (!item || item.mode === 'write') return false
+        if (update.action === 'edit') {
+          item.content = typeof item.content === 'string' ? update.text : [
+            { type: 'text', text: update.text }, ...item.content.filter(block => block.type !== 'text'),
+          ]
+        } else if (update.action === 'remove') {
+          tx.settleSubmission(id as SubmissionId, { status: 'unanswered', reason: 'aborted' })
+          inbox.items.splice(index, 1)
+        } else {
+          item.mode = 'steer'
+          item.entry = { kind: BusyInputEntry.kind, data: { mode: 'steer' } }
+          const live = await tx.doc(LiveDoc, conversation.id)
+          if (!live.run) await conversation.admit(tx, { type: 'continue' })
+        }
+        return true
       }, ctx)
     },
     stop: (conversation: NonNullable<Awaited<ReturnType<typeof find>>>) => conversation.abort(ctx),
