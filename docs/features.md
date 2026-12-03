@@ -79,11 +79,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-03T07:49:13.841Z",
-      "exitCode": 1,
-      "tests": 10,
-      "pass": 7,
-      "fail": 3
+      "verifiedAt": "2026-12-03T08:53:02.967Z",
+      "exitCode": 1
     }
   },
   {
@@ -130,14 +127,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "delivered",
     "behavior": "创建和选择 Team，按顺序或并行运行成员，以具名产物完成交接并由 leader 汇总。",
     "verification": "npm run test:teams",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:teams",
-      "verifiedAt": "2026-12-02T09:41:59.886Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-03T08:51:08.601Z",
+      "exitCode": 1
     }
   },
   {
