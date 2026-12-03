@@ -49,10 +49,32 @@ test('Chrome sends steering during tools and a follow-up after the current run',
     await send.waitFor()
     assert.equal(await send.textContent(), '')
     assert.equal(await send.getAttribute('title'), 'Steer the current run…')
-    const sentSteer = page.waitForResponse(response =>
+    // This tab has connected but has yet to receive the running update.
+    const stale = await browser.newPage()
+    await stale.addInitScript(() => {
+      window.EventSource = class {
+        constructor() {
+          queueMicrotask(() => this.onmessage?.(new MessageEvent('message', {
+            data: JSON.stringify({ busy: false, queue: [], messages: [], partial: '' }),
+          })))
+        }
+        close() {}
+      }
+    })
+    await stale.goto(host.url + '?session=' + session.id)
+    const staleComposer = stale.getByRole('textbox', { name: 'Message' })
+    assert.equal(await staleComposer.getAttribute('placeholder'), 'Message Pi…')
+    await staleComposer.fill(steer)
+    const sentSteer = stale.waitForResponse(response =>
       response.url().endsWith('/messages') && response.request().method() === 'POST')
-    await composer.press('Enter')
-    assert.equal((await sentSteer).status(), 202)
+    await staleComposer.press('Enter')
+    const steerResponse = await sentSteer
+    assert.equal(steerResponse.status(), 202)
+    assert.equal(steerResponse.request().postDataJSON().whenBusy, 'steer')
+    const queue = await json(host, '/sessions/' + session.id + '/inbox')
+    assert.ok(queue.some(item => item.text === steer && item.mode === 'steer'))
+    await stale.close()
+    await composer.fill('')
 
     await chooseMode('followUp')
     assert.equal(await composer.getAttribute('placeholder'), 'Queue a message for the next run…')
