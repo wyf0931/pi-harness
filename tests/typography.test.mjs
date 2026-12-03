@@ -55,6 +55,12 @@ test('Chrome applies independent content and code sizes with a responsive headin
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'General', exact: true }).click()
+    const conversation = settings.getByRole('region', { name: 'Conversation' })
+    await conversation.getByRole('combobox', { name: 'Enter while Pi is running' }).waitFor()
+    assert.ok(await conversation.evaluate(section => {
+      const divider = section.previousElementSibling
+      return divider?.classList.contains('divider') && getComputedStyle(divider).height === '1px'
+    }))
     const content = settings.getByRole('slider', { name: 'Content font size' })
     const codeSize = settings.getByRole('slider', { name: 'Code font size' })
     for (const [slider, min, max, initial] of [[content, '10', '22', '14'], [codeSize, '10', '16', '11']]) {
@@ -63,6 +69,12 @@ test('Chrome applies independent content and code sizes with a responsive headin
       assert.equal(await slider.getAttribute('step'), '1')
       assert.equal(await slider.inputValue(), initial)
       assert.equal(await slider.getAttribute('aria-valuetext'), initial + ' pixels')
+      assert.deepEqual(await slider.evaluate(element => {
+        const style = getComputedStyle(element)
+        return [style.borderTopLeftRadius, style.getPropertyValue('--range-p').trim(),
+          style.getPropertyValue('--range-fill').trim(),
+          style.getPropertyValue('--range-thumb').trim() === style.getPropertyValue('--accent').trim()]
+      }), ['999px', '0px', '0', true])
     }
     await content.press('ArrowRight')
     assert.equal(await content.inputValue(), '15')

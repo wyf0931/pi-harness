@@ -350,7 +350,19 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 .appearance-palette { max-width: 360px; }
 .appearance-font-sliders { display: grid; gap: 14px; max-width: 360px; }
-.appearance-font-sliders .range { width: 100%; color: var(--ink); }
+.appearance-font-sliders .range {
+  width: 100%;
+  color: var(--accent);
+  --radius-selector: 999px;
+  --range-thumb: var(--accent);
+  --range-p: 0px;
+  --range-fill: 0;
+  --range-bg: var(--selected);
+  --depth: 0;
+}
+.appearance-font-sliders .range:focus-visible { outline-color: var(--accent); }
+.settings-group-divider.divider { height: 1px; margin-block: 22px; --divider-color: var(--stroke); }
+.settings-group-divider.divider::before, .settings-group-divider.divider::after { height: 1px; }
 .appearance-font-caption { display: flex; justify-content: space-between; gap: 8px; }
 .appearance-font-value { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .provider-cards { display: grid; gap: 8px; margin-top: 20px; }
