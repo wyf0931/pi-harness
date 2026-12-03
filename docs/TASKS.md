@@ -50,4 +50,6 @@ Slash 命令：[#35](https://github.com/wyf0931/pi-harness/issues/35) 核心（c
 
 导航 URL：[#37](https://github.com/wyf0931/pi-harness/issues/37) 导航状态进 URL（query 方案，p1）：page/tab/session/trace 可深链、刷新保留、前进/后退可用。
 
+Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递核心 + composer 运行中发送（whenBusy + Enter 行为设置，p1）；[#39](https://github.com/wyf0931/pi-harness/issues/39) 队列管理 UI（QueueDock 等价，p2，依赖 #38）。复用 durable inbox/whenBusy。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
