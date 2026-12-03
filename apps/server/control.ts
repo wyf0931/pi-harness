@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { McpInput } from '../../packages/protocol/index.ts'
+import type { CustomProviderInput, McpInput } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -15,6 +15,23 @@ const token = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
 const name = z.string().trim().min(1).max(96)
 const values = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$/), z.string().max(8192))
 const model = z.object({ provider: token, modelId: z.string().min(1).max(240) })
+const customProviderInput = z.object({
+  name,
+  baseUrl: z.url({ protocol: /^https?$/ }).max(4096).refine(value => {
+    const url = new URL(value)
+    return !url.username && !url.password && !url.search && !url.hash
+  }, 'Endpoint must not contain credentials, a query, or a fragment.'),
+  api: z.enum(['openai-completions', 'anthropic-messages']),
+  models: z.array(z.object({
+    id: z.string().trim().min(1).max(240), name,
+    contextWindow: z.number().int().positive(),
+    maxTokens: z.number().int().positive(),
+  }).refine(model => model.maxTokens <= model.contextWindow, 'Max output tokens must fit in the context window.'))
+    .min(1).max(100).refine(models => new Set(models.map(model => model.id)).size === models.length, 'Model IDs must be unique.'),
+  key: z.string().trim().max(8192).optional(),
+  headers: z.record(z.string().regex(/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/), z.string().trim().min(1).max(8192).regex(/^[^\r\n\0]+$/))
+    .transform(headers => Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]))).optional(),
+}) satisfies z.ZodType<CustomProviderInput>
 const workspaceInput = z.object({
   path: z.string().trim().min(1).max(4096), label: z.string().trim().max(96), create: z.boolean(),
 })
@@ -107,6 +124,17 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (unlist) await models.unlist(provider)
     else if (remove) await models.remove(provider)
     else if (!fields || !await models.configure(provider, fields, add)) return reply.code(400).send({ error: 'This provider does not accept those credential fields.' })
+    return models.settings()
+  })
+  server.post('/api/models/custom-provider', async (request, reply) => {
+    const input = customProviderInput.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ error: 'Check the endpoint, protocol, model details, and headers.' })
+    await models.addCustom(input.data)
+    return models.settings()
+  })
+  server.post('/api/models/custom-provider/remove', async (request, reply) => {
+    const { provider } = z.object({ provider: token }).parse(request.body)
+    if (!await models.deleteCustom(provider)) return reply.code(404).send({ error: 'Custom provider not found.' })
     return models.settings()
   })
   server.post('/api/models/refresh', async (request, reply) => {
