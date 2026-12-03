@@ -38,7 +38,8 @@
     "build:distribution": "node scripts/build-distribution.mjs",
     "test:distribution": "node --test tests/distribution.test.mjs",
     "test:turn-process": "npm run build && node --test tests/turn-process.test.mjs",
-    "test:session-files": "npm run build && node --test tests/session-files.test.mjs"
+    "test:session-files": "npm run build && node --test tests/session-files.test.mjs",
+    "test:turn-limits": "npm run build && node --test tests/turn-limits.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
