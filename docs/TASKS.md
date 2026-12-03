@@ -58,4 +58,6 @@ Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名
 
 Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 workspace 专用目录 + Settings 配置（p1，生成文件不混入项目）；[#46](https://github.com/wyf0931/pi-harness/issues/46) Teams dialog 组织形态可视化（串行管线/并行树，p2）。
 
+Artifact 去重：[#47](https://github.com/wyf0931/pi-harness/issues/47) 按 realpath 归一绝对 path 同文件不重复进 Library（keep-latest，p1）；text 按 title upsert；参考 DeepSeek path 引用 + byPath keep-latest。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
