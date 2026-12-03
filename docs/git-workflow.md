@@ -19,7 +19,7 @@
 
 ## 本地 UAT 与人工发布
 
-1. 集成人记录待验收的提交 SHA，从该提交创建干净的验收 worktree，例如 `git worktree add --detach ../pi-harness-uat <候选SHA>`。用独立 Host 数据目录启动，提交本轮变更范围、验收步骤及自动检查结果。
+1. 修复通过任务验收后，由任务负责人依照集成流程直接合入本地 `develop`。合入后的检查通过后，记录候选提交 SHA、变更范围和检查结果。用户默认在 `develop` 上进行人工 UAT。需要让候选保持固定时，可从候选 SHA 创建独立验收 worktree，并使用独立 Host 数据目录。
 2. 人工确认具体 SHA。UAT 发现问题时，开 `fix-*` 分支修复并合入 `develop`，再以新 SHA 建立候选。UAT 期间可以继续集成，后续提交留待下一轮确认。
 3. 人工发布者在干净的 `main` worktree 获取远端状态，先以 `git merge --ff-only origin/main` 对齐，再用 `git merge --ff-only <已确认SHA>` 推进本地 `main`。推送前核对 `git rev-parse HEAD` 等于已确认 SHA，并检查 `git log --oneline origin/main..HEAD` 是本轮发布范围。推送 `main`；若快进失败或远端已有推进，先复核候选与发布基线。
 
