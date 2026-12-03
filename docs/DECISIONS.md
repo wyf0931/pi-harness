@@ -82,6 +82,10 @@ Trace 面向开发者、信息密度高。决定：详情卡补 model/tools 的 
 
 Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—）；预览**仅文本类白名单**（code/txt/md/yaml/json/csv/log…），拒绝 zip/xlsx 等二进制/压缩（#43），code 高亮（引入轻量高亮库懒加载）/MD 复用 react-markdown/CSV 简单表格，dialog 加大；被拒类型引导下载。**Download = 本地另存为**（#44）：Host 流式下发 + Content-Disposition + 工作区路径校验，不做云同步/外链。协议扩展 workspace/createdAt/size/kind/mime 为三者共享。
 
+## 2026-12-02 · 默认 workspace 专用目录与 Teams 组织可视化
+
+根因：默认 workspace = process.cwd() 致生成文件混入用户项目。决定：自有**专用默认 workspace**（建议 `~/ohmyagent-workspace` 或 `<PI_DATA_DIR>/workspaces/default`，实现时二选一锁定）+ Settings 配置入口，新会话默认用它、项目 workspace 保留显式可选（#45）；参考 DeepSeek 专用 dsh-workspace、Pi 用 cwd。Teams New dialog 改**组织形态可视化**：串行=水平管线节点、并行=leader 根+默认 2 子节点的树，节点可编辑/添加，dialog 加宽（#46）；数据模型不变仅呈现层。
+
 ## 2026-12-02 · Profile 工具组合与 MCP 延迟发现
 
 旧 Profile 继续使用默认文件工具组合。显式选择工具时，空列表表示关闭该组。CodeMode 和工具搜索由 Profile 单独开启。Host 的编码工具开关优先于 Profile 的编码工具选择。
