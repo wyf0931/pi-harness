@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #37 导航 URL
+
+控制面与 Settings、Plugins 的四个标签、会话和 Trace 支持查询参数深链、刷新恢复及浏览器前进后退。控制面与会话参数互斥，从应用内打开 Settings 后关闭会返回原视图。生产 Host 沿用根路径静态服务。静态检查通过，F02 8 项、F10 2 项通过。下一步是合入 `develop` 后进行人工 UAT。
+
 ## 2026-12-02 · #35–#36 Web Slash 命令 UAT 修正
 
 Host 内置命令列表当前为空。Composer 已移除 `/new`、`/model`、`/settings` 的建议和动作接线。Plugins → Commands 保留空的 Built-in 区和 Custom 管理。技能仍可从 Composer 调用，也可作为自定义命令的来源。F21 与 F22 专项通过。合入本地 `develop` 后静态检查通过，F04 8 项、F02 7 项通过。下一步是人工复验。

@@ -6,7 +6,7 @@ import { PluginsPage } from './LibraryPages.tsx'
 import { ModelsPage } from './ModelsPage.tsx'
 import { Overlay } from './control-ui.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
-import type { ControlProps, PluginTab } from './plugins.tsx'
+import type { ControlProps } from './plugins.tsx'
 
 const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
   .then(module => ({ default: module.SkillDiscoverySettings })))
@@ -40,12 +40,11 @@ const pluginTabs = [
   { id: 'commands', label: 'Commands' },
 ] as const
 
-function PluginPanels({ workspace, skillDiscoveryRevision, useSkill }: ControlProps) {
+function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab }: ControlProps) {
   const plugins = useUiPlugins()
-  const [selected, setSelected] = useState<PluginTab>('plugins')
   const id = useId()
   const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
-  const active = tabs.some(tab => tab.id === selected) ? selected : 'plugins'
+  const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'plugins'
 
   return <>
     <div className="tabs tabs-box plugins-tabs" role="tablist" aria-label="Plugin sections"
@@ -55,12 +54,12 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill }: ControlPr
         const index = tabs.findIndex(tab => tab.id === active)
         const step = event.key === 'ArrowRight' ? 1 : -1
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + step + tabs.length) % tabs.length
-        setSelected(tabs[next].id)
+        choosePluginTab(tabs[next].id)
         event.currentTarget.querySelectorAll('button')[next]?.focus()
       }}>
       {tabs.map(({ id: tab, label }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
         aria-controls={`${id}-${tab}-panel`} aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
-        className={active === tab ? 'tab tab-active' : 'tab'} onClick={() => setSelected(tab)}>{label}</button>)}
+        className={active === tab ? 'tab tab-active' : 'tab'} onClick={() => choosePluginTab(tab)}>{label}</button>)}
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
