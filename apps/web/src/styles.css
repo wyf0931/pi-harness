@@ -349,8 +349,10 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   border-color: var(--accent); background: var(--selected);
 }
 .appearance-palette { max-width: 360px; }
-.appearance-font-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); gap: 8px; max-width: 360px; }
-.appearance-font-grid .select { width: 100%; }
+.appearance-font-sliders { display: grid; gap: 14px; max-width: 360px; }
+.appearance-font-sliders .range { width: 100%; color: var(--ink); }
+.appearance-font-caption { display: flex; justify-content: space-between; gap: 8px; }
+.appearance-font-value { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .provider-cards { display: grid; gap: 8px; margin-top: 20px; }
 .provider-entry { display: grid; gap: 8px; }
 .provider-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; overflow-wrap: anywhere; }

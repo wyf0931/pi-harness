@@ -72,15 +72,18 @@ export function Appearance() {
       </select></label>
       <fieldset className="appearance-fonts">
         <legend>Font sizes</legend>
-        <div className="appearance-font-grid">
+        <div className="appearance-font-sliders">
           {fontRoles.map(role => {
             const { label, min, max } = fontSizes[role]
-            return <label key={role}>{label}
-              <select className="select" value={settings[role]} onChange={event =>
-                update({ ...settings, [role]: fontSize(role, Number(event.target.value)) })}>
-                {Array.from({ length: max - min + 1 }, (_, index) => min + index)
-                  .map(size => <option key={size} value={size}>{size} px</option>)}
-              </select>
+            const value = settings[role]
+            return <label key={role}>
+              <span className="appearance-font-caption">
+                <span>{label}</span>
+                <span className="appearance-font-value" aria-hidden="true">{value} px</span>
+              </span>
+              <input className="range range-sm" type="range" min={min} max={max} step={1}
+                value={value} aria-valuetext={value + ' pixels'}
+                onChange={event => update({ ...settings, [role]: fontSize(role, event.currentTarget.valueAsNumber) })} />
             </label>
           })}
         </div>
