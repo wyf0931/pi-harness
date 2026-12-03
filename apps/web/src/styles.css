@@ -544,10 +544,19 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .artifact-content :is(.hljs-number, .hljs-literal, .hljs-attr) { color: var(--accent); }
 .artifact-content :is(.hljs-comment, .hljs-quote) { color: var(--muted); font-style: italic; }
 
-.queue-dock { margin-bottom: 8px; border: 1px solid var(--stroke); border-radius: 12px; background: var(--input); }
-.queue-dock .collapse-title { min-height: 0; padding-block: 8px; font-size: 13px; font-weight: 600; }
-.queue-dock .collapse-title::after { top: 13px; }
-.queue-list { max-height: 32dvh; overflow: auto; }
-.queue-row { padding-block: 8px; border-top: 1px solid var(--stroke); }
-.queue-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-  margin-block: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Queued inputs share the composer width and keep room for row actions. */
+.queue-dock { margin: 0 12px 6px; min-width: 0; border: 1px solid var(--stroke); border-radius: 12px; background: var(--input); }
+.queue-dock .queue-toggle { display: flex; justify-content: start; width: 100%; min-height: 32px; height: 32px; padding-inline: 10px; font-size: 13px; }
+.queue-list { max-height: min(180px, 32dvh); overflow: auto; }
+.queue-row { display: flex; align-items: center; min-width: 0; min-height: 38px; gap: 8px; padding: 3px 6px 3px 10px; }
+.queue-row + .queue-row, .queue-toggle + .queue-list .queue-row:first-child { border-top: 1px solid var(--stroke); }
+.queue-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.queue-attachments { display: inline-flex; gap: 3px; align-items: center; color: var(--muted); font-size: 12px; }
+.queue-editor { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; }
+.queue-editor .textarea { width: 100%; min-width: 0; min-height: 40px; font-size: 13px; }
+.queue-actions { display: flex; flex: none; gap: 2px; }
+.queue-error { padding: 4px 10px; color: var(--error); font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .queue-row-actions { opacity: 0; }
+  .queue-row:hover .queue-row-actions, .queue-row:focus-within .queue-row-actions { opacity: 1; }
+}
