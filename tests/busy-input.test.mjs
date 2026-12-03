@@ -43,8 +43,12 @@ test('Chrome sends steering during tools and a follow-up after the current run',
     const composer = page.getByRole('textbox', { name: 'Message' })
     assert.equal(await composer.getAttribute('placeholder'), 'Steer the current run…')
     const steer = 'Reply exactly STEERING_ACCEPTED without more tools.'
+    await page.getByRole('button', { name: 'Stop generation' }).waitFor()
     await composer.fill(steer)
-    await page.getByRole('button', { name: 'Steer', exact: true }).waitFor()
+    const send = page.getByRole('button', { name: 'Send message', exact: true })
+    await send.waitFor()
+    assert.equal(await send.textContent(), '')
+    assert.equal(await send.getAttribute('title'), 'Steer the current run…')
     const sentSteer = page.waitForResponse(response =>
       response.url().endsWith('/messages') && response.request().method() === 'POST')
     await composer.press('Enter')
@@ -56,7 +60,9 @@ test('Chrome sends steering during tools and a follow-up after the current run',
     await composer.fill(followUp)
     const sentFollowUp = page.waitForResponse(response =>
       response.url().endsWith('/messages') && response.request().method() === 'POST')
-    await page.getByRole('button', { name: 'Queue', exact: true }).click()
+    assert.equal(await send.textContent(), '')
+    assert.equal(await send.getAttribute('title'), 'Queue a message for the next run…')
+    await send.click()
     assert.equal((await sentFollowUp).status(), 202)
 
     const before = await eventUntil(host, session.id, frame => frame.busy)

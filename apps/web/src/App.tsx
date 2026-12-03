@@ -2,7 +2,7 @@ import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, ChevronDown, ListEnd, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
@@ -280,6 +280,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }, [active])
 
   const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
+  const showStop = busy && (!whenBusy || !draft.trim())
 
   async function chooseModel(choice: ModelChoice, label: string) {
     setError('')
@@ -430,17 +431,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             disabled: busy || posting || changingModel,
             onSelect: chooseModel,
           }} />
-          {busy && <div className="ml-auto flex items-center gap-2">
-            <button className="btn btn-ghost icon-button send" type="button" title="Stop" aria-label="Stop generation"
-              disabled={posting} onClick={() => void stop()}><Square size={15} fill="currentColor" /></button>
-            {whenBusy && <button className="btn btn-primary btn-sm" type="submit" title={deliveryHint}
-              disabled={!draft.trim() || posting || !canSend || !connected}>
-              {whenBusy === 'steer' ? <ArrowUp size={16} aria-hidden="true" /> : <ListEnd size={16} aria-hidden="true" />}
-              {deliveryLabel}
-            </button>}
-          </div>}
-          {!busy && <button className="btn btn-primary icon-button send" type="submit" title="Send" aria-label="Send message"
-            disabled={!draft.trim() || posting || !canSend || (Boolean(session) && !connected)}><ArrowUp size={19} /></button>}
+          <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
+            title={showStop ? 'Stop' : whenBusy ? deliveryHint : 'Send'}
+            aria-label={showStop ? 'Stop generation' : 'Send message'}
+            disabled={posting || (!showStop && (!draft.trim() || !canSend || (Boolean(session) && !connected)))}
+            onClick={showStop ? () => void stop() : undefined}>
+            {showStop ? <Square size={15} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={19} aria-hidden="true" />}
+          </button>
         </div>
       </form>
       <span id="composer-keys" className="sr-only">Enter to {whenBusy ? deliveryLabel.toLowerCase() : 'send'}. Shift + Enter for a new line.</span>
