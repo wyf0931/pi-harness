@@ -54,7 +54,7 @@ Steer/FollowUp：[#38](https://github.com/wyf0931/pi-harness/issues/38) 投递�
 
 Trace 增强：[#40](https://github.com/wyf0931/pi-harness/issues/40) 详情卡补 model/tools params/output（p1，折叠/换行/脱敏）；[#41](https://github.com/wyf0931/pi-harness/issues/41) Trace 单独加宽 1080（p2，共享 960 的显式例外）。注：#33/#34 已实现待 UAT。
 
-Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。
+Library：[#42](https://github.com/wyf0931/pi-harness/issues/42) 表格化（名称/workspace/日期/size/actions，p2）；[#43](https://github.com/wyf0931/pi-harness/issues/43) 预览类型白名单+针对性渲染（code 高亮/MD/CSV，拒二进制，p1）；[#44](https://github.com/wyf0931/pi-harness/issues/44) Download 本地另存为（p2）。三者共享协议扩展（workspace/createdAt/size/kind/mime）。均已 UAT 关闭。
 
 Workspace/Teams：[#45](https://github.com/wyf0931/pi-harness/issues/45) 默认 workspace 专用目录 + Settings 配置（p1，生成文件不混入项目）；[#46](https://github.com/wyf0931/pi-harness/issues/46) Teams dialog 组织形态可视化（串行管线/并行树，p2）。
 
