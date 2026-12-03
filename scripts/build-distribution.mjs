@@ -46,8 +46,8 @@ try {
   const sources = execFileSync('git', ['ls-files', '-z', '--', 'apps/server', 'packages', 'licenses'], { encoding: 'utf8' }).split('\0').filter(Boolean)
   for (const [source, destination] of [
     ...sources.map(path => [path, path]), ['LICENSE.md', 'LICENSE.md'],
-    ['node_modules/@mermaid-js/tiny/LICENSE', 'licenses/mermaid-tiny.txt'],
-    ['node_modules/@mermaid-js/tiny/THIRD_PARTY_NOTICES', 'licenses/mermaid-tiny-notices.txt'],
+    ['node_modules/mermaid/LICENSE', 'licenses/mermaid.txt'],
+    ['node_modules/mermaid/THIRD_PARTY_NOTICES', 'licenses/mermaid-notices.txt'],
     ['release/cli.mjs', 'cli.mjs'], ['release/ohmyagent', 'ohmyagent'],
   ]) {
     const target = join(bundle, destination)
