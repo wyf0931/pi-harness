@@ -4,6 +4,8 @@
 
 macOS arm64 安装包随应用提供 Node 22 和 Web 资源。首次启动创建独立的数据库与默认工作区。用户可用 `ohmyagent update` 从 GitHub 拉取经摘要校验的新版本，卸载会保留本地数据。[分发调研](distribution-research.md)
 
+隔离安装验收覆盖 Chrome 启动、端口冲突、测试 Provider 对话、拒绝损坏的更新、重启和卸载保留数据。另用独立工作区完成真实 DeepSeek 流式对话。
+
 GitHub Actions 在 `develop` 构建和验证安装包，并在 `main` 通过同样的验证后发布版本标签、安装包和校验文件。下一步从 `develop` 安装包进行人工 UAT，确认后再推进 `main`。
 
 ## 2026-12-03 · PM 第十二轮：UAT 关闭 #38/39/46 并发布 main

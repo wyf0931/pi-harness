@@ -63,10 +63,15 @@ jobs:
           fi
           tag="v$VERSION"
           archive="ohmyagent-$VERSION-darwin-arm64.tar.gz"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "$tag already exists."
+          sha256sum "$archive" > "$archive.sha256"
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = true ]; then
+              gh release upload "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            else
+              echo "$tag is already published."
+            fi
             exit 0
           fi
-          sha256sum "$archive" > "$archive.sha256"
           gh release create "$tag" "$archive" "$archive.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes --latest
