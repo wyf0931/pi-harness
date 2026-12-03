@@ -983,7 +983,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await settings.waitFor(wait)
     assert.equal(await settings.evaluate(element => element.matches(':modal')), true)
     assert.equal(await page.locator('.conversation-host').isVisible(), true)
-    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Models', 'Skills', 'Workspaces'])
+    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Conversation', 'Models', 'Skills', 'Workspaces'])
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).waitFor(wait)
     assert.equal(await settings.locator('.provider-entry').count(), 1)
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).click()

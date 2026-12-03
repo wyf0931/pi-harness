@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-04 · Conversation 设置布局
+
+Settings 新增独立 Conversation 菜单。Message delivery 和 Tool round limits 使用同级标题，并用留白和分隔线区分。聊天与 Team 上限在宽屏同一行显示，在窄屏堆叠。Chrome 验收检查两种布局及设置保存，General 保留外观设置。
+
 ## 2026-12-04 · Models 设置标签页
 
 Settings → Models 使用 Chat、Image、Decision 三个标签页。默认打开 Chat，可统一管理 Provider 凭据和默认聊天模型。Image 与 Decision 保留各自的编辑草稿，缺少凭据时可直接进入 Chat 中对应的 Provider 编辑器。
@@ -16,7 +20,7 @@ Settings → Models 分别配置生图和决策模型，两项默认关闭。Pro
 
 ## 2026-12-04 · #61 工具轮次上限
 
-Settings → General → Tool round limits 分别保存聊天和 Team 的工具轮次上限，留空不限。Team 上限应用到各成员和 Leader 独立的运行。Pi Durable 按批次计数。普通会话在下一次运行采用最新设置，已开始的运行保留启动时的上限。
+Settings → Conversation → Tool round limits 分别保存聊天和 Team 的工具轮次上限，留空不限。Team 上限应用到各成员和 Leader 独立的运行。Pi Durable 按批次计数。普通会话在下一次运行采用最新设置，已开始的运行保留启动时的上限。
 
 类型检查、Lint、构建、F35、聊天过程及聊天文件回归通过。隔离测试覆盖旧会话中原有 12 轮限制的清除、默认为不限、Team 独立上限、重启恢复、保持当前运行上限以及排队运行采用更新后的值。真实 SenseNova 验证在一轮工具调用后停止，清空上限后同一会话完成答复。下一步在更新后的 Host 复验 Settings 和会话 1043。
 
