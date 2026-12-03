@@ -25,3 +25,10 @@ Host 为本地单用户模式。执行功能通过受控工作区验证，用户
 ## 接手开发
 
 从 [AGENTS.md](AGENTS.md) 进入，查看 [当前进度与本地/远端基线](docs/PROGRESS.md)、[下一项任务](docs/TASKS.md) 和 [功能验收](docs/features.md)。
+
+
+## 许可
+
+ohmyagent 原创代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE.md)。可按该许可进行非商业使用、修改和分发。商用须另行获得版权所有者授权。
+
+源自 DeepSeek Harness 的代码继续适用 [DeepSeek MIT 许可](licenses/deepseek-harness.txt)。其他第三方组件分别适用其原有许可。
