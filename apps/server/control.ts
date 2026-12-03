@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -9,7 +9,8 @@ import type { manageProfiles } from './profiles.ts'
 import { teamInput } from './teams.ts'
 import type { manageTeams } from './teams.ts'
 import type { manageSkillDiscovery } from './skills.ts'
-import type { manageWorkspaces } from './workspaces.ts'
+import { workspaceFolderName, type manageWorkspaces } from './workspaces.ts'
+import { canChooseWorkspaceFolder, chooseWorkspaceFolder } from './folder-picker.ts'
 
 const token = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
 const name = z.string().trim().min(1).max(96)
@@ -33,7 +34,8 @@ const customProviderInput = z.object({
     .transform(headers => Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]))).optional(),
 }) satisfies z.ZodType<CustomProviderInput>
 const workspaceInput = z.object({
-  path: z.string().trim().min(1).max(4096), label: z.string().trim().max(96), create: z.boolean(),
+  path: z.string().transform(path => path.trimStart()).pipe(z.string().min(1).max(4096)),
+  label: z.string().trim().max(96), create: z.boolean(),
 })
 const mcpInput = z.discriminatedUnion('transport', [
   z.object({ transport: z.literal('stdio'), name: token, command: z.string().trim().min(1).max(4096),
@@ -151,11 +153,32 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.get('/api/workspaces/default', async () => workspaces.currentDefault())
   server.post('/api/workspaces/default', async (request, reply) => {
-    const { path } = workspaceInput.pick({ path: true }).parse(request.body)
+    const { path } = z.object({ path: z.string().trim().min(1).max(4096) }).parse(request.body)
     const workspace = await workspaces.setDefault(path)
     return workspace ?? reply.code(400).send({ error: 'Enter an accessible absolute folder path.' })
   })
   server.get('/api/workspaces', async () => workspaces.list())
+  let choosingFolder = false
+  server.post('/api/workspaces/choose-folder', async (request, reply) => {
+    if (!canChooseWorkspaceFolder) return reply.code(501).send({ error: 'Enter the folder path on this Host.' })
+    if (choosingFolder) return reply.code(409).send({ error: 'The folder picker is already open.' })
+    const abort = new AbortController()
+    const cancel = () => abort.abort()
+    reply.raw.once('close', cancel)
+    choosingFolder = true
+    try {
+      const path = await chooseWorkspaceFolder(abort.signal)
+      const selection: WorkspaceFolderSelection | null = path === null ? null : { path, label: workspaceFolderName(path) }
+      return { selection }
+    } catch (cause) {
+      if (abort.signal.aborted) return reply
+      request.log.warn({ code: (cause as NodeJS.ErrnoException).code }, 'Unable to open the macOS folder picker')
+      return reply.code(503).send({ error: 'Could not open the folder picker. Enter the folder path instead.' })
+    } finally {
+      choosingFolder = false
+      reply.raw.off('close', cancel)
+    }
+  })
   server.post('/api/workspaces', async (request, reply) => {
     const { path, label, create } = workspaceInput.parse(request.body)
     const workspace = await workspaces.add(path, label, create)

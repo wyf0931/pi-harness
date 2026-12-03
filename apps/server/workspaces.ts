@@ -4,6 +4,10 @@ import { basename, delimiter, isAbsolute, join } from 'node:path'
 import type { WorkspaceDetails } from '../../packages/protocol/index.ts'
 import type { Preferences, PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
+export function workspaceFolderName(path: string) {
+  return (basename(path) || path).replace(/\s+/g, '_')
+}
+
 async function directory(path: string, label?: string): Promise<WorkspaceDetails> {
   const canonical = await realpath(path)
   if (!(await stat(canonical)).isDirectory()) throw new Error('Workspace must be a directory')
@@ -32,7 +36,7 @@ export async function manageWorkspaces(store: PreferenceStore, dataDirectory: st
     if (!isAbsolute(path)) return undefined
     try {
       if (create) await mkdir(path, { recursive: makeDefault, mode: 0o700 })
-      const resolved = await directory(path, label)
+      const resolved = await directory(path, label || (makeDefault ? undefined : workspaceFolderName(path)))
       return await store.update(draft => {
         const existing = active(draft).find(item => item.id === resolved.id)
         const workspace = makeDefault ? existing ?? resolved : resolved

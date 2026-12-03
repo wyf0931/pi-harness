@@ -17,6 +17,7 @@ import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
 import { manageAutomations } from './automations.ts'
 import { registerControl } from './control.ts'
 import { manageWorkspaces } from './workspaces.ts'
+import { canChooseWorkspaceFolder } from './folder-picker.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const port = z.coerce.number().int().min(0).max(65535).parse(process.env.PORT ?? 4317)
@@ -67,7 +68,7 @@ server.setErrorHandler((error, request, reply) => {
 })
 const busyInput = z.enum(['steer', 'followUp'])
 server.get('/api/settings', async () => ({
-  ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, busyEnter: preferences.read().busyEnter ?? 'followUp',
+  ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
 }))
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
