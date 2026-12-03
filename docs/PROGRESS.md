@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · General 设置分组与字号滑块外观
+
+General 用分隔线区分 Appearance 和 Conversation，运行中 Enter 设置归入 Conversation。字号滑块沿用 daisyUI Range，使用主题色的无描边实心圆点并保留键盘焦点。已在 Chrome 检查浅色和深色外观，代码已合入本地 `develop`（`7f912b8`），类型检查、Lint、F26 和 F04 通过。下一步进行人工 UAT。
+
 ## 2026-12-03 · #48 字号滑块
 
 Appearance 中的正文与代码字号改用滑块，右侧显示当前像素值，支持方向键逐像素调节。调整即时生效并沿用浏览器外观存储。已合入本地 `develop`（`be4a993`），类型检查、Lint、F26 和 F04 通过。下一步在桌面与触屏复验滑块。
