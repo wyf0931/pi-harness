@@ -1,5 +1,9 @@
 # 项目进度
 
+## 2026-12-03 · #49、#50 细节 UI 配色对齐
+
+Chat 顶栏 profile 改用 `control-muted`，与 workspace 一样不可选、无手势。Plugins 卡片卸载 icon 套用 `destructive-trigger`（默认 `--ink`、hover 红色、无额外背景）。已合入 `develop`（`7acee26`）并人工 UAT 关闭。注：#49 的 profile 前置 icon、workspace 灰黑同级，以及 #50 的右下角定位与 hover/focus-within 显现仍未落地，遗留项见后续 issue。
+
 ## 2026-12-03 · #47 Library 去重
 
 Library 按写入时归一的绝对路径显示最新文件行。同一会话的同名具名文本显示最新发布。不同工作区中的同名文件仍分别显示。历史产物 ID 可在 Trace 中预览各自快照，文件下载读取当前内容。代码已合入本地 `develop`（`860ce2b`），类型检查、Lint、F07 两项和 F02 八项通过。下一步进行人工 UAT。
