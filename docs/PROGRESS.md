@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-04 · Models 设置标签页
+
+Settings → Models 使用 Chat、Image、Decision 三个标签页。默认打开 Chat，可统一管理 Provider 凭据和默认聊天模型。Image 与 Decision 保留各自的编辑草稿，缺少凭据时可直接进入 Chat 中对应的 Provider 编辑器。
+
+Chrome 专项覆盖默认标签页、键盘焦点和切换、草稿保留、保存、缺失凭据跳转及 390px 窄屏表单。
+
 ## 2026-12-04 · #59/#60 CodeMode 辅助模型
 
 Settings → Models 分别配置生图和决策模型，两项默认关闭。Profiles → Tools 独立授权，使用 Pi 1.7.0 的模型目录、凭据和 Durable 嵌套工具。文本生成的图片保存在会话数据库，聊天、Chat files 和 Library 支持预览及下载。决策调用返回结构化估计，Trace 记录 Provider、模型及可用用量。
