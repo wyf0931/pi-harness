@@ -178,6 +178,15 @@ test('Chrome saves, streams from, and deletes both custom provider protocols', {
         reply: 'Anthropic fixture reply', key: 'fixture-secret-key', header: 'fixture-secret-header' },
     ]
     let host = await working.start()
+    const invalid = { name: 'Invalid configuration', baseUrl: 'invalid URL', api: 'openai-completions',
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 1024 }] }
+    for (const overrides of [
+      {}, { baseUrl: 'file:///tmp/model' }, { baseUrl: 'https://example.com?key=fixture' },
+      { baseUrl: base, models: [] }, { baseUrl: base, models: [...invalid.models, ...invalid.models] },
+    ]) {
+      await json(host, '/models/custom-provider', { status: 400, body: { ...invalid, ...overrides } })
+    }
+    assert.ok(!(await json(host, '/models')).providers.some(item => item.custom))
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage()
     await page.goto(host.url)

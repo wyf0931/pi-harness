@@ -18,8 +18,8 @@ const model = z.object({ provider: token, modelId: z.string().min(1).max(240) })
 const customProviderInput = z.object({
   name,
   baseUrl: z.url({ protocol: /^https?$/ }).max(4096).refine(value => {
-    const url = new URL(value)
-    return !url.username && !url.password && !url.search && !url.hash
+    const url = URL.parse(value)
+    return url !== null && !url.username && !url.password && !url.search && !url.hash
   }, 'Endpoint must not contain credentials, a query, or a fragment.'),
   api: z.enum(['openai-completions', 'anthropic-messages']),
   models: z.array(z.object({
