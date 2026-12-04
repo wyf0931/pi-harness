@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, FileText, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
@@ -159,6 +159,8 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const [stepId, setStepId] = useState<string>()
   const [filter, setFilter] = useState<StepFilter>('all')
   const [jumpTarget, setJumpTarget] = useState<{ id: string }>()
+  const [drawerTop, setDrawerTop] = useState<number>()
+  const detailRef = useRef<HTMLElement>(null)
   const timeline = useRef<HTMLTableElement>(null)
 
   useEffect(() => {
@@ -182,6 +184,17 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
+  }, [stepId])
+
+  useLayoutEffect(() => {
+    if (!stepId) return
+    const syncTop = () => {
+      const host = detailRef.current?.closest('.trace-host')
+      if (host) setDrawerTop(Math.ceil(host.getBoundingClientRect().top))
+    }
+    syncTop()
+    window.addEventListener('resize', syncTop)
+    return () => window.removeEventListener('resize', syncTop)
   }, [stepId])
 
   function jump(id: string) {
@@ -212,7 +225,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const { start, span } = traceBounds(selected)
   const percent = (ms: number) => span ? Math.min(100, Math.max(0, 100 * ms / span)) : 0
 
-  return <section className="trace-detail" aria-label="Run details">
+  return <section ref={detailRef} className="trace-detail" aria-label="Run details">
     <div className="trace-summary-card">
       <header className="trace-heading">
         <div className="trace-heading-meta">
@@ -355,7 +368,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
         </table>
       </div>
 
-      {step && <aside className="trace-step-detail" aria-label="Step details">
+      {step && <aside className="trace-step-detail" style={drawerTop === undefined ? undefined : { top: drawerTop }} aria-label="Step details">
         <header className="trace-drawer-header">
           <div className="trace-drawer-title">
             <div className="trace-drawer-kicker">
