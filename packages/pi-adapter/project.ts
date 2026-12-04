@@ -42,11 +42,18 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
+  let pendingSkill: { id: string; name: string; args: string } | undefined
   for (const entry of entries) {
     if (GeneratedImageEntry.is(entry) && entry.data) {
       messages.push({ id: 'output-' + entry.id, kind: 'generated-image', artifactId: entry.id, title: entry.data.title })
     }
-    if (CommandEntry.is(entry) && entry.data) messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
+    if (CommandEntry.is(entry) && entry.data) {
+      if (entry.data.name.startsWith('skill:')) {
+        pendingSkill = { id: String(entry.id), name: entry.data.name, args: entry.data.args }
+      } else {
+        messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
+      }
+    }
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
     }
@@ -56,7 +63,9 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         turnUsage = undefined
         const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
         const upload = ChatUploadEntry.is(entry)
-        const text = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
+        const rawText = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
+        const text = pendingSkill ? `/${pendingSkill.name}${pendingSkill.args ? ' ' + pendingSkill.args : ''}` : rawText
+        pendingSkill = undefined
         if (text || files.length) messages.push({ id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
           delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
       }
@@ -111,6 +120,9 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         else messages.push({ id, ...result, callId: message.toolCallId, resultOnly: true, summary: toolSummary(message.toolName, {}) })
       }
     }
+  }
+  if (pendingSkill) {
+    messages.push({ id: pendingSkill.id, kind: 'user', text: `/${pendingSkill.name}${pendingSkill.args ? ' ' + pendingSkill.args : ''}` })
   }
   return messages
 }

@@ -542,16 +542,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
         if (replacement) await configure(tx, conversation.id, { model: replacement })
         if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
-        if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
+        const titleSource = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : content
+        if (info.title === 'New session') info.title = Array.from(titleSource.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
         const modelInput: UserInput = files.length
           ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
+        await record()
         await conversation.admit(tx, {
           type: 'input', content: modelInput, requestId, whenBusy,
           entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
             : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
         })
-        await record()
         return 'accepted'
       }, ctx)
     },

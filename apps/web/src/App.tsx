@@ -608,8 +608,11 @@ function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thi
   if (message.kind === 'command') return <p className="control-muted slash-record">
     /{message.name}{message.args ? ' ' + message.args : ''} · Accepted
   </p>
-  if (message.kind === 'user') return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
-    {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
-  </span>}{message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
+  if (message.kind === 'user') {
+    const skillMatch = /^(\/skill:[a-z0-9_:-]+)([\s\S]*)$/i.exec(message.text)
+    return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
+      {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
+    </span>}{skillMatch ? <><span className="slash-token" data-source="skill">{skillMatch[1]}</span>{skillMatch[2]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
+  }
   return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
 }
