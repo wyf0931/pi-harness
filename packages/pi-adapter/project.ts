@@ -49,7 +49,10 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
     }
     if (CommandEntry.is(entry) && entry.data) {
       if (entry.data.name.startsWith('skill:')) {
-        pendingSkill = { id: String(entry.id), name: entry.data.name, args: entry.data.args }
+        const display = `/${entry.data.name}${entry.data.args ? ' ' + entry.data.args : ''}`
+        const previous = messages.at(-1)
+        if (previous?.kind === 'user') previous.text = display
+        else pendingSkill = { id: String(entry.id), name: entry.data.name, args: entry.data.args }
       } else {
         messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
       }

@@ -547,12 +547,12 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
         const modelInput: UserInput = files.length
           ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
-        await record()
         await conversation.admit(tx, {
           type: 'input', content: modelInput, requestId, whenBusy,
           entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
             : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
         })
+        await record()
         return 'accepted'
       }, ctx)
     },
