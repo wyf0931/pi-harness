@@ -1120,6 +1120,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     if (process.env.PI_SCREENSHOT) await page.screenshot({ path: process.env.PI_SCREENSHOT.replace(/\.png$/, '-plugins.png') })
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await pluginColumnCount(), 1)
+    const bottomSpacing = card => card.evaluate(element =>
+      element.getBoundingClientRect().bottom - element.querySelector('p').getBoundingClientRect().bottom)
+    assert.equal(await bottomSpacing(installedPlugins.getByRole('article').last()),
+      await bottomSpacing(builtIn.getByRole('article').last()))
     await page.setViewportSize({ width: 1280, height: 800 })
     const uninstall = installedPlugins.getByRole('button', { name: 'Uninstall Skills' })
     assert.equal(await uninstall.getAttribute('title'), 'Uninstall Skills')
@@ -1132,8 +1136,11 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await opacity(), '0')
     assert.ok(await uninstall.evaluate(button => {
       const buttonRect = button.getBoundingClientRect()
-      const cardRect = button.closest('article').getBoundingClientRect()
-      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20
+      const card = button.closest('article')
+      const cardRect = card.getBoundingClientRect()
+      const titleRect = card.querySelector('h3').getBoundingClientRect()
+      return cardRect.right - buttonRect.right < 20 &&
+        Math.abs(buttonRect.top + buttonRect.height / 2 - titleRect.top - titleRect.height / 2) < 1
     }))
     await skillsCard.hover()
     assert.equal(await opacity(), '1')
