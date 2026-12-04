@@ -37,7 +37,15 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 沿用 DeepSeek Harness Web 的 280px 会话栏、空会话居中的工作区和编辑器、会话开始后的底部编辑器，以及随系统切换的明暗配色。会话正文和编辑器共享宽度轴，工具输出以可展开行展示。窄屏通过抽屉切换会话。应用显示名为 ohmyagent。默认沿用 DeepSeek Harness 色板，Warm canvas 使用可选暖色配色。
 
-聊天正文、输入区与控制页使用 [共享内容宽度令牌](../apps/web/src/styles.css) `--page-width`。新增控制页使用 `.control-list` 容器，内容列居中，相对主区域收缩，桌面上限 960px，两侧共留至少 40px 的横向边距。Trace 详情页采用独立的 1080px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
+聊天正文、输入区与控制页使用 [共享内容宽度令牌](../apps/web/src/styles.css) `--page-width`。新增控制页使用 `.control-list` 容器，内容列居中，相对主区域收缩，桌面上限 960px，两侧共留至少 40px 的横向边距。Trace 详情页采用独立的 1360px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
+
+### 色调极简与组件约定（Tonal Minimalism）
+
+视觉语言以 **DeepSeek Harness 色板 + 色调分层（Tonal Surfaces）** 为核心，通过 `@plugin "daisyui/theme"`（`pi` 主题，`--depth: 0`、`--noise: 0`、`--radius-box: 12px`、`--radius-field: 8px`、`--radius-selector: 9999px`）统一落实到组件与明暗/暖色主题：
+
+- **去框化（Surface over Border）**：列表与网格卡片优先采用无边框柔和底块（`--surface` = `var(--rail)`，悬停切换 `--surface-hover`），靠背景色差、留白与字重建立层级，避免卡片内多层套框。
+- **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、状态胶囊（`.mcp-status-pill`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
+- **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · ohmyagent`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
 
 控制面卡片与表单操作共用尺寸和样式。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
 
