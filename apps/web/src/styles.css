@@ -458,10 +458,11 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .provider-advanced[open] summary svg { rotate: 90deg; }
 .provider-advanced label { margin-top: 9px; }
 .plugin-card { display: flex; flex-direction: column; gap: 6px; }
-.plugin-card-title { display: flex; align-items: center; gap: 8px; }
+.plugin-card-title { position: relative; display: flex; align-items: center; gap: 8px; }
 .plugin-card-title > svg { flex: none; color: var(--muted); }
 .plugin-group { display: grid; gap: 8px; }
-.plugin-uninstall { align-self: flex-end; margin-block-start: auto; flex: none; }
+.plugin-card-title:has(.plugin-uninstall) { padding-inline-end: 40px; }
+.plugin-uninstall { position: absolute; inset-block-start: 50%; inset-inline-end: 0; translate: 0 -50%; }
 @media (hover: hover) and (pointer: fine) {
   .plugin-card .plugin-uninstall { opacity: 0; }
   .plugin-card:is(:hover, :focus-within) .plugin-uninstall { opacity: 1; }
