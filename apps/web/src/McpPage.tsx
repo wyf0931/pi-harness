@@ -35,7 +35,7 @@ export function McpPage() {
               </span>
             </div>
             <p className="control-muted mcp-card-meta">
-              <span className="plugin-meta-tag">{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
+              <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
               <span aria-hidden="true">·</span>
               <span>{server.source === 'pi' ? 'Pi configuration' : 'ohmyagent'}</span>
             </p>
