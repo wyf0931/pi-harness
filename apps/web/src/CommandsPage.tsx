@@ -16,7 +16,8 @@ export function CommandsPage({ workspace }: { workspace: string }) {
   }
 
   return <div className="control-list">
-    <div className="control-actions">
+    <div className="control-heading">
+      <h2>Commands</h2>
       {data && <CollectionAction item="command" onClick={() => setEditing('new')} />}
     </div>
     {error && <p role="alert" className="control-message">{error}</p>}
@@ -29,19 +30,19 @@ export function CommandsPage({ workspace }: { workspace: string }) {
       <div className="control-grid">
         {group.items.map(item => {
           const custom = 'body' in item || 'skillId' in item ? item : undefined
-          return <article key={item.name} className="control-card">
-            <div className="control-row">
-              <h3 className="grow">/{item.name}</h3>
-              <span className="badge badge-ghost badge-sm">{item.source}</span>
-              {custom && <>
+          return <article key={item.name} className="control-card command-card">
+            <div className="command-card-head">
+              <h3 className="command-card-name">/{item.name}</h3>
+              <span className="plugin-meta-tag">{item.source}</span>
+              {custom && <div className="command-card-actions">
                 <button className="btn btn-ghost icon-button" type="button" aria-label={'Edit /' + item.name}
-                  onClick={() => setEditing(custom)}><Pencil size={15} aria-hidden="true" /></button>
+                  onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
                 <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={'Delete /' + item.name}
-                  onClick={() => setDeleting(item.name)}><Trash2 size={15} aria-hidden="true" /></button>
-              </>}
+                  onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
+              </div>}
             </div>
             <p className="control-muted">{item.description}</p>
-            {item.argumentHint && <p className="control-muted">Arguments · {item.argumentHint}</p>}
+            {item.argumentHint && <p className="control-muted command-card-args">Arguments · <code>{item.argumentHint}</code></p>}
           </article>
         })}
       </div>

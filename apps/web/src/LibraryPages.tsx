@@ -33,10 +33,13 @@ export function PluginsPage() {
       <h2>{group.label}</h2>
       <div className="control-grid">
         {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
-          <div className="plugin-card-title">
-            <Blocks size={17} aria-hidden="true" /><h3>{plugin.name}</h3>
+          <div className="plugin-card-head">
+            <span className="plugin-icon-box" aria-hidden="true"><Blocks size={15} /></span>
+            <div className="plugin-card-body">
+              <h3>{plugin.name}</h3>
+              <p className="control-muted">{plugin.description}</p>
+            </div>
           </div>
-          <p className="control-muted">{plugin.description}</p>
           {plugin.optional && <button className="btn btn-ghost icon-button destructive-trigger plugin-uninstall" type="button" disabled={Boolean(pending)}
               aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
               onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
@@ -129,11 +132,14 @@ function SkillCard({ skill, open }: { skill: Skill; open: () => void }) {
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) reveal() }}
       onBlur={() => setShow(false)}
       onKeyDown={event => { if (event.key === 'Escape') setShow(false) }}>
-      <BookOpen size={17} aria-hidden="true" />
-      <div><h3 id={`${id}-name`}>{skill.name}</h3>
+      <span className="plugin-icon-box" aria-hidden="true"><BookOpen size={15} /></span>
+      <div className="skill-card-body">
+        <div className="skill-card-title">
+          <h3 id={`${id}-name`}>{skill.name}</h3>
+          <span className="plugin-meta-tag">{skill.source}</span>
+        </div>
         {skill.description && <p className="control-muted" id={`${id}-description`} ref={description}>{skill.description}</p>}
       </div>
-      <span className="control-muted">{skill.source}</span>
     </button>
     {show && <div className="control-card skill-tooltip" role="tooltip" ref={tooltip} popover="manual"
       onPointerLeave={event => leave(event.relatedTarget)}>{skill.description}</div>}

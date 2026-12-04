@@ -19,30 +19,47 @@ export function McpPage() {
     <div className="control-heading"><h2>MCP servers</h2><CollectionAction action="Add" item="server" onClick={() => setAdding(true)} /></div>
     {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
     {data?.servers.length === 0 && <p className="control-empty">No MCP servers configured</p>}
-    {data?.servers.map(server => <div key={server.name} className="control-card mcp-row">
-      <div className="control-row">
-        <Plug size={17} aria-hidden="true" />
-        <div className="grow"><h3>{server.name}</h3>
-          <p className="control-muted">{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'} · {server.source === 'pi' ? 'Pi configuration' : 'ohmyagent'}</p>
-        </div>
-        <div className="control-actions control-card-actions">
-          <span className="status-label" data-status={server.status}>
-            <span className="status status-dot" aria-hidden="true" />
-            {busy?.name === server.name ? busy.text : server.status}
+    {data?.servers.map(server => {
+      const statusText = busy?.name === server.name ? busy.text : server.status
+      return <article key={server.name} className="control-card mcp-card" data-status={server.status}>
+        <div className="mcp-card-main">
+          <span className="plugin-icon-box mcp-icon-box" data-status={server.status} aria-hidden="true">
+            <Plug size={16} />
           </span>
-          {server.status === 'connected'
-            ? <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}><Unplug size={15} aria-hidden="true" /> Disconnect</button>
-            : <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, true, 'Connecting…')}><Plug size={15} aria-hidden="true" /> Connect</button>}
-          {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost" type="button" disabled={Boolean(busy)}
-            onClick={() => void changeConnection(server.name, false, 'Disabling…')}>Disable</button>}
+          <div className="mcp-card-info">
+            <div className="mcp-card-title-row">
+              <h3>{server.name}</h3>
+              <span className="status-label mcp-status-pill" data-status={server.status}>
+                <span className="status status-dot" aria-hidden="true" />
+                {statusText}
+              </span>
+            </div>
+            <p className="control-muted mcp-card-meta">
+              <span className="plugin-meta-tag">{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{server.source === 'pi' ? 'Pi configuration' : 'ohmyagent'}</span>
+            </p>
+          </div>
+          <div className="control-actions control-card-actions mcp-card-actions">
+            {server.status === 'connected'
+              ? <button className="btn btn-sm mcp-action-btn" data-variant="disconnect" type="button" disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}><Unplug size={14} aria-hidden="true" /> Disconnect</button>
+              : <button className="btn btn-sm mcp-action-btn" data-variant="connect" type="button" disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, true, 'Connecting…')}><Plug size={14} aria-hidden="true" /> Connect</button>}
+            {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost btn-sm" type="button" disabled={Boolean(busy)}
+              onClick={() => void changeConnection(server.name, false, 'Disabling…')}>Disable</button>}
+          </div>
         </div>
-      </div>
-      {server.issue && <p className="control-muted">{server.issue}</p>}
-      {server.tools.length > 0 && <details><summary>{server.tools.length} {server.tools.length === 1 ? 'tool' : 'tools'} <ChevronDown size={13} /></summary>
-        <ul>{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul></details>}
-    </div>)}
+        {server.issue && <p className="mcp-card-issue" role="status">{server.issue}</p>}
+        {server.tools.length > 0 && <details className="mcp-tools">
+          <summary>
+            <span>{server.tools.length} {server.tools.length === 1 ? 'tool' : 'tools'}</span>
+            <ChevronDown size={13} className="mcp-tools-chevron" aria-hidden="true" />
+          </summary>
+          <ul className="mcp-tool-list">{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul>
+        </details>}
+      </article>
+    })}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
   </div>
 }
