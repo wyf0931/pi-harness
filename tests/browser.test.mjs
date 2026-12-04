@@ -1138,9 +1138,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
       const buttonRect = button.getBoundingClientRect()
       const card = button.closest('article')
       const cardRect = card.getBoundingClientRect()
-      const titleRect = card.querySelector('h3').getBoundingClientRect()
-      return cardRect.right - buttonRect.right < 20 &&
-        Math.abs(buttonRect.top + buttonRect.height / 2 - titleRect.top - titleRect.height / 2) < 1
+      const description = card.querySelector('p')
+      const textRight = description.getBoundingClientRect().right - parseFloat(getComputedStyle(description).paddingInlineEnd)
+      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20 &&
+        buttonRect.left >= textRight
     }))
     await skillsCard.hover()
     assert.equal(await opacity(), '1')
