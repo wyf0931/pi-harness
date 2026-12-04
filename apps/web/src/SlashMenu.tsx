@@ -17,8 +17,14 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
   const open = visible && focused && !dismissed && Boolean(token)
   const options = token ? commands.filter(command => command.name.startsWith(token[1].toLowerCase())) : []
   const active = options.length ? selected % options.length : 0
-  const invocation = /^\s*\/([a-z0-9_:-]+)(?:\s+([\s\S]*))?$/i.exec(draft)
-  const command = invocation && commands.find(item => item.name === invocation[1].toLowerCase())
+  const invocation = /^(\s*)(\/([a-z0-9_:-]+))(?:\s+([\s\S]*))?$/i.exec(draft)
+  const command = invocation && commands.find(item => item.name === invocation[3].toLowerCase())
+  const highlight = command && invocation ? {
+    leading: invocation[1],
+    token: invocation[2],
+    rest: draft.slice(invocation[1].length + invocation[2].length),
+    source: command.source,
+  } : undefined
   useEffect(() => {
     if (!visible || !workspace) return
     let current = true
@@ -68,7 +74,8 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
 
   return {
     input, open, id, activeId: open && options.length ? id + '-' + active : undefined,
-    execution: command ? { command, args: invocation?.[2]?.trim() ?? '' } : undefined,
+    execution: command ? { command, args: invocation?.[4]?.trim() ?? '' } : undefined,
+    highlight,
     keyDown, update, setCursor, setFocused,
     menu: open && <div className="slash-menu">
       <ul className="menu" id={id} aria-label="Slash commands" role="listbox">
@@ -76,9 +83,12 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
           <button id={id + '-' + index} type="button" role="option" aria-selected={index === active} tabIndex={-1}
             className={index === active ? 'menu-active' : ''}
             onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
-            <span><strong>/{item.name}</strong>{item.argumentHint && <small> {item.argumentHint}</small>}
-              {item.description && <span className="slash-description">{item.description}</span>}</span>
-            <span className="badge badge-ghost badge-sm">{item.source}</span>
+            <span className="slash-option-main">
+              <strong className="slash-option-name" data-source={item.source}>/{item.name}</strong>
+              {item.argumentHint && !(item.source === 'skill' && item.argumentHint === 'Task') && <small className="slash-option-args"> {item.argumentHint}</small>}
+              {item.description && <span className="slash-description">{item.description}</span>}
+            </span>
+            <span className="plugin-meta-tag">{item.source}</span>
           </button>
         </li>)}
       </ul>

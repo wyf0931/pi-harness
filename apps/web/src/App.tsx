@@ -243,6 +243,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const mounted = useRef(false)
   const retry = useRef<{ text: string; files: File[]; id: string } | null>(null)
   const timeline = useRef<HTMLDivElement>(null)
+  const composerBackdrop = useRef<HTMLDivElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const tabsId = useId()
   const tracing = Boolean(session && trace)
@@ -423,6 +424,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }
 
   const profileName = session?.team?.name ?? (session?.profile?.id !== DEFAULT_PROFILE_ID ? session?.profile?.name : undefined)
+  const slashHint = slash.execution?.command.argumentHint &&
+    !(slash.execution.command.source === 'skill' && slash.execution.command.argumentHint === 'Task')
+    ? slash.execution.command.argumentHint : undefined
 
   return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
     <header className={session ? 'topbar' : 'topbar topbar-blank'}>
@@ -503,13 +507,21 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
         {slash.menu}
-        <textarea ref={slash.input} className="textarea" value={draft}
+        <div className="composer-editor" data-highlighted={Boolean(slash.highlight)}>
+          {slash.highlight && <div ref={composerBackdrop} className="composer-backdrop" aria-hidden="true">
+            {slash.highlight.leading}
+            <mark className="slash-token" data-source={slash.highlight.source}>{slash.highlight.token}</mark>
+            {slash.highlight.rest}
+            {draft.endsWith('\n') ? ' ' : ''}
+          </div>}
+          <textarea ref={slash.input} className="textarea" value={draft}
+            onScroll={event => { if (composerBackdrop.current) composerBackdrop.current.scrollTop = event.currentTarget.scrollTop }}
           onChange={event => slash.update(event.target.value, event.target.selectionStart)}
           onSelect={event => slash.setCursor(event.currentTarget.selectionStart)}
           onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
           onBlur={() => slash.setFocused(false)}
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
-          aria-label="Message" aria-describedby={slash.execution?.command.argumentHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : "Message Pi…"} rows={2} maxLength={64000}
+          aria-label="Message" aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : "Message Pi…"} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -517,8 +529,10 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
               void send()
             }
           }} />
-        {slash.execution?.command.argumentHint && <small id={tabsId + '-command-hint'} className="slash-hint">
-          {slash.execution.command.argumentHint}
+        </div>
+        {slashHint && <small id={tabsId + '-command-hint'} className="slash-hint">
+          <span className="slash-hint-label">Arguments</span>
+          <span>{slashHint}</span>
         </small>}
         {attachments.length > 0 && <div className="composer-attachments" aria-label="Message attachments">
           {attachments.map((file, index) => <div className="composer-attachment" key={index}>

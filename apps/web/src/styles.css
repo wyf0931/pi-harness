@@ -1075,23 +1075,59 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .skill-directory-actions { display: flex; flex: none; gap: 2px; }
 
 .composer { position: relative; }
+.composer-editor { position: relative; width: 100%; }
+.composer-backdrop {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  padding: 2px 4px;
+  font-family: inherit; font-size: var(--content-font-size); line-height: var(--content-line-height);
+  color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word;
+}
+.composer-editor[data-highlighted="true"] textarea.textarea {
+  position: relative; color: transparent; caret-color: var(--ink);
+}
+.composer-editor[data-highlighted="true"] textarea.textarea::selection {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.slash-token {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
 .slash-menu {
   position: absolute;
   inset: auto 0 calc(100% + 8px);
   z-index: 6;
   max-height: min(280px, 45vh);
   overflow: auto;
-  border: 1px solid var(--stroke);
-  border-radius: 16px;
+  padding: 4px;
+  border: .5px solid var(--line);
+  border-radius: 14px;
   background: var(--color-base-100);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 10%), 0 2px 6px rgb(0 0 0 / 4%);
 }
-.slash-menu .menu { width: 100%; }
-.slash-menu .menu button { display: flex; justify-content: space-between; text-align: start; white-space: normal; }
-.slash-menu .menu button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.slash-menu .badge { flex-shrink: 0; }
-.slash-description { display: block; }
-.slash-menu p, .slash-hint { padding: 0.35rem 0.75rem; }
+.slash-menu .menu { width: 100%; padding: 0; gap: 2px; }
+.slash-menu .menu button {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border-radius: 10px; text-align: start; white-space: normal;
+}
+.slash-option-main { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.slash-option-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.slash-option-name[data-source="skill"] { color: var(--accent); }
+.slash-option-args { color: var(--muted); font-size: 12px; }
+.slash-description {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+  margin-top: 2px; font-size: 12px; color: var(--muted);
+}
+.slash-menu p { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.slash-hint {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 4px;
+  font-size: 12px; color: var(--muted);
+}
+.slash-hint-label {
+  padding: 1px 6px; border-radius: var(--radius-selector);
+  background: var(--surface-control); color: var(--muted); font-size: 11px; font-weight: 500;
+}
 .slash-record { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .control-dialog.artifact-dialog { width: min(880px, 100% - 32px); }

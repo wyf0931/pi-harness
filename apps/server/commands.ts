@@ -46,7 +46,7 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
       if (!suffix.success) continue
       const name = 'skill:' + suffix.data
       if (!items.has(name)) items.set(name, { info: { name, source: 'skill', description: skill.description,
-        argumentHint: 'Task', contributor: skill.source }, expand: args => joinPrompt(skill.content, args) })
+        contributor: skill.source }, expand: args => joinPrompt(skill.content, args) })
     }
     return { items, discovered }
   }
