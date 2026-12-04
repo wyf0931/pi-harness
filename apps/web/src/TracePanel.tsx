@@ -415,8 +415,8 @@ function TraceTimeline({ selected, turn, openArtifact }: {
           </dl>
 
           {step.params !== undefined && <StepPayload key={step.id + '-params'} label="Parameters" text={step.params} />}
-          {step.input !== undefined && <StepPayload key={step.id + '-input'} label="Input" text={step.input} />}
-          {step.output !== undefined && <StepPayload key={step.id + '-output'} label="Output" text={step.output} />}
+          {step.input !== undefined && <StepPayload key={step.id + '-input'} label="Input" text={step.input} defaultOpen />}
+          {step.output !== undefined && <StepPayload key={step.id + '-output'} label="Output" text={step.output} defaultOpen />}
           {Boolean(step.upstream?.length) && <p className="control-muted">From {step.upstream?.join(', ')}</p>}
           {step.artifactId !== undefined && <button type="button" className="btn btn-ghost btn-sm trace-artifact-btn"
             onClick={() => openArtifact(step.artifactId!)}>
@@ -429,9 +429,9 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   </section>
 }
 
-function StepPayload({ label, text }: { label: string; text: string }) {
+function StepPayload({ label, text, defaultOpen = false }: { label: string; text: string; defaultOpen?: boolean }) {
   const { copy, status } = useClipboardFeedback()
-  return <details className="trace-payload">
+  return <details className="trace-payload" open={defaultOpen}>
     <summary>
       <span className="trace-payload-label">{label}</span>
       <span className="trace-payload-meta">
