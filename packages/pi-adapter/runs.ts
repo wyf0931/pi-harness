@@ -1,8 +1,9 @@
 import { defineDocFamily, defineEntry } from '@earendil-works/pi-durable'
 import type { ConversationId, LiveState, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
-import type { BusyInputMode, CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
+import type { BusyInputMode, ChatUpload, CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
 
 export const BusyInputEntry = defineEntry<{ mode: BusyInputMode }>('app.busy-input')
+export const ChatUploadEntry = defineEntry<{ files: ChatUpload[]; mode?: BusyInputMode }>('app.chat-upload')
 
 export const AutomationSession = defineDocFamily<{ sessionId: ConversationId }, ConversationId>({
   kind: 'app.automation-session', scope: 'session', family: true, version: 1,
@@ -63,3 +64,12 @@ export const CommandReceipt = defineDocFamily<{ accepted: boolean }, null>({
   kind: 'app.command-receipt', scope: 'conversation', family: true, version: 1,
   history: 'latest', fork: 'initial', checkpointWhen: () => false, initial: () => ({ accepted: false }),
 })
+
+export const GeneratedImageEntry = defineEntry<{
+  title: string; data: string; mime: string; size: number; at: number
+}>('app.generated-image')
+
+export const AuxiliaryModelEntry = defineEntry<{
+  kind: 'image' | 'classifier'; provider: string; model: string; at: number; durationMs: number
+  status: 'succeeded' | 'failed' | 'stopped'; totalTokens?: number; cost?: number; billed?: boolean
+}>('app.auxiliary-model')

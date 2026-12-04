@@ -62,8 +62,8 @@ export function QueueDock({ session, items, busy }: { session: number; items: Qu
           </form>
           : <>
             {item.attachments.length > 0 && <span className="queue-attachments"
-              aria-label={item.attachments.length + ' image attachments'}
-              title={item.attachments.map(attachment => attachment.mime).join(', ')}>
+              aria-label={item.attachments.length === 1 ? '1 attachment' : item.attachments.length + ' attachments'}
+              title={item.attachments.map(attachment => 'name' in attachment ? attachment.name : attachment.mime).join(', ')}>
               <Paperclip size={13} aria-hidden="true" />{item.attachments.length}
             </span>}
             <p className="queue-preview" title={item.text}>{item.text}</p>

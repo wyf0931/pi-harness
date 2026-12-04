@@ -1,6 +1,7 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
-import type { AgentProfile, TeamMember } from '../protocol/index.ts'
+import type { AgentProfile, ChatUpload, TeamMember } from '../protocol/index.ts'
+import { ChatUploadEntry } from './runs.ts'
 
 export type TeamConfiguration = {
   id: string
@@ -143,12 +144,15 @@ export function teamWorkflow(configureChild: (tx: Tx, parent: ConversationId, ch
 
   return {
     extension: defineExtension({ name: 'team-workflow', tasks: [task] }),
-    async submit(tx: Tx, id: ConversationId, state: Awaited<ReturnType<typeof teamState>>, input: TeamTaskInput) {
+    async submit(tx: Tx, id: ConversationId, state: Awaited<ReturnType<typeof teamState>>, input: TeamTaskInput,
+      text = input.prompt, files: ChatUpload[] = []) {
       if (state.requests.includes(input.requestId)) return 'accepted'
       if (state.active) return 'busy'
       state.requests.push(input.requestId)
       state.active = { requestId: input.requestId, recorded: [] }
-      await tx.appendEntry(UserEntry, id, { model: [{ role: 'user', content: input.prompt, timestamp: Date.now() }] })
+      const model = [{ role: 'user' as const, content: text, timestamp: Date.now() }]
+      if (files.length) await tx.appendEntry(ChatUploadEntry, id, { data: { files }, model })
+      else await tx.appendEntry(UserEntry, id, { model })
       const taskId = await tx.createTask(task, input, { ownership: { kind: 'conversation' }, conversationId: id })
       await tx.appendEntry(TeamRunEntry, id, { data: { status: 'working', taskId, requestId: input.requestId, at: Date.now() } })
       return 'accepted'

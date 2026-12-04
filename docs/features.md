@@ -46,6 +46,10 @@
 
 - **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
 
+- **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
+
+- **F35 · 工具轮次上限**（[#61](https://github.com/wyf0931/pi-harness/issues/61)）：Settings 可分别设置聊天和 Team 的工具轮次上限，两项默认不限。验收命令为 `npm run test:turn-limits`。
+
 ## 暂停
 
 暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
@@ -59,6 +63,9 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F27 · 工作区操作**（[#51](https://github.com/wyf0931/pi-harness/issues/51)）：从侧栏为指定工作区打开聊天草稿、修改名称或确认移除工作区。移除保留文件夹和聊天记录，旧聊天显示在默认工作区，默认工作区受保护。
 - **F28 · 选择本地工作区文件夹**：在 Add workspace 和 Settings → Workspaces 中选择现有目录或新建目录。Add workspace 带出可编辑的名称，默认将空白换成下划线。Settings 在保存后应用默认目录。
 - **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
+- **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
+- **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
+- **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源。
 
 ```json
 [
@@ -411,8 +418,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:workspace-folder-picker",
-      "verifiedAt": "2026-12-03T10:38:30.607Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-03T17:38:34.502Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
     }
   },
   {
@@ -455,6 +465,85 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "command": "npm run test:mermaid",
       "verifiedAt": "2026-12-03T16:09:55.713Z",
       "exitCode": 0
+    }
+  },
+  {
+    "id": "F32",
+    "issue": 55,
+    "stage": "active",
+    "behavior": "聊天文件抽屉为 Input 和 Output 提供独立标签、文件数量和键盘切换。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏操作。",
+    "verification": "npm run test:session-files",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-files",
+      "verifiedAt": "2026-12-03T18:56:22.699Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F35",
+    "issue": 61,
+    "stage": "planned",
+    "behavior": "分别保存聊天和 Team 工具轮次上限，默认不限，旧会话后续运行采用当前设置。",
+    "verification": "npm run test:turn-limits",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:turn-limits",
+      "verifiedAt": "2026-12-03T17:31:33.414Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F31",
+    "stage": "planned",
+    "behavior": "按轮展开聊天过程，核对工具摘要、实际状态、最终答复和历史记录。",
+    "verification": "npm run test:turn-process",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:turn-process",
+      "verifiedAt": "2026-12-03T18:56:18.129Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F33",
+    "issue": 59,
+    "stage": "active",
+    "behavior": "独立配置生图模型，授权的 CodeMode Profile 可生成、预览和下载图片，重启后保留交付物。",
+    "verification": "npm run test:image-model",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:image-model",
+      "verifiedAt": "2026-12-03T17:36:07.742Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F34",
+    "issue": 60,
+    "stage": "active",
+    "behavior": "独立配置决策模型，授权的 CodeMode Profile 可按需分类，返回结构化结果和可用用量。",
+    "verification": "npm run test:decision-model",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:decision-model",
+      "verifiedAt": "2026-12-03T17:36:16.599Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
     }
   }
 ]

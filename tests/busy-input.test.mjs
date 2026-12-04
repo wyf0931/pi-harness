@@ -24,7 +24,7 @@ test('Chrome sends steering during tools and a follow-up after the current run',
     async function chooseMode(mode) {
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const settings = page.getByRole('dialog', { name: 'Settings' })
-      await settings.getByRole('button', { name: 'General', exact: true }).click()
+      await settings.getByRole('button', { name: 'Conversation', exact: true }).click()
       const saved = page.waitForResponse(response =>
         response.url().endsWith('/api/settings/busy-enter') && response.ok())
       await settings.getByLabel('Enter while Pi is running').selectOption(mode)

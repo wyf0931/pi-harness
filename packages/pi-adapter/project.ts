@@ -1,8 +1,12 @@
-import { BusyInputEntry, CommandEntry } from './runs.ts'
+import { BusyInputEntry, ChatUploadEntry, CommandEntry, GeneratedImageEntry } from './runs.ts'
+import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
+import { artifactFrom } from './artifacts.ts'
+import { uploadedFiles } from './chat-uploads.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -10,11 +14,38 @@ function textOf(content: string | readonly { type: string; text?: string }[]) {
     : content.flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
 }
 
-export function projectEntries(entries: readonly EntryRecord[], live?: LiveState): Message[] {
+const toolActions: Record<string, readonly [string, string?]> = {
+  read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
+  grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
+  tool_search: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
+  workspace_files: ['List workspace files'], list_skills: ['List skills'],
+}
+
+function toolSummary(name: string, args: Record<string, unknown>) {
+  const action = Object.hasOwn(toolActions, name) ? toolActions[name] : undefined
+  if (!action) {
+    const mcp = name.startsWith('mcp__')
+    const label = mcp ? 'MCP tool' : 'Tool'
+    const readable = (mcp ? name.split('__').at(-1) ?? '' : name)
+      .replace(/\p{Cc}/gu, '').replaceAll('_', ' ').trim().slice(0, 80)
+    return readable ? label + ' · ' + readable : label
+  }
+  const [label, field] = action
+  const value = field ? args?.[field] : undefined
+  if (typeof value !== 'string' || !value.trim() || sensitiveField.test(value) ||
+    /[\p{Cc}]|https?:|[A-Za-z0-9_=-]{24,}/u.test(value)) return label
+  const target = value.trim()
+  return label + ' · ' + (target.length > 80 ? target.slice(0, 79) + '…' : target)
+}
+
+export function projectEntries(entries: readonly EntryRecord[], live?: LiveState, privateCode = false): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
   for (const entry of entries) {
+    if (GeneratedImageEntry.is(entry) && entry.data) {
+      messages.push({ id: 'output-' + entry.id, kind: 'generated-image', artifactId: entry.id, title: entry.data.title })
+    }
     if (CommandEntry.is(entry) && entry.data) messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
@@ -23,8 +54,11 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
       const id = `${entry.id}:${index}`
       if (message.role === 'user') {
         turnUsage = undefined
-        const text = textOf(message.content)
-        if (text) messages.push({ id, kind: 'user', text, delivery: BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
+        const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
+        const upload = ChatUploadEntry.is(entry)
+        const text = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
+        if (text || files.length) messages.push({ id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
+          delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
       }
       if (message.role === 'assistant') {
         const usage = modelUsage(message)
@@ -35,31 +69,46 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         }
         turnUsage = usage
         const text = textOf(message.content)
-        if (text) messages.push({ id, kind: 'assistant', text, createdAt: message.timestamp,
-          interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
-          usage: usage.totalTokens > 0 ? usage : undefined })
-        for (const call of message.content) {
+        const final = message.stopReason === 'stop' && !message.content.some(part => part.type === 'toolCall')
+        const firstText = message.content.findIndex(part => part.type === 'text')
+        for (const [partIndex, call] of message.content.entries()) {
+          if (partIndex === firstText && text.trim()) messages.push({
+            id, kind: 'assistant', final, text, createdAt: message.timestamp,
+            endedAt: final && message.durationMs !== undefined ? message.timestamp + message.durationMs : undefined,
+            interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
+            usage: usage.totalTokens > 0 ? usage : undefined,
+          })
+          if (call.type === 'thinking' && call.thinking) {
+            messages.push({ id: `${id}:thinking:${partIndex}`, kind: 'thinking', text: redactTextFields(call.thinking) })
+          }
           if (call.type !== 'toolCall') continue
           const progress = live?.tools?.find(slot => slot.callId === call.id)
           const tool: ToolMessage = {
-            id: `${id}:${call.id}`, kind: 'tool', name: call.name,
-            input: JSON.stringify(call.arguments, null, 2),
-            text: progress?.output ?? '',
-            status: live?.run ? 'running' : 'error',
+            id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
+            summary: toolSummary(call.name, call.arguments),
+            input: redactToolInput(call.name, call.arguments, privateCode),
+            text: redactOutput(progress?.output ?? '', true),
+            status: progress?.unoffered || progress?.status === 'pending' ? 'queued'
+              : progress?.status === 'running' ? 'running'
+              : progress?.status === 'waiting' || progress?.status === 'sleeping' ? 'waiting'
+              : live?.runFailure?.reason === 'aborted' && live.runFailure.first !== undefined && entry.id >= live.runFailure.first
+                ? 'stopped' : 'unknown',
           }
           messages.push(tool)
           tools.set(call.id, tool)
         }
       }
       if (message.role === 'toolResult') {
+        const stopped = ToolResultEntry.is(entry) && entry.data?.diagnostics.some(item => item.code === 'aborted')
         const result = {
           kind: 'tool' as const, name: message.toolName,
-          status: message.isError ? 'error' as const : 'done' as const,
-          text: textOf(message.content),
+          status: stopped ? 'stopped' as const : message.isError ? 'error' as const : 'done' as const,
+          text: redactOutput(textOf(message.content), true),
+          artifactId: artifactFrom(entry) ? entry.id : undefined,
         }
         const call = tools.get(message.toolCallId)
         if (call) Object.assign(call, result)
-        else messages.push({ id, ...result })
+        else messages.push({ id, ...result, callId: message.toolCallId, resultOnly: true, summary: toolSummary(message.toolName, {}) })
       }
     }
   }
@@ -70,21 +119,26 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   return (inbox?.items ?? []).flatMap(item => item.mode === 'write' ? [] : [{
     id: item.id,
     mode: item.mode,
-    text: textOf(item.content),
-    attachments: typeof item.content === 'string' ? [] : item.content.flatMap(block =>
+    text: textOf(item.entry?.kind === ChatUploadEntry.kind && typeof item.content !== 'string'
+      ? item.content.slice(0, 1) : item.content),
+    attachments: item.entry?.kind === ChatUploadEntry.kind
+      ? (item.entry.data as { files?: { name: string }[] } | undefined)?.files?.map(({ name }) => ({ name })) ?? []
+      : typeof item.content === 'string' ? [] : item.content.flatMap(block =>
       block.type === 'image' ? [{ mime: block.mimeType }] : []),
   }])
 }
 
-export function projectView(view: ConversationView): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
+  const thought = live?.generation?.message?.content.at(-1)
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
-    messages: projectEntries(view.entries, live),
+    messages: projectEntries(view.entries, live, privateCode),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
+    thinking: thought?.type === 'thinking' ? redactTextFields(thought.thinking) : undefined,
     failure: live?.runFailure ? { reason: live.runFailure.reason, detail: live.runFailure.detail }
       : team === 'failed' ? { reason: 'team_leader_failed' } : team === 'aborted' ? { reason: 'aborted' } : undefined,
   }

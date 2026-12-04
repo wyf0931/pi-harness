@@ -1,15 +1,17 @@
+import { fileSource, isProcess, transcriptTurns, TurnProcess } from './TurnProcess.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
+import { ChatFiles } from './ChatFiles.tsx'
 import { errorText } from './control-ui.tsx'
 import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
@@ -204,7 +206,7 @@ export function App() {
         }} />}
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter,
+    {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter, turnLimits: settings.turnLimits,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -232,15 +234,23 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [changingModel, setChangingModel] = useState(false)
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [source, setSource] = useState<string>()
+  const [attachments, setAttachments] = useState<File[]>([])
+  const picker = useRef<HTMLInputElement>(null)
+  const filesToggle = useRef<HTMLButtonElement>(null)
   const createdSession = useRef<Session | null>(null)
   const mounted = useRef(false)
-  const retry = useRef<{ text: string; id: string } | null>(null)
+  const retry = useRef<{ text: string; files: File[]; id: string } | null>(null)
   const timeline = useRef<HTMLDivElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const tabsId = useId()
   const tracing = Boolean(session && trace)
   const follow = useRef(true)
   const scrollAdjustment = useRef<{ top: number; height: number } | null>(null)
+  const filesRevision = snapshot?.messages.flatMap(message =>
+    message.kind === 'generated-image' || message.kind === 'team-artifact' || (message.kind === 'user' && message.files?.length) ||
+      (message.kind === 'tool' && message.artifactId) ? [fileSource(message)] : []).join(',') + ':' + snapshot?.busy
 
   useEffect(() => {
     mounted.current = true
@@ -272,6 +282,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
 
   const previous = older.anchor === snapshot?.before ? older.before : snapshot?.before
   const messages = [...(older.anchor === snapshot?.before ? older.messages : []), ...(snapshot?.messages ?? [])]
+  const turns = transcriptTurns(messages)
+  const recentIds = new Set(snapshot?.messages.map(message => message.id))
   const latestReply = messages.findLast(message => message.kind === 'assistant')
   const busy = Boolean(snapshot?.busy)
   const busyPreference = session?.team ? undefined : settings.busyEnter
@@ -292,7 +304,57 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }, [active])
 
   const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
-  const showStop = busy && (!whenBusy || !draft.trim())
+  const hasMessage = Boolean(draft.trim() || attachments.length)
+  const showStop = busy && (!whenBusy || !hasMessage)
+
+  function closeFiles() {
+    setFilesOpen(false)
+    requestAnimationFrame(() => filesToggle.current?.focus())
+  }
+
+  useLayoutEffect(() => {
+    if (!source) return
+    const frame = requestAnimationFrame(() => {
+      const target = transcript.current?.querySelector<HTMLElement>(`[data-file-source="${CSS.escape(source)}"]`)
+      target?.scrollIntoView({ block: 'center' })
+      target?.focus({ preventScroll: true })
+      setSource(undefined)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [source])
+
+  async function showFileSource(target: string) {
+    if (!session) return
+    let found = turns.some(turn => turn.some(message => fileSource(message) === target))
+    let before = previous
+    let earlier: Message[] = []
+    if (!found && before && snapshot?.before) {
+      while (before && !found) {
+        const page = await api.history(session.id, before)
+        earlier = [...page.messages, ...earlier]
+        before = page.before
+        found = page.messages.some(message => fileSource(message) === target)
+      }
+      if (found) {
+        const anchor = snapshot.before
+        setOlder(current => ({ anchor, before, messages: [...earlier, ...(current.anchor === anchor ? current.messages : [])] }))
+      }
+    }
+    if (!found) throw new Error('The source message is unavailable.')
+    follow.current = false
+    setFilesOpen(false)
+    setSource(target)
+  }
+
+  function addFiles(selected: File[]) {
+    if (attachments.length + selected.length > MAX_CHAT_FILES ||
+      [...attachments, ...selected].reduce((size, file) => size + file.size, 0) > MAX_CHAT_FILE_BYTES) {
+      setError('Attach up to 4 files with a combined size of 512 KiB.')
+      return
+    }
+    setError('')
+    setAttachments([...attachments, ...selected])
+  }
 
   async function chooseModel(choice: ModelChoice, label: string) {
     setError('')
@@ -309,11 +371,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
-    const text = draft.trim()
-    if (!text || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
+    const draftText = draft.trim()
+    if (!hasMessage || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
+    const text = draftText || 'Review the attached files.'
     const execution = slash.execution
-    const requestId = retry.current?.text === text ? retry.current.id : crypto.randomUUID()
-    retry.current = { text, id: requestId }
+    if (execution && attachments.length) { setError('Remove the attachments to run this slash command.'); return }
+    const requestId = retry.current?.text === text && retry.current.files === attachments ? retry.current.id : crypto.randomUUID()
+    retry.current = { text, files: attachments, id: requestId }
     setPosting(true)
     setError('')
     try {
@@ -322,9 +386,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       // The Host may have started a run before the corresponding SSE update reaches this tab.
       const mode = target.team ? undefined : busyPreference
       if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy: mode }, target.id)
-      else await api.send(target.id, text, requestId, mode)
+      else {
+        const files = await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
+        await api.send(target.id, text, requestId, mode, files.length ? files : undefined)
+      }
       retry.current = null
-      setDraft(current => current.trim() === text ? '' : current)
+      setDraft(current => current.trim() === draftText ? '' : current)
+      setAttachments([])
       follow.current = true
       if (!session && mounted.current) select(target)
       refresh()
@@ -365,7 +433,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
-        {session && developerTools && <div className="tabs tabs-box conversation-tabs" role="tablist" aria-label="Conversation views"
+        {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label="Conversation views"
           onKeyDown={event => {
             const key = event.key
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
@@ -375,14 +443,18 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             event.currentTarget.querySelectorAll('button')[next ? 1 : 0]?.focus()
           }}>
           <button type="button" role="tab" id={tabsId + '-chat'} aria-controls={tabsId + '-chat-content'}
-            aria-selected={!tracing} tabIndex={tracing ? -1 : 0} className={tracing ? 'tab' : 'tab tab-active'}
+            aria-selected={!tracing} tabIndex={tracing ? -1 : 0}
             onClick={() => chooseTrace()}>Chat</button>
           <button type="button" role="tab" id={tabsId + '-trace'} aria-controls={tabsId + '-trace-content'}
-            aria-selected={tracing} tabIndex={tracing ? 0 : -1} className={tracing ? 'tab tab-active' : 'tab'}
+            aria-selected={tracing} tabIndex={tracing ? 0 : -1}
             onClick={() => chooseTrace(trace ?? 'latest')}>Trace</button>
         </div>}
+        {!tracing && <button ref={filesToggle} className="btn btn-ghost icon-button chat-files-toggle" type="button"
+          aria-label="Chat files" title="Chat files" aria-expanded={filesOpen} aria-controls={filesOpen ? tabsId + '-files' : undefined}
+          onClick={() => filesOpen ? closeFiles() : setFilesOpen(true)}><PanelRight size={18} aria-hidden="true" /></button>}
       </>}
     </header>
+    <div className="chat-detail" hidden={tracing}>
     <div className="conversation-body" id={tabsId + '-chat-content'} hidden={tracing}
       role={session && developerTools ? 'tabpanel' : undefined} aria-labelledby={session && developerTools ? tabsId + '-chat' : undefined}>
     <div ref={timeline} className="timeline" onScroll={event => {
@@ -391,9 +463,16 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     }}>
       {active && <div ref={transcript} className="transcript">
         {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
-        {messages.map(message => <TranscriptMessage key={message.id} message={message} />)}
+        {turns.map((turn, index) => {
+          const current = index === turns.length - 1
+          const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
+          return <TurnProcess key={anchor.id} messages={turn} busy={current && busy}
+            failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
+            pauseFollow={() => { follow.current = false }} reveal={source}
+            renderMessage={message => <TranscriptMessage message={message} />} />
+        })}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
-        {busy && !snapshot?.partial && <p className="run-state"><span className="loading loading-dots loading-xs" />
+        {busy && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
         {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
@@ -441,7 +520,24 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {slash.execution?.command.argumentHint && <small id={tabsId + '-command-hint'} className="slash-hint">
           {slash.execution.command.argumentHint}
         </small>}
+        {attachments.length > 0 && <div className="composer-attachments" aria-label="Message attachments">
+          {attachments.map((file, index) => <div className="composer-attachment" key={index}>
+            <Paperclip size={13} aria-hidden="true" /><span>{file.name}</span>
+            <button className="btn btn-ghost icon-button" type="button" title="Remove attachment"
+              aria-label={'Remove attachment ' + file.name} disabled={posting}
+              onClick={() => setAttachments(current => current.filter((_, item) => index !== item))}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>)}
+        </div>}
+        <input ref={picker} type="file" hidden multiple onChange={event => {
+          addFiles(Array.from(event.currentTarget.files ?? []))
+          event.currentTarget.value = ''
+        }} />
         <div className="composer-toolbar">
+          <button className="btn btn-ghost icon-button composer-attach" type="button" aria-label="Attach files"
+            title="Attach up to 4 files (512 KiB total). Pi can read text excerpts."
+            disabled={posting} onClick={() => picker.current?.click()}><Paperclip size={17} aria-hidden="true" /></button>
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
@@ -451,7 +547,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
             title={showStop ? 'Stop' : whenBusy ? deliveryHint : 'Send'}
             aria-label={showStop ? 'Stop generation' : 'Send message'}
-            disabled={posting || (!showStop && (!draft.trim() || !canSend || (Boolean(session) && !connected)))}
+            disabled={posting || (!showStop && (!hasMessage || !canSend || (Boolean(session) && !connected)))}
             onClick={showStop ? () => void stop() : undefined}>
             {showStop ? <Square size={15} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={19} aria-hidden="true" />}
           </button>
@@ -459,6 +555,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       </form>
       <span id="composer-keys" className="sr-only">Enter to {whenBusy ? deliveryLabel.toLowerCase() : 'send'}. Shift + Enter for a new line.</span>
     </div>
+    </div>
+    {session && visible && !tracing && filesOpen && <ChatFiles id={tabsId + '-files'} session={session.id}
+      revision={filesRevision} close={closeFiles} showSource={showFileSource} />}
     </div>
     {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}
       aria-labelledby={tabsId + '-trace'} hidden={!tracing}>
@@ -469,7 +568,23 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   </section>
 }
 
-function TranscriptMessage({ message }: { message: Message }) {
+function readAttachment(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '')
+    reader.onerror = () => reject(new Error('Could not read ' + file.name + '.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thinking' }> }) {
+  if (message.kind === 'generated-image') {
+    const url = '/api/artifacts/' + message.artifactId
+    return <figure>
+      <img className="max-h-96 max-w-full rounded-box object-contain" src={url + '/image'} alt={message.title} loading="lazy" />
+      <figcaption><a className="btn btn-ghost btn-sm" href={url + '/download'} download>Download {message.title}</a></figcaption>
+    </figure>
+  }
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}
@@ -481,6 +596,6 @@ function TranscriptMessage({ message }: { message: Message }) {
   </p>
   if (message.kind === 'user') return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
     {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
-  </span>}{message.text}</div>
+  </span>}{message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
   return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
 }

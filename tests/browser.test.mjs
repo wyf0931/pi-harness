@@ -482,6 +482,19 @@ test('Chrome workspace actions open drafts, rename, and regroup chats after remo
   } finally { await browser?.close(); await working.close() }
 })
 
+async function assertWorkspaceChooserStyle(page, path, chooser) {
+  await chooser.waitFor()
+  assert.equal(await chooser.evaluate(button => getComputedStyle(button).borderTopWidth), '1px')
+  assert.equal(await chooser.evaluate(button => getComputedStyle(button).boxShadow), 'none')
+  await path.focus()
+  await page.keyboard.press('Tab')
+  assert.deepEqual(await chooser.evaluate(button => {
+    const style = getComputedStyle(button)
+    return [button === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineOffset]
+  }), [true, 'solid', '2px', '-2px'])
+  assert.equal(await chooser.evaluate(button => button.scrollWidth <= button.clientWidth), true)
+}
+
 test('Chrome Add workspace uses the folder choice and supports manual paths', { timeout: 25_000 }, async () => {
   const working = await fixture()
   let browser
@@ -492,7 +505,7 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
     await Promise.all([mkdir(selectedPath), mkdir(secondPath)])
     const choices = [null, { path: selectedPath, label: 'Local_project_' }, { path: secondPath, label: 'Other_folder' }]
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' })
     await page.route('**/api/settings', async route => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
@@ -519,6 +532,8 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
     }
 
     await openDialog()
+    await page.waitForFunction(() => document.activeElement?.matches('.workspace-folder-path'))
+    await assertWorkspaceChooserStyle(page, path, chooser)
     await path.fill('Unsubmitted folder path')
     await choose()
     assert.equal(await path.inputValue(), 'Unsubmitted folder path')
@@ -570,7 +585,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     const selection = { path: selectedPath, label: 'Default_project' }
     const choices = [selection, null, selection]
     browser = await chromium.launch({ executablePath })
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' })
     await page.route('**/api/settings', async route => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: true } })
@@ -592,6 +607,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
     await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, initial.path)
     assert.equal(await save.isEnabled(), false)
+    await assertWorkspaceChooserStyle(page, path, chooser)
     await choose()
     assert.equal(await path.inputValue(), selectedPath)
     assert.equal(await save.isEnabled(), true)
@@ -835,7 +851,9 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     await page.getByRole('textbox', { name: 'Message' }).fill('Call workspace_files and return the filename it found.')
     await page.getByRole('button', { name: 'Send message' }).click()
     await page.locator('.assistant-message').getByText(/example\.txt/).last().waitFor(wait)
-    await page.locator('summary').filter({ hasText: 'workspace_files' }).click()
+    const processToggle = page.locator('button.turn-process-toggle').last()
+    if (await processToggle.getAttribute('aria-expanded') === 'false') await processToggle.click()
+    await page.locator('.tool-card summary').filter({ hasText: /workspace files/i }).click()
     await page.locator('.tool-detail').getByText('example.txt', { exact: true }).waitFor(wait)
     const topbar = page.locator('.conversation > header')
     await topbar.getByText('workspace-one', { exact: true }).waitFor(wait)
@@ -981,7 +999,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await settings.waitFor(wait)
     assert.equal(await settings.evaluate(element => element.matches(':modal')), true)
     assert.equal(await page.locator('.conversation-host').isVisible(), true)
-    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Models', 'Skills', 'Workspaces'])
+    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Conversation', 'Models', 'Skills', 'Workspaces'])
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).waitFor(wait)
     assert.equal(await settings.locator('.provider-entry').count(), 1)
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).click()
@@ -1102,6 +1120,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     if (process.env.PI_SCREENSHOT) await page.screenshot({ path: process.env.PI_SCREENSHOT.replace(/\.png$/, '-plugins.png') })
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await pluginColumnCount(), 1)
+    const bottomSpacing = card => card.evaluate(element =>
+      element.getBoundingClientRect().bottom - element.querySelector('p').getBoundingClientRect().bottom)
+    assert.equal(await bottomSpacing(installedPlugins.getByRole('article').last()),
+      await bottomSpacing(builtIn.getByRole('article').last()))
     await page.setViewportSize({ width: 1280, height: 800 })
     const uninstall = installedPlugins.getByRole('button', { name: 'Uninstall Skills' })
     assert.equal(await uninstall.getAttribute('title'), 'Uninstall Skills')
@@ -1114,8 +1136,12 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await opacity(), '0')
     assert.ok(await uninstall.evaluate(button => {
       const buttonRect = button.getBoundingClientRect()
-      const cardRect = button.closest('article').getBoundingClientRect()
-      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20
+      const card = button.closest('article')
+      const cardRect = card.getBoundingClientRect()
+      const description = card.querySelector('p')
+      const textRight = description.getBoundingClientRect().right - parseFloat(getComputedStyle(description).paddingInlineEnd)
+      return cardRect.right - buttonRect.right < 20 && cardRect.bottom - buttonRect.bottom < 20 &&
+        buttonRect.left >= textRight
     }))
     await skillsCard.hover()
     assert.equal(await opacity(), '1')

@@ -97,7 +97,7 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <div className="tabs tabs-box profile-editor-tabs" role="tablist" aria-label="Profile settings" onKeyDown={event => {
+      <div className="app-tabs profile-editor-tabs" role="tablist" aria-label="Profile settings" onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
         const index = profileTabs.indexOf(activeTab)
@@ -108,7 +108,7 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
       }}>
         {profileTabs.map(tab => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
           aria-controls={`${id}-${tab}-panel`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
-          className={activeTab === tab ? 'tab tab-active' : 'tab'} onClick={() => setActiveTab(tab)}>{tab}</button>)}
+          onClick={() => setActiveTab(tab)}>{tab}</button>)}
       </div>
       <div {...panel('Basic')} className="profile-editor-panel profile-basic">
         {!isDefault && <label>Name<input className="input" name="name" required maxLength={80} defaultValue={initial?.name} /></label>}
@@ -172,11 +172,11 @@ function selectedTools(form: FormData) {
 
 function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
   return <>
-    <p className="control-muted">Choose tools for new chats using this profile. Host settings also control coding tools.</p>
+    <p className="control-muted">Choose tools for new chats using this profile. Image generation and decision models also require CodeMode and configuration in Settings → Models.</p>
     <div className="profile-resource-list">
       {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
         <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-          defaultChecked={selected.includes(tool)} />{tool}
+          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify' ? 'Decision model' : tool}
       </label>)}
     </div>
   </>

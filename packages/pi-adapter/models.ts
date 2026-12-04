@@ -6,7 +6,7 @@ import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.l
 import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
-import type { CustomProviderInput, ModelChoice, ModelSettings, ProviderField } from '../protocol/index.ts'
+import type { AuxiliaryModelKind, AuxiliaryModelInput, AuxiliaryModelSettings, CustomProviderInput, ModelChoice, ModelSettings, ProviderField } from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
 
@@ -122,8 +122,28 @@ export async function configureModels(store: PreferenceStore) {
   async function current(): Promise<ModelChoice> {
     return store.read().defaultModel ?? initial
   }
+  function auxiliaryCatalog(kind: AuxiliaryModelKind) {
+    return models.getModelsOfType(kind).filter(model =>
+      model.input.includes('text') && !isCustom(model.provider) && !/^openrouter\/auto(?:-|$)/.test(model.id))
+  }
+  function auxiliaryChoice(kind: AuxiliaryModelKind, choice?: ModelChoice) {
+    return auxiliaryCatalog(kind).find(model => model.provider === choice?.provider && model.id === choice.modelId)
+  }
+  function auxiliarySettings(kind: AuxiliaryModelKind, auth: (id: string) => boolean): AuxiliaryModelSettings {
+    const input = store.read().auxiliaryModels?.[kind] ?? { enabled: false }
+    const status = !input.enabled ? 'disabled' : !input.choice ? 'unconfigured'
+      : !auxiliaryChoice(kind, input.choice) ? 'unavailable' : !auth(input.choice.provider) ? 'needs-credentials' : 'ready'
+    return { ...input, status, options: auxiliaryCatalog(kind).map(({ provider, id, name }) => ({ provider, modelId: id, name })) }
+  }
   return {
     models, current, available,
+    auxiliary: (kind: AuxiliaryModelKind) => store.read().auxiliaryModels?.[kind],
+    auxiliaryChoice,
+    async saveAuxiliary(kind: AuxiliaryModelKind, input: AuxiliaryModelInput) {
+      if (input.choice && !auxiliaryChoice(kind, input.choice)) return false
+      await store.update(draft => { (draft.auxiliaryModels ??= {})[kind] = input })
+      return true
+    },
     label(choice: ModelChoice) {
       return models.getModel(choice.provider, choice.modelId)?.name ?? choice.modelId
     },
@@ -138,7 +158,10 @@ export async function configureModels(store: PreferenceStore) {
         fields: keyFields(provider.id),
         models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
       })))
-      return { selected: await current(), managedProviders: managedProviders(), providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
+      const configuredProviders = new Set(providers.filter(provider => provider.configured).map(provider => provider.id))
+      const hasAuth = (id: string) => configuredProviders.has(id)
+      return { selected: await current(), managedProviders: managedProviders(),
+        auxiliary: { image: auxiliarySettings('image', hasAuth), classifier: auxiliarySettings('classifier', hasAuth) }, providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
     },
     async configure(id: string, fields: Record<string, string>, add = false) {
       const allowed = keyFields(id)
