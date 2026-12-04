@@ -423,7 +423,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setPosting(false) }
   }
 
-  const profileName = session?.team?.name ?? (session?.profile?.id !== DEFAULT_PROFILE_ID ? session?.profile?.name : undefined)
+  const profileName = session?.team?.name ?? session?.profile?.name ?? (session ? 'Default' : undefined)
   const slashHint = slash.execution?.command.argumentHint &&
     !(slash.execution.command.source === 'skill' && slash.execution.command.argumentHint === 'Task')
     ? slash.execution.command.argumentHint : undefined
