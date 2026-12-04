@@ -67,35 +67,47 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     <div role="tabpanel" id={panelId('chat')} aria-labelledby={tabId('chat')} tabIndex={0} hidden={tab !== 'chat'}>
       <p className="control-muted">Manage provider credentials and choose a default chat model.</p>
       {data && <div className="provider-cards">
-        {managed.map(provider => <div className="provider-entry" key={provider.id} id={providerTarget(provider.id)} tabIndex={-1}>
-          <div className="control-card control-row">
-            <div className="grow provider-title">
-              <strong>{provider.name}</strong>
-              <span className="provider-indicator" data-ready={provider.configured}>{provider.configured ? 'Configured' : 'Needs credentials'}</span>
+        {managed.map(provider => {
+          const isEditing = editing === provider.id
+          const isDefault = data.selected.provider === provider.id
+          const activeModel = isDefault ? provider.models.find(item => item.id === data.selected.modelId)?.name : undefined
+          return <article className="provider-entry" data-expanded={isEditing} key={provider.id} id={providerTarget(provider.id)} tabIndex={-1}>
+            <div className="provider-entry-head">
+              <div className="grow provider-title">
+                <strong>{provider.name}</strong>
+                <span className="provider-indicator" data-ready={provider.configured}>
+                  {provider.configured ? 'Configured' : 'Needs credentials'}
+                </span>
+                {isDefault && <span className="provider-default-tag" title={activeModel ? `Default: ${activeModel}` : 'Default provider'}>
+                  Default{activeModel ? ` · ${activeModel}` : ''}
+                </span>}
+              </div>
+              <div className="provider-head-actions">
+                <button className="settings-action settings-icon-action" type="button"
+                  aria-label={`${isEditing ? 'Close editor for' : 'Edit'} ${provider.name}`}
+                  title={isEditing ? 'Close editor' : 'Edit'} aria-expanded={isEditing} disabled={busy}
+                  onClick={() => { setAdding(undefined); setEditing(isEditing ? undefined : provider.id) }}>
+                  {isEditing ? <X size={16} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
+                </button>
+                {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+                  aria-label={`Delete provider ${provider.name}`} title="Delete provider"
+                  onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
+                {!provider.custom && provider.id !== 'deepseek' && <button className="settings-action settings-action-small destructive-trigger" type="button" disabled={busy}
+                  onClick={() => void save(() => controls.unlistProvider(provider.id))}>Remove from list<span className="sr-only"> {provider.name}</span></button>}
+              </div>
             </div>
-            <button className="settings-action settings-icon-action" type="button"
-              aria-label={`${editing === provider.id ? 'Close editor for' : 'Edit'} ${provider.name}`}
-              title={editing === provider.id ? 'Close editor' : 'Edit'} aria-expanded={editing === provider.id} disabled={busy}
-              onClick={() => { setAdding(undefined); setEditing(editing === provider.id ? undefined : provider.id) }}>
-              {editing === provider.id ? <X size={16} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />}
-            </button>
-            {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
-              aria-label={`Delete provider ${provider.name}`} title="Delete provider"
-              onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
-            {!provider.custom && provider.id !== 'deepseek' && <button className="settings-action destructive-trigger" type="button" disabled={busy}
-              onClick={() => void save(() => controls.unlistProvider(provider.id))}>Remove from list<span className="sr-only"> {provider.name}</span></button>}
-          </div>
-          {editing === provider.id && <>
-            {provider.custom && <CustomProviderForm initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
-              busy={busy} close={() => setEditing(undefined)} submit={async input => {
-                if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
-              }} />}
-            <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />
-          </>}
-        </div>)}
+            {isEditing && <div className="provider-entry-body">
+              {provider.custom && <CustomProviderForm embedded initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+                busy={busy} close={() => setEditing(undefined)} submit={async input => {
+                  if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
+                }} />}
+              <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />
+            </div>}
+          </article>
+        })}
         {adding === 'builtin' && <div className="provider-editor" id={providerTarget(candidate)} tabIndex={-1}>
           <h4>Third-party model provider</h4>
-          <label className="control-form">Provider<select aria-label="Provider" value={candidate} onChange={event => setCandidate(event.target.value)}>
+          <label className="control-form">Provider<select className="select" aria-label="Provider" value={candidate} onChange={event => setCandidate(event.target.value)}>
             <option value="">Choose a provider</option>
             {available.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
           </select></label>
@@ -108,11 +120,11 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           submit={async input => {
             if (await save(() => controls.addCustomProvider(input))) setAdding(undefined)
           }} />}
-        {!adding && <div className="control-actions">
+        {!adding && <div className="provider-add-row">
           <button className="settings-action provider-add" type="button" disabled={!available.length}
-            onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={16} aria-hidden="true" /> Add provider</button>
+            onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={15} aria-hidden="true" /> Add provider</button>
           <button className="settings-action provider-add" type="button"
-            onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={16} aria-hidden="true" /> Add custom provider</button>
+            onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> Add custom provider</button>
         </div>}
       </div>}
     </div>
@@ -155,35 +167,39 @@ function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, 
     disabled: 'Off', unconfigured: 'Choose a model', unavailable: 'Saved model unavailable',
     'needs-credentials': 'Needs credentials', ready: 'Ready',
   }[settings.status]
-  return <form className="provider-editor control-form" aria-label={title} onSubmit={event => {
+  return <form className="aux-model-card control-form" aria-label={title} onSubmit={event => {
     event.preventDefault()
     void submit({ enabled, choice: valid ? { provider, modelId } : undefined })
   }}>
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <h4>{title}</h4>
-      <p role="status" className="control-muted">{status}</p>
+    <div className="aux-model-header">
+      <div className="aux-model-title">
+        <h4>{title}</h4>
+        <span role="status" className="aux-status-pill" data-status={settings.status}>{status}</span>
+      </div>
+      <label className="aux-toggle-label">
+        <span className="sr-only">Enable {title.toLowerCase()}</span>
+        <input className="toggle toggle-sm" type="checkbox" role="switch" checked={enabled} disabled={busy}
+          aria-label={`Enable ${title.toLowerCase()}`}
+          onChange={event => setEnabled(event.target.checked)} />
+      </label>
     </div>
     <p className="control-muted">Enable the matching tool and CodeMode in Profiles. Your provider receives
       {kind === 'image' ? ' your image prompt' : ' your classification data and questions'} and may charge for requests.</p>
-    <label className="check-field">
-      <input type="checkbox" checked={enabled} disabled={busy}
-        onChange={event => setEnabled(event.target.checked)} />Enable {title.toLowerCase()}
-    </label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="min-w-0">Provider<select value={provider} disabled={busy}
+      <label className="min-w-0">Provider<select className="select" value={provider} disabled={busy}
         onChange={event => { setProvider(event.target.value); setModelId('') }}>
         <option value="">Choose a provider</option>
         {provider && !providerIds.has(provider) && <option value={provider}>{provider} (unavailable)</option>}
         {providers.filter(item => providerIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      <label className="min-w-0">Model<select value={modelId} disabled={!provider || busy}
+      <label className="min-w-0">Model<select className="select" value={modelId} disabled={!provider || busy}
         onChange={event => setModelId(event.target.value)}>
         <option value="">Choose a model</option>
         {modelId && !valid && <option value={modelId}>{modelId} (unavailable)</option>}
         {models.map(item => <option key={item.modelId} value={item.modelId}>{item.name} ({item.modelId})</option>)}
       </select></label>
     </div>
-    {providerIds.has(provider) && !providerConfigured && <div className="flex flex-wrap items-center gap-x-2">
+    {providerIds.has(provider) && !providerConfigured && <div className="aux-credentials-note">
       <p className="control-muted">Provider credentials are required.</p>
       <button type="button" className="settings-action settings-action-small" disabled={busy}
         onClick={() => editCredentials(provider)}>Set up credentials</button>
@@ -194,14 +210,14 @@ function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, 
   </form>
 }
 
-function CustomProviderForm({ initial, stored, busy, close, submit }: {
-  initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean
+function CustomProviderForm({ initial, stored, busy, close, submit, embedded = false }: {
+  initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
   const [rows, setRows] = useState<{ id: string; model?: CustomProviderInput['models'][number] }[]>(() =>
     initial?.models.map(model => ({ id: model.id, model })) ?? [{ id: 'first' }])
   const [error, setError] = useState('')
-  return <form className="provider-editor control-form" onSubmit={event => {
+  return <form className={(embedded ? 'provider-section ' : 'provider-editor ') + 'control-form'} onSubmit={event => {
     const form = capture(event)
     const headerText = fieldValue(form, 'headers').trim()
     let headers: Record<string, string> | undefined
@@ -230,43 +246,54 @@ function CustomProviderForm({ initial, stored, busy, close, submit }: {
       })),
     })
   }}>
-    <h4>{initial ? 'Edit custom provider' : 'Custom provider'}</h4>
-    <label>Provider name<input name="name" required maxLength={96} defaultValue={initial?.name} /></label>
-    <label>Endpoint URL<input name="baseUrl" type="url" required defaultValue={initial?.baseUrl} placeholder="https://example.com/v1" /></label>
-    <label>Protocol<select name="api" defaultValue={initial?.api}>
-      <option value="openai-completions">OpenAI Chat Completions</option>
-      <option value="openai-responses">OpenAI Responses</option>
-      <option value="anthropic-messages">Anthropic Messages</option>
-    </select></label>
-    <label>API key (optional)<input name="key" type="password" autoComplete="off"
+    {!embedded && <h4>Custom provider</h4>}
+    <div className="provider-field-grid">
+      <label>Provider name<input className="input" name="name" required maxLength={96} defaultValue={initial?.name} /></label>
+      <label>Protocol<select className="select" name="api" defaultValue={initial?.api}>
+        <option value="openai-completions">OpenAI Chat Completions</option>
+        <option value="openai-responses">OpenAI Responses</option>
+        <option value="anthropic-messages">Anthropic Messages</option>
+      </select></label>
+    </div>
+    <label>Endpoint URL<input className="input" name="baseUrl" type="url" required defaultValue={initial?.baseUrl} placeholder="https://example.com/v1" /></label>
+    <label>API key (optional)<input className="input" name="key" type="password" autoComplete="off"
       placeholder={stored ? 'Leave blank to keep the saved API key' : undefined} /></label>
     <details className="provider-advanced">
-      <summary><ChevronRight size={15} /> Advanced settings</summary>
-      <label>Request headers (optional JSON)<textarea name="headers" autoComplete="off"
+      <summary><ChevronRight size={14} /> Advanced settings</summary>
+      <label>Request headers (optional JSON)<textarea className="textarea" name="headers" autoComplete="off" rows={2}
         placeholder={initial ? 'Leave blank to keep saved headers, or enter {} to clear them' : '{"X-Gateway": "value"}'} /></label>
     </details>
-    {rows.map(({ id: row, model }, index) => <fieldset key={row} className="provider-model-fields control-form">
-      <legend>Model {index + 1}</legend>
-      <label>Model ID<input name={`id-${row}`} required maxLength={240} defaultValue={model?.id} /></label>
-      <label>Model name<input name={`name-${row}`} required maxLength={96} defaultValue={model?.name} /></label>
-      <label>Context window<input name={`context-${row}`} type="number" min={1} required defaultValue={model?.contextWindow} /></label>
-      <label>Max output tokens<input name={`output-${row}`} type="number" min={1} required defaultValue={model?.maxTokens} /></label>
-      {rows.length > 1 && <button className="settings-action" type="button" disabled={busy}
-        onClick={() => setRows(current => current.filter(item => item.id !== row))}>Remove model {index + 1}</button>}
-    </fieldset>)}
+    <div className="provider-models-list">
+      {rows.map(({ id: row, model }, index) => <fieldset key={row} className="provider-model-fields control-form">
+        <div className="provider-model-head">
+          <legend>Model {index + 1}</legend>
+          {rows.length > 1 && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+            aria-label={`Remove model ${index + 1}`} title={`Remove model ${index + 1}`}
+            onClick={() => setRows(current => current.filter(item => item.id !== row))}><Trash2 size={14} aria-hidden="true" /></button>}
+        </div>
+        <div className="provider-field-grid">
+          <label>Model ID<input className="input" name={`id-${row}`} required maxLength={240} defaultValue={model?.id} /></label>
+          <label>Model name<input className="input" name={`name-${row}`} required maxLength={96} defaultValue={model?.name} /></label>
+          <label>Context window<input className="input" name={`context-${row}`} type="number" min={1} required defaultValue={model?.contextWindow} /></label>
+          <label>Max output tokens<input className="input" name={`output-${row}`} type="number" min={1} required defaultValue={model?.maxTokens} /></label>
+        </div>
+      </fieldset>)}
+    </div>
     {error && <p className="control-message" role="alert">{error}</p>}
-    <div className="control-actions">
-      <button className="settings-action" type="button" disabled={busy || rows.length >= 100}
-        onClick={() => { const id = crypto.randomUUID(); setRows(current => [...current, { id }]) }}>Add model</button>
-      <button className="settings-action" type="button" disabled={busy} onClick={close}>Cancel</button>
-      <button className="settings-action settings-action-primary" disabled={busy}>Save provider</button>
+    <div className="provider-action-bar">
+      <button className="settings-action settings-action-tonal" type="button" disabled={busy || rows.length >= 100}
+        onClick={() => { const id = crypto.randomUUID(); setRows(current => [...current, { id }]) }}><Plus size={14} aria-hidden="true" /> Add model</button>
+      <div className="control-actions">
+        <button className="settings-action" type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button className="settings-action settings-action-primary" disabled={busy}>Save provider</button>
+      </div>
     </div>
   </form>
 }
 
-function Credentials({ provider, busy, submit, submitLabel, cancel }: {
+function Credentials({ provider, busy, submit, submitLabel, cancel, extraLeft }: {
   provider?: ProviderSummary; busy: boolean; submit: (fields: Record<string, string>) => void | Promise<void>
-  submitLabel: string; cancel?: () => void
+  submitLabel: string; cancel?: () => void; extraLeft?: React.ReactNode
 }) {
   return <form className="control-form provider-credentials" onSubmit={event => {
     const form = capture(event)
@@ -274,17 +301,20 @@ function Credentials({ provider, busy, submit, submitLabel, cancel }: {
       [field.id, fieldValue(form, field.id).trim()]).filter(([, value]) => value)))
   }}>
     {provider?.fields.filter(field => field.secret).map(field => <label key={field.id}>{field.label}
-      <input name={field.id} type="password" autoComplete="off" placeholder={provider.configured ? 'Leave blank to use existing authentication' : 'Enter an API key'} /></label>)}
+      <input className="input" name={field.id} type="password" autoComplete="off" placeholder={provider.configured ? 'Leave blank to use existing authentication' : 'Enter an API key'} /></label>)}
     {provider?.fields.some(field => !field.secret) && <details className="provider-advanced">
-      <summary><ChevronRight size={15} /> Advanced settings</summary>
-      {provider.fields.filter(field => !field.secret).map(field => <label key={field.id}>{field.label}<input name={field.id} /></label>)}
+      <summary><ChevronRight size={14} /> Advanced settings</summary>
+      {provider.fields.filter(field => !field.secret).map(field => <label key={field.id}>{field.label}<input className="input" name={field.id} /></label>)}
     </details>}
     {provider && !provider.configured && <p className="control-muted">
       {provider.fields.length ? 'Configure its credentials here or on the Host.' : 'Set up authentication for this provider on the Host.'}
     </p>}
-    <div className="control-actions">
-      {cancel && <button className="settings-action" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
-      <button className="settings-action settings-action-primary" disabled={busy || !provider}>{submitLabel}</button>
+    <div className="provider-action-bar">
+      <div>{extraLeft}</div>
+      <div className="control-actions">
+        {cancel && <button className="settings-action" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
+        <button className="settings-action settings-action-primary" disabled={busy || !provider}>{submitLabel}</button>
+      </div>
     </div>
   </form>
 }
@@ -295,22 +325,32 @@ function ProviderEditor({ provider, active, busy, save, confirmRemove }: {
   const [modelId, setModelId] = useState('')
   const [revision, setRevision] = useState(0)
   const current = modelId || (active.provider === provider.id ? active.modelId : provider.models[0]?.id ?? '')
-  return <div className="provider-editor">
-    {!provider.custom && provider.fields.length > 0 && <Credentials key={revision} provider={provider} busy={busy} submitLabel="Save credentials" submit={async fields => {
-      if (Object.keys(fields).length && await save(() => controls.provider(provider.id, fields))) setRevision(value => value + 1)
-    }} />}
-    {provider.stored && <button className="settings-action destructive-trigger" type="button" disabled={busy}
-      onClick={confirmRemove}>Remove saved credentials</button>}
-    <div className="control-form">
-      <label>Default model<select value={current} disabled={!provider.models.length} onChange={event => setModelId(event.target.value)}>
+  const removeButton = provider.stored ? <button className="settings-action settings-action-small destructive-trigger" type="button" disabled={busy}
+    onClick={confirmRemove}>Remove saved credentials</button> : undefined
+
+  return <>
+    {!provider.custom && provider.fields.length > 0 && <div className="provider-section">
+      <Credentials key={revision} provider={provider} busy={busy} submitLabel="Save credentials" extraLeft={removeButton}
+        submit={async fields => {
+          if (Object.keys(fields).length && await save(() => controls.provider(provider.id, fields))) setRevision(value => value + 1)
+        }} />
+    </div>}
+    {provider.custom && removeButton && <div className="provider-section provider-action-bar">
+      {removeButton}
+    </div>}
+    <div className="provider-section control-form">
+      <label>Default model<select className="select" value={current} disabled={!provider.models.length} onChange={event => setModelId(event.target.value)}>
         {!provider.models.length && <option value="">No models available</option>}
         {provider.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
       </select></label>
-      <div className="control-actions">
-        {!provider.custom && provider.configured && <button className="settings-action" disabled={busy} type="button" onClick={() => void save(() => controls.refreshModels(provider.id))}><RefreshCw size={14} /> Refresh models</button>}
+      <div className="provider-action-bar">
+        <div>
+          {!provider.custom && provider.configured && <button className="settings-action settings-action-small" disabled={busy} type="button"
+            onClick={() => void save(() => controls.refreshModels(provider.id))}><RefreshCw size={13} /> Refresh models</button>}
+        </div>
         <button className="settings-action settings-action-primary" disabled={busy || !provider.configured || !current || (active.provider === provider.id && active.modelId === current)}
           onClick={() => void save(() => controls.model({ provider: provider.id, modelId: current }))}>Set default</button>
       </div>
     </div>
-  </div>
+  </>
 }

@@ -604,7 +604,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     }
 
     await page.goto(host.url + '?page=settings')
-    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
     await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, initial.path)
     assert.equal(await save.isEnabled(), false)
     await assertWorkspaceChooserStyle(page, path, chooser)
@@ -614,7 +614,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     assert.deepEqual(await json(host, '/workspaces/default'), initial)
 
     await page.reload()
-    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
     await path.fill('unsaved path')
     await choose()
     assert.equal(await path.inputValue(), 'unsaved path')
@@ -634,7 +634,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
       await route.fulfill({ response, json: { ...await response.json(), canChooseWorkspaceFolder: false } })
     })
     await page.reload()
-    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
     await page.waitForFunction(expected => document.querySelector('input:required')?.value === expected, changed.path)
     assert.equal(await chooser.count(), 0)
     const manualPath = join(working.projects, 'Manual default')
@@ -999,7 +999,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await settings.waitFor(wait)
     assert.equal(await settings.evaluate(element => element.matches(':modal')), true)
     assert.equal(await page.locator('.conversation-host').isVisible(), true)
-    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Conversation', 'Models', 'Skills', 'Workspaces'])
+    assert.deepEqual((await settings.getByRole('navigation').getByRole('button').allTextContents()).map(label => label.trim()), ['General', 'Conversation', 'Models', 'Skills'])
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).waitFor(wait)
     assert.equal(await settings.locator('.provider-entry').count(), 1)
     await settings.getByRole('button', { name: 'Edit DeepSeek' }).click()
