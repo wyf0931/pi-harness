@@ -264,7 +264,6 @@ test('real Qwen model and write steps survive restart, project redacted details,
     assert.equal(await modelStep.evaluate(element => getComputedStyle(element).fontWeight), '400')
     assert.equal(await timeline.getByText('Provider in details').count(), 0)
     await stepDetails.getByText('Provider in details').waitFor()
-    await stepDetails.getByText('Parameters', { exact: true }).click()
     assert.match(await stepDetails.locator('pre[aria-label="Parameters"]').textContent(), /thinkingLevel/)
     await stepDetails.getByText('MODEL_DETAIL_MARKER', { exact: true }).waitFor()
     await toolMark.click()
