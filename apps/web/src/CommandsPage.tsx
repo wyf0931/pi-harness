@@ -81,15 +81,17 @@ function CommandForm({ workspace, catalog, command, close, saved }: {
 
   return <Overlay title={command ? 'Edit command' : 'New command'} close={close} busy={busy}>
     <form className="control-form" onSubmit={event => void submit(event)}>
-      <label>Name<input name="name" className="input" required maxLength={64}
-        pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}" defaultValue={command?.name} placeholder="research" /></label>
-      <label>Description<input name="description" className="input" required maxLength={240} defaultValue={command?.description} /></label>
-      <label>Argument hint<input name="argumentHint" className="input" maxLength={120} defaultValue={command?.argumentHint} /></label>
-      <label>Type<select aria-label="Type" className="select" value={source} onChange={event => setSource(event.target.value === 'skill' ? 'skill' : 'prompt')}>
-        <option value="prompt">Prompt template</option><option value="skill">Skill</option>
-      </select></label>
+      <div className="command-form-grid">
+        <label>Name<input name="name" className="input" required maxLength={64}
+          pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}" defaultValue={command?.name} placeholder="research" /></label>
+        <label>Type<select aria-label="Type" className="select" value={source} onChange={event => setSource(event.target.value === 'skill' ? 'skill' : 'prompt')}>
+          <option value="prompt">Prompt template</option><option value="skill">Skill</option>
+        </select></label>
+      </div>
+      <label>Description<input name="description" className="input" required maxLength={240} defaultValue={command?.description} placeholder="Short summary shown in the slash menu" /></label>
+      <label>Argument hint<input name="argumentHint" className="input" maxLength={120} defaultValue={command?.argumentHint} placeholder="Optional, e.g. <topic>" /></label>
       {source === 'prompt' ? <label>Prompt template<textarea aria-label="Prompt template" className="textarea" rows={5} maxLength={50_000} required
-        value={prompt} onChange={event => setPrompt(event.target.value)} aria-describedby="command-template-help" />
+        value={prompt} onChange={event => setPrompt(event.target.value)} aria-describedby="command-template-help" placeholder="Write the prompt sent when this command runs…" />
         <small id="command-template-help" className="control-muted">Use {'{{args}}'} to place the arguments in the prompt. Otherwise they are appended.</small>
       </label> : <label>Skill<select aria-label="Skill" className="select" required value={skillId} onChange={event => setSkillId(event.target.value)}>
         <option value="" disabled>Select a skill</option>

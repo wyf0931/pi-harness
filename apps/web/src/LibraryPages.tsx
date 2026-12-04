@@ -22,9 +22,10 @@ export function PluginsPage() {
   }
 
   return <div className="control-list">
-    {removed.length > 0 && <div className="control-actions">
-      <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />
-    </div>}
+    <div className="control-heading">
+      <h2>Plugins</h2>
+      {removed.length > 0 && <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />}
+    </div>
     {!adding && error && <p role="alert">{error}</p>}
     {[
       { label: 'Built-in', items: plugins.filter(plugin => !plugin.optional && plugin.installed) },
@@ -49,7 +50,8 @@ export function PluginsPage() {
     </section>)}
     {adding && <Overlay title="Add plugin" busy={Boolean(pending)} close={() => { setError(''); setAdding(false) }}>
       {error && <p className="control-message" role="alert">{error}</p>}
-      <div className="plugin-options">{removed.map(plugin => <article className="control-card control-row" key={plugin.id}>
+      <div className="plugin-options">{removed.map(plugin => <article className="control-card plugin-option-card" key={plugin.id}>
+        <span className="plugin-icon-box" aria-hidden="true"><Blocks size={15} /></span>
         <div className="grow"><h3>{plugin.name}</h3><p className="control-muted">{plugin.description}</p></div>
         <button className="btn btn-primary" type="button" disabled={Boolean(pending)}
           onClick={() => void change(plugin.id, true)}>{pending === plugin.id ? 'Installing…' : 'Install'}<span className="sr-only"> {plugin.name}</span></button>
