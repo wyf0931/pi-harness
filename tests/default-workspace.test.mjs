@@ -44,7 +44,7 @@ test('new chats use the persisted default while explicit projects keep their wor
     assert.equal(await picker.inputValue(), initial.id)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await dialog.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
     await dialog.getByLabel('Folder path').fill('relative-folder')
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await dialog.getByRole('alert').filter({ hasText: 'Enter an accessible absolute folder path.' }).waitFor()
