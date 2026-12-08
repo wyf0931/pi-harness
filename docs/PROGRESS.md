@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #74 可插拔 Theme 配色框架与 Meta / Pinterest 主题
+
+抽离 `apps/web/src/themes.ts` 主题注册表并重构 `Appearance.tsx`，使新增主题只需注册元信息与 `:root[data-palette="<id>"]` 语义配色令牌，字体家族、字号、圆角与组件尺寸统一沿用 DeepSeek Harness 基准。移除 `Warm canvas` 的 `font-family` 覆写，并新增适配 Light / Dark 对比度的 `Meta` 与 `Pinterest` 主题。
+
+类型检查、Lint、构建、`git diff --check` 与 F39 验证器通过，覆盖 4 个主题在桌面与 `390px` 窄屏下 Light / Dark 对比度、字体/尺寸一致性及刷新持久化。
+
 ## 2026-12-08 · 升级 Pi Durable 等 @earendil-works 依赖至 1.8.0
 
 将 `package.json` 与 `package-lock.json` 中的 `@earendil-works/chord`、`@earendil-works/pi-ai`、`@earendil-works/pi-codemode`、`@earendil-works/pi-durable`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema` 从 `1.7.0` 升级至最新 `1.8.0`，并同步更新 `README.md` 中的目录版本说明。
