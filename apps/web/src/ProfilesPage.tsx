@@ -5,8 +5,8 @@ import type { AgentProfile, ProfileTool, Workspace } from '../../../packages/pro
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 
-export function ProfilesPage({ profiles, workspaces, added }: {
-  profiles: AgentProfile[]; workspaces: Workspace[]; added: (profile: AgentProfile) => void
+export function ProfilesPage({ profiles, workspace, workspaces, added }: {
+  profiles: AgentProfile[]; workspace: string; workspaces: Workspace[]; added: (profile: AgentProfile) => void
 }) {
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   return <div className="control-list">
@@ -24,7 +24,6 @@ export function ProfilesPage({ profiles, workspaces, added }: {
         </div>
         {profile.description && <p className="control-muted">{profile.description}</p>}
         {profile.id !== DEFAULT_PROFILE_ID && <p className="control-muted">
-          {profile.workspace ? (workspaces.find(item => item.id === profile.workspace)?.label ?? 'Unavailable workspace') + ' · ' : ''}
           {profile.skillIds.length} skills · {profile.mcpServers.length} MCP servers
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
@@ -38,34 +37,46 @@ export function ProfilesPage({ profiles, workspaces, added }: {
         </details>
       </article>)}
     </div>
-    {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor} workspaces={workspaces} close={() => setEditor(undefined)}
-      saved={profile => { added(profile); setEditor(undefined) }} />}
+    {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor} defaultWorkspace={workspace} workspaces={workspaces}
+      close={() => setEditor(undefined)} saved={profile => { added(profile); setEditor(undefined) }} />}
   </div>
 }
 
 const profileTabs = ['Basic', 'Tools', 'Skills', 'MCP'] as const
 type ProfileTab = typeof profileTabs[number]
 
-function ProfileDialog({ initial, workspaces, close, saved }: {
-  initial?: AgentProfile; workspaces: Workspace[]; close: () => void; saved: (profile: AgentProfile) => void
+function toggleSelection(current: string[], value: string, checked: boolean) {
+  return checked ? (current.includes(value) ? current : [...current, value]) : current.filter(item => item !== value)
+}
+
+function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: {
+  initial?: AgentProfile; defaultWorkspace: string; workspaces: Workspace[]; close: () => void; saved: (profile: AgentProfile) => void
 }) {
   const isDefault = initial?.id === DEFAULT_PROFILE_ID
   const id = useId()
   const [activeTab, setActiveTab] = useState<ProfileTab>('Basic')
-  const [workspace, setWorkspace] = useState(initial?.workspace ?? '')
+  const [previewWorkspace, setPreviewWorkspace] = useState(() =>
+    workspaces.some(item => item.id === defaultWorkspace) ? defaultWorkspace : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inheritSkills, setInheritSkills] = useState(Boolean(isDefault && initial?.inheritSkills !== false))
   const [inheritMcp, setInheritMcp] = useState(Boolean(isDefault && initial?.inheritMcp !== false))
-  const loadSkills = useCallback(async () => ({ workspace, items: await controls.skills(workspace) }), [workspace])
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
+  const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
+  const loadSkills = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.skills(previewWorkspace) }), [previewWorkspace])
   const skills = useLoad(loadSkills)
   const integrations = useLoad(controls.mcp)
 
-  const scopedSkills = skills.data?.workspace === workspace ? skills.data.items : undefined
+  const scopedSkills = skills.data?.workspace === previewWorkspace ? skills.data.items : undefined
   const servers = integrations.data?.servers
-  const unavailableSkills = !isDefault && scopedSkills && workspace === (initial?.workspace ?? '')
-    ? initial?.skillIds.filter(id => !scopedSkills.some(item => item.id === id)) : undefined
-  const unavailableServers = !isDefault && servers ? initial?.mcpServers.filter(name => !servers.some(server => server.name === name)) : undefined
+  const knownSkillIds = [...new Set([...(initial?.skillIds ?? []), ...selectedSkills])]
+  const knownMcpNames = [...new Set([...(initial?.mcpServers ?? []), ...selectedMcp])]
+  const unavailableSkills = !inheritSkills && scopedSkills
+    ? knownSkillIds.filter(skillId => !scopedSkills.some(item => item.id === skillId))
+    : undefined
+  const unavailableServers = !inheritMcp && servers
+    ? knownMcpNames.filter(name => !servers.some(server => server.name === name))
+    : undefined
 
   function panel(tab: ProfileTab) {
     return { role: 'tabpanel', id: `${id}-${tab}-panel`, 'aria-labelledby': `${id}-${tab}-tab`, hidden: tab !== activeTab,
@@ -87,11 +98,11 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
           tools: selectedTools(form),
-          skillIds: form.getAll('skill').map(String), mcpServers: form.getAll('mcp').map(String),
+          skillIds: inheritSkills ? [] : selectedSkills, mcpServers: inheritMcp ? [] : selectedMcp,
         }
         if (isDefault) saved(await controls.saveDefaultProfile({ ...input, inheritSkills, inheritMcp }))
         else {
-          const profile = { ...input, name: fieldValue(form, 'name'), workspace: workspace || undefined }
+          const profile = { ...input, name: fieldValue(form, 'name') }
           saved(initial ? await controls.saveProfile(initial.id, profile) : await controls.addProfile(profile))
         }
       } catch (cause) { setError(errorText(cause)) }
@@ -111,11 +122,7 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
           onClick={() => setActiveTab(tab)}>{tab}</button>)}
       </div>
       <div {...panel('Basic')} className="profile-editor-panel profile-basic">
-        {!isDefault && <label>Name<input className="input" name="name" required maxLength={80} defaultValue={initial?.name} /></label>}
-        {!isDefault && <label>Profile scope<select aria-label="Profile scope" className="select" value={workspace} onChange={event => setWorkspace(event.target.value)}>
-          <option value="">All workspaces · Pi skills</option>
-          {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select></label>}
+        {!isDefault && <label className="profile-basic-wide">Name<input className="input" name="name" required maxLength={80} defaultValue={initial?.name} /></label>}
         <label className="profile-basic-wide">Description<input className="input" name="description" maxLength={280} defaultValue={initial?.description} /></label>
         <label className="profile-basic-wide">Agent instructions<textarea className="textarea" name="instructions" rows={5} required maxLength={20_000}
           defaultValue={initial?.instructions} /></label>
@@ -128,16 +135,32 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritSkills}
             onChange={event => setInheritSkills(event.target.checked)} />Use all workspace and Pi skills
         </label>}
+        {!inheritSkills && <>
+          <label>Skill source<select aria-label="Skill source" className="select" value={previewWorkspace}
+            onChange={event => setPreviewWorkspace(event.target.value)}>
+            <option value="">User skills only</option>
+            {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select></label>
+          <p className="control-muted">User skills apply in every workspace. Workspace skills only load in their own workspace.</p>
+        </>}
         {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
-        {!inheritSkills && scopedSkills?.length === 0 && <p className="control-muted">No skills for this scope.</p>}
-        <div className="profile-resource-list" key={workspace} hidden={inheritSkills}>
+        {!inheritSkills && scopedSkills?.length === 0 && !unavailableSkills?.length && <p className="control-muted">No skills available in this source.</p>}
+        {!inheritSkills && Boolean(unavailableSkills?.length) && <p className="control-muted" role="status">
+          Selected skills unavailable in this view stay inactive in other workspaces; uncheck to remove.
+        </p>}
+        <div className="profile-resource-list" hidden={inheritSkills}>
           {scopedSkills?.map(item => <label className="check-field" key={item.id}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} disabled={inheritSkills}
-              defaultChecked={initial?.skillIds.includes(item.id)} />{item.name}
+            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
+              disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
+              onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
+            <span>{item.name}</span>
+            <span className="control-muted"> · {item.source}</span>
           </label>)}
-          {unavailableSkills?.map(id => <label className="check-field" key={id}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={id} disabled={inheritSkills} defaultChecked />
-            Unavailable skill · {id}
+          {unavailableSkills?.map(skillId => <label className="check-field" key={skillId}>
+            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
+              checked={selectedSkills.includes(skillId)}
+              onChange={event => setSelectedSkills(current => toggleSelection(current, skillId, event.target.checked))} />
+            Unavailable skill · {skillId}
           </label>)}
         </div>
       </div>
@@ -147,14 +170,20 @@ function ProfileDialog({ initial, workspaces, close, saved }: {
             onChange={event => setInheritMcp(event.target.checked)} />Use all connected MCP servers
         </label>}
         {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
-        {!inheritMcp && servers?.length === 0 && <p className="control-muted">No servers configured in Integrations.</p>}
+        {!inheritMcp && servers?.length === 0 && !unavailableServers?.length && <p className="control-muted">No servers configured in Integrations.</p>}
+        {!inheritMcp && Boolean(unavailableServers?.length) && <p className="control-muted" role="status">
+          Unavailable MCP servers are skipped until reconnected; uncheck to remove.
+        </p>}
         <div className="profile-resource-list" hidden={inheritMcp}>
           {servers?.map(server => <label className="check-field" key={server.name}>
             <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} disabled={inheritMcp}
-              defaultChecked={initial?.mcpServers.includes(server.name)} />{server.name}
+              checked={selectedMcp.includes(server.name)}
+              onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />{server.name}
           </label>)}
           {unavailableServers?.map(name => <label className="check-field" key={name}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp} defaultChecked />
+            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
+              checked={selectedMcp.includes(name)}
+              onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
             {name} · Unavailable
           </label>)}
         </div>

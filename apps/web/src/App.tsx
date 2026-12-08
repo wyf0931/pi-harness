@@ -181,9 +181,6 @@ export function App() {
           setProfiles(current => current.some(item => item.id === profile.id)
             ? current.map(item => item.id === profile.id ? profile : item)
             : [...current, profile])
-          if (profiles.some(item => item.id === profile.id && item.workspace !== profile.workspace)) {
-            void controls.teams().then(setTeams).catch(cause => setError(errorText(cause)))
-          }
         },
         changed: reload, openSession: (id, run) => {
           void api.sessions().then(items => {
@@ -197,8 +194,8 @@ export function App() {
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
         session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
-        profiles={profiles.filter(profile => !profile.workspace || profile.workspace === workspace)}
-        teams={teams.filter(team => !team.workspace || team.workspace === workspace)}
+        profiles={profiles}
+        teams={teams}
         create={create} select={select} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={!session && <Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: workspace,

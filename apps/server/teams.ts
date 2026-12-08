@@ -26,9 +26,7 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
     })
     if (!leader || members.some(member => !member)) return
     const selected = members.filter(member => member !== undefined)
-    const scopes = new Set([leader, ...selected.map(member => member.profile)].flatMap(profile => profile.workspace ? [profile.workspace] : []))
-    if (scopes.size > 1) return
-    return { leader, members: selected, workspace: [...scopes][0] }
+    return { leader, members: selected }
   }
 
   return {
@@ -39,9 +37,9 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
       if (new Set(input.members.map(member => member.role.toLowerCase())).size !== input.members.length) return { error: 'Each member needs a unique name.' }
       return store.update(draft => {
         const resolved = resolve(input)
-        if (!resolved) return { error: 'Choose available profiles from the same workspace.' }
+        if (!resolved) return { error: 'Choose available profiles.' }
         if (draft.teams?.some(team => team.name.toLowerCase() === input.name.toLowerCase())) return { error: 'A team with this name already exists.' }
-        const team: AgentTeam = { ...input, id: randomUUID(), workspace: resolved.workspace }
+        const team: AgentTeam = { ...input, id: randomUUID() }
         draft.teams = [...(draft.teams ?? []), team]
         return { team }
       })

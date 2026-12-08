@@ -55,14 +55,17 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   teams: ReturnType<typeof manageTeams>
   skillDiscovery: ReturnType<typeof manageSkillDiscovery>
 }) {
-  async function profileResourceError(input: { workspace?: string; skillIds: string[]; mcpServers: string[] }) {
-    const workspace = workspaces.list().find(item => item.id === input.workspace)
-    if (input.workspace && !workspace) return 'Workspace not found'
-    const [skills, integrations] = await Promise.all([
-      input.skillIds.length ? skillDiscovery.list(workspace?.path) : [],
-      input.mcpServers.length ? mcp.list() : undefined,
-    ])
-    if (input.skillIds.some(id => !skills.some(skill => skill.id === id))) return 'A selected skill is unavailable.'
+  async function profileResourceError(input: { skillIds: string[]; mcpServers: string[] }) {
+    let availableSkillIds: Set<string> | undefined
+    if (input.skillIds.length) {
+      const lists = await Promise.all([
+        skillDiscovery.list(),
+        ...workspaces.list().map(item => skillDiscovery.list(item.path)),
+      ])
+      availableSkillIds = new Set(lists.flat().map(skill => skill.id))
+    }
+    const integrations = input.mcpServers.length ? await mcp.list() : undefined
+    if (input.skillIds.some(id => !availableSkillIds?.has(id))) return 'A selected skill is unavailable.'
     if (input.mcpServers.some(name => !integrations?.servers.some(server => server.name === name))) {
       return 'A selected MCP server is unavailable.'
     }
@@ -97,15 +100,14 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (!current) return reply.code(404).send({ error: 'Profile not found.' })
     const error = await profileResourceError({
       ...input,
-      skillIds: input.skillIds.filter(skill => input.workspace !== current.workspace || !current.skillIds.includes(skill)),
+      skillIds: input.skillIds.filter(skill => !current.skillIds.includes(skill)),
       mcpServers: input.mcpServers.filter(name => !current.mcpServers.includes(name)),
     })
     if (error) return reply.code(400).send({ error })
     const result = await profiles.save(id, input)
     if (result.profile) return result.profile
     if (result.status === 'missing') return reply.code(404).send({ error: 'Profile not found.' })
-    return reply.code(409).send({ error: result.status === 'team-conflict'
-      ? `This workspace conflicts with other profiles in ${result.team}.` : 'A profile with this name already exists.' })
+    return reply.code(409).send({ error: 'A profile with this name already exists.' })
   })
   server.post('/api/profiles/:id/tools', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params)

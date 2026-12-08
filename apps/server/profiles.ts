@@ -11,13 +11,12 @@ export const profileInput = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(280),
   instructions: z.string().trim().min(1).max(20_000),
-  workspace: z.string().min(1).max(64).optional(),
   skillIds: z.array(z.string().regex(/^[0-9a-f]{24}$/)).max(50),
   tools: profileToolsInput.optional(),
   mcpServers: z.array(z.string().trim().min(1).max(64)).max(50),
 })
 
-export const defaultProfileInput = profileInput.omit({ name: true, workspace: true }).extend({
+export const defaultProfileInput = profileInput.omit({ name: true }).extend({
   inheritSkills: z.boolean(),
   inheritMcp: z.boolean(),
 })
@@ -62,17 +61,6 @@ export function manageProfiles(store: PreferenceStore) {
       if (!current) return { status: 'missing' as const }
       if ([defaultProfile, ...profiles].some(item => item.id !== id && item.name.toLowerCase() === input.name.toLowerCase())) {
         return { status: 'duplicate' as const }
-      }
-      if (current.workspace !== input.workspace) {
-        const teamScopes = (draft.teams ?? []).flatMap(team => {
-          const ids = [team.leaderProfileId, ...team.members.map(member => member.profileId)]
-          if (!ids.includes(id)) return []
-          const scopes = ids.map(profileId => profileId === id ? input.workspace : profiles.find(item => item.id === profileId)?.workspace)
-          return [{ team, scopes: [...new Set(scopes.filter(Boolean))] }]
-        })
-        const conflict = teamScopes.find(({ scopes }) => scopes.length > 1)
-        if (conflict) return { status: 'team-conflict' as const, team: conflict.team.name }
-        for (const { team, scopes } of teamScopes) team.workspace = scopes[0]
       }
       const profile = customProfile({ ...input, tools: input.tools ?? current.tools }, id)
       draft.profiles = profiles.map(item => item.id === id ? profile : item)

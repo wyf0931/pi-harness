@@ -33,7 +33,7 @@ export async function openPreferences(path: string) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
   let tail: Promise<unknown> = Promise.resolve()
-  return {
+  const store = {
     read: () => value,
     update<T>(change: (draft: Preferences) => T | Promise<T>): Promise<T> {
       const operation = tail.then(async () => {
@@ -53,5 +53,32 @@ export async function openPreferences(path: string) {
       return operation
     },
   }
+  await migratePreferences(store)
+  return store
+}
+
+type LegacyScoped = { workspace?: unknown }
+
+export async function migratePreferences(store: { read: () => Preferences; update: <T>(change: (draft: Preferences) => T | Promise<T>) => Promise<T> }) {
+  const current = store.read()
+  const hasScopedProfile = current.profiles?.some(profile => 'workspace' in (profile as LegacyScoped))
+  const hasScopedTeam = current.teams?.some(team => 'workspace' in (team as LegacyScoped))
+  if (!hasScopedProfile && !hasScopedTeam) return false
+  return store.update(draft => {
+    let changed = false
+    for (const profile of draft.profiles ?? []) {
+      if ('workspace' in (profile as LegacyScoped)) {
+        delete (profile as LegacyScoped).workspace
+        changed = true
+      }
+    }
+    for (const team of draft.teams ?? []) {
+      if ('workspace' in (team as LegacyScoped)) {
+        delete (team as LegacyScoped).workspace
+        changed = true
+      }
+    }
+    return changed
+  })
 }
 export type PreferenceStore = Awaited<ReturnType<typeof openPreferences>>
