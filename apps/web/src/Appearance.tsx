@@ -1,5 +1,7 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { useState } from 'react'
+import { DEFAULT_THEME_ID, resolveTheme, themes } from './themes.ts'
+import type { ThemeId } from './themes.ts'
 
 const colorModes = [
   { value: 'light', label: 'Light', Icon: Sun },
@@ -14,14 +16,14 @@ const fontSizes = {
 const fontRoles = ['contentFontSize', 'codeFontSize'] as const
 
 type AppearanceSettings = {
-  theme: 'deepseek' | 'warm'
+  theme: ThemeId
   appearance: (typeof colorModes)[number]['value']
   contentFontSize: number
   codeFontSize: number
 }
 
 const defaults: AppearanceSettings = {
-  theme: 'deepseek', appearance: 'system',
+  theme: DEFAULT_THEME_ID, appearance: 'system',
   contentFontSize: fontSizes.contentFontSize.default, codeFontSize: fontSizes.codeFontSize.default,
 }
 
@@ -34,7 +36,7 @@ function preferences(): AppearanceSettings {
   try {
     const stored = JSON.parse(localStorage.getItem('ohmyagent.appearance') ?? '{}')
     return {
-      theme: stored?.theme === 'warm' ? 'warm' : 'deepseek',
+      theme: resolveTheme(stored?.theme),
       appearance: stored?.appearance === 'light' || stored?.appearance === 'dark' ? stored.appearance : 'system',
       contentFontSize: fontSize('contentFontSize', stored?.contentFontSize),
       codeFontSize: fontSize('codeFontSize', stored?.codeFontSize),
@@ -67,8 +69,8 @@ export function Appearance() {
           </button>)}
         </div>
       </fieldset>
-      <label className="appearance-palette">Theme<select className="select" value={settings.theme} onChange={event => update({ ...settings, theme: event.target.value === 'warm' ? 'warm' : 'deepseek' })}>
-        <option value="deepseek">DeepSeek Harness</option><option value="warm">Warm canvas</option>
+      <label className="appearance-palette">Theme<select className="select" value={settings.theme} onChange={event => update({ ...settings, theme: resolveTheme(event.target.value) })}>
+        {themes.map(theme => <option key={theme.id} value={theme.id}>{theme.label}</option>)}
       </select></label>
       <fieldset className="appearance-fonts">
         <legend>Font sizes</legend>
