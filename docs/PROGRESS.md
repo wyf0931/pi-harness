@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · 升级 Pi Durable 等 @earendil-works 依赖至 1.8.0
+
+将 `package.json` 与 `package-lock.json` 中的 `@earendil-works/chord`、`@earendil-works/pi-ai`、`@earendil-works/pi-codemode`、`@earendil-works/pi-durable`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema` 从 `1.7.0` 升级至最新 `1.8.0`，并同步更新 `README.md` 中的目录版本说明。
+
+类型检查、Lint、Vite 构建、`git diff --check` 及 15 项本地/Chrome 回归用例（`profile-workspace`、`mcp-edit-delete`、`session-rename-actions`、`slash-projection`、`turn-limits`、`mermaid`、`typography`、`profiles` 持久绑定、`teams` 布局、`workspace-actions`）全部通过。
+
 ## 2026-12-08 · #72 统一内置 Tools 命名规范
 
 核心编码与文件动词保留短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`），应用层扩展工具统一为 `snake_case` 动宾短语 `verb_noun`：`workspace_files` → `list_workspace_files`，`tool_search` → `search_tools`（包装 Pi Durable `createToolSearchTool`），`classify` → `classify_text`。同步更新 `PROFILE_TOOLS`、`toolActions` 摘要映射、`ProfilesPage`、`docs/DESIGN.md`、`docs/BOOTSTRAP.md`、`README.md` 与测试，并在 `migratePreferences` 中幂等迁移旧版 `tool_search` / `classify`。
