@@ -10,7 +10,7 @@ import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskId
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
-import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search'
+import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
@@ -59,7 +59,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const inspect = defineExtension({
     name: 'workspace',
     tools: [defineTool({
-      name: 'workspace_files',
+      name: 'list_workspace_files',
       description: 'List visible files and folders at the active workspace root.',
       parameters: obj({}),
       execute: async (_input, api) => {
@@ -79,7 +79,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 }) : undefined
   const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
   const auxiliary = createAuxiliaryModelExtensions(modelManager)
-  const toolSearch = createToolSearchExtension()
+  const baseToolSearch = createToolSearchTool()
+  const toolSearch = defineExtension({
+    name: 'tool-search',
+    tools: [{
+      ...baseToolSearch,
+      name: 'search_tools',
+      description: baseToolSearch.description.replaceAll(TOOL_SEARCH_TOOL_NAME, 'search_tools'),
+    }],
+  })
   registry.install(toolSearch)
   if (coding) {
     registry.install(CodingTools)
@@ -146,7 +154,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(teamFiles)
   const extensionsFor = (profile: AgentProfile) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
-    const deferred = selection.has('tool_search')
+    const deferred = selection.has('search_tools')
     return [artifacts, runLimits, inspect, skills,
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS

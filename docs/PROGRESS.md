@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #72 统一内置 Tools 命名规范
+
+核心编码与文件动词保留短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`），应用层扩展工具统一为 `snake_case` 动宾短语 `verb_noun`：`workspace_files` → `list_workspace_files`，`tool_search` → `search_tools`（包装 Pi Durable `createToolSearchTool`），`classify` → `classify_text`。同步更新 `PROFILE_TOOLS`、`toolActions` 摘要映射、`ProfilesPage`、`docs/DESIGN.md`、`docs/BOOTSTRAP.md`、`README.md` 与测试，并在 `migratePreferences` 中幂等迁移旧版 `tool_search` / `classify`。
+
+类型检查、Lint、构建、`git diff --check` 及 `tests/profile-workspace.test.mjs`、`tests/turn-limits.test.mjs`、`tests/profiles.test.mjs`（迁移与 Pi Durable 绑定用例）通过。
+
 ## 2026-12-08 · #66/#67 会话标题内联编辑与侧栏悬停操作菜单
 
 新增 `POST /api/sessions/:id/rename` 与 `SessionRename` 协议类型，支持持久化更新会话标题。Chat 顶栏 `.topbar-title-group` 支持 hover 显示编辑图标（`Pencil`）、点击进入聚焦输入框并通过右侧 `Check`（`onMouseDown` 阻止提前 `blur`）或 `Enter` 保存，失焦点击其他区域或按 `Escape` 放弃修改并恢复原标题。侧栏 `.session-record` 改用 `:is(:hover, :has(:focus-visible, .session-menu:popover-open))` 控制操作图标显隐，解决点击选中会话后常驻显示的问题，并将删除图标替换为 `...`（`Ellipsis`）下拉菜单（含 `Rename` 与 `Delete`）。

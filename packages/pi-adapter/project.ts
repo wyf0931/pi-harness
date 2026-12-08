@@ -17,8 +17,8 @@ function textOf(content: string | readonly { type: string; text?: string }[]) {
 const toolActions: Record<string, readonly [string, string?]> = {
   read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
   grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
-  tool_search: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
-  workspace_files: ['List workspace files'], list_skills: ['List skills'],
+  search_tools: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
+  list_workspace_files: ['List workspace files'], list_skills: ['List skills'],
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {

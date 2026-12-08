@@ -84,8 +84,8 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
       return { agent, result: await tool.execute(input, api) }
     }
 
-    const files1 = await runTool(s1.id, 'workspace_files')
-    const files2 = await runTool(s2.id, 'workspace_files')
+    const files1 = await runTool(s1.id, 'list_workspace_files')
+    const files2 = await runTool(s2.id, 'list_workspace_files')
     assert.equal(files1.agent.cwd, ws1.path)
     assert.equal(files2.agent.cwd, ws2.path)
     assert.match(files1.result.output[0].text, /example\.txt/)
@@ -151,6 +151,7 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
     const prefsPath = join(temporary.data, 'preferences.json')
     const raw = JSON.parse(await readFile(prefsPath, 'utf8'))
     raw.profiles[0].workspace = workspaces[0].id
+    raw.profiles[0].tools = ['read', 'grep', 'tool_search', 'classify']
     raw.profiles.push({
       id: '11111111-1111-4111-8111-111111111111',
       name: 'Orphaned scope',
@@ -159,7 +160,7 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
       workspace: 'deleted-workspace-id',
       skillIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
       mcpServers: ['missing_mcp'],
-      tools: ['read'],
+      tools: ['read', 'tool_search'],
     })
     raw.teams[0].workspace = workspaces[0].id
     await writeFile(prefsPath, JSON.stringify(raw, null, 2))
@@ -176,7 +177,8 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
     assert.equal(legacy.instructions, 'Keep instructions intact.')
     assert.deepEqual(legacy.skillIds, [skill1.id])
     assert.deepEqual(legacy.mcpServers, ['installed_files'])
-    assert.deepEqual(legacy.tools, ['read', 'grep'])
+    assert.deepEqual(legacy.tools, ['read', 'grep', 'search_tools', 'classify_text'])
+    assert.deepEqual(orphan.tools, ['read', 'search_tools'])
     assert.deepEqual(orphan.skillIds, ['aaaaaaaaaaaaaaaaaaaaaaaa'])
     assert.deepEqual(orphan.mcpServers, ['missing_mcp'])
 

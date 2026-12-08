@@ -205,7 +205,7 @@ function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly
     <div className="profile-resource-list">
       {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
         <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify' ? 'Decision model' : tool}
+          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify_text' ? 'Decision model' : tool}
       </label>)}
     </div>
   </>

@@ -44,7 +44,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     assert.deepEqual(toolNames(await agent(custom)), ['mcp__allowed_fixture__read_fixture'])
     assert.deepEqual(toolNames(await agent(general)).sort(),
       ['mcp__allowed_fixture__read_fixture', 'mcp__unlisted_fixture__read_fixture'])
-    const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'tool_search'])
+    const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'search_tools'])
     const codingNames = agent => agent.tools.map(tool => tool.name).filter(name => coding.has(name)).sort()
     assert.deepEqual(codingNames(await agent(custom)), ['grep', 'read'])
     assert.deepEqual(codingNames(await agent(general)), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write'])

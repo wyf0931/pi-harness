@@ -41,7 +41,7 @@ test('real Qwen streams a workspace tool and reply, deduplicates, stops, and res
     const send = (id, text, requestId = randomUUID()) =>
       json(host, `/sessions/${id}/messages`, { body: { text, requestId }, status: 202 })
 
-    const text = 'Call workspace_files. Then reply with the filename it found.'
+    const text = 'Call list_workspace_files. Then reply with the filename it found.'
     const requestId = randomUUID()
     await send(two.id, text, requestId)
     await send(two.id, text, requestId)
