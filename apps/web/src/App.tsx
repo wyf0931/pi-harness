@@ -4,7 +4,7 @@ import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
@@ -108,6 +108,12 @@ export function App() {
     } catch (cause) { setError(errorText(cause)) }
   }
 
+  async function renameSession(id: number, title: string) {
+    const updated = await api.renameSession(id, { title })
+    setSessions(items => items.map(item => item.id === id ? updated : item))
+    setError('')
+  }
+
   function startDraft(text = '', workspaceId = '') {
     setWorkspace(workspaceId)
     select(null)
@@ -153,7 +159,7 @@ export function App() {
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, workspace, selected,
         canChooseWorkspaceFolder: settings?.canChooseWorkspaceFolder,
-        selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession,
+        selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession, renameSession,
         added: id => { selectWorkspace(id); reload() },
         workspaceChanged: async removed => {
           await refresh()
@@ -196,7 +202,7 @@ export function App() {
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles}
         teams={teams}
-        create={create} select={select} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
+        create={create} select={select} renameSession={renameSession} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={!session && <Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
@@ -213,11 +219,11 @@ function PiMark({ large = false }: { large?: boolean }) {
   return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
 }
 
-function Conversation({ session, settings, enabled, profiles, teams, create, select, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
+function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -234,6 +240,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [filesOpen, setFilesOpen] = useState(false)
   const [source, setSource] = useState<string>()
   const [attachments, setAttachments] = useState<File[]>([])
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const [savingTitle, setSavingTitle] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const filesToggle = useRef<HTMLButtonElement>(null)
   const createdSession = useRef<Session | null>(null)
@@ -420,6 +429,30 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setPosting(false) }
   }
 
+  useEffect(() => {
+    setEditingTitle(false)
+  }, [session?.id])
+
+  async function saveTitle(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault()
+    if (!session || savingTitle) return
+    const next = titleDraft.trim()
+    if (!next || next === session.title) {
+      setEditingTitle(false)
+      return
+    }
+    setSavingTitle(true)
+    setError('')
+    try {
+      await renameSession(session.id, next)
+      setEditingTitle(false)
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setSavingTitle(false)
+    }
+  }
+
   const profileName = session?.team?.name ?? session?.profile?.name ?? (session ? 'Default' : undefined)
   const slashHint = slash.execution?.command.argumentHint &&
     !(slash.execution.command.source === 'skill' && slash.execution.command.argumentHint === 'Task')
@@ -427,7 +460,25 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
 
   return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
     <header className={session ? 'topbar' : 'topbar topbar-blank'}>
-      {session && <><div className="topbar-title">{session.title}</div>
+      {session && <><div className="topbar-title-group">
+        {editingTitle ? <form className="topbar-title-form" onSubmit={event => void saveTitle(event)}>
+          <input className="input topbar-title-input" aria-label="Chat title" maxLength={120} autoFocus
+            value={titleDraft} disabled={savingTitle}
+            onChange={event => setTitleDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditingTitle(false) } }}
+            onBlur={() => { if (!savingTitle) setEditingTitle(false) }} />
+          <button className="btn btn-ghost icon-button topbar-title-confirm" type="submit" aria-label="Save chat title"
+            title="Save" disabled={savingTitle} onMouseDown={event => event.preventDefault()}>
+            <Check size={15} aria-hidden="true" />
+          </button>
+        </form> : <>
+          <div className="topbar-title" title={session.title}>{session.title}</div>
+          <button className="btn btn-ghost icon-button topbar-title-edit" type="button" aria-label="Edit chat title"
+            title="Rename chat" onClick={() => { setTitleDraft(session.title); setEditingTitle(true) }}>
+            <Pencil size={14} aria-hidden="true" />
+          </button>
+        </>}
+      </div>
         {profileName && <span className="topbar-meta topbar-profile" title={profileName}>
           <UserRound size={16} aria-hidden="true" /><span>{profileName}</span>
         </span>}

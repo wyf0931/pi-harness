@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #66/#67 会话标题内联编辑与侧栏悬停操作菜单
+
+新增 `POST /api/sessions/:id/rename` 与 `SessionRename` 协议类型，支持持久化更新会话标题。Chat 顶栏 `.topbar-title-group` 支持 hover 显示编辑图标（`Pencil`）、点击进入聚焦输入框并通过右侧 `Check`（`onMouseDown` 阻止提前 `blur`）或 `Enter` 保存，失焦点击其他区域或按 `Escape` 放弃修改并恢复原标题。侧栏 `.session-record` 改用 `:is(:hover, :has(:focus-visible, .session-menu:popover-open))` 控制操作图标显隐，解决点击选中会话后常驻显示的问题，并将删除图标替换为 `...`（`Ellipsis`）下拉菜单（含 `Rename` 与 `Delete`）。
+
+类型检查、Lint、`git diff --check` 与 F38 验证器通过，覆盖重命名接口校验、顶栏内联编辑/失焦放弃/窄屏布局、侧栏非 hover 隐藏与 `...` 菜单重命名/删除及重启持久化。
+
 ## 2026-12-08 · #65 修复自定义 slash command 聊天重复显示
 
 `packages/pi-adapter/project.ts` 将所有 `CommandEntry`（不仅限于 `skill:`）统一折叠到对应 `user` 消息中，保留 `command` 元数据并以 `/{name} {args}` 作为用户气泡内容，不再额外投影左侧 `kind: 'command'` 记录。`apps/web/src/App.tsx` 根据 `message.command` 高亮命令令牌，普通以 `/` 开头的聊天文本不受影响。

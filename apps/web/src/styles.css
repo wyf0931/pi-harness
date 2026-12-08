@@ -103,7 +103,15 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .main-pane { display: flex; flex-direction: column; min-height: 0; background: var(--canvas); container-type: inline-size; }
 .topbar { min-height: 50px; border-bottom: .5px solid var(--line); padding: 10px 28px 10px 20px; display: flex; flex: none; gap: 10px; align-items: center; }
 .topbar-blank { min-height: 40px; border: 0; padding-bottom: 0; }
-.topbar-title { flex: 1; font-size: 14px; font-weight: 500; }
+.topbar-title-group { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.topbar-title { min-width: 0; font-size: 14px; font-weight: 500; }
+.topbar-title-edit.btn { width: 28px; height: 28px; min-height: 28px; flex: none; color: var(--muted); opacity: 0; }
+.topbar-title-group:hover .topbar-title-edit.btn, .topbar-title-edit.btn:focus-visible { opacity: 1; }
+.topbar-title-edit.btn:hover { color: var(--ink); }
+.topbar-title-form { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; max-width: 420px; }
+.topbar-title-input.input { flex: 1; min-width: 0; height: 30px; min-height: 30px; padding-inline: 8px; font-size: 14px; font-weight: 500; }
+.topbar-title-confirm.btn { width: 28px; height: 28px; min-height: 28px; flex: none; color: var(--accent); }
+@media (hover: none), (pointer: coarse) { .topbar-title-edit.btn { opacity: 1; } }
 .topbar-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; font-weight: 500; }
 .topbar-meta svg { flex: none; }
 .topbar-meta span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -258,12 +266,12 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .workspace-sessions .session-item { height: 30px; min-height: 30px; }
 .session-record { position: relative; min-width: 0; }
 .session-record .session-item { height: 32px; min-height: 32px; padding-inline: 14px 69px; gap: 0; }
-.session-record .session-delete.btn { position: absolute; inset-inline-end: 3px; top: 0;
+.session-record .session-more.btn { position: absolute; inset-inline-end: 3px; top: 0;
   background: transparent; border: 0; box-shadow: none; opacity: 0; }
-.session-record:hover .session-delete.btn, .session-record:focus-within .session-delete.btn { opacity: 1; }
 .session-record .session-pin.btn { position: absolute; inset-inline-end: 35px; top: 0; opacity: 0; }
-.session-record:is(:hover, :focus-within) .session-pin.btn, .session-record .session-pin[aria-pressed="true"] { opacity: 1; }
-@media (hover: none) { .session-record :is(.session-delete, .session-pin).btn { opacity: 1; } }
+.session-record:is(:hover, :has(:focus-visible, .session-menu:popover-open)) :is(.session-more, .session-pin).btn,
+.session-record .session-pin[aria-pressed="true"] { opacity: 1; }
+@media (hover: none) { .session-record :is(.session-more, .session-pin).btn { opacity: 1; } }
 .delete-dialog-summary { overflow-wrap: anywhere; }
 .delete-dialog-confirm.btn { background: var(--error); color: var(--canvas); }
 .control-page { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }

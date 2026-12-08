@@ -24,6 +24,7 @@ export type ReplyFeedback = { sessionId: number; messageId: string; vote: ReplyV
 export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
 export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
+export type SessionRename = { title: string }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; endedAt?: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
 export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
