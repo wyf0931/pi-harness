@@ -24,7 +24,7 @@
 
 ### CodeMode 辅助模型
 
-在 **Settings → Models → Chat** 添加 Provider 并配置凭据，再到 **Image** 或 **Decision** 选择并启用对应模型。可选模型来自 Pi 1.7.0 的对应类型目录。OpenRouter 的 `black-forest-labs/flux.2-klein-4b` 和 `typesafe/jev-1.14` 已分别完成文本生图和文本分类验证。实际可用性取决于 Provider、模型和账户权限。
+在 **Settings → Models → Chat** 添加 Provider 并配置凭据，再到 **Image** 或 **Decision** 选择并启用对应模型。可选模型来自 Pi 1.8.0 的对应类型目录。OpenRouter 的 `black-forest-labs/flux.2-klein-4b` 和 `typesafe/jev-1.14` 已分别完成文本生图和文本分类验证。实际可用性取决于 Provider、模型和账户权限。
 
 在 **Profiles → Tools** 勾选 `codemode` 和需要的 **Image generation** 或 **Decision model**，然后新建聊天。CodeMode 可按请求调用 `tools.generate_image({ prompt })` 或 `tools.classify_text({ state, questions })`。分类返回 choice、score 或 bool 的结构化估计。应用的对话模型仍按聊天配置使用。
 
