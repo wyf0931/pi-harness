@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #64 Plugins → MCP servers 编辑与删除
+
+在 `Plugins → MCP servers` 卡片为 `harness` 配置补齐 Edit（`Pencil`）与 Delete（`Trash2` + `destructive-trigger` + `DeleteDialog`）操作，`pi` 外部导入配置保持只读。服务端（`packages/pi-adapter/mcp.ts`、`apps/server/control.ts`）新增 `GET /api/mcp/:name`、`POST /api/mcp/:name/update` 与 `POST /api/mcp/:name/remove`：读取详情仅返回 `envKeys` / `headerKeys` 不回传明文凭据，留空保留原值；更新与删除会先关闭现有连接并按需重连或清理工具与 `mcpEnabled`。
+
+类型检查、Lint、`git diff --check` 与 F37 验证器通过，覆盖 stdio/http 编辑保存、凭据保护、已连接服务删除清理、只读 `pi` 服务拦截、窄屏布局与重启持久化。
+
 ## 2026-12-08 · #62 Profile 与 Workspace 解耦
 
 移除 Profile 与 Team 的工作区绑定：协议、服务端校验（`profiles.ts`、`teams.ts`、`control.ts`、`index.ts`）与 Web 界面（`ProfilesPage`、`App`）不再限制跨工作区复用，会话始终在用户所选工作区运行。Profile 编辑器的 Skills 页改用非持久化的 `Skill source` 视图切换浏览用户级与各工作区技能，缺失或非当前视图的已选资源明确提示并支持取消勾选清理。新增 `migratePreferences` 在加载偏好时幂等移除旧版 `profile.workspace` / `team.workspace` 并保留指令、工具、技能/MCP 选择与历史会话工作区。

@@ -558,6 +558,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-08T08:50:47.693Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F37",
+    "issue": 64,
+    "stage": "active",
+    "behavior": "Plugins → MCP servers 卡片支持编辑与删除 ohmyagent（harness）配置的 stdio/http 服务，编辑不回传明文凭据并自动重连，删除关闭连接并清理工具，外部 Pi 配置保持只读。",
+    "verification": "npm run test:mcp-edit-delete",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:mcp-edit-delete",
+      "verifiedAt": "2026-12-08T09:16:15.501Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

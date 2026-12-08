@@ -84,6 +84,12 @@ export type McpConfig = {
 export type McpInput =
   | { transport: 'stdio'; name: string; command: string; args: string[]; env: Record<string, string> }
   | { transport: 'http'; name: string; url: string; headers: Record<string, string> }
+export type McpUpdateInput =
+  | { transport: 'stdio'; command: string; args: string[]; env?: Record<string, string> }
+  | { transport: 'http'; url: string; headers?: Record<string, string> }
+export type McpServerDetails =
+  | { name: string; transport: 'stdio'; command: string; args: string[]; envKeys: string[] }
+  | { name: string; transport: 'http'; url: string; headerKeys: string[] }
 export type McpServer = {
   name: string
   source: 'harness' | 'pi'

@@ -8,7 +8,7 @@ import {
   createMcpToolName, limitMcpContent, McpClient, mcpNamespace, normalizeMcpInputSchema,
   StdioTransport, StreamableHttpTransport, toLlmContent, validateMcpServerConfig,
 } from '@earendil-works/pi-mcp'
-import type { McpConfig, McpServer } from '../protocol/index.ts'
+import type { McpConfig, McpServer, McpServerDetails, McpUpdateInput } from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
 
 export function manageMcp(store: PreferenceStore, registry: Registry) {
@@ -136,6 +136,15 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
     return operation
   }
 
+  async function disconnect(name: string) {
+    await connecting.get(name)
+    const instance = instances.get(name)
+    instances.delete(name)
+    failures.delete(name)
+    publish(name)
+    await instance?.client.close().catch(() => {})
+  }
+
   return {
     allServers: (deferred: boolean) => deferred ? deferredExtension : extension,
     forServers: (names: string[], deferred: boolean) => names.map(name => serverExtension(name, deferred)),
@@ -161,6 +170,22 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
       })
       return { servers: servers.sort((a, b) => a.name.localeCompare(b.name)), issue: failures.get('@import') }
     },
+    async get(name: string): Promise<{ status: 'ok'; details: McpServerDetails } | { status: 'read-only' | 'missing' }> {
+      const current = store.read().mcp[name]
+      if (!current) {
+        return (await configs()).has(name) ? { status: 'read-only' } : { status: 'missing' }
+      }
+      if (current.url !== undefined) {
+        return {
+          status: 'ok',
+          details: { name, transport: 'http', url: current.url, headerKeys: Object.keys(current.headers ?? {}).sort() },
+        }
+      }
+      return {
+        status: 'ok',
+        details: { name, transport: 'stdio', command: current.command ?? '', args: current.args ?? [], envKeys: Object.keys(current.env ?? {}).sort() },
+      }
+    },
     async add(input: McpConfig) {
       const { name, ...config } = input
       if (validateMcpServerConfig(name, config).kind === 'invalid') return false
@@ -170,6 +195,35 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
         draft.mcp[name] = input
         return true
       })
+    },
+    async update(name: string, input: McpUpdateInput): Promise<'ok' | 'invalid' | 'read-only' | 'missing'> {
+      const current = store.read().mcp[name]
+      if (!current) {
+        return (await configs()).has(name) ? 'read-only' : 'missing'
+      }
+      const next: McpConfig = input.transport === 'http'
+        ? { name, url: input.url, headers: input.headers ?? (current.url !== undefined ? (current.headers ?? {}) : {}) }
+        : { name, command: input.command, args: input.args, env: input.env ?? (current.url === undefined ? (current.env ?? {}) : {}) }
+      const { name: _ignored, ...config } = next
+      if (validateMcpServerConfig(name, config).kind === 'invalid') return 'invalid'
+      await disconnect(name)
+      await store.update(draft => {
+        draft.mcp[name] = next
+      })
+      if (store.read().mcpEnabled.includes(name)) await connect(name, next)
+      return 'ok'
+    },
+    async remove(name: string): Promise<'ok' | 'read-only' | 'missing'> {
+      const current = store.read().mcp[name]
+      if (!current) {
+        return (await configs()).has(name) ? 'read-only' : 'missing'
+      }
+      await store.update(draft => {
+        delete draft.mcp[name]
+        draft.mcpEnabled = draft.mcpEnabled.filter(value => value !== name)
+      })
+      await disconnect(name)
+      return 'ok'
     },
     async setEnabled(name: string, enabled: boolean) {
       const item = (await configs()).get(name)
@@ -181,11 +235,7 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
       if (enabled) return connect(name, item.config)
       await connecting.get(name)
       if (store.read().mcpEnabled.includes(name)) return true
-      const instance = instances.get(name)
-      instances.delete(name)
-      failures.delete(name)
-      publish(name)
-      await instance?.client.close()
+      await disconnect(name)
       return true
     },
     async close() {

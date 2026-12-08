@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -38,7 +38,12 @@ export const controls = {
   skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),
   mcp: () => request<{ servers: McpServer[]; issue?: string }>('/mcp'),
+  mcpServer: (name: string) => request<McpServerDetails>(`/mcp/${encodeURIComponent(name)}`),
   addMcp: (configuration: McpInput) => request<{ servers: McpServer[]; issue?: string }>('/mcp', configuration),
+  updateMcp: (name: string, configuration: McpUpdateInput) =>
+    request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/update`, configuration),
+  removeMcp: (name: string) =>
+    request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/remove`, {}),
   connectMcp: (name: string, enabled: boolean) =>
     request<{ servers: McpServer[]; issue?: string }>('/mcp/connection', { name, enabled }),
   automations: () => request<Automation[]>('/automations'),

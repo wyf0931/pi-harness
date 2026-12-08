@@ -37,6 +37,7 @@ const checks = new Map([
   ['F23', ['run', 'test:default-workspace']],
   ['F22', ['run', 'test:command-management']],
   ['F36', ['run', 'test:profile-workspace']],
+  ['F37', ['run', 'test:mcp-edit-delete']],
 ])
 
 const [, , id, ...extra] = process.argv
