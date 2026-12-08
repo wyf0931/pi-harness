@@ -31,12 +31,13 @@ export function FooterLinks({ page, open }: { page: ControlPage | null; open: (p
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, added, workspaceChanged }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Session>()
+  const [renaming, setRenaming] = useState<Session>()
   const [editing, setEditing] = useState<{ item: Workspace; action: 'rename' | 'remove' }>()
   const [pinning, setPinning] = useState<ReadonlySet<number>>(new Set())
   const search = query.trim().toLowerCase()
@@ -97,12 +98,15 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
               onClick={() => { if (!pinning.has(session.id)) void togglePin(session) }}>
               <Pin size={15} fill={session.pinnedAt ? 'currentColor' : 'none'} aria-hidden="true" />
             </button>
-            <button className="btn btn-ghost icon-button destructive-trigger session-delete" type="button" aria-label={`Delete chat: ${session.title}`}
-              title="Delete chat" onClick={() => setDeleting(session)}><Trash2 size={15} aria-hidden="true" /></button>
+            <SessionActions title={session.title} choose={action => {
+              if (action === 'rename') setRenaming(session)
+              else setDeleting(session)
+            }} />
           </div>)}
         </div>}
       </div>
     })}
+    {renaming && <RenameSessionDialog session={renaming} close={() => setRenaming(undefined)} rename={renameSession} />}
     {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
       close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
     {adding && <WorkspaceDialog canChooseFolder={canChooseWorkspaceFolder} close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
@@ -117,6 +121,47 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
         setOverrides(current => ({ ...current, [fallback.id]: true }))
       }} />}
   </nav>
+}
+
+function SessionActions({ title, choose }: { title: string; choose: (action: 'rename' | 'delete') => void }) {
+  const id = useId()
+  const menu = useRef<HTMLUListElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  function select(action: 'rename' | 'delete') {
+    menu.current?.hidePopover()
+    trigger.current?.focus()
+    choose(action)
+  }
+
+  return <>
+    <button className="btn btn-ghost icon-button session-more" type="button" ref={trigger} popoverTarget={id}
+      aria-label={`Chat actions for ${title}`} title="Chat actions"><Ellipsis size={15} aria-hidden="true" /></button>
+    <ul className="dropdown menu workspace-menu session-menu" aria-label={`Chat actions for ${title}`} id={id} popover="auto" ref={menu}>
+      <li><button type="button" onClick={() => select('rename')}><Pencil size={14} aria-hidden="true" />Rename</button></li>
+      <li><button className="text-error" type="button" onClick={() => select('delete')}><Trash2 size={14} aria-hidden="true" />Delete</button></li>
+    </ul>
+  </>
+}
+
+function RenameSessionDialog({ session, close, rename }: { session: Session; close: () => void; rename: (id: number, title: string) => Promise<void> }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <Overlay title="Rename chat" close={close} busy={busy}>
+    <form className="control-form" onSubmit={async event => {
+      const form = capture(event)
+      setBusy(true)
+      setError('')
+      try {
+        await rename(session.id, fieldValue(form, 'title'))
+        close()
+      } catch (cause) { setError(errorText(cause)); setBusy(false) }
+    }}>
+      <label>Title<input className="input" name="title" defaultValue={session.title} maxLength={120} required autoFocus /></label>
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action="Save" close={close} busy={busy} />
+    </form>
+  </Overlay>
 }
 
 function WorkspaceActions({ label, removable, newChat, edit }: {

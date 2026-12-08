@@ -36,6 +36,7 @@ export type WorkspaceSidebarProps = {
   newChat: (workspace: string) => void
   selectSession: (session: Session) => void
   pinSession: (id: number, pinned: boolean) => Promise<void>
+  renameSession: (id: number, title: string) => Promise<void>
   deleteSession: (id: number) => Promise<void>
   added: (id: string) => void
   workspaceChanged: (removed?: string) => Promise<void>

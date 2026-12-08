@@ -476,6 +476,23 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return { pinnedAt: info.pinnedAt }
       }, ctx)
     },
+    async renameSession(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, title: string) {
+      const next = title.trim()
+      if (!next) return
+      const session = await conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return
+        info.title = next
+        const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
+        const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
+        const team = info.team ? { id: info.team.id, name: info.team.name } : undefined
+        return {
+          id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
+          modelChoice, profile, pinnedAt: info.pinnedAt, team,
+        }
+      }, ctx)
+      return session && groupedSession(session)
+    },
     async feedback(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, entryId: number, index: number, vote?: ReplyVote | null) {
       return conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)

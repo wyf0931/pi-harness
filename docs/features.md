@@ -571,6 +571,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-08T09:16:32.715Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F38",
+    "issue": 66,
+    "stage": "active",
+    "behavior": "Chat 顶栏会话标题支持 hover 内联编辑与失焦放弃；侧栏会话操作仅在 hover/键盘焦点/菜单展开时显示，并将删除替换为包含重命名与删除的 ... 下拉菜单。",
+    "verification": "npm run test:session-rename-actions",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-rename-actions",
+      "verifiedAt": "2026-12-08T09:55:59.740Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

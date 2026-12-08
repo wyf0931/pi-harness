@@ -1,5 +1,5 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { ReplyFeedbackUpdate, SessionPinUpdate } from '../../packages/protocol/index.ts'
+import type { ReplyFeedbackUpdate, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
@@ -186,6 +186,13 @@ server.post('/api/sessions/:id/pin', async (request, reply) => {
   const body: SessionPinUpdate = z.object({ pinned: z.boolean() }).parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   const result = conversation && await pi.setPinned(conversation, body.pinned)
+  return result ?? reply.code(404).send({ error: 'Session not found' })
+})
+
+server.post('/api/sessions/:id/rename', async (request, reply) => {
+  const body: SessionRename = z.object({ title: z.string().trim().min(1).max(120) }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  const result = conversation && await pi.renameSession(conversation, body.title)
   return result ?? reply.code(404).send({ error: 'Session not found' })
 })
 
