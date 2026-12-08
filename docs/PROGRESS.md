@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #65 修复自定义 slash command 聊天重复显示
+
+`packages/pi-adapter/project.ts` 将所有 `CommandEntry`（不仅限于 `skill:`）统一折叠到对应 `user` 消息中，保留 `command` 元数据并以 `/{name} {args}` 作为用户气泡内容，不再额外投影左侧 `kind: 'command'` 记录。`apps/web/src/App.tsx` 根据 `message.command` 高亮命令令牌，普通以 `/` 开头的聊天文本不受影响。
+
+类型检查、Lint、`git diff --check`、构建与 `tests/slash-projection.test.mjs`（2/2，覆盖长参数 `prompt` 命令、`skill:` 命令、团队条目顺序、普通文本与 Chrome 重启恢复）通过。
+
 ## 2026-12-08 · #64 Plugins → MCP servers 编辑与删除
 
 在 `Plugins → MCP servers` 卡片为 `harness` 配置补齐 Edit（`Pencil`）与 Delete（`Trash2` + `destructive-trigger` + `DeleteDialog`）操作，`pi` 外部导入配置保持只读。服务端（`packages/pi-adapter/mcp.ts`、`apps/server/control.ts`）新增 `GET /api/mcp/:name`、`POST /api/mcp/:name/update` 与 `POST /api/mcp/:name/remove`：读取详情仅返回 `envKeys` / `headerKeys` 不回传明文凭据，留空保留原值；更新与删除会先关闭现有连接并按需重连或清理工具与 `mcpEnabled`。

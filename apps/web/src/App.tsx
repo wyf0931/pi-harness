@@ -606,10 +606,12 @@ function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thi
     /{message.name}{message.args ? ' ' + message.args : ''} · Accepted
   </p>
   if (message.kind === 'user') {
-    const skillMatch = /^(\/skill:[a-z0-9_:-]+)([\s\S]*)$/i.exec(message.text)
+    const commandMatch = message.command
+      ? [`/${message.command.name}`, message.command.args ? ' ' + message.command.args : '']
+      : /^(\/skill:[a-z0-9_:-]+)([\s\S]*)$/i.exec(message.text)?.slice(1)
     return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
       {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
-    </span>}{skillMatch ? <><span className="slash-token" data-source="skill">{skillMatch[1]}</span>{skillMatch[2]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
+    </span>}{commandMatch ? <><span className="slash-token" data-source={message.command?.name.startsWith('skill:') || !message.command ? 'skill' : 'prompt'}>{commandMatch[0]}</span>{commandMatch[1]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
   }
   return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
 }
