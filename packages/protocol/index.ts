@@ -172,12 +172,11 @@ export type ProfileInput = {
   name: string
   description: string
   instructions: string
-  workspace?: string
   skillIds: string[]
   mcpServers: string[]
   tools?: ProfileTool[]
 }
-export type DefaultProfileInput = Omit<ProfileInput, 'name' | 'workspace'> & { inheritSkills: boolean; inheritMcp: boolean }
+export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritMcp: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritMcp'>>
 export const DEFAULT_PROFILE_ID = 'default'
 
@@ -189,7 +188,7 @@ export type TeamInput = {
   leaderProfileId: string
   members: TeamMember[]
 }
-export type AgentTeam = TeamInput & { id: string; workspace?: string }
+export type AgentTeam = TeamInput & { id: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
 
 export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'unsupported' | 'image'

@@ -94,16 +94,16 @@ server.post('/api/sessions', async (request, reply) => {
   if (body.team) {
     const team = teams.find(body.team)
     const resolved = team && teams.resolve(team)
-    if (!team || !resolved || (resolved.workspace && resolved.workspace !== workspace.id)) {
-      return reply.code(400).send({ error: 'This team is unavailable in the selected workspace.' })
+    if (!team || !resolved) {
+      return reply.code(400).send({ error: 'This team is unavailable.' })
     }
     return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
       id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
     }))
   }
   const profile = profiles.find(body.profile)
-  if (!profile || (profile.workspace && profile.workspace !== workspace.id)) {
-    return reply.code(400).send({ error: 'This profile is unavailable in the selected workspace.' })
+  if (!profile) {
+    return reply.code(400).send({ error: 'This profile is unavailable.' })
   }
   return reply.code(201).send(await pi.create(workspace, profile, body.model))
 })

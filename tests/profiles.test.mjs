@@ -31,7 +31,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
       assert.equal(await pi.mcp.setEnabled(name, true), true)
     }
     const profile = { id: 'specialist', name: 'Specialist', instructions: 'Use a concise checklist.',
-      description: '', workspace: workspace.id, skillIds: [], mcpServers: ['allowed_fixture'], tools: ['read', 'grep'] }
+      description: '', skillIds: [], mcpServers: ['allowed_fixture'], tools: ['read', 'grep'] }
     const custom = await pi.create(workspace, profile)
     const profiles = manageProfiles(store)
     const general = await pi.create(workspace, profiles.list()[0])
@@ -135,10 +135,11 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     assert.equal(await basicTab.getAttribute('aria-selected'), 'true')
     await dialog.getByLabel('Name', { exact: true }).fill('Fixture specialist')
     await dialog.getByLabel('Agent instructions').fill('After reading the requested skill, include the exact token PROFILE_OLD in the final reply.')
-    await dialog.getByRole('combobox', { name: 'Profile scope' }).selectOption({ label: 'workspace-one' })
+    assert.equal(await dialog.getByRole('combobox', { name: 'Profile scope' }).count(), 0)
     await dialog.getByRole('tab', { name: 'Tools', exact: true }).click()
     await dialog.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
     await dialog.getByRole('tab', { name: 'Skills', exact: true }).click()
+    await dialog.getByRole('combobox', { name: 'Skill source' }).selectOption({ label: 'workspace-one' })
     await dialog.getByRole('checkbox', { name: 'explain-fixture', exact: true }).check()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByRole('heading', { name: 'Fixture specialist' }).waitFor(wait)
@@ -147,7 +148,7 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await page.getByRole('button', { name: 'Edit profile: Fixture specialist' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit profile: Fixture specialist' })
     assert.equal(await edit.getByLabel('Name', { exact: true }).inputValue(), initial.name)
-    assert.equal(await edit.getByRole('combobox', { name: 'Profile scope' }).inputValue(), initial.workspace)
+    assert.equal(await edit.getByRole('combobox', { name: 'Profile scope' }).count(), 0)
     await edit.getByLabel('Name', { exact: true }).fill('Researcher')
     await edit.getByLabel('Description', { exact: true }).fill('Edited description')
     const instructions = 'After reading the requested skill, include the exact token PROFILE_ACTIVE in the final reply.'
@@ -156,6 +157,7 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     assert.equal(await edit.getByRole('checkbox', { name: 'bash', exact: true }).isChecked(), false)
     await edit.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
     await edit.getByRole('tab', { name: 'Skills', exact: true }).click()
+    await edit.getByRole('combobox', { name: 'Skill source' }).selectOption({ label: 'workspace-one' })
     assert.equal(await edit.getByRole('checkbox', { name: 'explain-fixture', exact: true }).isChecked(), true)
     await edit.getByRole('checkbox', { name: 'long-description', exact: true }).check()
     await edit.getByRole('tab', { name: 'MCP', exact: true }).click()
@@ -178,11 +180,13 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
       name: 'Research team', mode: 'sequential', workflow: '', leaderProfileId: 'default',
       members: [{ profileId: specialist.id, role: 'Researcher', artifact: 'Notes', handoff: '' }],
     } })
-    assert.equal(workspaceTeam.workspace, specialist.workspace)
-    await json(host, '/sessions', { body: { workspace: workspaces[1].id, profile: specialist.id }, status: 400 })
+    assert.equal(workspaceTeam.workspace, undefined)
+    const crossWorkspaceSession = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[1].id, profile: specialist.id } })
+    assert.equal(crossWorkspaceSession.workspace, workspaces[1].id)
+    assert.deepEqual(crossWorkspaceSession.profile, { id: specialist.id, name: specialist.name })
     await page.getByRole('button', { name: 'New chat', exact: true }).click()
     await page.getByRole('combobox', { name: 'Agent profile' }).selectOption({ label: specialist.name })
-    assert.deepEqual(await json(host, '/sessions'), [])
+    assert.deepEqual((await json(host, '/sessions')).map(item => item.id), [crossWorkspaceSession.id])
     await page.getByRole('textbox', { name: 'Message' }).fill('Call load_skill for explain-fixture and then give the final reply.')
     await page.getByRole('button', { name: 'Send message' }).click()
     await page.locator('.assistant-message').getByText(/PROFILE_ACTIVE/).last().waitFor(wait)
@@ -193,28 +197,31 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await tool.getByText(/Explain this project concisely/).waitFor(wait)
     await page.reload()
     await page.locator('.active-profile').getByText(specialist.name).waitFor(wait)
-    const [session] = await json(host, '/sessions')
+    const session = (await json(host, '/sessions')).find(item => item.id !== crossWorkspaceSession.id)
+    assert.ok(session)
     assert.deepEqual(session.profile, { id: specialist.id, name: specialist.name })
 
     await page.getByRole('button', { name: 'Profiles', exact: true }).click()
     await page.getByRole('button', { name: 'Edit profile: Researcher' }).click()
     const scopeEdit = page.getByRole('dialog', { name: 'Edit profile: Researcher' })
-    await scopeEdit.getByRole('combobox', { name: 'Profile scope' }).selectOption({ label: 'workspace-two' })
+    await scopeEdit.getByRole('tab', { name: 'Skills', exact: true }).click()
+    await scopeEdit.getByRole('combobox', { name: 'Skill source' }).selectOption({ label: 'workspace-two' })
+    await scopeEdit.getByText(/Selected skills unavailable in this view/).waitFor()
     await scopeEdit.getByRole('button', { name: 'Save', exact: true }).click()
     await scopeEdit.waitFor({ state: 'hidden' })
     await host.stop()
     host = await temporary.start()
-    const moved = (await json(host, '/profiles')).find(profile => profile.id === specialist.id)
-    assert.deepEqual(moved, { ...specialist, workspace: workspaces[1].id, skillIds: [] })
-    assert.equal((await json(host, '/teams')).find(team => team.id === workspaceTeam.id).workspace, moved.workspace)
-    assert.deepEqual((await json(host, '/sessions'))[0].profile, session.profile)
-    const peer = await json(host, '/profiles', { status: 201, body: { ...moved, name: 'Scoped peer' } })
-    const constrained = await json(host, '/teams', { status: 201, body: {
-      name: 'Scoped team', mode: 'sequential', workflow: '', leaderProfileId: peer.id,
-      members: [{ profileId: moved.id, role: 'Researcher', artifact: 'Notes', handoff: '' }],
+    const afterRestart = (await json(host, '/profiles')).find(profile => profile.id === specialist.id)
+    assert.deepEqual(afterRestart, specialist)
+    assert.equal((await json(host, '/teams')).find(team => team.id === workspaceTeam.id).workspace, undefined)
+    assert.deepEqual((await json(host, '/sessions')).find(item => item.id === session.id).profile, session.profile)
+    const peer = await json(host, '/profiles', { status: 201, body: { ...afterRestart, name: 'Peer profile' } })
+    const sharedTeam = await json(host, '/teams', { status: 201, body: {
+      name: 'Cross-profile team', mode: 'sequential', workflow: '', leaderProfileId: peer.id,
+      members: [{ profileId: afterRestart.id, role: 'Researcher', artifact: 'Notes', handoff: '' }],
     } })
-    await json(host, `/profiles/${moved.id}`, { status: 409, body: { ...moved, workspace: specialist.workspace } })
-    assert.deepEqual((await json(host, '/profiles')).find(profile => profile.id === moved.id), moved)
-    assert.equal((await json(host, '/teams')).find(team => team.id === constrained.id).workspace, moved.workspace)
+    assert.equal(sharedTeam.workspace, undefined)
+    const teamInSecond = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[1].id, team: sharedTeam.id } })
+    assert.equal(teamInSecond.workspace, workspaces[1].id)
   } finally { await browser?.close(); await temporary.close() }
 })

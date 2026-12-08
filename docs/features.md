@@ -545,6 +545,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 1,
       "fail": 0
     }
+  },
+  {
+    "id": "F36",
+    "issue": 62,
+    "stage": "active",
+    "behavior": "Profile 与 Team 解耦工作区绑定，支持跨工作区复用、严格技能与文件边界隔离及旧版作用域配置幂等迁移。",
+    "verification": "npm run test:profile-workspace",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:profile-workspace",
+      "verifiedAt": "2026-12-08T08:50:10.276Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

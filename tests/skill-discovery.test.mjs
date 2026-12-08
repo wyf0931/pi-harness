@@ -120,7 +120,7 @@ test('Skill discovery updates browsing and profile validation, then persists aft
     assert.equal(await page.getByRole('heading', { name: 'explain-fixture', exact: true }).count(), 0)
 
     const scopedProfile = { name: 'Discovery test profile', description: '', instructions: 'Use the selected skill.',
-      workspace: workspace.id, skillIds: [existing.id], mcpServers: [] }
+      skillIds: [existing.id], mcpServers: [] }
     await json(host, '/profiles', { body: scopedProfile, status: 400 })
     assert.deepEqual(await json(host, '/skills/discovery'), {
       includePiHome: false, userPaths: [agentsUserPath, extraUserPath], workspacePaths: ['.agents/skills', 'custom-skills'],

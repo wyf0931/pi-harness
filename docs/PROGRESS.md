@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-08 · #62 Profile 与 Workspace 解耦
+
+移除 Profile 与 Team 的工作区绑定：协议、服务端校验（`profiles.ts`、`teams.ts`、`control.ts`、`index.ts`）与 Web 界面（`ProfilesPage`、`App`）不再限制跨工作区复用，会话始终在用户所选工作区运行。Profile 编辑器的 Skills 页改用非持久化的 `Skill source` 视图切换浏览用户级与各工作区技能，缺失或非当前视图的已选资源明确提示并支持取消勾选清理。新增 `migratePreferences` 在加载偏好时幂等移除旧版 `profile.workspace` / `team.workspace` 并保留指令、工具、技能/MCP 选择与历史会话工作区。
+
+类型检查、Lint、`git diff --check` 与 F36 验证器通过，覆盖双隔离工作区技能/文件边界、旧版作用域迁移与重启幂等、服务端直接请求及 Chrome 交互。由于当前测试环境未配置 Qwen 凭据，依赖真实 Qwen 模型回复的 `test:profiles` 浏览器用例与 `test:teams` 端到端用例未跑通（仅通过 `Pi Durable binds MCP allowlists` 与 Team 布局 Chrome 用例）。
+
 ## 2026-12-04 · Installed 插件卡片间距
 
 卸载按钮在卡片右下角，描述在同一区域给按钮留出横向空间。卡片底部使用与 Built-in 一致的内边距。保留桌面悬停、键盘焦点与触屏显示。类型检查、Lint、构建和 F04 的 Chrome 控制面专项通过，覆盖 390px 底部间距和卸载、重新安装流程。
