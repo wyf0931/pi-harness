@@ -568,7 +568,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:mcp-edit-delete",
-      "verifiedAt": "2026-12-08T09:16:15.501Z",
+      "verifiedAt": "2026-12-08T09:16:32.715Z",
       "exitCode": 0
     }
   }
