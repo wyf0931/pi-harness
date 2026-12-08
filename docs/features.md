@@ -555,7 +555,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profile-workspace",
-      "verifiedAt": "2026-12-08T08:50:47.693Z",
+      "verifiedAt": "2026-12-08T10:29:36.932Z",
       "exitCode": 0
     }
   },
