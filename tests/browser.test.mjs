@@ -1410,14 +1410,15 @@ test('Chrome slash commands filter, claim arguments, execute and persist a trans
     await page.locator('.slash-hint').getByText('Topic').waitFor()
     await message.fill('/research slash-test-marker')
     await message.press('Enter')
-    await page.getByText('/research slash-test-marker · Accepted', { exact: true }).waitFor()
-    await page.locator('.user-message').getByText('Reply with the exact phrase slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    assert.equal(await page.locator('.slash-record').count(), 0)
     await page.locator('.assistant-message').getByText('slash-test-marker', { exact: true }).waitFor()
     const sessionUrl = page.url()
     await host.stop()
     host = await working.start()
     await page.goto(host.url + new URL(sessionUrl).search)
-    await page.getByText('/research slash-test-marker · Accepted', { exact: true }).waitFor()
+    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    assert.equal(await page.locator('.slash-record').count(), 0)
     const sessionId = Number(new URL(sessionUrl).searchParams.get('session'))
     for (const name of ['new', 'model', 'settings']) {
       assert.deepEqual(await json(host, '/commands/run', { status: 404,

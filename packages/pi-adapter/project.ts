@@ -2,7 +2,7 @@ import { BusyInputEntry, ChatUploadEntry, CommandEntry, GeneratedImageEntry } fr
 import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
-import type { Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -42,19 +42,20 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   let turnUsage: ReplyUsage | undefined
-  let pendingSkill: { id: string; name: string; args: string } | undefined
+  let pendingCommand: { id: string; command: CommandRun } | undefined
   for (const entry of entries) {
     if (GeneratedImageEntry.is(entry) && entry.data) {
       messages.push({ id: 'output-' + entry.id, kind: 'generated-image', artifactId: entry.id, title: entry.data.title })
     }
     if (CommandEntry.is(entry) && entry.data) {
-      if (entry.data.name.startsWith('skill:')) {
-        const display = `/${entry.data.name}${entry.data.args ? ' ' + entry.data.args : ''}`
-        const previous = messages.at(-1)
-        if (previous?.kind === 'user') previous.text = display
-        else pendingSkill = { id: String(entry.id), name: entry.data.name, args: entry.data.args }
+      const command = entry.data
+      const display = `/${command.name}${command.args ? ' ' + command.args : ''}`
+      const previous = messages.at(-1)
+      if (previous?.kind === 'user') {
+        previous.text = display
+        previous.command = command
       } else {
-        messages.push({ id: String(entry.id), kind: 'command', ...entry.data })
+        pendingCommand = { id: String(entry.id), command }
       }
     }
     if (TeamArtifactEntry.is(entry) && entry.data) {
@@ -67,10 +68,14 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
         const upload = ChatUploadEntry.is(entry)
         const rawText = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
-        const text = pendingSkill ? `/${pendingSkill.name}${pendingSkill.args ? ' ' + pendingSkill.args : ''}` : rawText
-        pendingSkill = undefined
-        if (text || files.length) messages.push({ id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
-          delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined })
+        const command = pendingCommand?.command
+        pendingCommand = undefined
+        const text = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : rawText
+        if (text || files.length) messages.push({
+          id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
+          ...(command ? { command } : {}),
+          delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined,
+        })
       }
       if (message.role === 'assistant') {
         const usage = modelUsage(message)
@@ -124,8 +129,9 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
       }
     }
   }
-  if (pendingSkill) {
-    messages.push({ id: pendingSkill.id, kind: 'user', text: `/${pendingSkill.name}${pendingSkill.args ? ' ' + pendingSkill.args : ''}` })
+  if (pendingCommand) {
+    const { id, command } = pendingCommand
+    messages.push({ id, kind: 'user', text: `/${command.name}${command.args ? ' ' + command.args : ''}`, command })
   }
   return messages
 }
