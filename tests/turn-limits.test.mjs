@@ -30,7 +30,7 @@ test('Settings keeps independent chat and Team limits and applies them to existi
     }
     const delta = count < 13 ? {
       tool_calls: [{ index: 0, id: 'call_' + randomUUID(), type: 'function',
-        function: { name: 'workspace_files', arguments: '{}' } }],
+        function: { name: 'list_workspace_files', arguments: '{}' } }],
     } : { content: 'Finished after 13 tool rounds.' }
     const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
       id: 'fixture', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason }],

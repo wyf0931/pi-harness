@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, McpConfig, ModelChoice, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, McpConfig, ModelChoice, ProfileTool, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
 
 export type Preferences = {
   commands?: CustomCommand[]
@@ -59,16 +59,39 @@ export async function openPreferences(path: string) {
 
 type LegacyScoped = { workspace?: unknown }
 
+const legacyToolNames: Record<string, ProfileTool> = {
+  tool_search: 'search_tools',
+  classify: 'classify_text',
+}
+
+function migrateTools(tools: readonly string[] | undefined): ProfileTool[] | undefined {
+  if (!tools) return undefined
+  return [...new Set(tools.map(tool => (Object.hasOwn(legacyToolNames, tool) ? legacyToolNames[tool] : tool) as ProfileTool))]
+}
+
+function hasLegacyTools(tools: readonly string[] | undefined) {
+  return Boolean(tools?.some(tool => Object.hasOwn(legacyToolNames, tool)))
+}
+
 export async function migratePreferences(store: { read: () => Preferences; update: <T>(change: (draft: Preferences) => T | Promise<T>) => Promise<T> }) {
   const current = store.read()
   const hasScopedProfile = current.profiles?.some(profile => 'workspace' in (profile as LegacyScoped))
   const hasScopedTeam = current.teams?.some(team => 'workspace' in (team as LegacyScoped))
-  if (!hasScopedProfile && !hasScopedTeam) return false
+  const hasLegacyProfileTools = hasLegacyTools(current.defaultProfile?.tools) || current.profiles?.some(profile => hasLegacyTools(profile.tools))
+  if (!hasScopedProfile && !hasScopedTeam && !hasLegacyProfileTools) return false
   return store.update(draft => {
     let changed = false
+    if (draft.defaultProfile?.tools && hasLegacyTools(draft.defaultProfile.tools)) {
+      draft.defaultProfile.tools = migrateTools(draft.defaultProfile.tools)
+      changed = true
+    }
     for (const profile of draft.profiles ?? []) {
       if ('workspace' in (profile as LegacyScoped)) {
         delete (profile as LegacyScoped).workspace
+        changed = true
+      }
+      if (profile.tools && hasLegacyTools(profile.tools)) {
+        profile.tools = migrateTools(profile.tools)
         changed = true
       }
     }

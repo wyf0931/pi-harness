@@ -9,7 +9,7 @@ import { imageExtensions, imageMime } from './chat-uploads.ts'
 import type { ModelManager } from './models.ts'
 import { AuxiliaryModelEntry, GeneratedImageEntry } from './runs.ts'
 
-export const auxiliaryTools = { image: 'generate_image', classifier: 'classify' } as const
+export const auxiliaryTools = { image: 'generate_image', classifier: 'classify_text' } as const
 const extensions = { image: 'profile-image-generation', classifier: 'profile-decision-model' } as const
 
 export function hasAuxiliaryModels(agent: AgentState | undefined) {

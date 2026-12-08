@@ -14,7 +14,7 @@ const key = 'fixture-secret-auxiliary-key'
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF1sAAAAASUVORK5CYII='
 const origin = endpoint => 'http://127.0.0.1:' + endpoint.address().port
 const imageCode = prompt => 'return await tools.generate_image({ prompt: ' + JSON.stringify(prompt) + ' });'
-const decisionCode = item => `return await tools.classify({ state: { item: ${JSON.stringify(item)} }, questions: {
+const decisionCode = item => `return await tools.classify_text({ state: { item: ${JSON.stringify(item)} }, questions: {
   label: { type: "choice", instructions: "Classify the item", criteria: { fruit: "A fruit", other: "Another item" } },
   edible: { type: "bool", instructions: "Is the item edible?", criteria: { true: "Edible", false: "Inedible" } },
 } });`
@@ -132,7 +132,7 @@ test('image model settings, authorization, Chrome previews and recovery', { time
   assert.equal(f.catalog.auxiliary.classifier.status, 'disabled')
   assert.equal((await f.setting('image', true, f.decision, 400)).error, 'Choose a supported model for this capability.')
   assert.equal((await f.setting('image', true)).auxiliary.image.status, 'needs-credentials')
-  const allowed = await f.profile(['codemode', 'generate_image', 'classify'])
+  const allowed = await f.profile(['codemode', 'generate_image', 'classify_text'])
   const noPermission = await f.profile(['codemode'])
   const noCodemode = await f.profile(['generate_image'])
 
@@ -261,8 +261,8 @@ test('decision model settings, structured answers, errors, cancellation and rest
   const enabled = await f.setting('classifier', true)
   assert.equal(enabled.auxiliary.classifier.status, 'ready')
   assert.equal(enabled.auxiliary.image.status, 'disabled')
-  const allowed = await f.profile(['codemode', 'classify', 'generate_image'])
-  const decisionOnly = await f.profile(['codemode', 'classify'])
+  const allowed = await f.profile(['codemode', 'classify_text', 'generate_image'])
+  const decisionOnly = await f.profile(['codemode', 'classify_text'])
   async function run(profile, code) {
     const session = await f.session(profile)
     await f.submit(session, code)
@@ -315,7 +315,7 @@ test('decision model settings, structured answers, errors, cancellation and rest
 test('live OpenRouter decision model', { timeout: 110_000, skip: process.env.PI_TEST_REAL_AUXILIARY !== '1' }, async t => {
   assert.ok(process.env.OPENROUTER_API_KEY, 'The live test requires an OpenRouter API key')
   const f = await setup(t, { real: true })
-  const profile = await f.profile(['codemode', 'classify'])
+  const profile = await f.profile(['codemode', 'classify_text'])
   await f.setting('classifier', true)
   const decisionSession = await f.session(profile)
   await f.submit(decisionSession, decisionCode('a ripe apple'))
