@@ -42,7 +42,8 @@
     "test:decision-model": "npm run build && node --test --test-name-pattern='^decision model' tests/auxiliary-models.test.mjs",
     "test:session-files": "npm run build && node --test tests/session-files.test.mjs",
     "test:turn-limits": "npm run build && node --test tests/turn-limits.test.mjs",
-    "test:profile-workspace": "npm run build && node --test tests/profile-workspace.test.mjs"
+    "test:profile-workspace": "npm run build && node --test tests/profile-workspace.test.mjs",
+    "test:mcp-edit-delete": "npm run build && node --test tests/mcp-edit-delete.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",

@@ -1,17 +1,27 @@
 import { useId, useState } from 'react'
-import { Check, ChevronDown, Plug, Unplug } from 'lucide-react'
+import { Check, ChevronDown, Pencil, Plug, Trash2, Unplug } from 'lucide-react'
+import type { McpServerDetails } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 
 export function McpPage() {
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<McpServerDetails>()
+  const [deleting, setDeleting] = useState<string>()
   const [busy, setBusy] = useState<{ name: string; text: string }>()
-  const { data, setData, error, setError } = useLoad(controls.mcp, busy || adding ? 0 : 5000)
+  const { data, setData, error, setError } = useLoad(controls.mcp, busy || adding || editing || deleting ? 0 : 5000)
   async function changeConnection(name: string, enabled: boolean, text: string) {
     setBusy({ name, text })
     setError('')
     try { setData(await controls.connectMcp(name, enabled)) }
     catch (cause) { setError(errorText(cause)); setData(await controls.mcp().catch(() => data)) }
+    finally { setBusy(undefined) }
+  }
+  async function openEdit(name: string) {
+    setBusy({ name, text: 'Loading…' })
+    setError('')
+    try { setEditing(await controls.mcpServer(name)) }
+    catch (cause) { setError(errorText(cause)) }
     finally { setBusy(undefined) }
   }
 
@@ -48,6 +58,16 @@ export function McpPage() {
                 onClick={() => void changeConnection(server.name, true, 'Connecting…')}><Plug size={14} aria-hidden="true" /> Connect</button>}
             {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost btn-sm" type="button" disabled={Boolean(busy)}
               onClick={() => void changeConnection(server.name, false, 'Disabling…')}>Disable</button>}
+            {server.source === 'harness' && <>
+              <button className="btn btn-ghost icon-button" type="button" aria-label={`Edit ${server.name}`} title="Edit"
+                disabled={Boolean(busy)} onClick={() => void openEdit(server.name)}>
+                <Pencil size={14} aria-hidden="true" />
+              </button>
+              <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={`Delete ${server.name}`} title="Delete"
+                disabled={Boolean(busy)} onClick={() => setDeleting(server.name)}>
+                <Trash2 size={14} aria-hidden="true" />
+              </button>
+            </>}
           </div>
         </div>
         {server.issue && <p className="mcp-card-issue" role="status">{server.issue}</p>}
@@ -61,6 +81,11 @@ export function McpPage() {
       </article>
     })}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
+    {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined) }} />}
+    {deleting && <DeleteDialog title={`Delete ${deleting}`}
+      description="This MCP server configuration will be removed and any active connection will be closed."
+      close={() => setDeleting(undefined)}
+      remove={async () => { setData(await controls.removeMcp(deleting)) }} />}
   </div>
 }
 
@@ -116,20 +141,29 @@ function parseServer(text: string) {
   return { name, transport: 'stdio' as const, command: config.command, args, env: config.env === undefined ? {} : stringValues(config.env) }
 }
 
-function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<ReturnType<typeof controls.mcp>>) => void }) {
+function McpDialog({ initial, close, saved }: {
+  initial?: McpServerDetails; close: () => void; saved: (data: Awaited<ReturnType<typeof controls.mcp>>) => void
+}) {
   const id = useId()
-  const [mode, setMode] = useState<'json' | 'manual'>('json')
-  const [transport, setTransport] = useState('stdio')
+  const isEdit = Boolean(initial)
+  const [mode, setMode] = useState<'json' | 'manual'>(isEdit ? 'manual' : 'json')
+  const [transport, setTransport] = useState<'stdio' | 'http'>(initial?.transport ?? 'stdio')
+  const [clearSecret, setClearSecret] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [json, setJson] = useState('')
   const [name, setName] = useState('')
   let server: ReturnType<typeof parseServer> | undefined
   let parseError = ''
-  if (json.trim()) {
+  if (!isEdit && json.trim()) {
     try { server = parseServer(json) }
     catch (cause) { parseError = errorText(cause) }
   }
+
+  const secretKeys = initial
+    ? (transport === 'stdio' && initial.transport === 'stdio' ? initial.envKeys
+      : transport === 'http' && initial.transport === 'http' ? initial.headerKeys : [])
+    : []
 
   async function save(input: Parameters<typeof controls.addMcp>[0]) {
     setBusy(true)
@@ -139,8 +173,17 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
     finally { setBusy(false) }
   }
 
-  return <Overlay title="Add MCP server" close={close} busy={busy}>
-    <div className="app-tabs mcp-modes" role="tablist" aria-label="Configuration method"
+  async function saveUpdate(input: Parameters<typeof controls.updateMcp>[1]) {
+    if (!initial) return
+    setBusy(true)
+    setError('')
+    try { saved(await controls.updateMcp(initial.name, input)) }
+    catch (cause) { setError(errorText(cause)) }
+    finally { setBusy(false) }
+  }
+
+  return <Overlay title={initial ? `Edit ${initial.name}` : 'Add MCP server'} close={close} busy={busy}>
+    {!isEdit && <div className="app-tabs mcp-modes" role="tablist" aria-label="Configuration method"
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || busy) return
         event.preventDefault()
@@ -153,9 +196,9 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
         aria-selected={mode === value} tabIndex={mode === value ? 0 : -1} disabled={busy} onClick={() => { setMode(value); setError('') }}>
         {value === 'json' ? 'Paste JSON' : 'Manual setup'}
       </button>)}
-    </div>
+    </div>}
 
-    <div role="tabpanel" id={`${id}-json-panel`} aria-labelledby={`${id}-json-tab`} hidden={mode !== 'json'}>
+    {!isEdit && <div role="tabpanel" id={`${id}-json-panel`} aria-labelledby={`${id}-json-tab`} hidden={mode !== 'json'}>
       <form className="control-form" id={`${id}-json-form`} onSubmit={event => {
         event.preventDefault()
         if (server && (server.name || name.trim())) void save({ ...server, name: server.name || name.trim() })
@@ -181,13 +224,32 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
           </dl>
         </details>}
       </form>
-    </div>
+    </div>}
 
-    <div role="tabpanel" id={`${id}-manual-panel`} aria-labelledby={`${id}-manual-tab`} hidden={mode !== 'manual'}>
+    <div role="tabpanel" id={`${id}-manual-panel`} aria-labelledby={isEdit ? undefined : `${id}-manual-tab`} hidden={mode !== 'manual'}>
       <form className="control-form" id={`${id}-manual-form`} onSubmit={event => {
         const form = capture(event)
         setError('')
         try {
+          if (initial) {
+            if (transport === 'stdio') {
+              const rawEnv = fieldValue(form, 'env')
+              void saveUpdate({
+                transport: 'stdio',
+                command: fieldValue(form, 'command').trim(),
+                args: fieldValue(form, 'args').split('\n').map(line => line.trim()).filter(Boolean),
+                env: rawEnv.trim() ? parseValues(rawEnv) : (clearSecret ? {} : undefined),
+              })
+            } else {
+              const rawHeaders = fieldValue(form, 'headers')
+              void saveUpdate({
+                transport: 'http',
+                url: fieldValue(form, 'url').trim(),
+                headers: rawHeaders.trim() ? parseValues(rawHeaders) : (clearSecret ? {} : undefined),
+              })
+            }
+            return
+          }
           const serverName = fieldValue(form, 'name').trim()
           void save(transport === 'stdio' ? {
             name: serverName, transport, command: fieldValue(form, 'command').trim(),
@@ -197,23 +259,41 @@ function McpDialog({ close, saved }: { close: () => void; saved: (data: Awaited<
         } catch (cause) { setError(errorText(cause)) }
       }}>
         <div className="mcp-manual-grid">
-          <label>Name<input className="input" name="name" required /></label>
-          <label>Transport<select className="select" aria-label="Transport" value={transport} onChange={event => setTransport(event.target.value)}>
+          <label>Name<input className="input" name="name" required defaultValue={initial?.name} disabled={isEdit} /></label>
+          <label>Transport<select className="select" aria-label="Transport" value={transport}
+            onChange={event => { setTransport(event.target.value === 'http' ? 'http' : 'stdio'); setClearSecret(false) }}>
             <option value="stdio">stdio</option><option value="http">Streamable HTTP</option>
           </select></label>
         </div>
         {transport === 'stdio' ? <>
-          <label>Command<input className="input" name="command" placeholder="Executable or absolute path" required /></label>
-          <label>Arguments<textarea className="textarea" name="args" rows={2} placeholder="One argument per line" /></label>
-          <label>Environment variables<textarea className="textarea" name="env" rows={2} placeholder='{"TOKEN":"${MY_TOKEN}"}' /></label>
+          <label>Command<input className="input" name="command" placeholder="Executable or absolute path" required
+            defaultValue={initial?.transport === 'stdio' ? initial.command : ''} /></label>
+          <label>Arguments<textarea className="textarea" name="args" rows={2} placeholder="One argument per line"
+            defaultValue={initial?.transport === 'stdio' ? initial.args.join('\n') : ''} /></label>
+          <label>Environment variables
+            <textarea className="textarea" name="env" rows={2}
+              placeholder={secretKeys.length ? `Configured: ${secretKeys.join(', ')}. Leave blank to keep existing.` : '{"TOKEN":"${MY_TOKEN}"}'} />
+          </label>
+          {secretKeys.length > 0 && <label className="check-field">
+            <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
+            Clear existing environment variables
+          </label>}
         </> : <>
-          <label>URL<input className="input" name="url" type="url" required /></label>
-          <label>Headers<textarea className="textarea" name="headers" rows={2} placeholder='{"Authorization":"Bearer ${MY_TOKEN}"}' /></label>
+          <label>URL<input className="input" name="url" type="url" required
+            defaultValue={initial?.transport === 'http' ? initial.url : ''} /></label>
+          <label>Headers
+            <textarea className="textarea" name="headers" rows={2}
+              placeholder={secretKeys.length ? `Configured: ${secretKeys.join(', ')}. Leave blank to keep existing.` : '{"Authorization":"Bearer ${MY_TOKEN}"}'} />
+          </label>
+          {secretKeys.length > 0 && <label className="check-field">
+            <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
+            Clear existing headers
+          </label>}
         </>}
       </form>
     </div>
     {error && <p className="mcp-save-error" role="alert">{error}</p>}
-    <DialogActions action="Add" close={close} busy={busy} form={`${id}-${mode}-form`}
-      disabled={mode === 'json' && (!server || !(server.name || name.trim()))} />
+    <DialogActions action={isEdit ? 'Save' : 'Add'} close={close} busy={busy} form={`${id}-${mode}-form`}
+      disabled={!isEdit && mode === 'json' && (!server || !(server.name || name.trim()))} />
   </Overlay>
 }

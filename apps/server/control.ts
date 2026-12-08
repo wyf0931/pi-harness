@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type McpUpdateInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
@@ -42,6 +42,11 @@ const mcpInput = z.discriminatedUnion('transport', [
     args: z.array(z.string().max(4096)).max(100), env: values }),
   z.object({ transport: z.literal('http'), name: token, url: z.url({ protocol: /^https?$/ }).max(4096), headers: values }),
 ]) satisfies z.ZodType<McpInput>
+const mcpUpdateInput = z.discriminatedUnion('transport', [
+  z.object({ transport: z.literal('stdio'), command: z.string().trim().min(1).max(4096),
+    args: z.array(z.string().max(4096)).max(100), env: values.optional() }),
+  z.object({ transport: z.literal('http'), url: z.url({ protocol: /^https?$/ }).max(4096), headers: values.optional() }),
+]) satisfies z.ZodType<McpUpdateInput>
 const automationInput = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
 })
@@ -227,10 +232,36 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return skill
   })
   server.get('/api/mcp', async () => mcp.list())
+  server.get('/api/mcp/:name', async (request, reply) => {
+    const { name: serverName } = z.object({ name: token }).parse(request.params)
+    const result = await mcp.get(serverName)
+    if (result.status !== 'ok') {
+      return reply.code(result.status === 'read-only' ? 403 : 404).send({
+        error: result.status === 'read-only' ? 'Pi-imported MCP servers are read-only.' : 'MCP server not found.',
+      })
+    }
+    return result.details
+  })
   server.post('/api/mcp', async (request, reply) => {
     const { transport: _transport, ...input } = mcpInput.parse(request.body)
     if (!await mcp.add(input)) return reply.code(400).send({ error: 'Invalid MCP configuration or server name already in use.' })
     return reply.code(201).send(await mcp.list())
+  })
+  server.post('/api/mcp/:name/update', async (request, reply) => {
+    const { name: serverName } = z.object({ name: token }).parse(request.params)
+    const input = mcpUpdateInput.parse(request.body)
+    const result = await mcp.update(serverName, input)
+    if (result === 'missing') return reply.code(404).send({ error: 'MCP server not found.' })
+    if (result === 'read-only') return reply.code(403).send({ error: 'Pi-imported MCP servers are read-only.' })
+    if (result === 'invalid') return reply.code(400).send({ error: 'Invalid MCP configuration.' })
+    return mcp.list()
+  })
+  server.post('/api/mcp/:name/remove', async (request, reply) => {
+    const { name: serverName } = z.object({ name: token }).parse(request.params)
+    const result = await mcp.remove(serverName)
+    if (result === 'missing') return reply.code(404).send({ error: 'MCP server not found.' })
+    if (result === 'read-only') return reply.code(403).send({ error: 'Pi-imported MCP servers are read-only.' })
+    return mcp.list()
   })
   server.post('/api/mcp/connection', async (request, reply) => {
     const { name, enabled } = z.object({ name: token, enabled: z.boolean() }).parse(request.body)
