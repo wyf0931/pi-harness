@@ -156,3 +156,43 @@ test('Skill discovery updates browsing and profile validation, then persists aft
       item.status === 'done' && item.text.includes('Instructions.')))
   } finally { await browser?.close(); await temporary.close() }
 })
+
+test('Chrome Settings -> Skills displays ? help tooltips for all four default directories', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  try {
+    const home = join(temporary.projects, 'home')
+    const host = await temporary.start({ home })
+    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url + '?page=settings')
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await dialog.getByRole('button', { name: 'Skills', exact: true }).click()
+
+    for (const [label, expectedPath] of [
+      ['Pi user skills', 'skills'],
+      ['Agents user skills', '~/.agents/skills'],
+      ['Pi workspace skills', '.pi/skills'],
+      ['Agents workspace skills', '.agents/skills'],
+    ]) {
+      const help = dialog.getByRole('button', { name: `${label} path info`, exact: true })
+      await help.focus()
+      const tip = dialog.getByRole('tooltip')
+      await tip.waitFor({ state: 'visible' })
+      assert.ok((await tip.textContent())?.includes(expectedPath), `${label} tooltip should mention ${expectedPath}`)
+      await page.keyboard.press('Escape')
+      await tip.waitFor({ state: 'hidden' })
+      await help.hover()
+      await tip.waitFor({ state: 'visible' })
+      await page.mouse.move(1, 1)
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await dialog.getByRole('button', { name: 'Pi user skills path info', exact: true }).hover()
+    await dialog.getByRole('tooltip').waitFor({ state: 'visible' })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true)
+  } finally {
+    await browser?.close()
+    await temporary.close()
+  }
+})

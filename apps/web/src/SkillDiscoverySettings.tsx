@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { HelpCircle, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { DEFAULT_SKILL_DISCOVERY } from '../../../packages/protocol/index.ts'
 import type { SkillDiscoveryPolicy } from '../../../packages/protocol/index.ts'
@@ -29,16 +29,39 @@ function togglePath(previous: string[], known: string[], path: string, enabled: 
   return next
 }
 
-function DirectorySwitch({ label, path, checked, change }: {
-  label: string; path: string; checked: boolean; change: (enabled: boolean) => void
+function DirectorySwitch({ label, path, description, checked, change }: {
+  label: string; path: string; description: string; checked: boolean; change: (enabled: boolean) => void
 }) {
-  const hint = useId()
-  return <label className="skill-directory-row" title={path}>
-    <span>{label}</span>
-    <input className="toggle toggle-sm" type="checkbox" role="switch" checked={checked} aria-label={label} aria-describedby={hint}
-      onChange={event => change(event.target.checked)} />
-    <span id={hint} hidden>{path}</span>
-  </label>
+  const switchId = useId()
+  const tipId = useId()
+  const [open, setOpen] = useState(false)
+  return <div className="skill-directory-row">
+    <div className="skill-directory-label">
+      <label htmlFor={switchId}>{label}</label>
+      <span className="skill-directory-help-wrap"
+        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+        <button type="button" className="btn btn-ghost icon-button skill-directory-help"
+          aria-label={`${label} path info`} aria-describedby={open ? tipId : undefined}
+          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && open) {
+              event.preventDefault()
+              event.stopPropagation()
+              setOpen(false)
+            }
+          }}
+          onClick={() => setOpen(value => !value)}>
+          <HelpCircle size={14} aria-hidden="true" />
+        </button>
+        {open && <span id={tipId} role="tooltip" className="skill-directory-tooltip">
+          <span className="skill-directory-tooltip-desc">{description}</span>
+          <code>{path}</code>
+        </span>}
+      </span>
+    </div>
+    <input id={switchId} className="toggle toggle-sm" type="checkbox" role="switch" checked={checked}
+      aria-label={label} onChange={event => change(event.target.checked)} />
+  </div>
 }
 
 export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
@@ -117,9 +140,12 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
     <section className="skill-directory-group">
       <h3 id={heading + '-user'}>User-level</h3>
       <fieldset className="control-card" aria-labelledby={heading + '-user'} disabled={saving}>
-        <DirectorySwitch label="Pi user skills" path={directories.piHome} checked={policy.includePiHome}
+        <DirectorySwitch label="Pi user skills" path={directories.piHome}
+          description="Global Pi user skills (~/.pi/agent/skills, or <PI_CODING_AGENT_DIR>/skills if set)."
+          checked={policy.includePiHome}
           change={includePiHome => update({ ...policy, includePiHome })} />
         <DirectorySwitch label="Agents user skills" path="~/.agents/skills"
+          description="Global Agents user skills directory shared across agents."
           checked={policy.userPaths.some(path => userKey(path) === agentsKey)}
           change={checked => toggleDirectory('userPaths', directories.agentsUser, checked)} />
         {customRows('userPaths', customUser)}
@@ -129,9 +155,11 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
       <h3 id={heading + '-workspace'}>Workspace-level</h3>
       <fieldset className="control-card" aria-labelledby={heading + '-workspace'} disabled={saving}>
         <DirectorySwitch label="Pi workspace skills" path={piWorkspace}
+          description="Project Pi skills inside the active workspace (<workspace>/.pi/skills)."
           checked={policy.workspacePaths.some(path => pathKey(path) === piWorkspace)}
           change={checked => toggleDirectory('workspacePaths', piWorkspace, checked)} />
         <DirectorySwitch label="Agents workspace skills" path={agentsWorkspace}
+          description="Project Agents skills inside the active workspace (<workspace>/.agents/skills)."
           checked={policy.workspacePaths.some(path => pathKey(path) === agentsWorkspace)}
           change={checked => toggleDirectory('workspacePaths', agentsWorkspace, checked)} />
         {customRows('workspacePaths', customWorkspace)}

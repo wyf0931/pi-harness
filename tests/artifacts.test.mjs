@@ -204,3 +204,54 @@ test('Library keeps the latest canonical file and named text while Trace preserv
     assert.equal(restored.filter(item => item.title === textTitle).length, 2)
   } finally { await working.close() }
 })
+
+test('Library -> Chat deliverables paginates at 20 items per page with daisyUI join controls', { timeout: 60_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      id: index + 1,
+      sessionId: 1,
+      sessionTitle: 'Session ' + (index + 1),
+      workspace: 'ws-one',
+      workspaceLabel: 'workspace-one',
+      source: 'text',
+      title: `Deliverable ${String(index + 1).padStart(2, '0')}`,
+      kind: 'text',
+      size: 128,
+      createdAt: 1700000000000 + index * 1000,
+    }))
+    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.route('**/api/artifacts', route => route.fulfill({ json: items }))
+    await page.goto(host.url + '?page=library')
+
+    const table = page.getByRole('table', { name: 'Chat deliverables' })
+    await table.waitFor()
+    assert.equal(await table.locator('tbody tr').count(), 20)
+    await table.getByText('Deliverable 01', { exact: true }).waitFor()
+    assert.equal(await table.getByText('Deliverable 21', { exact: true }).count(), 0)
+
+    const nav = page.getByRole('navigation', { name: 'Chat deliverables pagination' })
+    await nav.getByText('Showing 1–20 of 25', { exact: true }).waitFor()
+    assert.equal(await nav.getByRole('button', { name: 'Previous page' }).isDisabled(), true)
+    assert.equal(await nav.getByRole('button', { name: '1', exact: true }).getAttribute('aria-current'), 'page')
+
+    await nav.getByRole('button', { name: 'Next page' }).click()
+    assert.equal(await table.locator('tbody tr').count(), 5)
+    await table.getByText('Deliverable 25', { exact: true }).waitFor()
+    await nav.getByText('Showing 21–25 of 25', { exact: true }).waitFor()
+    assert.equal(await nav.getByRole('button', { name: 'Next page' }).isDisabled(), true)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true)
+
+    await page.getByRole('textbox', { name: 'Search deliverables' }).fill('Deliverable 0')
+    assert.equal(await table.locator('tbody tr').count(), 9)
+    assert.equal(await nav.count(), 0)
+  } finally {
+    await browser?.close()
+    await working.close()
+  }
+})

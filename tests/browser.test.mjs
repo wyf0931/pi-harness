@@ -595,7 +595,7 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     const path = dialog.getByRole('textbox', { name: 'Folder path' })
     const chooser = dialog.getByRole('button', { name: 'Choose folder…' })
-    const save = dialog.getByRole('button', { name: 'Save', exact: true })
+    const save = dialog.getByRole('button', { name: 'Save workspace', exact: true })
     async function choose() {
       const response = page.waitForResponse(response => response.url().endsWith('/api/workspaces/choose-folder'))
       await chooser.click()

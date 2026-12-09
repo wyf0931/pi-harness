@@ -52,6 +52,13 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
       ['DeepSeek Harness', 'Meta', 'Pinterest', 'Apple'],
     )
 
+    // #75: Font size sliders render side-by-side (1 row, 2 columns) at desktop width
+    const desktopSliders = await settings.locator('.appearance-font-sliders > label').evaluateAll(labels =>
+      labels.map(el => el.getBoundingClientRect()))
+    assert.equal(desktopSliders.length, 2)
+    assert.ok(Math.abs(desktopSliders[0].top - desktopSliders[1].top) <= 2, 'font sliders should align on one row')
+    assert.ok(desktopSliders[1].left > desktopSliders[0].right, 'code slider should sit to the right of content slider')
+
     const seenLightRails = new Set()
     const seenDarkBackgrounds = new Set()
 
@@ -74,6 +81,22 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
 
       for (const mode of ['Light', 'Dark']) {
         await settings.getByRole('button', { name: mode, exact: true }).click()
+        // #78: Select focus border/outline uses theme --accent rather than black base-content
+        await themeSelect.focus()
+        const selectFocus = await themeSelect.evaluate(async el => {
+          await Promise.allSettled(el.getAnimations().map(animation => animation.finished))
+          const style = getComputedStyle(el)
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--accent)'
+          document.body.append(probe)
+          const accent = getComputedStyle(probe).color
+          probe.remove()
+          return { borderTopColor: style.borderTopColor, outlineStyle: style.outlineStyle, outlineColor: style.outlineColor, accent }
+        })
+        assert.equal(selectFocus.borderTopColor, selectFocus.accent, `${id} ${mode} select focus border should match --accent`)
+        if (selectFocus.outlineStyle !== 'none') {
+          assert.equal(selectFocus.outlineColor, selectFocus.accent, `${id} ${mode} select outline should match --accent`)
+        }
         const colors = await page.evaluate(() => {
           const pane = getComputedStyle(document.querySelector('.main-pane'))
           const sidebar = getComputedStyle(document.querySelector('.sidebar'))
@@ -91,9 +114,12 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     assert.equal(seenLightRails.size, 4)
     assert.equal(seenDarkBackgrounds.size, 4)
 
-    // Verify narrow screen (390px) and persistence after reload
+    // Verify narrow screen (390px), stacked font sliders, and persistence after reload
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true)
+    const narrowSliders = await settings.locator('.appearance-font-sliders > label').evaluateAll(labels =>
+      labels.map(el => el.getBoundingClientRect()))
+    assert.ok(narrowSliders[1].top > narrowSliders[0].bottom - 2, 'font sliders should stack on 390px narrow screen')
     await settings.getByRole('button', { name: 'Close dialog' }).click()
     await page.reload()
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'apple')
