@@ -1247,7 +1247,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   padding: 0;
   border: 0;
   border-inline-start: .5px solid var(--line);
-  background: var(--rail);
+  background: var(--canvas);
   color: var(--ink);
 }
 .chat-files[open] { display: flex; flex-direction: column; }
