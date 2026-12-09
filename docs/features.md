@@ -30,6 +30,8 @@
 
 - **F22 · 命令管理**（[#36](https://github.com/wyf0931/pi-harness/issues/36)）：在 Plugins 中管理提示模板和技能命令，保存后同步到聊天菜单，重启后可继续使用。
 
+- **F39 · 可插拔 Theme 配色框架**（[#74](https://github.com/wyf0931/pi-harness/issues/74)）：作为开发者，我在 Settings → General → Appearance 切换 `DeepSeek Harness`、`Meta`、`Pinterest` 主题，刷新后保留；三套主题共享同一套 DeepSeek Harness 字体、字号、圆角与间距基准，仅在 Light / Dark 下切换语义配色令牌。
+
 ## 计划中
 
 - **F03 · 审批副作用操作**（[#4](https://github.com/wyf0931/pi-harness/issues/4)，p0，下一激活候选）：作为开发者，我在副作用工具执行前看清工作区、操作、目标与参数摘要，允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并持久记录；Host 重启后待审项仍可处理。
@@ -588,14 +590,17 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F39",
     "issue": 74,
-    "stage": "active",
+    "stage": "delivered",
     "behavior": "可插拔 Theme 配色框架统一沿用 DeepSeek 字体与尺寸规范，支持 DeepSeek Harness、Meta、Pinterest 三套主题在 Light/Dark 模式切换并持久化。",
     "verification": "npm run test:themes",
     "state": "passing",
     "evidence": {
       "command": "npm run test:themes",
-      "verifiedAt": "2026-12-09T02:06:58.237Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-09T02:17:15.305Z",
+      "exitCode": 0,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
     }
   }
 ]

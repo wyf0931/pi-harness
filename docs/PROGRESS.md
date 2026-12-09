@@ -1,10 +1,12 @@
 # 项目进度
 
-## 2026-12-08 · #74 可插拔 Theme 配色框架与 Meta / Pinterest 主题
+## 2026-12-09 · #74 可插拔 Theme 配色框架与 Meta / Pinterest 主题（已 UAT 关闭）
 
-抽离 `apps/web/src/themes.ts` 主题注册表并重构 `Appearance.tsx`，使新增主题只需注册元信息与 `:root[data-palette="<id>"]` 语义配色令牌，字体家族、字号、圆角与组件尺寸统一沿用 DeepSeek Harness 基准。移除 `Warm canvas` 的 `font-family` 覆写，并新增适配 Light / Dark 对比度的 `Meta` 与 `Pinterest` 主题。
+抽离 `apps/web/src/themes.ts` 主题注册表并重构 `Appearance.tsx`，使新增主题只需注册元信息与 `:root[data-palette="<id>"]` 语义配色令牌，字体家族、字号、圆角与组件尺寸统一沿用 DeepSeek Harness 基准。新增适配 Light / Dark 对比度的 `Meta` 与 `Pinterest` 主题。
 
-类型检查、Lint、构建、`git diff --check` 与 F39 验证器通过，覆盖 4 个主题在桌面与 `390px` 窄屏下 Light / Dark 对比度、字体/尺寸一致性及刷新持久化。
+与议题正文的一处偏离：议题要求「更新 `Warm canvas`」（仅移除 `font-family` 覆写），实际在 UAT 后决定整体移除 `Warm canvas`，最终交付 `DeepSeek Harness`、`Meta`、`Pinterest` 三套主题。理由见 `d515c24`，并同步更新 [DESIGN 视觉](DESIGN.md#视觉)。
+
+类型检查、Lint、构建、`git diff --check` 与 F39 验证器通过，覆盖各主题在桌面与 `390px` 窄屏下 Light / Dark 对比度、字体/尺寸一致性及刷新持久化。人工 UAT 已在 `develop`（`62aa0cc`）确认，F39 标记为 `delivered`。
 
 ## 2026-12-08 · 升级 Pi Durable 等 @earendil-works 依赖至 1.8.0
 

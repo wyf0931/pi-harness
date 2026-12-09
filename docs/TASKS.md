@@ -72,6 +72,8 @@ CodeMode 辅助模型：[#59](https://github.com/wyf0931/pi-harness/issues/59)�
 
 字体体系：[#48](https://github.com/wyf0931/pi-harness/issues/48) 对齐 DeepSeek font style（markdown 标题 21/19/18 + role 可配置字号，p2）。纠正：DeepSeek content 默认 14 非 16。已 UAT 关闭。
 
+主题配色：[#74](https://github.com/wyf0931/pi-harness/issues/74)（F39，p2）抽离 `apps/web/src/themes.ts` 可插拔配色注册表，新增 `Meta`、`Pinterest` 并移除 `Warm canvas`，排版与尺寸统一沿用 DeepSeek Harness 基准。`npm run verify:feature -- F39` 通过，已 UAT 关闭。
+
 `Continue`、忙时输入、上下文压缩、`Rerun`、只读回放与运行预算在 Issue 审查中分别定义。主题令牌和独立视觉见 [Issue #1](https://github.com/wyf0931/pi-harness/issues/1)，品牌资产见 [Issue #2](https://github.com/wyf0931/pi-harness/issues/2)。 [能力术语表](capability-terminology.md)
 
 
