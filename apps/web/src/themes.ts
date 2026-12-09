@@ -12,6 +12,7 @@ export const themes = [
   { id: 'deepseek', label: 'DeepSeek Harness' },
   { id: 'meta', label: 'Meta' },
   { id: 'pinterest', label: 'Pinterest' },
+  { id: 'apple', label: 'Apple' },
 ] as const satisfies readonly ThemeDefinition[]
 
 export type ThemeId = (typeof themes)[number]['id']

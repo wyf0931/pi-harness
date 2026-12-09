@@ -49,13 +49,13 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     const themeSelect = settings.getByRole('combobox', { name: 'Theme', exact: true })
     assert.deepEqual(
       await themeSelect.locator('option').allTextContents(),
-      ['DeepSeek Harness', 'Meta', 'Pinterest'],
+      ['DeepSeek Harness', 'Meta', 'Pinterest', 'Apple'],
     )
 
     const seenLightRails = new Set()
     const seenDarkBackgrounds = new Set()
 
-    for (const id of ['deepseek', 'meta', 'pinterest']) {
+    for (const id of ['deepseek', 'meta', 'pinterest', 'apple']) {
       await themeSelect.selectOption(id)
       assert.equal(await page.locator('html').getAttribute('data-palette'), id)
 
@@ -88,15 +88,15 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
       }
     }
 
-    assert.equal(seenLightRails.size, 3)
-    assert.equal(seenDarkBackgrounds.size, 3)
+    assert.equal(seenLightRails.size, 4)
+    assert.equal(seenDarkBackgrounds.size, 4)
 
     // Verify narrow screen (390px) and persistence after reload
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true)
     await settings.getByRole('button', { name: 'Close dialog' }).click()
     await page.reload()
-    assert.equal(await page.locator('html').getAttribute('data-palette'), 'pinterest')
+    assert.equal(await page.locator('html').getAttribute('data-palette'), 'apple')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
 
     await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
