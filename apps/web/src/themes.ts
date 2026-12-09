@@ -10,7 +10,6 @@ export type ThemeDefinition = {
  */
 export const themes = [
   { id: 'deepseek', label: 'DeepSeek Harness' },
-  { id: 'warm', label: 'Warm canvas' },
   { id: 'meta', label: 'Meta' },
   { id: 'pinterest', label: 'Pinterest' },
 ] as const satisfies readonly ThemeDefinition[]

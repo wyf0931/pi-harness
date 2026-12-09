@@ -218,26 +218,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 :root[data-appearance="light"] { color-scheme: light; }
 :root[data-appearance="dark"] { color-scheme: dark; }
-:root[data-palette="warm"] {
-  --ink: light-dark(#141413, #faf9f5);
-  --muted: light-dark(#6c6a64, #a09d96);
-  --line: light-dark(#e6dfd8, #49453f);
-  --stroke: light-dark(#e6dfd8, #49453f);
-  --field-border: light-dark(#c8beb0, #676056);
-  --accent: light-dark(#a9583e, #cc785c);
-  --action: #cc785c;
-  --on-action: #141413;
-  --action-hover: #a9583e;
-  --bubble: light-dark(#efe9de, #252320);
-  --rail: light-dark(#f5f0e8, #1f1e1b);
-  --canvas: light-dark(#faf9f5, #181715);
-  --input: light-dark(#faf9f5, #252320);
-  --editor-fill: light-dark(#f5f0e8, #1f1e1b);
-  --selected: light-dark(#e8e0d2, #49453f);
-  --hover: light-dark(#ebe6df, #38352f);
-  --error: light-dark(#c64545, #f25a5a);
-  --success: light-dark(#2b7540, #5db872);
-}
 :root[data-palette="meta"] {
   --ink: light-dark(#0a1317, #f1f4f7);
   --muted: light-dark(#5d6c7b, #a8b5c2);

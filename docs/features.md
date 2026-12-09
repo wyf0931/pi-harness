@@ -589,12 +589,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F39",
     "issue": 74,
     "stage": "active",
-    "behavior": "可插拔 Theme 配色框架统一沿用 DeepSeek 字体与尺寸规范，支持 DeepSeek Harness、Warm canvas、Meta、Pinterest 四套主题在 Light/Dark 模式切换并持久化。",
+    "behavior": "可插拔 Theme 配色框架统一沿用 DeepSeek 字体与尺寸规范，支持 DeepSeek Harness、Meta、Pinterest 三套主题在 Light/Dark 模式切换并持久化。",
     "verification": "npm run test:themes",
     "state": "passing",
     "evidence": {
       "command": "npm run test:themes",
-      "verifiedAt": "2026-12-08T12:46:05.265Z",
+      "verifiedAt": "2026-12-09T02:06:58.237Z",
       "exitCode": 0
     }
   }
