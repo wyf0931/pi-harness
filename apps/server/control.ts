@@ -265,7 +265,9 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.post('/api/mcp/connection', async (request, reply) => {
     const { name, enabled } = z.object({ name: token, enabled: z.boolean() }).parse(request.body)
-    if (!await mcp.setEnabled(name, enabled)) return reply.code(422).send({ error: 'The MCP server could not connect. Check its configuration.' })
+    if (!await mcp.setEnabled(name, enabled)) {
+      return reply.code(422).send({ error: mcp.issue(name) ?? 'The MCP server could not connect. Check its configuration.' })
+    }
     return mcp.list()
   })
   server.get('/api/automations', async () => automations.list())
