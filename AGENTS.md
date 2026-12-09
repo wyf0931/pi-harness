@@ -15,6 +15,7 @@ ohmyagent 是基于 Pi Durable 的本地 Web 编程工作台。Host 使用 Fasti
 ## 实现约定
 
 - HTTP 数据形状定义在 `packages/protocol`，Pi Durable 私有类型留在 `packages/pi-adapter`。运行与恢复逻辑先复用 Pi Durable。 [架构](docs/DESIGN.md) [设计决策](docs/DECISIONS.md)
+- 新增内置工具统一采用 `snake_case` 动宾形式（`verb_noun`，如 `publish_artifact`、`list_skills`、`generate_image`）；核心编码/文件短词保留 `read`、`write`、`edit`、`bash`、`ls`、`find`、`grep`。
 - 一个 Host 对应一个数据目录。验证用临时工作区和数据库。示例及测试保护用户文件、凭据和原始诊断载荷。模型端到端验证使用真实 Provider。
 - UI 复用 Cordis 插槽、共享 React 控件和 DeepSeek Harness 主题令牌。标签页使用统一的共享样式。新增页面按 [视觉布局约定](docs/DESIGN.md#视觉) 使用共享内容宽度。用户名称与行为含义统一使用 [能力术语表](docs/capability-terminology.md) 和 [界面文案指南](docs/ui-copy.md)。
 

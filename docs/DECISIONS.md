@@ -127,3 +127,7 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 ## 仓库合并：pi-harness 为唯一项目
 
 原有两个仓库：`pi-harness`（12-01 早期 MVP 副本，3 提交，**16 个 open issues 在此**）与 `pi-harness-workbench`（12-02 起，100+ 提交，**代码在此**）。两者同源，旧 main（`5768687`）为 workbench develop 的祖先、可 fast-forward。决定以 **`pi-harness` 为准**：将 workbench 的 develop/main fast-forward 推送到 pi-harness（main 由 3 提交前进到 100+，历史保留），本地与 pm 的 origin 改指向 pi-harness；issues 原已在 pi-harness 无需迁移；`pi-harness-workbench` **归档不删**（保留历史可查）。此后所有 git/gh 操作均落在 pi-harness。
+
+## 2026-12-08 · 内置工具命名规范（#72）
+
+核心编码与文件工具沿用行业通用短词（`read`、`write`、`edit`、`bash`、`ls`、`find`、`grep`）。应用层新增内置工具统一采用 `snake_case` 动宾短语（`verb_noun`，如 `publish_artifact`、`list_skills`、`load_skill`、`generate_image`），避免名词前置或缺少动词的混用。既有不一致项在早期迭代中通过 #72 统一重构收敛，不背负历史包袱。
