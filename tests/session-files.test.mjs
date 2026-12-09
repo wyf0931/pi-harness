@@ -99,8 +99,10 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
     assert.equal(await panel.evaluate(element => element.matches(':modal')), false)
     assert.equal(await page.evaluate(() => {
-      const panelStart = document.querySelector('.chat-files').getBoundingClientRect().left
-      return document.querySelector('.composer').getBoundingClientRect().right < panelStart
+      const panel = document.querySelector('.chat-files').getBoundingClientRect()
+      const detail = document.querySelector('.chat-detail').getBoundingClientRect()
+      return document.querySelector('.composer').getBoundingClientRect().right < panel.left &&
+        Math.abs(panel.height - detail.height) <= 1
     }), true)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make files')
     const picker = page.waitForEvent('filechooser')
@@ -114,8 +116,14 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     await input.getByText('brief.md', { exact: true }).waitFor()
     await inputTab.getByText('2', { exact: true }).waitFor()
     await outputTab.click()
-    await output.getByText('one/report.md', { exact: true }).waitFor()
-    await output.getByText('two/report.md', { exact: true }).waitFor()
+    const reportRows = output.getByRole('listitem').filter({ hasText: 'report.md' })
+    await reportRows.first().waitFor()
+    assert.equal(await output.getByText('one/report.md', { exact: true }).isVisible(), false)
+    await reportRows.filter({ hasText: 'one/report.md' }).hover()
+    await output.getByText('one/report.md', { exact: true }).waitFor({ state: 'visible' })
+    await reportRows.filter({ hasText: 'two/report.md' }).hover()
+    await output.getByText('two/report.md', { exact: true }).waitFor({ state: 'visible' })
+    await page.mouse.move(1, 1)
     await outputTab.getByText('4', { exact: true }).waitFor()
     assert.equal(await input.isVisible(), false)
     assert.equal(await output.getByText('example.txt', { exact: true }).count(), 0)
