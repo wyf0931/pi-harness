@@ -235,6 +235,17 @@ test('Library -> Chat deliverables paginates at 20 items per page with daisyUI j
 
     const nav = page.getByRole('navigation', { name: 'Chat deliverables pagination' })
     await nav.getByText('Showing 1–20 of 25', { exact: true }).waitFor()
+    const layout = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('.deliverables-pagination .join-item')]
+      const rects = buttons.map(el => el.getBoundingClientRect())
+      const minGap = Math.min(...rects.slice(1).map((rect, i) => rect.left - rects[i].right))
+      const scrollBorder = getComputedStyle(document.querySelector('.collection-table-scroll')).borderTopWidth
+      const activeBorder = getComputedStyle(document.querySelector('.deliverables-pagination .btn-active')).borderTopWidth
+      return { minGap, scrollBorder, activeBorder }
+    })
+    assert.ok(layout.minGap >= 3, `expected positive gap between pagination controls, got ${layout.minGap}`)
+    assert.equal(layout.scrollBorder, '0px')
+    assert.equal(layout.activeBorder, '0px')
     assert.equal(await nav.getByRole('button', { name: 'Previous page' }).isDisabled(), true)
     assert.equal(await nav.getByRole('button', { name: '1', exact: true }).getAttribute('aria-current'), 'page')
 
