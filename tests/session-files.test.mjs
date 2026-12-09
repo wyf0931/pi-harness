@@ -99,10 +99,16 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
     assert.equal(await panel.evaluate(element => element.matches(':modal')), false)
     assert.equal(await page.evaluate(() => {
-      const panel = document.querySelector('.chat-files').getBoundingClientRect()
+      const panelEl = document.querySelector('.chat-files')
+      const sidebarEl = document.querySelector('.sidebar')
+      const panel = panelEl.getBoundingClientRect()
       const detail = document.querySelector('.chat-detail').getBoundingClientRect()
+      const panelStyle = getComputedStyle(panelEl)
+      const sidebarStyle = getComputedStyle(sidebarEl)
       return document.querySelector('.composer').getBoundingClientRect().right < panel.left &&
-        Math.abs(panel.height - detail.height) <= 1
+        Math.abs(panel.height - detail.height) <= 1 &&
+        panelStyle.backgroundColor === sidebarStyle.backgroundColor &&
+        panelStyle.borderLeftWidth === sidebarStyle.borderRightWidth
     }), true)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make files')
     const picker = page.waitForEvent('filechooser')
