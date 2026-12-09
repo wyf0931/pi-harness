@@ -141,7 +141,7 @@ function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; 
     <div className="control-actions">
       <span role="status">{saved ? 'Saved' : ''}</span>
       <button className="btn btn-primary" type="submit" disabled={!canSave}>
-        {busy ? 'Saving…' : 'Save'}
+        {busy ? 'Saving…' : 'Save workspace'}
       </button>
     </div>
   </form>
