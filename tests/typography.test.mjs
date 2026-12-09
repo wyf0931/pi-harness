@@ -16,7 +16,7 @@ test('Chrome applies independent content and code sizes with a responsive headin
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.addInitScript(() => {
       if (!localStorage.getItem('ohmyagent.appearance')) {
-        localStorage.setItem('ohmyagent.appearance', JSON.stringify({ theme: 'warm', appearance: 'light' }))
+        localStorage.setItem('ohmyagent.appearance', JSON.stringify({ theme: 'deepseek', appearance: 'light' }))
       }
     })
     const reply = [
