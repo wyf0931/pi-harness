@@ -157,7 +157,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
         <div className="chat-file-details">
           <span className="chat-file-name" title={file.title}>{file.title}</span>
           <span className="chat-file-meta">{kindLabels[file.kind]}{file.size !== undefined && ' · ' + formatSize(file.size)}</span>
-          {file.path && file.path !== file.title && <span className="chat-file-meta">{file.path}</span>}
+          {file.path && file.path !== file.title && <span className="chat-file-meta chat-file-path">{file.path}</span>}
           {!file.available && <span className="chat-file-meta">Current file unavailable</span>}
           {file.kind === 'unsupported' && <span className="chat-file-meta">Preview unavailable</span>}
         </div>

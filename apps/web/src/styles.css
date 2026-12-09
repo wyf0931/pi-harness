@@ -1238,6 +1238,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .chat-files {
   position: static;
   flex: 0 0 min(372px, 40%);
+  align-self: stretch;
+  height: auto;
   min-width: 0;
   max-width: none;
   max-height: none;
@@ -1272,6 +1274,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .chat-file-details { flex: 1; min-width: 0; }
 .chat-file-name { display: block; font-weight: 550; overflow-wrap: anywhere; }
 .chat-file-meta { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.chat-file-path { display: none; }
+.chat-file-row:is(:hover, :focus-within) .chat-file-path { display: block; }
 .chat-file-actions { display: flex; flex-wrap: wrap; align-items: center; }
 .chat-file-preview { display: grid; gap: 10px; padding-top: 14px; overflow-wrap: anywhere; }
 .chat-file-preview img { max-width: 100%; height: auto; object-fit: contain; }
