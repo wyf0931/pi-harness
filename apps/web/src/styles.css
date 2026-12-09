@@ -67,11 +67,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .select:is(:focus, :focus-within, :open) { --input-color: var(--accent); outline-color: var(--accent); }
 .app-tabs {
   display: inline-flex; flex: none; flex-wrap: wrap; gap: 2px; max-width: 100%;
-  padding: 2px; border: 1px solid var(--stroke); border-radius: 10px; background: var(--rail);
+  padding: 3px; border: 0; border-radius: 10px; background: var(--rail);
 }
 .app-tabs > [role="tab"] {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-width: 0; min-height: 30px; padding: 4px 11px; border: 1px solid transparent; border-radius: 8px;
+  min-width: 0; min-height: 30px; padding: 4px 11px; border: 0; border-radius: 8px;
   font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--muted);
 }
 @media (hover: hover) {
