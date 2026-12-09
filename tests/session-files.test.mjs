@@ -107,8 +107,8 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
       const sidebarStyle = getComputedStyle(sidebarEl)
       return document.querySelector('.composer').getBoundingClientRect().right < panel.left &&
         Math.abs(panel.height - detail.height) <= 1 &&
-        panelStyle.backgroundColor === sidebarStyle.backgroundColor &&
-        panelStyle.borderLeftWidth === sidebarStyle.borderRightWidth
+        panelStyle.borderLeftWidth === sidebarStyle.borderRightWidth &&
+        panelStyle.borderLeftColor === sidebarStyle.borderRightColor
     }), true)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make files')
     const picker = page.waitForEvent('filechooser')
