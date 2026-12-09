@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Download, Eye, File, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Download, Eye, File } from 'lucide-react'
 import type { ChatFile, ChatFilePreview } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
@@ -21,7 +21,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
   showSource: (message: string) => Promise<void>
 }) {
   const panel = useRef<HTMLDialogElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
   const returnTo = useRef<string>(null)
   const [files, setFiles] = useState<ChatFile[]>()
   const [listError, setListError] = useState('')
@@ -39,7 +39,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
       if (dialog.open) dialog.close()
       if (narrow.matches) dialog.showModal()
       else dialog.show()
-      closeButton.current?.focus()
+      panel.current?.focus()
     }
     open()
     narrow.addEventListener('change', open)
@@ -72,6 +72,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
       if (returnTo.current) document.getElementById(returnTo.current)?.focus({ preventScroll: true })
       return
     }
+    backButton.current?.focus()
     const controller = new AbortController()
     api.chatFile(session, selected.id, controller.signal).then(value => {
       if (!controller.signal.aborted) setPreview(value)
@@ -99,15 +100,14 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
     setActionError('')
   }
 
-  return <dialog id={id} ref={panel} className="chat-files" aria-labelledby={id + '-title'}
+  return <dialog id={id} ref={panel} className="chat-files" aria-labelledby={id + '-title'} tabIndex={-1}
+    onClick={event => { if (event.target === panel.current) close() }}
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <header className="chat-files-header">
-      {selected && <button type="button" className="btn btn-ghost icon-button" aria-label="Back to chat files" title="Back to chat files"
+      {selected && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label="Back to chat files" title="Back to chat files"
         onClick={() => { setSelected(undefined); setPreview(undefined); setActionError('') }}><ArrowLeft size={17} aria-hidden="true" /></button>}
       <h2 id={id + '-title'}>{selected ? selected.title : 'Chat files'}</h2>
-      <button ref={closeButton} type="button" className="btn btn-ghost icon-button" aria-label="Close chat files" title="Close chat files"
-        onClick={close}><X size={18} aria-hidden="true" /></button>
     </header>
     {selected && current && <div className="chat-files-body">
       {actionError && <p role="alert">{actionError}</p>}
@@ -168,7 +168,6 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
               returnTo.current = event.currentTarget.id
               setActionError('')
               setSelected(file)
-              closeButton.current?.focus()
             }}><Eye size={16} aria-hidden="true" /></button>
           {file.available && <a href={download(file)} download className="btn btn-ghost icon-button"
             aria-label={'Download ' + file.title} title={file.path ? 'Download current file' : 'Download'}><Download size={16} aria-hidden="true" /></a>}
