@@ -205,7 +205,7 @@ test('Library keeps the latest canonical file and named text while Trace preserv
   } finally { await working.close() }
 })
 
-test('Library -> Chat deliverables paginates at 20 items per page with daisyUI join controls', { timeout: 60_000 }, async () => {
+test('Library -> Chat deliverables paginates at 10 items per page with daisyUI join controls', { timeout: 60_000 }, async () => {
   const working = await fixture()
   let browser
   try {
@@ -229,12 +229,12 @@ test('Library -> Chat deliverables paginates at 20 items per page with daisyUI j
 
     const table = page.getByRole('table', { name: 'Chat deliverables' })
     await table.waitFor()
-    assert.equal(await table.locator('tbody tr').count(), 20)
+    assert.equal(await table.locator('tbody tr').count(), 10)
     await table.getByText('Deliverable 01', { exact: true }).waitFor()
-    assert.equal(await table.getByText('Deliverable 21', { exact: true }).count(), 0)
+    assert.equal(await table.getByText('Deliverable 11', { exact: true }).count(), 0)
 
     const nav = page.getByRole('navigation', { name: 'Chat deliverables pagination' })
-    await nav.getByText('Showing 1–20 of 25', { exact: true }).waitFor()
+    await nav.getByText('Showing 1–10 of 25', { exact: true }).waitFor()
     const layout = await page.evaluate(() => {
       const buttons = [...document.querySelectorAll('.deliverables-pagination .join-item')]
       const rects = buttons.map(el => el.getBoundingClientRect())
@@ -250,6 +250,11 @@ test('Library -> Chat deliverables paginates at 20 items per page with daisyUI j
     assert.equal(await nav.getByRole('button', { name: '1', exact: true }).getAttribute('aria-current'), 'page')
 
     await nav.getByRole('button', { name: 'Next page' }).click()
+    assert.equal(await table.locator('tbody tr').count(), 10)
+    await table.getByText('Deliverable 11', { exact: true }).waitFor()
+    await nav.getByText('Showing 11–20 of 25', { exact: true }).waitFor()
+
+    await nav.getByRole('button', { name: '3', exact: true }).click()
     assert.equal(await table.locator('tbody tr').count(), 5)
     await table.getByText('Deliverable 25', { exact: true }).waitFor()
     await nav.getByText('Showing 21–25 of 25', { exact: true }).waitFor()

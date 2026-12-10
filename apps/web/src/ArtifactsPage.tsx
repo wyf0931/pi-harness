@@ -7,7 +7,7 @@ import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 const downloadUrl = (id: number) => '/api/artifacts/' + id + '/download'
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 function pageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
