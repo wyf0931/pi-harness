@@ -226,7 +226,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   --stroke: light-dark(#dee3e9, rgb(255 255 255 / 12%));
   --field-border: light-dark(#ced0d4, #4b5561);
   --accent: light-dark(#0064e0, #4599ff);
-  --action: light-dark(#0064e0, #1876f2);
+  --action: #0064e0;
   --on-action: #ffffff;
   --action-hover: light-dark(#0457cb, #0091ff);
   --bubble: light-dark(#e7f3ff, #223042);
