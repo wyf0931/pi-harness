@@ -49,7 +49,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     const themeSelect = settings.getByRole('combobox', { name: 'Theme', exact: true })
     assert.deepEqual(
       await themeSelect.locator('option').allTextContents(),
-      ['DeepSeek Harness', 'Meta', 'Pinterest', 'Apple'],
+      ['Meta', 'Pinterest', 'Apple'],
     )
 
     // #75: Font size sliders render side-by-side (1 row, 2 columns) at desktop width
@@ -62,7 +62,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     const seenLightRails = new Set()
     const seenDarkBackgrounds = new Set()
 
-    for (const id of ['deepseek', 'meta', 'pinterest', 'apple']) {
+    for (const id of ['meta', 'pinterest', 'apple']) {
       await themeSelect.selectOption(id)
       assert.equal(await page.locator('html').getAttribute('data-palette'), id)
 
@@ -111,8 +111,8 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
       }
     }
 
-    assert.equal(seenLightRails.size, 4)
-    assert.equal(seenDarkBackgrounds.size, 4)
+    assert.equal(seenLightRails.size, 3)
+    assert.equal(seenDarkBackgrounds.size, 3)
 
     // Verify narrow screen (390px), stacked font sliders, and persistence after reload
     await page.setViewportSize({ width: 390, height: 844 })

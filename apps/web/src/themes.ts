@@ -9,7 +9,6 @@ export type ThemeDefinition = {
  * and only overrides color tokens, keeping DeepSeek Harness typography and dimensions intact.
  */
 export const themes = [
-  { id: 'deepseek', label: 'DeepSeek Harness' },
   { id: 'meta', label: 'Meta' },
   { id: 'pinterest', label: 'Pinterest' },
   { id: 'apple', label: 'Apple' },
@@ -17,7 +16,7 @@ export const themes = [
 
 export type ThemeId = (typeof themes)[number]['id']
 
-export const DEFAULT_THEME_ID: ThemeId = 'deepseek'
+export const DEFAULT_THEME_ID: ThemeId = 'meta'
 
 export function resolveTheme(value: unknown): ThemeId {
   return themes.some(theme => theme.id === value) ? (value as ThemeId) : DEFAULT_THEME_ID

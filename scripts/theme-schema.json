@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ohmyagent Pluggable Theme Token Schema",
+  "description": "Complete semantic color token contract for :root[data-palette=\"<id>\"] blocks in apps/web/src/styles.css. Themes may only override semantic color tokens; typography, radii, and shell dimensions stay on the shared baseline.",
+  "idPattern": "^[a-z][a-z0-9-]*$",
+  "requiredTokens": {
+    "--ink": {
+      "category": "text",
+      "description": "Primary text, headings, active tab & sidebar item foreground",
+      "requireLightDark": true
+    },
+    "--muted": {
+      "category": "text",
+      "description": "Secondary text, descriptions, inactive tabs & nav items",
+      "requireLightDark": true
+    },
+    "--canvas": {
+      "category": "surface",
+      "description": "Main pane background, dialog surface, focused input background",
+      "requireLightDark": true
+    },
+    "--rail": {
+      "category": "surface",
+      "description": "Sidebar background, .app-tabs track, code block background, --surface cards",
+      "requireLightDark": true
+    },
+    "--selected": {
+      "category": "surface",
+      "description": "Active sidebar item, active tab, selected option, slider track",
+      "requireLightDark": true
+    },
+    "--hover": {
+      "category": "surface",
+      "description": "Hover fill for ghost buttons, inactive tabs, and table rows",
+      "requireLightDark": true
+    },
+    "--bubble": {
+      "category": "surface",
+      "description": "User chat message bubble background",
+      "requireLightDark": true
+    },
+    "--input": {
+      "category": "surface",
+      "description": "Chat composer surface background",
+      "requireLightDark": true
+    },
+    "--editor-fill": {
+      "category": "surface",
+      "description": "Code and rich editor surface fill",
+      "requireLightDark": true
+    },
+    "--line": {
+      "category": "border",
+      "description": "Structural dividers (sidebar border, topbar border, table rules)",
+      "requireLightDark": true
+    },
+    "--stroke": {
+      "category": "border",
+      "description": "Subtle container strokes (composer border, popovers, section dividers)",
+      "requireLightDark": true
+    },
+    "--field-border": {
+      "category": "border",
+      "description": "Explicit form control borders (checkboxes, search inputs)",
+      "requireLightDark": true
+    },
+    "--accent": {
+      "category": "interactive",
+      "description": "Interactive highlight (links, focus outlines, sliders, active select & mode ring)",
+      "requireLightDark": true
+    },
+    "--action": {
+      "category": "interactive",
+      "description": "Primary CTA button background (.btn-primary)",
+      "requireLightDark": false
+    },
+    "--on-action": {
+      "category": "interactive",
+      "description": "Primary CTA button text color (.btn-primary)",
+      "requireLightDark": false
+    },
+    "--action-hover": {
+      "category": "interactive",
+      "description": "Primary CTA button hover background",
+      "requireLightDark": true
+    },
+    "--error": {
+      "category": "status",
+      "description": "Destructive actions, alerts, failed runs",
+      "requireLightDark": true
+    },
+    "--success": {
+      "category": "status",
+      "description": "Connected status, completed indicators",
+      "requireLightDark": true
+    },
+    "--warning": {
+      "category": "status",
+      "description": "Warnings and attention indicators",
+      "requireLightDark": true
+    }
+  },
+  "contrastRules": [
+    { "foreground": "--ink", "background": "--canvas", "minRatio": 4.5 },
+    { "foreground": "--ink", "background": "--rail", "minRatio": 4.5 },
+    { "foreground": "--ink", "background": "--selected", "minRatio": 4.5 },
+    { "foreground": "--muted", "background": "--canvas", "minRatio": 3.5 },
+    { "foreground": "--on-action", "background": "--action", "minRatio": 4.5 }
+  ]
+}
