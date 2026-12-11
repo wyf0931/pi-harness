@@ -629,8 +629,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Plugins → Skills 与 Plugins → Extensions 卡片支持点击隐藏/恢复图标，Reload 旁提供默认关闭的 Show hidden 开关；隐藏项默认不在 Plugins 列表和 Profile 新建/编辑选择器中展示，仅影响可见性而不禁用已有 Profile 或会话的运行能力，且跨 Host 重启保留。",
     "verification": "npm run test:catalog-visibility",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:catalog-visibility",
+      "verifiedAt": "2026-12-11T19:25:41.527Z",
+      "exitCode": 0
+    }
   }
 ]
 ```
