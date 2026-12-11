@@ -6,7 +6,7 @@ import type { ComponentType } from 'react'
 import type { AgentProfile, AgentTeam, AssistantMessage, Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'settings' | 'plugins' | 'automations'
-export type PluginTab = 'plugins' | 'skills' | 'integrations' | 'commands'
+export type PluginTab = 'plugins' | 'extensions' | 'skills' | 'integrations' | 'commands'
 export type ContentPage = Exclude<ControlPage, 'settings'>
 export type ControlProps = {
   page: ContentPage
@@ -51,7 +51,7 @@ type Slots = {
   'control.page': ControlProps
   'settings.dialog': { turnLimits: TurnLimits; retryPolicy: RetryPolicy; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
-  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins' | 'commands'> }
+  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins' | 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': { sessionId: number; message: AssistantMessage }
   'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }

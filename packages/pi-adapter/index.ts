@@ -18,6 +18,7 @@ import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFile
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
+import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
@@ -98,6 +99,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     for (const extension of Object.values(auxiliary)) registry.install(extension)
   }
   const mcp = manageMcp(store, registry)
+  const piExtensions = managePiExtensions(store, registry, sessionWorkspaces)
   const skills = defineExtension({
     name: 'profile-skills',
     tools: [
@@ -152,7 +154,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(artifacts)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
   registry.install(teamFiles)
-  const extensionsFor = (profile: AgentProfile) => {
+  const extensionsFor = (profile: AgentProfile, workspacePath?: string) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const deferred = selection.has('search_tools')
     return [artifacts, runLimits, inspect, skills,
@@ -161,18 +163,20 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
       ...(deferred ? [toolSearch] : []),
       ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false
-        ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred))]
+        ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred)),
+      ...piExtensions.forProfile(profile, workspacePath)]
   }
   const instructionsFor = (profile: AgentProfile) =>
     profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.'
   const teamRunner = teamWorkflow(async (tx, parent, child, profile, model, role) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
+    const workspacePath = sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
     if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
       (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
     }
-    await configure(tx, child, { model, extensions: extensionsFor(profile).map(extension =>
+    await configure(tx, child, { model, extensions: extensionsFor(profile, workspacePath).map(extension =>
       extension.name === artifacts.name ? teamFiles : extension),
       instructions: profile.instructions + '\n\nTeam role: ' + role +
         '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' })
@@ -211,6 +215,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const selected = new Set(scope?.skillIds ?? [])
     return available.filter(item => selected.has(item.id))
   }
+  await piExtensions.start().catch(() => {})
   harness.resume()
   void mcp.start().catch(() => {})
   async function find(id: number) {
@@ -313,6 +318,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   return {
     mcp,
+    extensions: piExtensions,
     async settings() {
       const choice = await modelManager.current()
       return { configured: await modelManager.available(choice), modelChoice: choice, model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
@@ -452,7 +458,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
-      const extensions = extensionsFor(profile)
+      const extensions = extensionsFor(profile, workspace.path)
       const teamRef = team ? { id: team.id, name: team.name } : undefined
       if (team) extensions.push(teamRunner.extension)
       const conversation = await harness.createConversation({

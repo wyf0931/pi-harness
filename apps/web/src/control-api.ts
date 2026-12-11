@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -37,6 +37,13 @@ export const controls = {
   saveSkillDiscovery: (policy: SkillDiscoveryPolicy) => request<SkillDiscoveryPolicy>('/skills/discovery', policy),
   skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),
+  extensions: (workspace: string) => request<PiExtension[]>('/extensions' + workspaceQuery(workspace)),
+  enableExtension: (id: string, workspace: string) =>
+    request<PiExtension>('/extensions/enable', workspace ? { id, workspace } : { id }),
+  disableExtension: (id: string, workspace: string) =>
+    request<{ disabled: boolean; extension?: PiExtension }>('/extensions/disable', workspace ? { id, workspace } : { id }),
+  reloadExtensions: (workspace: string) =>
+    request<PiExtension[]>('/extensions/reload', workspace ? { workspace } : {}),
   mcp: () => request<{ servers: McpServer[]; issue?: string }>('/mcp'),
   mcpServer: (name: string) => request<McpServerDetails>(`/mcp/${encodeURIComponent(name)}`),
   addMcp: (configuration: McpInput) => request<{ servers: McpServer[]; issue?: string }>('/mcp', configuration),

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type McpUpdateInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
+import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
 import { defaultProfileInput, profileInput, profileToolsInput } from './profiles.ts'
@@ -51,16 +52,17 @@ const automationInput = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
 })
 
-export function registerControl(server: FastifyInstance, { workspaces, models, mcp, automations, profiles, teams, skillDiscovery }: {
+export function registerControl(server: FastifyInstance, { workspaces, models, mcp, extensions, automations, profiles, teams, skillDiscovery }: {
   workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
   models: ModelManager
   mcp: ReturnType<typeof manageMcp>
+  extensions: ReturnType<typeof managePiExtensions>
   automations: Awaited<ReturnType<typeof manageAutomations>>
   profiles: ReturnType<typeof manageProfiles>
   teams: ReturnType<typeof manageTeams>
   skillDiscovery: ReturnType<typeof manageSkillDiscovery>
 }) {
-  async function profileResourceError(input: { skillIds: string[]; mcpServers: string[] }) {
+  async function profileResourceError(input: { skillIds: string[]; extensionIds?: string[]; mcpServers: string[] }) {
     let availableSkillIds: Set<string> | undefined
     if (input.skillIds.length) {
       const lists = await Promise.all([
@@ -69,8 +71,14 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       ])
       availableSkillIds = new Set(lists.flat().map(skill => skill.id))
     }
+    let availableExtensionIds: Set<string> | undefined
+    if (input.extensionIds?.length) {
+      const discovered = await extensions.listAll()
+      availableExtensionIds = new Set(discovered.map(ext => ext.id))
+    }
     const integrations = input.mcpServers.length ? await mcp.list() : undefined
     if (input.skillIds.some(id => !availableSkillIds?.has(id))) return 'A selected skill is unavailable.'
+    if (input.extensionIds?.some(id => !availableExtensionIds?.has(id))) return 'A selected extension is unavailable.'
     if (input.mcpServers.some(name => !integrations?.servers.some(server => server.name === name))) {
       return 'A selected MCP server is unavailable.'
     }
@@ -93,8 +101,13 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.post('/api/profiles/default', async (request, reply) => {
     const input = defaultProfileInput.parse(request.body)
-    const error = await profileResourceError({ ...input, skillIds: input.inheritSkills ? [] : input.skillIds,
-      mcpServers: input.inheritMcp ? [] : input.mcpServers })
+    const inheritExtensions = input.inheritExtensions ?? true
+    const error = await profileResourceError({
+      ...input,
+      skillIds: input.inheritSkills ? [] : input.skillIds,
+      extensionIds: inheritExtensions ? [] : (input.extensionIds ?? []),
+      mcpServers: input.inheritMcp ? [] : input.mcpServers,
+    })
     if (error) return reply.code(400).send({ error })
     return profiles.saveDefault(input)
   })
@@ -106,6 +119,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const error = await profileResourceError({
       ...input,
       skillIds: input.skillIds.filter(skill => !current.skillIds.includes(skill)),
+      extensionIds: (input.extensionIds ?? []).filter(extId => !(current.extensionIds ?? []).includes(extId)),
       mcpServers: input.mcpServers.filter(name => !current.mcpServers.includes(name)),
     })
     if (error) return reply.code(400).send({ error })
@@ -269,6 +283,39 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       return reply.code(422).send({ error: mcp.issue(name) ?? 'The MCP server could not connect. Check its configuration.' })
     }
     return mcp.list()
+  })
+  const extensionId = z.string().regex(/^[0-9a-f]{24}$/)
+  const workspaceByQuery = (workspace?: string) => {
+    if (!workspace) return { ok: true as const, path: undefined }
+    const found = workspaces.list().find(item => item.id === workspace)
+    return found ? { ok: true as const, path: found.path } : { ok: false as const, path: undefined }
+  }
+  server.get('/api/extensions', async (request, reply) => {
+    const { workspace } = z.object({ workspace: token.optional() }).parse(request.query)
+    const resolved = workspaceByQuery(workspace)
+    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
+    return extensions.list(resolved.path)
+  })
+  server.post('/api/extensions/enable', async (request, reply) => {
+    const { id, workspace } = z.object({ id: extensionId, workspace: token.optional() }).parse(request.body)
+    const resolved = workspaceByQuery(workspace)
+    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
+    const updated = await extensions.enable(id, resolved.path)
+    if (!updated) return reply.code(404).send({ error: 'Extension not found.' })
+    return updated
+  })
+  server.post('/api/extensions/disable', async (request, reply) => {
+    const { id, workspace } = z.object({ id: extensionId, workspace: token.optional() }).parse(request.body)
+    const resolved = workspaceByQuery(workspace)
+    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
+    const updated = await extensions.disable(id, resolved.path)
+    return { disabled: true, extension: updated }
+  })
+  server.post('/api/extensions/reload', async (request, reply) => {
+    const { workspace } = z.object({ workspace: token.optional() }).parse(request.body ?? {})
+    const resolved = workspaceByQuery(workspace)
+    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
+    return extensions.reload(resolved.path)
   })
   server.get('/api/automations', async () => automations.list())
   server.get('/api/automations/runs', async request => {

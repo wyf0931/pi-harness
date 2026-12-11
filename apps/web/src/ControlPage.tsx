@@ -14,6 +14,8 @@ import type { ControlProps } from './plugins.tsx'
 
 const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
   .then(module => ({ default: module.SkillDiscoverySettings })))
+const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
+  .then(module => ({ default: module.ExtensionsPage })))
 
 const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
@@ -49,6 +51,7 @@ export function ControlFrame(props: ControlProps) {
 
 const pluginTabs = [
   { id: 'plugins', label: 'Plugins' },
+  { id: 'extensions', label: 'Extensions' },
   { id: 'skills', label: 'Skills' },
   { id: 'integrations', label: 'MCP servers' },
   { id: 'commands', label: 'Commands' },
@@ -57,7 +60,7 @@ const pluginTabs = [
 function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab }: ControlProps) {
   const plugins = useUiPlugins()
   const id = useId()
-  const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
+  const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || tab.id === 'extensions' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
   const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'plugins'
 
   return <>
@@ -77,8 +80,12 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
-      {tab === active && (tab === 'plugins' ? <PluginsPage /> : tab === 'commands' ? <CommandsPage workspace={workspace} /> :
-        <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
+      {tab === active && (tab === 'plugins' ? <PluginsPage />
+        : tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">Loading extensions…</p>}>
+          <ExtensionsPage workspace={workspace} />
+        </Suspense>
+        : tab === 'commands' ? <CommandsPage workspace={workspace} />
+        : <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
     </div>)}
   </>
 }

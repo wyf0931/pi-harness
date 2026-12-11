@@ -24,10 +24,11 @@ export function ProfilesPage({ profiles, workspace, workspaces, added }: {
         </div>
         {profile.description && <p className="control-muted">{profile.description}</p>}
         {profile.id !== DEFAULT_PROFILE_ID && <p className="control-muted">
-          {profile.skillIds.length} skills · {profile.mcpServers.length} MCP servers
+          {profile.skillIds.length} skills · {(profile.extensionIds ?? []).length} extensions · {profile.mcpServers.length} MCP servers
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
           {profile.inheritSkills === false ? `${profile.skillIds.length} selected skills` : 'All available skills'}
+          {' · '}{profile.inheritExtensions === false ? `${(profile.extensionIds ?? []).length} selected extensions` : 'All enabled extensions'}
           {' · '}{profile.inheritMcp === false ? `${profile.mcpServers.length} selected MCP servers` : 'All connected MCP servers'}
         </p>}
         <details className="profile-details">
@@ -42,7 +43,7 @@ export function ProfilesPage({ profiles, workspace, workspaces, added }: {
   </div>
 }
 
-const profileTabs = ['Basic', 'Tools', 'Skills', 'MCP'] as const
+const profileTabs = ['Basic', 'Tools', 'Skills', 'Extensions', 'MCP'] as const
 type ProfileTab = typeof profileTabs[number]
 
 function toggleSelection(current: string[], value: string, checked: boolean) {
@@ -60,19 +61,28 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inheritSkills, setInheritSkills] = useState(Boolean(isDefault && initial?.inheritSkills !== false))
+  const [inheritExtensions, setInheritExtensions] = useState(Boolean(isDefault && initial?.inheritExtensions !== false))
   const [inheritMcp, setInheritMcp] = useState(Boolean(isDefault && initial?.inheritMcp !== false))
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
+  const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
   const loadSkills = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.skills(previewWorkspace) }), [previewWorkspace])
+  const loadExtensions = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.extensions(previewWorkspace) }), [previewWorkspace])
   const skills = useLoad(loadSkills)
+  const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
 
   const scopedSkills = skills.data?.workspace === previewWorkspace ? skills.data.items : undefined
+  const scopedExtensions = extensions.data?.workspace === previewWorkspace ? extensions.data.items : undefined
   const servers = integrations.data?.servers
   const knownSkillIds = [...new Set([...(initial?.skillIds ?? []), ...selectedSkills])]
+  const knownExtensionIds = [...new Set([...(initial?.extensionIds ?? []), ...selectedExtensions])]
   const knownMcpNames = [...new Set([...(initial?.mcpServers ?? []), ...selectedMcp])]
   const unavailableSkills = !inheritSkills && scopedSkills
     ? knownSkillIds.filter(skillId => !scopedSkills.some(item => item.id === skillId))
+    : undefined
+  const unavailableExtensions = !inheritExtensions && scopedExtensions
+    ? knownExtensionIds.filter(extId => !scopedExtensions.some(item => item.id === extId))
     : undefined
   const unavailableServers = !inheritMcp && servers
     ? knownMcpNames.filter(name => !servers.some(server => server.name === name))
@@ -98,9 +108,11 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
           tools: selectedTools(form),
-          skillIds: inheritSkills ? [] : selectedSkills, mcpServers: inheritMcp ? [] : selectedMcp,
+          skillIds: inheritSkills ? [] : selectedSkills,
+          extensionIds: inheritExtensions ? [] : selectedExtensions,
+          mcpServers: inheritMcp ? [] : selectedMcp,
         }
-        if (isDefault) saved(await controls.saveDefaultProfile({ ...input, inheritSkills, inheritMcp }))
+        if (isDefault) saved(await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp }))
         else {
           const profile = { ...input, name: fieldValue(form, 'name') }
           saved(initial ? await controls.saveProfile(initial.id, profile) : await controls.addProfile(profile))
@@ -164,6 +176,43 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
           </label>)}
         </div>
       </div>
+      <div {...panel('Extensions')}>
+        {isDefault && <label className="check-field">
+          <input className="checkbox checkbox-sm" type="checkbox" checked={inheritExtensions}
+            onChange={event => setInheritExtensions(event.target.checked)} />Use all enabled Pi extensions
+        </label>}
+        {!inheritExtensions && <>
+          <label>Extension source<select aria-label="Extension source" className="select" value={previewWorkspace}
+            onChange={event => setPreviewWorkspace(event.target.value)}>
+            <option value="">User &amp; Pi extensions only</option>
+            {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select></label>
+          <p className="control-muted">Enable extensions in Plugins → Extensions first. Disabled extensions stay inactive until enabled.</p>
+        </>}
+        {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
+        {!inheritExtensions && scopedExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No Pi extensions discovered in this source.</p>}
+        {!inheritExtensions && Boolean(unavailableExtensions?.length) && <p className="control-muted" role="status">
+          Selected extensions unavailable in this view stay inactive; uncheck to remove.
+        </p>}
+        <div className="profile-resource-list" hidden={inheritExtensions}>
+          {scopedExtensions?.map(item => <label className="check-field" key={item.id}>
+            <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
+              disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
+              onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
+            <span>{item.name}</span>
+            <span className="control-muted">
+              {' · '}{item.source}
+              {' · '}{item.enabled ? (item.loaded ? `${item.tools.length} tools` : 'Error') : 'Disabled'}
+            </span>
+          </label>)}
+          {unavailableExtensions?.map(extId => <label className="check-field" key={extId}>
+            <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={extId} disabled={inheritExtensions}
+              checked={selectedExtensions.includes(extId)}
+              onChange={event => setSelectedExtensions(current => toggleSelection(current, extId, event.target.checked))} />
+            Unavailable extension · {extId}
+          </label>)}
+        </div>
+      </div>
       <div {...panel('MCP')}>
         {isDefault && <label className="check-field">
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritMcp}
@@ -189,7 +238,7 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !scopedSkills) || (!inheritMcp && !servers)} />
+      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !scopedSkills) || (!inheritExtensions && !scopedExtensions) || (!inheritMcp && !servers)} />
     </form>
   </Overlay>
 }

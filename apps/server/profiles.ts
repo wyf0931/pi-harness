@@ -12,12 +12,14 @@ export const profileInput = z.object({
   description: z.string().trim().max(280),
   instructions: z.string().trim().min(1).max(20_000),
   skillIds: z.array(z.string().regex(/^[0-9a-f]{24}$/)).max(50),
+  extensionIds: z.array(z.string().regex(/^[0-9a-f]{24}$/)).max(50).optional(),
   tools: profileToolsInput.optional(),
   mcpServers: z.array(z.string().trim().min(1).max(64)).max(50),
 })
 
 export const defaultProfileInput = profileInput.omit({ name: true }).extend({
   inheritSkills: z.boolean(),
+  inheritExtensions: z.boolean().optional(),
   inheritMcp: z.boolean(),
 })
 
@@ -27,24 +29,38 @@ const defaultProfile: AgentProfile = {
   description: 'General coding assistant with workspace skills and connected integrations.',
   instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
   skillIds: [],
+  extensionIds: [],
   mcpServers: [],
   inheritSkills: true,
+  inheritExtensions: true,
   inheritMcp: true,
 }
 
 function customProfile(input: ProfileInput, id: string): AgentProfile {
-  return { ...input, id, skillIds: [...new Set(input.skillIds)], mcpServers: [...new Set(input.mcpServers)] }
+  return {
+    ...input,
+    id,
+    skillIds: [...new Set(input.skillIds)],
+    extensionIds: [...new Set(input.extensionIds ?? [])],
+    mcpServers: [...new Set(input.mcpServers)],
+  }
 }
 
 export function manageProfiles(store: PreferenceStore) {
-  const list = () => [{ ...defaultProfile, ...store.read().defaultProfile }, ...(store.read().profiles ?? [])]
+  const list = () => [
+    { ...defaultProfile, ...store.read().defaultProfile },
+    ...(store.read().profiles ?? []).map(profile => ({ ...profile, extensionIds: profile.extensionIds ?? [] })),
+  ]
   return {
     list,
     find: (id: string) => list().find(profile => profile.id === id),
     saveDefault: (input: DefaultProfileInput) => store.update(draft => {
+      const inheritExtensions = input.inheritExtensions ?? true
       draft.defaultProfile = {
         ...input,
+        inheritExtensions,
         skillIds: input.inheritSkills ? [] : [...new Set(input.skillIds)],
+        extensionIds: inheritExtensions ? [] : [...new Set(input.extensionIds ?? [])],
         mcpServers: input.inheritMcp ? [] : [...new Set(input.mcpServers)],
       }
       return { ...defaultProfile, ...draft.defaultProfile }
