@@ -620,7 +620,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:pi-extensions",
-      "verifiedAt": "2026-12-11T19:09:19.621Z",
+      "verifiedAt": "2026-12-11T19:17:18.832Z",
       "exitCode": 0
     }
   }
