@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
@@ -31,7 +32,19 @@ export function FooterLinks({ page, open }: { page: ControlPage | null; open: (p
   </div>
 }
 
-export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
+function RunningSpinner({ size = 14, className }: { size?: number; className?: string }) {
+  const phase = useMemo(() => `-${Math.round(performance.now() % 1500)}ms`, [])
+  const style = { '--spinner-size': `${size}px`, '--spinner-phase': phase } as CSSProperties
+  return <span className={className ? `running-spinner ${className}` : 'running-spinner'} style={style} aria-hidden="true">
+    <span className="running-spinner-track" />
+    <span className="running-spinner-rotor">
+      <span className="running-spinner-clip" data-side="left"><span className="running-spinner-arc" /></span>
+      <span className="running-spinner-clip" data-side="right"><span className="running-spinner-arc" /></span>
+    </span>
+  </span>
+}
+
+export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, runningSessions, completedSessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
@@ -65,10 +78,13 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
       value={query} onChange={event => setQuery(event.target.value)} /></label>}
     {workspaces.filter(item => !search || item.label.toLowerCase().includes(search) ||
       sessions.some(session => session.workspace === item.id && session.title.toLowerCase().includes(search))).map(item => {
-      const rows = sessions.filter(session => session.workspace === item.id && (!search ||
-        item.label.toLowerCase().includes(search) || session.title.toLowerCase().includes(search)))
+      const workspaceSessions = sessions.filter(session => session.workspace === item.id)
+      const rows = workspaceSessions.filter(session => !search ||
+        item.label.toLowerCase().includes(search) || session.title.toLowerCase().includes(search))
         .sort((left, right) => (right.pinnedAt ?? 0) - (left.pinnedAt ?? 0))
       const expanded = Boolean(search) || (overrides[item.id] ?? item.id === workspace)
+      const runningCount = workspaceSessions.reduce((count, session) => count + (runningSessions.has(session.id) ? 1 : 0), 0)
+      const completedCount = workspaceSessions.reduce((count, session) => count + (!runningSessions.has(session.id) && completedSessions.has(session.id) ? 1 : 0), 0)
       return <div key={item.id} className="workspace-group">
         <div className="workspace-row">
           <button className="btn btn-ghost icon-button" type="button" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.label}`} aria-expanded={expanded}
@@ -79,6 +95,17 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
             selectWorkspace(item.id)
             setOverrides(current => ({ ...current, [item.id]: true }))
           }}><Folder size={15} /><span>{item.label}</span></button>
+          {!expanded && runningCount > 0 && <span className="workspace-activity workspace-running" data-running-count={runningCount}
+            title={runningCount === 1 ? '1 chat running' : `${runningCount} chats running`}
+            aria-label={runningCount === 1 ? '1 chat running' : `${runningCount} chats running`}>
+            <RunningSpinner size={12} />
+            {runningCount > 1 && <span className="workspace-running-count">{runningCount}</span>}
+          </span>}
+          {!expanded && runningCount === 0 && completedCount > 0 && <span className="workspace-activity workspace-completed"
+            title={completedCount === 1 ? '1 chat completed' : `${completedCount} chats completed`}
+            aria-label={completedCount === 1 ? '1 chat completed' : `${completedCount} chats completed`}>
+            <span className="session-done-dot" aria-hidden="true" />
+          </span>}
           <WorkspaceActions label={item.label} removable={item.id !== defaultWorkspace}
             edit={action => setEditing({ item, action })} newChat={() => {
               newChat(item.id)
@@ -87,22 +114,34 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
         </div>
         {expanded && <div className="workspace-sessions">
           {!rows.length && <p className="none">No sessions yet</p>}
-          {rows.map(session => <div className="session-record" key={session.id}>
-            <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
-              aria-current={selected === session.id ? 'page' : undefined} title={session.title} onClick={() => selectSession(session)}>
-              <span>{session.title}</span>
-            </button>
-            <button className="btn btn-ghost icon-button session-pin" type="button"
-              aria-label={`Pin chat: ${session.title}`} title={session.pinnedAt ? 'Unpin chat' : 'Pin chat'}
-              aria-pressed={session.pinnedAt !== undefined} aria-disabled={pinning.has(session.id)}
-              onClick={() => { if (!pinning.has(session.id)) void togglePin(session) }}>
-              <Pin size={15} fill={session.pinnedAt ? 'currentColor' : 'none'} aria-hidden="true" />
-            </button>
-            <SessionActions title={session.title} choose={action => {
-              if (action === 'rename') setRenaming(session)
-              else setDeleting(session)
-            }} />
-          </div>)}
+          {rows.map(session => {
+            const running = runningSessions.has(session.id)
+            const completed = !running && completedSessions.has(session.id)
+            return <div className="session-record" key={session.id}>
+              <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
+                aria-current={selected === session.id ? 'page' : undefined}
+                aria-description={running ? 'Running' : completed ? 'Completed' : undefined}
+                data-running={running ? 'true' : undefined}
+                data-completed={completed ? 'true' : undefined}
+                title={running ? `${session.title} — Running` : completed ? `${session.title} — Completed` : session.title}
+                onClick={() => selectSession(session)}>
+                {(running || completed) && <span className="session-status-slot" aria-hidden="true">
+                  {running ? <RunningSpinner size={14} /> : <span className="session-done-dot" />}
+                </span>}
+                <span>{session.title}</span>
+              </button>
+              <button className="btn btn-ghost icon-button session-pin" type="button"
+                aria-label={`Pin chat: ${session.title}`} title={session.pinnedAt ? 'Unpin chat' : 'Pin chat'}
+                aria-pressed={session.pinnedAt !== undefined} aria-disabled={pinning.has(session.id)}
+                onClick={() => { if (!pinning.has(session.id)) void togglePin(session) }}>
+                <Pin size={15} fill={session.pinnedAt ? 'currentColor' : 'none'} aria-hidden="true" />
+              </button>
+              <SessionActions title={session.title} choose={action => {
+                if (action === 'rename') setRenaming(session)
+                else setDeleting(session)
+              }} />
+            </div>
+          })}
         </div>}
       </div>
     })}

@@ -2,13 +2,13 @@ import { fileSource, isProcess, transcriptTurns, TurnProcess } from './TurnProce
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, Check, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, LiveRetry, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, LiveRetry, Message, ModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -21,6 +21,8 @@ import { draftRoute, useNavigation } from './navigation.ts'
 export function App() {
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
+  const [activityRunning, setActivityRunning] = useState<ReadonlySet<number> | null>(null)
+  const [completedSessions, setCompletedSessions] = useState<ReadonlySet<number>>(() => new Set())
   const [teams, setTeams] = useState<AgentTeam[]>([])
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const developerTools = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
@@ -44,10 +46,36 @@ export function App() {
   const activeDraft = settings?.workspaces.find(item => item.id === draftWorkspace)
   const workspace = session?.workspace ?? activeDraft?.id ?? settings?.defaultWorkspace ?? ''
   const currentWorkspace = settings?.workspaces.find(item => item.id === workspace)
+  const viewing = page === null ? selected : null
+  const viewingRef = useRef<number | null>(viewing)
+  viewingRef.current = viewing
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  const sessionsLoadedRef = useRef(false)
+  const prevRunningRef = useRef<ReadonlySet<number> | null>(null)
+  const runningSessions = useMemo<ReadonlySet<number>>(
+    () => activityRunning ?? new Set(sessions.filter(item => item.busy).map(item => item.id)),
+    [activityRunning, sessions],
+  )
+  const backgroundRunningCount = sessions.reduce(
+    (count, item) => count + (runningSessions.has(item.id) && (page !== null || item.id !== selected) ? 1 : 0),
+    0,
+  )
+  const backgroundCompletedCount = sessions.reduce(
+    (count, item) => count + (!runningSessions.has(item.id) && completedSessions.has(item.id) ? 1 : 0),
+    0,
+  )
+  const sidebarActivity = backgroundRunningCount > 0 ? 'running' : backgroundCompletedCount > 0 ? 'completed' : undefined
+  const sidebarActivityNote = backgroundRunningCount > 0
+    ? `${backgroundRunningCount} ${backgroundRunningCount === 1 ? 'chat' : 'chats'} running`
+    : backgroundCompletedCount > 0
+      ? `${backgroundCompletedCount} ${backgroundCompletedCount === 1 ? 'chat' : 'chats'} completed`
+      : undefined
 
   function load() {
     setError('')
     void Promise.all([api.settings(), api.sessions(), controls.profiles(), controls.teams()]).then(([config, existing, availableProfiles, availableTeams]) => {
+      sessionsLoadedRef.current = true
       setSettings(config)
       setSessions(existing)
       setProfiles(availableProfiles)
@@ -56,6 +84,55 @@ export function App() {
   }
 
   useEffect(load, [])
+
+  useEffect(() => {
+    if (viewing === null) return
+    setCompletedSessions(current => {
+      if (!current.has(viewing)) return current
+      const next = new Set(current)
+      next.delete(viewing)
+      return next
+    })
+  }, [viewing])
+
+  useEffect(() => {
+    const stream = api.sessionEvents()
+    stream.onmessage = event => {
+      let payload: Partial<SessionActivity>
+      try { payload = JSON.parse(event.data) as Partial<SessionActivity> }
+      catch { return }
+      if (!Array.isArray(payload?.running)) return
+      const next = new Set(payload.running.filter((id): id is number => typeof id === 'number'))
+      const previous = prevRunningRef.current
+      prevRunningRef.current = next
+      setActivityRunning(next)
+      setCompletedSessions(current => {
+        let updated: Set<number> | undefined
+        for (const id of next) {
+          if (current.has(id)) {
+            updated ??= new Set(current)
+            updated.delete(id)
+          }
+        }
+        if (previous) {
+          for (const id of previous) {
+            if (!next.has(id) && id !== viewingRef.current && sessionsRef.current.some(item => item.id === id)) {
+              updated ??= new Set(current)
+              updated.add(id)
+            }
+          }
+        }
+        return updated ?? current
+      })
+      if (sessionsLoadedRef.current && [...next].some(id => {
+        const existing = sessionsRef.current.find(item => item.id === id)
+        return !existing || existing.title === 'New session'
+      })) {
+        void api.sessions().then(setSessions).catch(() => {})
+      }
+    }
+    return () => stream.close()
+  }, [])
 
   useEffect(() => {
     localStorage.setItem('ohmyagent.sidebar-collapsed', String(collapsed))
@@ -95,6 +172,18 @@ export function App() {
   async function deleteSession(id: number) {
     await api.deleteSession(id)
     setSessions(items => items.filter(item => item.id !== id))
+    setCompletedSessions(current => {
+      if (!current.has(id)) return current
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
+    setActivityRunning(current => {
+      if (!current?.has(id)) return current
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
     if (new URLSearchParams(location.search).get('session') === String(id)) {
       navigate(draftRoute, {}, true)
     }
@@ -157,7 +246,7 @@ export function App() {
       <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> New chat</button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
-        workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, workspace, selected,
+        workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, runningSessions, completedSessions, workspace, selected,
         canChooseWorkspaceFolder: settings?.canChooseWorkspaceFolder,
         selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession, renameSession,
         added: id => { selectWorkspace(id); reload() },
@@ -171,11 +260,21 @@ export function App() {
 
     <main className="main-pane">
       <div className="shell-actions">
-        <button className="btn btn-ghost icon-button mobile-only" aria-label="Open navigation" aria-controls="navigation"
-          aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={20} /></button>
+        <button className="btn btn-ghost icon-button mobile-only sidebar-activity-anchor" aria-label="Open navigation"
+          title={sidebarActivityNote ? `Open navigation · ${sidebarActivityNote}` : 'Open navigation'}
+          aria-description={sidebarActivityNote} data-sidebar-activity={sidebarActivity}
+          aria-controls="navigation" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          <Menu size={20} />
+          {sidebarActivity && <span className="sidebar-activity-pip" data-state={sidebarActivity} aria-hidden="true" />}
+        </button>
         <div className="collapsed-actions">
-          <button className="btn btn-ghost icon-button" type="button" aria-label="Expand sidebar" title="Expand sidebar"
-            aria-controls="navigation" aria-expanded={false} onClick={() => setCollapsed(false)}><PanelLeftOpen size={18} /></button>
+          <button className="btn btn-ghost icon-button sidebar-activity-anchor" type="button" aria-label="Expand sidebar"
+            title={sidebarActivityNote ? `Expand sidebar · ${sidebarActivityNote}` : 'Expand sidebar'}
+            aria-description={sidebarActivityNote} data-sidebar-activity={sidebarActivity}
+            aria-controls="navigation" aria-expanded={false} onClick={() => setCollapsed(false)}>
+            <PanelLeftOpen size={18} />
+            {sidebarActivity && <span className="sidebar-activity-pip" data-state={sidebarActivity} aria-hidden="true" />}
+          </button>
           <button className="btn btn-ghost icon-button" type="button" aria-label="New chat" title="New chat"
             onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /></button>
         </div>

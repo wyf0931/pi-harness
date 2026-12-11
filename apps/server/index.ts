@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
-import type { FastifyReply } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
@@ -47,7 +47,7 @@ const automations = await manageAutomations(preferences, {
   visible: async id => Boolean(await pi.find(id)),
   logError: error => server.log.error(error),
 })
-const streams = new Map<() => void, number>()
+const streams = new Map<() => void, number | undefined>()
 const dev = process.argv.includes('--dev')
 
 server.addHook('onRequest', async (request, reply) => {
@@ -345,10 +345,12 @@ server.get('/api/sessions/:id/trace', async (request, reply) => {
   reply.header('Cache-Control', 'no-store')
   return await pi.trace(conversation, run, before) ?? reply.code(404).send({ error: 'Session not found' })
 })
-server.get('/api/sessions/:id/events', async (request, reply) => {
-  const sessionId = params.parse(request.params).id
-  const conversation = await pi.find(sessionId)
-  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+async function serveSse(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  watchedSessionId: number | undefined,
+  subscribe: (send: (payload: unknown) => void, end: () => void) => Promise<() => Promise<void>>,
+) {
   if (reply.raw.destroyed) return
   reply.hijack()
   const response = reply.raw
@@ -386,16 +388,26 @@ server.get('/api/sessions/:id/events', async (request, reply) => {
     blocked = !response.write(data)
   }
   const heartbeat = setInterval(() => write(': heartbeat\n\n'), 15_000)
-  streams.set(close, sessionId)
+  streams.set(close, watchedSessionId)
   response.on('close', close)
   try {
-    const unsubscribe = await pi.watch(conversation, snapshot => write(`data: ${JSON.stringify(snapshot)}\n\n`), close)
+    const unsubscribe = await subscribe(payload => write(`data: ${JSON.stringify(payload)}\n\n`), close)
     if (closed) await unsubscribe()
     else unwatch = unsubscribe
   } catch (error) {
     request.log.error(error)
     close()
   }
+}
+
+server.get('/api/sessions/events', async (request, reply) =>
+  serveSse(request, reply, undefined, (send, close) => pi.watchActivity(send, close)))
+
+server.get('/api/sessions/:id/events', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return serveSse(request, reply, sessionId, (send, close) => pi.watch(conversation, send, close))
 })
 
 if (dev) {

@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskId, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, TaskId, UserInput } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
@@ -22,7 +22,7 @@ import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
-import { TeamRunEntry, teamState, teamWorkflow } from './team.ts'
+import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
@@ -316,6 +316,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (file) return { entry, file, ...describeUpload(file) }
   }
 
+  const runTaskKinds = new Set(['pi.generation', 'app.team-workflow'])
+
+  async function runningSessions(graph: TaskGraph): Promise<number[]> {
+    const candidates = [...new Set(
+      Object.values(graph.tasks)
+        .filter(task => runTaskKinds.has(task.kind))
+        .map(task => task.conversationId),
+    )].sort((a, b) => a - b)
+    const visible = await Promise.all(candidates.map(async id => {
+      const info = await harness.snapshot(SessionInfo, id, ctx)
+      return info?.workspace && !info.deleted && !info.internal ? id : undefined
+    }))
+    return visible.filter((id): id is ConversationId => id !== undefined)
+  }
+
   return {
     mcp,
     extensions: piExtensions,
@@ -331,8 +346,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const items = await Promise.all(page.items.map(async record => {
           const info = await harness.snapshot(SessionInfo, record.id, ctx)
           if (!info?.workspace || info.deleted || info.internal) return
-          const modelChoice = info.modelChoice ?? (await harness.snapshot(AgentDoc, record.id, ctx))?.model
-          return { id: record.id, ...info, modelChoice }
+          const [agent, live, team] = await Promise.all([
+            info.modelChoice ? undefined : harness.snapshot(AgentDoc, record.id, ctx),
+            harness.snapshot(LiveDoc, record.id, ctx),
+            info.team ? harness.snapshot(TeamState, record.id, ctx) : undefined,
+          ])
+          const modelChoice = info.modelChoice ?? agent?.model
+          const busy = Boolean(live?.run || team?.active)
+          return { id: record.id, ...info, modelChoice, ...(busy ? { busy: true } : {}) }
         }))
         result.push(...items.filter(item => item !== undefined))
         cursor = page.next
@@ -649,6 +670,23 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       publish(projectView(watch.value, privateCode, retryPolicy().maxRetries))
       watch.start(async call => {
         if (call.kind === 'value') publish(projectView(call.value, privateCode, retryPolicy().maxRetries))
+        else end()
+      })
+      return async () => { await watch.stop() }
+    },
+    async watchActivity(publish: (activity: SessionActivity) => void, end: () => void) {
+      const watch = await harness.watchTaskGraph(ctx)
+      let lastKey: string | undefined
+      const emit = async (graph: TaskGraph) => {
+        const running = await runningSessions(graph)
+        const key = running.join(',')
+        if (key === lastKey) return
+        lastKey = key
+        publish({ running })
+      }
+      await emit(watch.value)
+      watch.start(async call => {
+        if (call.kind === 'value') await emit(call.value)
         else end()
       })
       return async () => { await watch.stop() }
