@@ -46,6 +46,7 @@
     "test:mcp-edit-delete": "npm run build && node --test tests/mcp-edit-delete.test.mjs",
     "test:session-rename-actions": "npm run build && node --test tests/session-rename-actions.test.mjs",
     "test:themes": "npm run validate:themes && npm run build && node --test tests/themes.test.mjs",
+    "test:retry-policy": "npm run build && node --test tests/retry-policy.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {

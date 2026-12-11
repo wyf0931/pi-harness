@@ -8,7 +8,7 @@ import { ArrowUp, Check, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpe
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, LiveRetry, Message, ModelChoice, Session, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -209,7 +209,7 @@ export function App() {
         }} />}
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter, turnLimits: settings.turnLimits,
+    {settings && showSettings && <Slot name="settings.dialog" props={{ busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -217,6 +217,20 @@ export function App() {
 
 function PiMark({ large = false }: { large?: boolean }) {
   return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
+}
+
+function RetryNotice({ retry }: { retry: LiveRetry }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(timer)
+  }, [retry.at, retry.attempt])
+  const remaining = Math.max(0, Math.ceil((retry.at - now) / 1000))
+  const timing = remaining > 0 ? ` in ${remaining}s` : ''
+  return <p role="status" className="run-state">
+    <span className="loading loading-dots loading-xs" />
+    {` Retrying (${retry.attempt}/${retry.maxRetries})${timing}…${retry.error ? ' · ' + retry.error : ''}`}
+  </p>
 }
 
 function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
@@ -524,7 +538,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             renderMessage={message => <TranscriptMessage message={message} />} />
         })}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
-        {busy && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
+        {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
+        {busy && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
         {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}

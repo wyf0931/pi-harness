@@ -599,6 +599,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-09T03:22:36.072Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F40",
+    "stage": "active",
+    "behavior": "Settings → Conversation 支持配置 LLM 瞬时错误自动重试与指数退避策略（默认启用、最多 10 次重试、初始 2s、上限 60s）及可选单次请求超时，复用 Pi Durable 持久化退避动态生效并在聊天区展示实时重试状态，非瞬时配额/鉴权错误仍快速失败且配置跨 Host 重启保留。",
+    "verification": "npm run test:retry-policy",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

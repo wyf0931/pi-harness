@@ -1,4 +1,4 @@
-import type { BusyInputMode, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, RetryPolicy, TurnLimits } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
@@ -21,6 +21,7 @@ type SettingsProps = {
   changed: () => void
   skillDiscoveryChanged: () => void
   turnLimits: TurnLimits
+  retryPolicy: RetryPolicy
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
@@ -82,7 +83,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy }: SettingsProps) {
   const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
@@ -97,6 +98,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
     </Suspense> : section === 'conversation' ? <section className="conversation-settings" aria-label="Conversation">
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />
+      <RetryPolicyPreference policy={retryPolicy} changed={changed} />
     </section> : <div className="general-settings">
       <Appearance />
       <div className="settings-section-divider" aria-hidden="true" />
@@ -214,6 +216,104 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
     <div className="control-actions">
       <span role="status">{saved ? 'Saved' : ''}</span>
       <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save limits'}</button>
+    </div>
+  </form>
+}
+
+function secondsText(ms: number | null) {
+  if (ms === null) return ''
+  return String(Number((ms / 1000).toFixed(2)))
+}
+
+function formatDelaySeconds(ms: number) {
+  const seconds = ms / 1000
+  return Number.isInteger(seconds) ? `${seconds}s` : `${Number(seconds.toFixed(1))}s`
+}
+
+function backoffSummary(enabled: boolean, maxRetries: number, baseDelayMs: number, maxDelayMs: number) {
+  if (!enabled || maxRetries <= 0) return 'Automatic retries are disabled.'
+  if (!Number.isFinite(baseDelayMs) || !Number.isFinite(maxDelayMs) || baseDelayMs <= 0 || maxDelayMs < baseDelayMs) return ''
+  const shown = Math.min(maxRetries, 6)
+  const steps = Array.from({ length: shown }, (_, index) =>
+    formatDelaySeconds(Math.min(baseDelayMs * (2 ** index), maxDelayMs)))
+  return `Exponential backoff: ${steps.join(' → ')}${maxRetries > shown ? ' → …' : ''} (${maxRetries} ${maxRetries === 1 ? 'retry' : 'retries'} max)`
+}
+
+function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; changed: () => void }) {
+  const [enabled, setEnabled] = useState(policy.enabled)
+  const [values, setValues] = useState({
+    maxRetries: String(policy.maxRetries),
+    baseSeconds: secondsText(policy.baseDelayMs),
+    maxSeconds: secondsText(policy.maxDelayMs),
+    timeoutSeconds: secondsText(policy.requestTimeoutMs),
+  })
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const hint = useId()
+  const headingId = useId()
+
+  const maxRetries = Number(values.maxRetries)
+  const baseDelayMs = Math.round(Number(values.baseSeconds) * 1000)
+  const maxDelayMs = Math.round(Number(values.maxSeconds) * 1000)
+  const schedule = backoffSummary(enabled, maxRetries, baseDelayMs, maxDelayMs)
+
+  async function save() {
+    setSaving(true)
+    setSaved(false)
+    setError('')
+    try {
+      const requestTimeoutMs = values.timeoutSeconds.trim() ? Math.round(Number(values.timeoutSeconds) * 1000) : null
+      const next = await api.setRetryPolicy({ enabled, maxRetries, baseDelayMs, maxDelayMs, requestTimeoutMs })
+      setEnabled(next.enabled)
+      setValues({
+        maxRetries: String(next.maxRetries),
+        baseSeconds: secondsText(next.baseDelayMs),
+        maxSeconds: secondsText(next.maxDelayMs),
+        timeoutSeconds: secondsText(next.requestTimeoutMs),
+      })
+      setSaved(true)
+      changed()
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setSaving(false) }
+  }
+
+  return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
+    onSubmit={event => { event.preventDefault(); void save() }}>
+    <h2 id={headingId}>Model retries</h2>
+    <p className="control-muted" id={hint}>Retry transient provider errors (rate limits, 5xx, timeouts, dropped streams) with exponential backoff. Quota, billing, and auth errors fail immediately.</p>
+    <label className="check-field">
+      <input className="checkbox checkbox-sm" type="checkbox" checked={enabled} disabled={saving}
+        onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
+      <span>Automatically retry transient model errors</span>
+    </label>
+    <div className="turn-limit-fields">
+      <label>Max retries
+        <input className="input" type="number" min={0} max={20} step={1} required aria-describedby={hint}
+          value={values.maxRetries} disabled={saving || !enabled}
+          onChange={event => { setValues({ ...values, maxRetries: event.target.value }); setSaved(false) }} />
+      </label>
+      <label>Initial backoff (seconds)
+        <input className="input" type="number" min={0.1} max={60} step={0.1} required aria-describedby={hint}
+          value={values.baseSeconds} disabled={saving || !enabled}
+          onChange={event => { setValues({ ...values, baseSeconds: event.target.value }); setSaved(false) }} />
+      </label>
+      <label>Maximum backoff (seconds)
+        <input className="input" type="number" min={0.1} max={300} step={0.1} required aria-describedby={hint}
+          value={values.maxSeconds} disabled={saving || !enabled}
+          onChange={event => { setValues({ ...values, maxSeconds: event.target.value }); setSaved(false) }} />
+      </label>
+      <label>Request timeout (seconds)
+        <input className="input" type="number" min={1} max={600} step={1} aria-describedby={hint}
+          placeholder="Provider default" value={values.timeoutSeconds} disabled={saving}
+          onChange={event => { setValues({ ...values, timeoutSeconds: event.target.value }); setSaved(false) }} />
+      </label>
+    </div>
+    {schedule && <p className="control-muted">{schedule}</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="control-actions">
+      <span role="status">{saved ? 'Saved' : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save retry policy'}</button>
     </div>
   </form>
 }

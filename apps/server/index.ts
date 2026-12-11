@@ -1,6 +1,6 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { ReplyFeedbackUpdate, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
@@ -68,9 +68,19 @@ server.setErrorHandler((error, request, reply) => {
   return reply.code(500).send({ error: 'The workspace host could not complete the request' })
 })
 const busyInput = z.enum(['steer', 'followUp'])
+const retryPolicyInput = z.object({
+  enabled: z.boolean(),
+  maxRetries: z.number().int().min(0).max(20),
+  baseDelayMs: z.number().int().min(100).max(60_000),
+  maxDelayMs: z.number().int().min(100).max(300_000),
+  requestTimeoutMs: z.number().int().min(1_000).max(600_000).nullable(),
+}).refine(policy => policy.maxDelayMs >= policy.baseDelayMs, {
+  message: 'Maximum backoff must be greater than or equal to initial backoff.',
+})
 server.get('/api/settings', async () => ({
   ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
   turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
+  retryPolicy: { ...DEFAULT_RETRY_POLICY, ...preferences.read().retryPolicy },
 }))
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
@@ -82,6 +92,11 @@ server.post('/api/settings/turn-limits', async request => {
   const limits = z.object({ chat: turnLimit, team: turnLimit }).parse(request.body)
   await preferences.update(draft => { draft.turnLimits = limits })
   return limits
+})
+server.post('/api/settings/retry-policy', async request => {
+  const policy = retryPolicyInput.parse(request.body)
+  await preferences.update(draft => { draft.retryPolicy = policy })
+  return policy
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, automations, profiles, teams, skillDiscovery })
 server.get('/api/sessions', async () => pi.list())
