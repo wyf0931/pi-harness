@@ -13,8 +13,8 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
@@ -179,9 +179,22 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   registry.install(teamRunner.extension)
 
+  const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
   const storage = await openNodeSqliteStorage(file)
   const harness = await Harness.open(storage, {
     models, registry,
+    settings: () => {
+      const retry = retryPolicy()
+      return {
+        retry: {
+          enabled: retry.enabled,
+          maxRetries: retry.maxRetries,
+          baseDelayMs: retry.baseDelayMs,
+          maxAgentDelayMs: retry.maxDelayMs,
+        },
+        ...(retry.requestTimeoutMs ? { stream: { timeoutMs: retry.requestTimeoutMs } } : {}),
+      }
+    },
     env: target => {
       if (!target.cwd || !sessionWorkspaces().some(workspace => workspace.path === target.cwd)) {
         throw new Error('Workspace is unavailable')
@@ -627,9 +640,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
-      publish(projectView(watch.value, privateCode))
+      publish(projectView(watch.value, privateCode, retryPolicy().maxRetries))
       watch.start(async call => {
-        if (call.kind === 'value') publish(projectView(call.value, privateCode))
+        if (call.kind === 'value') publish(projectView(call.value, privateCode, retryPolicy().maxRetries))
         else end()
       })
       return async () => { await watch.stop() }

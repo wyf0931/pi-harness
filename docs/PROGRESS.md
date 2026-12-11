@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-12 · LLM 自动重试与指数退避策略配置（F40）
+
+将 Pi Durable 1.8.0 原生持久化重试与单次请求超时配置接出到偏好存储与 `Settings → Conversation`：`packages/protocol/index.ts` 新增 `RetryPolicy`、`DEFAULT_RETRY_POLICY`（默认启用、最多 `10` 次重试、初始退避 `2s`、上限 `60s`、单次请求超时可选留空）与 `LiveRetry`；`packages/pi-adapter/index.ts` 在 `Harness.open()` 通过动态 `settings: () => ({ retry, stream })` 实时生效，无需重启或额外扩展；`packages/pi-adapter/project.ts` 与 `apps/web/src/App.tsx` 在聊天区实时展示脱敏后的重试计数、倒计时与原因；`apps/server/index.ts` 新增 `POST /api/settings/retry-policy` 校验并持久化配置。
+
+类型检查、Lint、构建、`git diff --check`、F40 验证器（2/2，覆盖默认 10 次重试、4 次连续 429/503 指数退避恢复、单次请求超时中止并自动重试、配额耗尽快速失败、关闭重试即刻失败、Host 重启持久化、Chrome 桌面/`390px` 窄屏设置编辑及聊天区实时重试提示）与 `test:turn-limits` 回归通过。未验证条件：真实公网 Provider 实际限流场景待本地 `develop` 人工 UAT 复核。下一步在 `develop` 进行人工 UAT。
+
 ## 2026-12-09 · #74 可插拔 Theme 配色框架与 Meta / Pinterest 主题（已 UAT 关闭）
 
 抽离 `apps/web/src/themes.ts` 主题注册表并重构 `Appearance.tsx`，使新增主题只需注册元信息与 `:root[data-palette="<id>"]` 语义配色令牌，字体家族、字号、圆角与组件尺寸统一沿用 DeepSeek Harness 基准。新增适配 Light / Dark 对比度的 `Meta` 与 `Pinterest` 主题。

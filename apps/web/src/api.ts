@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -24,6 +24,7 @@ export const api = {
     request<{ accepted: boolean }>('/commands/run', { ...command, sessionId }),
   setBusyEnter: (mode: BusyInputMode) => request<{ mode: BusyInputMode }>('/settings/busy-enter', { mode }),
   setTurnLimits: (limits: TurnLimits) => request<TurnLimits>('/settings/turn-limits', limits),
+  setRetryPolicy: (policy: RetryPolicy) => request<RetryPolicy>('/settings/retry-policy', policy),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),

@@ -4,7 +4,27 @@ export type WorkspaceRename = { label: string }
 export type WorkspaceRemoval = { defaultWorkspace: Workspace }
 export type BusyInputMode = 'steer' | 'followUp'
 export type TurnLimits = { chat: number | null; team: number | null }
-export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; canChooseWorkspaceFolder: boolean; busyEnter: BusyInputMode; turnLimits: TurnLimits }
+export type RetryPolicy = {
+  enabled: boolean
+  maxRetries: number
+  baseDelayMs: number
+  maxDelayMs: number
+  requestTimeoutMs: number | null
+}
+export const DEFAULT_RETRY_POLICY: RetryPolicy = {
+  enabled: true,
+  maxRetries: 10,
+  baseDelayMs: 2_000,
+  maxDelayMs: 60_000,
+  requestTimeoutMs: null,
+}
+export type LiveRetry = {
+  attempt: number
+  maxRetries: number
+  at: number
+  error?: string
+}
+export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; canChooseWorkspaceFolder: boolean; busyEnter: BusyInputMode; turnLimits: TurnLimits; retryPolicy: RetryPolicy }
 export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
 export type ToolMessage = {
   id: string
@@ -36,6 +56,7 @@ export type Snapshot = {
   busy: boolean
   partial: string
   thinking?: string
+  retry?: LiveRetry
   failure?: { reason: string; detail?: string }
 }
 

@@ -2,6 +2,7 @@ import { BusyInputEntry, ChatUploadEntry, CommandEntry, GeneratedImageEntry } fr
 import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
+import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
 import type { CommandRun, Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
@@ -149,9 +150,10 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView, privateCode: boolean): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
+  const retry = live?.generation?.retry
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   return {
     messages: projectEntries(view.entries, live, privateCode),
@@ -160,6 +162,12 @@ export function projectView(view: ConversationView, privateCode: boolean): Snaps
     busy: Boolean(live?.run) || team === 'working',
     partial: live?.generation?.message ? textOf(live.generation.message.content) : '',
     thinking: thought?.type === 'thinking' ? redactTextFields(thought.thinking) : undefined,
+    retry: retry && live?.generation ? {
+      attempt: live.generation.attempt,
+      maxRetries,
+      at: retry.at,
+      error: retry.error ? redactTextFields(retry.error).replace(/\s+/g, ' ').trim().slice(0, 240) : undefined,
+    } : undefined,
     failure: live?.runFailure ? { reason: live.runFailure.reason, detail: live.runFailure.detail }
       : team === 'failed' ? { reason: 'team_leader_failed' } : team === 'aborted' ? { reason: 'aborted' } : undefined,
   }
