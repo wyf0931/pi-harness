@@ -122,7 +122,7 @@ export type McpServer = {
   tools: string[]
   issue?: string
 }
-export type Skill = { id: string; name: string; description: string; source: string }
+export type Skill = { id: string; name: string; description: string; source: string; hidden?: boolean }
 export type AutomationInput = { name: string; workspace: string; prompt: string; intervalMinutes: number }
 export type Automation = AutomationInput & {
   id: string
@@ -299,6 +299,7 @@ export type PiExtension = {
   events: string[]
   skippedApis: string[]
   error?: string
+  hidden?: boolean
 }
 
 export type CommandSource = 'built-in' | 'prompt' | 'skill' | 'plugin'

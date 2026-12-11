@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ChevronDown, Puzzle, RefreshCw, Search } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, Puzzle, RefreshCw, Search } from 'lucide-react'
 import type { PiExtensionCompatibility } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, useLoad } from './control-ui.tsx'
@@ -12,23 +12,41 @@ const compatibilityLabels: Record<PiExtensionCompatibility, string> = {
 }
 
 export function ExtensionsPage({ workspace }: { workspace: string }) {
-  const load = useCallback(() => controls.extensions(workspace), [workspace])
+  const load = useCallback(() => controls.extensions(workspace, true), [workspace])
   const { data, setData, error, setError } = useLoad(load)
   const [query, setQuery] = useState('')
+  const [showHidden, setShowHidden] = useState(false)
   const [reloading, setReloading] = useState(false)
+  const [pendingId, setPendingId] = useState('')
 
-  const items = data?.filter(item =>
-    `${item.name} ${item.description} ${item.source} ${item.tools.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const hiddenCount = data?.filter(item => item.hidden).length ?? 0
+  const items = data
+    ?.filter(item => showHidden || !item.hidden)
+    .filter(item =>
+      `${item.name} ${item.description} ${item.source} ${item.tools.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))
 
   async function reload() {
     setReloading(true)
     setError('')
     try {
-      setData(await controls.reloadExtensions(workspace))
+      setData(await controls.reloadExtensions(workspace, true))
     } catch (cause) {
       setError(errorText(cause))
     } finally {
       setReloading(false)
+    }
+  }
+
+  async function toggleHidden(id: string, hidden: boolean) {
+    setPendingId(id)
+    setError('')
+    try {
+      await controls.setExtensionHidden(id, hidden)
+      setData(current => current?.map(item => item.id === id ? { ...item, hidden } : item))
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setPendingId('')
     }
   }
 
@@ -45,6 +63,12 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
           onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? 'Reloading…' : 'Reload'}
         </button>
+        <label className="aux-toggle-label visibility-toggle">
+          <input className="toggle toggle-sm" type="checkbox" role="switch"
+            aria-label="Show hidden extensions"
+            checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
+          <span>Show hidden{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
+        </label>
       </div>
     </div>
     <p className="control-muted">
@@ -54,15 +78,24 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
     {!data && !error && <p className="control-muted" role="status">Loading extensions…</p>}
     {items?.length === 0 && <p className="control-empty">No matching extensions</p>}
     {items && items.length > 0 && <div className="control-grid">
-      {items.map(extension => <article className="control-card profile-card" key={extension.id} data-compatibility={extension.compatibility}>
+      {items.map(extension => <article className="control-card profile-card" key={extension.id}
+        data-compatibility={extension.compatibility} data-hidden={extension.hidden ? 'true' : undefined}>
         <div className="control-row">
           <Puzzle size={16} aria-hidden="true" />
           <h3 className="grow">{extension.name}</h3>
+          <button className="btn btn-ghost icon-button card-visibility-action" type="button"
+            disabled={pendingId === extension.id}
+            aria-label={extension.hidden ? `Show ${extension.name}` : `Hide ${extension.name}`}
+            title={extension.hidden ? `Show ${extension.name}` : `Hide ${extension.name}`}
+            onClick={() => void toggleHidden(extension.id, !extension.hidden)}>
+            {extension.hidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+          </button>
         </div>
         <p className="control-muted">
           {extension.source}
           {extension.version ? ` · v${extension.version}` : ''}
           {' · '}{compatibilityLabels[extension.compatibility]}
+          {extension.hidden ? ' · Hidden' : ''}
         </p>
         {extension.description && <p className="control-muted">{extension.description}</p>}
         {!extension.error && <p className="control-muted">

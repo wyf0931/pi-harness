@@ -872,6 +872,20 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   .plugin-card .plugin-uninstall { opacity: 0; }
   .plugin-card:is(:hover, :focus-within) .plugin-uninstall { opacity: 1; }
 }
+.visibility-toggle { gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.skill-card-wrap { position: relative; min-width: 0; display: flex; }
+.skill-card-wrap > .skill-row { width: 100%; }
+.skill-card-wrap .skill-card-body { padding-inline-end: 28px; }
+.skill-visibility-toggle { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; }
+.card-visibility-action { flex-shrink: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .skill-card-wrap:not([data-hidden="true"]) .skill-visibility-toggle,
+  .profile-card:not([data-hidden="true"]) .card-visibility-action { opacity: 0; }
+  .skill-card-wrap:is(:hover, :focus-within) .skill-visibility-toggle,
+  .profile-card:is(:hover, :focus-within) .card-visibility-action { opacity: 1; }
+}
+.skill-card-wrap[data-hidden="true"] > .skill-row,
+.profile-card[data-hidden="true"] { opacity: 0.68; }
 .plugin-group > h2 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
 .command-card {
   display: flex; flex-direction: column; gap: 6px;

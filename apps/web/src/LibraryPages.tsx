@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Blocks, BookOpen, History, Pause, Play, PlayCircle, Search, Trash2 } from 'lucide-react'
+import { Blocks, BookOpen, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
 import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
@@ -61,21 +61,67 @@ export function PluginsPage() {
 }
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
-  const load = useCallback(() => controls.skills(workspace), [workspace, revision])
-  const { data, error, setError } = useLoad(load)
+  const load = useCallback(() => controls.skills(workspace, true), [workspace, revision])
+  const { data, setData, error, setError } = useLoad(load)
   const [query, setQuery] = useState('')
+  const [showHidden, setShowHidden] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const [pendingId, setPendingId] = useState('')
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof controls.skill>>>()
-  const items = data?.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+
+  const hiddenCount = data?.filter(item => item.hidden).length ?? 0
+  const items = data
+    ?.filter(item => showHidden || !item.hidden)
+    .filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+
+  async function reload() {
+    setReloading(true)
+    setError('')
+    try {
+      setData(await controls.skills(workspace, true))
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  async function toggleHidden(id: string, hidden: boolean) {
+    setPendingId(id)
+    setError('')
+    try {
+      await controls.setSkillHidden(id, hidden)
+      setData(current => current?.map(item => item.id === id ? { ...item, hidden } : item))
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setPendingId('')
+    }
+  }
+
   return <div className="control-list">
     <div className="control-heading"><h2>Available skills</h2>
-      <label className="control-search"><Search size={15} /><input aria-label="Search skills" placeholder="Search skills" value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <div className="control-actions">
+        <label className="control-search"><Search size={15} /><input aria-label="Search skills" placeholder="Search skills" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <button className="btn btn-ghost btn-sm" type="button" disabled={reloading} onClick={() => void reload()}>
+          <RefreshCw size={14} aria-hidden="true" /> {reloading ? 'Reloading…' : 'Reload'}
+        </button>
+        <label className="aux-toggle-label visibility-toggle">
+          <input className="toggle toggle-sm" type="checkbox" role="switch"
+            aria-label="Show hidden skills"
+            checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
+          <span>Show hidden{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
+        </label>
+      </div>
     </div>
     {error && <p role="alert">{error}</p>}
     {items?.length === 0 && <p className="control-empty">No matching skills</p>}
     {items && items.length > 0 && <div className="control-grid">
-      {items.map(skill => <SkillCard key={skill.id} skill={skill} open={async () => {
-        try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
-      }} />)}
+      {items.map(skill => <SkillCard key={skill.id} skill={skill} busy={pendingId === skill.id}
+        toggleHidden={() => void toggleHidden(skill.id, !skill.hidden)}
+        open={async () => {
+          try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
+        }} />)}
     </div>}
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
@@ -85,7 +131,7 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
   </div>
 }
 
-function SkillCard({ skill, open }: { skill: Skill; open: () => void }) {
+function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: boolean; toggleHidden: () => void; open: () => void }) {
   const id = useId()
   const [show, setShow] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -126,7 +172,7 @@ function SkillCard({ skill, open }: { skill: Skill; open: () => void }) {
     if (!button.current?.matches(':focus-visible')) setShow(false)
   }
 
-  return <>
+  return <div className="skill-card-wrap" data-hidden={skill.hidden ? 'true' : undefined}>
     <button className="control-card skill-row" type="button" ref={button} onClick={() => { setShow(false); open() }}
       aria-labelledby={`${id}-name`} aria-describedby={skill.description ? `${id}-description` : undefined}
       onPointerEnter={event => { if (event.pointerType !== 'touch') reveal() }}
@@ -138,14 +184,20 @@ function SkillCard({ skill, open }: { skill: Skill; open: () => void }) {
       <div className="skill-card-body">
         <div className="skill-card-title">
           <h3 id={`${id}-name`}>{skill.name}</h3>
-          <span className="plugin-meta-tag">{skill.source}</span>
+          <span className="plugin-meta-tag">{skill.source}{skill.hidden ? ' · Hidden' : ''}</span>
         </div>
         {skill.description && <p className="control-muted" id={`${id}-description`} ref={description}>{skill.description}</p>}
       </div>
     </button>
+    <button className="btn btn-ghost icon-button skill-visibility-toggle" type="button" disabled={busy}
+      aria-label={skill.hidden ? `Show ${skill.name}` : `Hide ${skill.name}`}
+      title={skill.hidden ? `Show ${skill.name}` : `Hide ${skill.name}`}
+      onClick={() => { setShow(false); toggleHidden() }}>
+      {skill.hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+    </button>
     {show && <div className="control-card skill-tooltip" role="tooltip" ref={tooltip} popover="manual"
       onPointerLeave={event => leave(event.relatedTarget)}>{skill.description}</div>}
-  </>
+  </div>
 }
 
 export function AutomationsPage({ workspace, workspaces, openSession, changed }: {

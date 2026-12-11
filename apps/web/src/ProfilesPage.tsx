@@ -66,14 +66,16 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
-  const loadSkills = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.skills(previewWorkspace) }), [previewWorkspace])
-  const loadExtensions = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.extensions(previewWorkspace) }), [previewWorkspace])
+  const loadSkills = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.skills(previewWorkspace, true) }), [previewWorkspace])
+  const loadExtensions = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.extensions(previewWorkspace, true) }), [previewWorkspace])
   const skills = useLoad(loadSkills)
   const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
 
   const scopedSkills = skills.data?.workspace === previewWorkspace ? skills.data.items : undefined
   const scopedExtensions = extensions.data?.workspace === previewWorkspace ? extensions.data.items : undefined
+  const visibleSkills = scopedSkills?.filter(item => !item.hidden || selectedSkills.includes(item.id))
+  const visibleExtensions = scopedExtensions?.filter(item => !item.hidden || selectedExtensions.includes(item.id))
   const servers = integrations.data?.servers
   const knownSkillIds = [...new Set([...(initial?.skillIds ?? []), ...selectedSkills])]
   const knownExtensionIds = [...new Set([...(initial?.extensionIds ?? []), ...selectedExtensions])]
@@ -156,17 +158,17 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
           <p className="control-muted">User skills apply in every workspace. Workspace skills only load in their own workspace.</p>
         </>}
         {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
-        {!inheritSkills && scopedSkills?.length === 0 && !unavailableSkills?.length && <p className="control-muted">No skills available in this source.</p>}
+        {!inheritSkills && visibleSkills?.length === 0 && !unavailableSkills?.length && <p className="control-muted">No skills available in this source.</p>}
         {!inheritSkills && Boolean(unavailableSkills?.length) && <p className="control-muted" role="status">
           Selected skills unavailable in this view stay inactive in other workspaces; uncheck to remove.
         </p>}
         <div className="profile-resource-list" hidden={inheritSkills}>
-          {scopedSkills?.map(item => <label className="check-field" key={item.id}>
+          {visibleSkills?.map(item => <label className="check-field" key={item.id}>
             <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
               disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
               onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
             <span>{item.name}</span>
-            <span className="control-muted"> · {item.source}</span>
+            <span className="control-muted"> · {item.source}{item.hidden ? ' · Hidden' : ''}</span>
           </label>)}
           {unavailableSkills?.map(skillId => <label className="check-field" key={skillId}>
             <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
@@ -190,12 +192,12 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
           <p className="control-muted">User and Pi extensions apply in every workspace. Workspace extensions only load in their own workspace.</p>
         </>}
         {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
-        {!inheritExtensions && scopedExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No extensions available in this source.</p>}
+        {!inheritExtensions && visibleExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No extensions available in this source.</p>}
         {!inheritExtensions && Boolean(unavailableExtensions?.length) && <p className="control-muted" role="status">
           Selected extensions unavailable in this view stay inactive in other workspaces; uncheck to remove.
         </p>}
         <div className="profile-resource-list" hidden={inheritExtensions}>
-          {scopedExtensions?.map(item => <label className="check-field" key={item.id}>
+          {visibleExtensions?.map(item => <label className="check-field" key={item.id}>
             <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
               disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
               onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
@@ -203,6 +205,7 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
             <span className="control-muted">
               {' · '}{item.source}
               {' · '}{item.error ? 'Load error' : item.compatibility === 'tui-only' ? 'TUI-only' : `${item.tools.length} ${item.tools.length === 1 ? 'tool' : 'tools'}`}
+              {item.hidden ? ' · Hidden' : ''}
             </span>
           </label>)}
           {unavailableExtensions?.map(extId => <label className="check-field" key={extId}>

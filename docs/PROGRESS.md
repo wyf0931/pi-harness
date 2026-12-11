@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-12 · Plugins Skills / Extensions 隐藏与 Show hidden 过滤（F42）
+
+为 `Plugins → Skills` 与 `Plugins → Extensions` 卡片新增隐藏/恢复图标按钮（`EyeOff` / `Eye`），并在两页工具栏 `Reload` 旁新增默认关闭的 `Show hidden` 开关（显示隐藏项数量）。隐藏状态持久化在 `preferences.json` 的 `hiddenSkillIds` / `hiddenExtensionIds`，并通过 `POST /api/skills/visibility`、`POST /api/extensions/visibility` 与 `GET /api/{skills,extensions}?includeHidden=1` 提供查询与更新。
+
+未选中的隐藏项默认不会出现在 `Profiles` 新建/编辑弹窗的 `Skills` 与 `Extensions` 列表中，让 Agent 配置更清爽；已选中的隐藏项在对应 Profile 编辑视图中仍保留真实名称与 `Hidden` 标记方便查看或取消勾选，且隐藏仅控制目录可见性，不禁用也不影响已有 Profile/会话的真实工具与技能执行。
+
+类型检查、Lint（0 warnings / 0 errors）、构建、`git diff --check`、F42 验证器（2/2，覆盖 API 过滤、重启持久化、隐藏后已有 Profile 仍可正常调用扩展工具、以及 Chrome `Plugins → Skills` / `Extensions` 与 `Profiles` 隐藏/恢复闭环）与 `test:pi-extensions`、`test:profile-workspace` 回归通过。下一步在 `develop` 进行人工 UAT。
+
 ## 2026-12-12 · 侧栏会话运行中状态指示与后台完成提示
 
 补齐全链路会话运行状态实时推送与侧栏 UI/UX 细节：`packages/protocol/index.ts` 为 `Session` 增补 `busy?: boolean` 并新增 `SessionActivity`；`packages/pi-adapter/index.ts` 在 `list()` 读取 `LiveDoc` / `TeamState` 同步初始运行态，并通过 `harness.watchTaskGraph` 实现 `watchActivity()` 监听普通聊天（`pi.generation`）与 Team（`app.team-workflow`）任务变化且仅在集合变化时发布；`apps/server/index.ts` 抽离共享 SSE 传输逻辑并新增全局 `GET /api/sessions/events`。

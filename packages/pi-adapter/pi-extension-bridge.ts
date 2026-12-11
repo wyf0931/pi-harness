@@ -726,6 +726,7 @@ export function managePiExtensions(
   }
 
   function formatInfo(candidate: DiscoveredPiExtension, state: LoadedPiExtension): PiExtension {
+    const hidden = (store.read().hiddenExtensionIds ?? []).includes(candidate.id)
     return {
       id: candidate.id,
       name: candidate.name,
@@ -741,6 +742,7 @@ export function managePiExtensions(
       events: state.events,
       skippedApis: state.skippedApis,
       error: state.error,
+      hidden,
     }
   }
 
@@ -798,6 +800,15 @@ export function managePiExtensions(
       const all = await discoverAll()
       for (const candidate of all) await ensureLoaded(candidate, true)
       return this.list(workspacePath)
+    },
+    async setHidden(id: string, hidden: boolean) {
+      await store.update(draft => {
+        const current = new Set(draft.hiddenExtensionIds ?? [])
+        if (hidden) current.add(id)
+        else current.delete(id)
+        draft.hiddenExtensionIds = [...current]
+      })
+      return { id, hidden }
     },
     async ensureForProfile(profile: AgentProfile, workspacePath?: string): Promise<Extension[]> {
       const candidates = await discoverPiExtensions(workspacePath, policy())

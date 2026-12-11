@@ -232,10 +232,19 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     try { return await skillDiscovery.save(policy) }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : 'Invalid skill directories' }) }
   })
+  const resourceId = z.string().regex(/^[0-9a-f]{24}$/)
+  const includeHiddenQuery = z.enum(['0', '1', 'true', 'false']).optional().transform(v => v === '1' || v === 'true')
   server.get('/api/skills', async request => {
-    const { workspace } = z.object({ workspace: token.optional() }).parse(request.query)
+    const { workspace, includeHidden } = z.object({ workspace: token.optional(), includeHidden: includeHiddenQuery }).parse(request.query)
+    const hidden = skillDiscovery.hiddenIds()
     const items = await skillDiscovery.list(workspaces.list().find(item => item.id === workspace)?.path)
-    return items.map(({ content: _content, ...item }) => item)
+    return items
+      .map(({ content: _content, ...item }) => ({ ...item, hidden: hidden.has(item.id) }))
+      .filter(item => includeHidden || !item.hidden)
+  })
+  server.post('/api/skills/visibility', async request => {
+    const { id, hidden } = z.object({ id: resourceId, hidden: z.boolean() }).parse(request.body)
+    return skillDiscovery.setHidden(id, hidden)
   })
   server.get('/api/skills/:id', async (request, reply) => {
     const { id } = z.object({ id: token }).parse(request.params)
@@ -290,16 +299,22 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return found ? { ok: true as const, path: found.path } : { ok: false as const, path: undefined }
   }
   server.get('/api/extensions', async (request, reply) => {
-    const { workspace } = z.object({ workspace: token.optional() }).parse(request.query)
+    const { workspace, includeHidden } = z.object({ workspace: token.optional(), includeHidden: includeHiddenQuery }).parse(request.query)
     const resolved = workspaceByQuery(workspace)
     if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
-    return extensions.list(resolved.path)
+    const items = await extensions.list(resolved.path)
+    return items.filter(item => includeHidden || !item.hidden)
+  })
+  server.post('/api/extensions/visibility', async request => {
+    const { id, hidden } = z.object({ id: resourceId, hidden: z.boolean() }).parse(request.body)
+    return extensions.setHidden(id, hidden)
   })
   server.post('/api/extensions/reload', async (request, reply) => {
-    const { workspace } = z.object({ workspace: token.optional() }).parse(request.body ?? {})
+    const { workspace, includeHidden } = z.object({ workspace: token.optional(), includeHidden: z.boolean().optional() }).parse(request.body ?? {})
     const resolved = workspaceByQuery(workspace)
     if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
-    return extensions.reload(resolved.path)
+    const items = await extensions.reload(resolved.path)
+    return items.filter(item => includeHidden || !item.hidden)
   })
   server.get('/api/automations', async () => automations.list())
   server.get('/api/automations/runs', async request => {
