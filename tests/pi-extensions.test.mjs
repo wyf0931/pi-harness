@@ -129,31 +129,21 @@ test('Pi extensions discover safely, bridge tools/hooks/appendEntry, enforce pro
     const workspaces = await json(host, '/workspaces')
     const ws1 = workspaces[0].id
 
-    // Discovery does NOT auto-execute extensions
+    // Discovery inspects extensions directly (no global switch needed; profiles select which ones to use)
     const discovered = await json(host, `/extensions?workspace=${ws1}`)
     const notesExt = discovered.find(item => item.name === 'durable-notes')
     const tuiExt = discovered.find(item => item.name === 'tui-only-ext')
     const brokenExt = discovered.find(item => item.name === 'broken-ext')
     assert.ok(notesExt && tuiExt && brokenExt)
-    assert.equal(notesExt.enabled, false)
-    assert.equal(notesExt.loaded, false)
-    assert.deepEqual(notesExt.tools, [])
-
-    // Enable each and inspect compatibility classification
-    const enabledNotes = await json(host, '/extensions/enable', { body: { id: notesExt.id, workspace: ws1 } })
-    assert.equal(enabledNotes.enabled, true)
-    assert.equal(enabledNotes.loaded, true)
-    assert.equal(enabledNotes.compatibility, 'compatible')
-    assert.deepEqual(enabledNotes.tools, ['note_tool'])
-
-    const enabledTui = await json(host, '/extensions/enable', { body: { id: tuiExt.id, workspace: ws1 } })
-    assert.equal(enabledTui.compatibility, 'tui-only')
-    assert.ok(enabledTui.skippedApis.includes('registerShortcut'))
-
-    const enabledBroken = await json(host, '/extensions/enable', { body: { id: brokenExt.id, workspace: ws1 } })
-    assert.equal(enabledBroken.compatibility, 'error')
-    assert.match(enabledBroken.error ?? '', /Simulated extension load failure/)
-    await json(host, '/extensions/disable', { body: { id: brokenExt.id, workspace: ws1 } })
+    assert.equal(notesExt.loaded, true)
+    assert.equal(notesExt.compatibility, 'compatible')
+    assert.deepEqual(notesExt.tools, ['note_tool'])
+    assert.equal(tuiExt.loaded, false)
+    assert.equal(tuiExt.compatibility, 'tui-only')
+    assert.ok(tuiExt.skippedApis.includes('registerShortcut'))
+    assert.equal(brokenExt.loaded, false)
+    assert.equal(brokenExt.compatibility, 'error')
+    assert.match(brokenExt.error ?? '', /Simulated extension load failure/)
 
     // Configure model & two profiles (with vs without durable-notes extension)
     const catalog = await json(host, '/models/custom-provider', { body: {
@@ -240,20 +230,18 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     page.setDefaultTimeout(8000)
 
     await page.goto(`${host.url}/?page=plugins&tab=extensions`)
-    await page.getByRole('heading', { name: 'Pi extensions' }).waitFor()
-    const toggle = page.getByRole('switch', { name: 'Enable durable-notes' })
-    await toggle.waitFor()
-    assert.equal(await toggle.isChecked(), false)
-
-    const enableResponse = page.waitForResponse(response => response.url().endsWith('/api/extensions/enable') && response.ok())
-    await toggle.click()
-    await enableResponse
-    assert.equal(await toggle.isChecked(), true)
+    await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
     await page.getByText('1 tool · 1 hook').waitFor()
+    // No duplicate enable/disable switches in Plugins → Extensions; selection lives in Profiles
+    assert.equal(await page.getByRole('switch').count(), 0)
 
-    // Reload keeps ?page=plugins&tab=extensions and enabled state
+    const reloadResponse = page.waitForResponse(response => response.url().endsWith('/api/extensions/reload') && response.ok())
+    await page.getByRole('button', { name: 'Reload' }).click()
+    await reloadResponse
+
+    // Browser reload keeps ?page=plugins&tab=extensions
     await page.reload()
-    assert.equal(await page.getByRole('switch', { name: 'Enable durable-notes' }).isChecked(), true)
+    await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
 
     // Profiles → New profile → Extensions tab selects durable-notes and saves
     await page.getByRole('button', { name: 'Profiles', exact: true }).click()
@@ -268,6 +256,18 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await createResponse
 
     await page.getByText('0 skills · 1 extensions · 0 MCP servers').waitFor()
+
+    // Edit existing profile to uncheck the extension and verify persistence
+    await page.getByRole('button', { name: 'Edit profile: Extension Tester' }).click()
+    const editDialog = page.getByRole('dialog', { name: 'Edit profile: Extension Tester' })
+    await editDialog.getByRole('tab', { name: 'Extensions' }).click()
+    const checkbox = editDialog.getByRole('checkbox', { name: 'durable-notes' })
+    assert.equal(await checkbox.isChecked(), true)
+    await checkbox.uncheck()
+    const saveResponse = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
+    await editDialog.getByRole('button', { name: 'Save' }).click()
+    await saveResponse
+    await page.getByText('0 skills · 0 extensions · 0 MCP servers').waitFor()
   } finally {
     await browser?.close()
     await working.close()

@@ -7,7 +7,6 @@ export type Preferences = {
   commands?: CustomCommand[]
   skillDiscovery?: SkillDiscoveryPolicy
   extensionDiscovery?: PiExtensionDiscoveryPolicy
-  extensionsEnabled?: string[]
   profiles?: AgentProfile[]
   teams?: AgentTeam[]
   defaultProfile?: DefaultProfileInput

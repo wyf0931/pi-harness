@@ -292,9 +292,8 @@ export type PiExtension = {
   source: PiExtensionSource
   packageName?: string
   entryPath: string
-  enabled: boolean
   loaded: boolean
-  compatibility?: PiExtensionCompatibility
+  compatibility: PiExtensionCompatibility
   tools: string[]
   commands: string[]
   events: string[]

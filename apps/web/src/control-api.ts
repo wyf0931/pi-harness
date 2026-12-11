@@ -38,10 +38,6 @@ export const controls = {
   skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),
   extensions: (workspace: string) => request<PiExtension[]>('/extensions' + workspaceQuery(workspace)),
-  enableExtension: (id: string, workspace: string) =>
-    request<PiExtension>('/extensions/enable', workspace ? { id, workspace } : { id }),
-  disableExtension: (id: string, workspace: string) =>
-    request<{ disabled: boolean; extension?: PiExtension }>('/extensions/disable', workspace ? { id, workspace } : { id }),
   reloadExtensions: (workspace: string) =>
     request<PiExtension[]>('/extensions/reload', workspace ? { workspace } : {}),
   mcp: () => request<{ servers: McpServer[]; issue?: string }>('/mcp'),

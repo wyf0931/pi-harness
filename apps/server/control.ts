@@ -284,7 +284,6 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     }
     return mcp.list()
   })
-  const extensionId = z.string().regex(/^[0-9a-f]{24}$/)
   const workspaceByQuery = (workspace?: string) => {
     if (!workspace) return { ok: true as const, path: undefined }
     const found = workspaces.list().find(item => item.id === workspace)
@@ -295,21 +294,6 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const resolved = workspaceByQuery(workspace)
     if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
     return extensions.list(resolved.path)
-  })
-  server.post('/api/extensions/enable', async (request, reply) => {
-    const { id, workspace } = z.object({ id: extensionId, workspace: token.optional() }).parse(request.body)
-    const resolved = workspaceByQuery(workspace)
-    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
-    const updated = await extensions.enable(id, resolved.path)
-    if (!updated) return reply.code(404).send({ error: 'Extension not found.' })
-    return updated
-  })
-  server.post('/api/extensions/disable', async (request, reply) => {
-    const { id, workspace } = z.object({ id: extensionId, workspace: token.optional() }).parse(request.body)
-    const resolved = workspaceByQuery(workspace)
-    if (!resolved.ok) return reply.code(404).send({ error: 'Workspace not found.' })
-    const updated = await extensions.disable(id, resolved.path)
-    return { disabled: true, extension: updated }
   })
   server.post('/api/extensions/reload', async (request, reply) => {
     const { workspace } = z.object({ workspace: token.optional() }).parse(request.body ?? {})

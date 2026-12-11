@@ -479,6 +479,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
+      await piExtensions.ensureForProfile(profile, workspace.path)
       const extensions = extensionsFor(profile, workspace.path)
       const teamRef = team ? { id: team.id, name: team.name } : undefined
       if (team) extensions.push(teamRunner.extension)
