@@ -617,8 +617,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "自动发现 Pi Home、已安装 Pi npm 包与工作区 .pi/extensions 中的社区 Pi Extension，默认不执行，用户可在 Plugins → Extensions 标签页启用/停用并查看兼容状态与工具清单；通过 Pi Durable 兼容桥接器执行工具、持久化 appendEntry 状态与拦截钩子，并支持在 Profile 新建/编辑弹窗的 Extensions 标签页按需授权且跨 Host 重启生效。",
     "verification": "npm run test:pi-extensions",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:pi-extensions",
+      "verifiedAt": "2026-12-11T19:09:19.621Z",
+      "exitCode": 0
+    }
   }
 ]
 ```
