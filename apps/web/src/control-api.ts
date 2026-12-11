@@ -35,11 +35,13 @@ export const controls = {
   skillDiscovery: () => request<SkillDiscoveryPolicy>('/skills/discovery'),
   skillDiscoveryDirectories: () => request<SkillDiscoveryDirectories>('/skills/discovery/directories'),
   saveSkillDiscovery: (policy: SkillDiscoveryPolicy) => request<SkillDiscoveryPolicy>('/skills/discovery', policy),
-  skills: (workspace: string) => request<Skill[]>('/skills' + workspaceQuery(workspace)),
-  skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + workspaceQuery(workspace)),
-  extensions: (workspace: string) => request<PiExtension[]>('/extensions' + workspaceQuery(workspace)),
-  reloadExtensions: (workspace: string) =>
-    request<PiExtension[]>('/extensions/reload', workspace ? { workspace } : {}),
+  skills: (workspace: string, includeHidden = false) => request<Skill[]>('/skills' + resourceQuery(workspace, includeHidden)),
+  skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + resourceQuery(workspace)),
+  setSkillHidden: (id: string, hidden: boolean) => request<{ id: string; hidden: boolean }>('/skills/visibility', { id, hidden }),
+  extensions: (workspace: string, includeHidden = false) => request<PiExtension[]>('/extensions' + resourceQuery(workspace, includeHidden)),
+  setExtensionHidden: (id: string, hidden: boolean) => request<{ id: string; hidden: boolean }>('/extensions/visibility', { id, hidden }),
+  reloadExtensions: (workspace: string, includeHidden = false) =>
+    request<PiExtension[]>('/extensions/reload', { ...(workspace ? { workspace } : {}), ...(includeHidden ? { includeHidden: true } : {}) }),
   mcp: () => request<{ servers: McpServer[]; issue?: string }>('/mcp'),
   mcpServer: (name: string) => request<McpServerDetails>(`/mcp/${encodeURIComponent(name)}`),
   addMcp: (configuration: McpInput) => request<{ servers: McpServer[]; issue?: string }>('/mcp', configuration),
@@ -60,6 +62,10 @@ export const controls = {
     request<Automation[]>(`/automations/${id}`, command),
 }
 
-function workspaceQuery(workspace: string) {
-  return workspace ? '?workspace=' + encodeURIComponent(workspace) : ''
+function resourceQuery(workspace: string, includeHidden = false) {
+  const params = new URLSearchParams()
+  if (workspace) params.set('workspace', workspace)
+  if (includeHidden) params.set('includeHidden', '1')
+  const query = params.toString()
+  return query ? '?' + query : ''
 }

@@ -34,6 +34,16 @@ export function manageSkillDiscovery(store: PreferenceStore) {
       separator: sep,
     }),
     list: (workspace?: string) => listSkills(workspace, settings()),
+    hiddenIds: () => new Set(store.read().hiddenSkillIds ?? []),
+    async setHidden(id: string, hidden: boolean) {
+      await store.update(draft => {
+        const current = new Set(draft.hiddenSkillIds ?? [])
+        if (hidden) current.add(id)
+        else current.delete(id)
+        draft.hiddenSkillIds = [...current]
+      })
+      return { id, hidden }
+    },
     async save(policy: SkillDiscoveryPolicy) {
       const userPaths = policy.userPaths.map(path => path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
       if (userPaths.some(path => !isAbsolute(path))) throw new Error('User skill directories must be absolute or start with ~/.')

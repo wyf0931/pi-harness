@@ -48,6 +48,7 @@
     "test:themes": "npm run validate:themes && npm run build && node --test tests/themes.test.mjs",
     "test:retry-policy": "npm run build && node --test tests/retry-policy.test.mjs",
     "test:pi-extensions": "npm run build && node --test tests/pi-extensions.test.mjs",
+    "test:catalog-visibility": "npm run build && node --test tests/catalog-visibility.test.mjs",
     "test:sidebar-running": "npm run build && node --test tests/sidebar-running-status.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },

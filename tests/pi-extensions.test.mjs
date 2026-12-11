@@ -232,8 +232,9 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await page.goto(`${host.url}/?page=plugins&tab=extensions`)
     await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
     await page.getByText('1 tool · 1 hook').waitFor()
-    // No duplicate enable/disable switches in Plugins → Extensions; selection lives in Profiles
-    assert.equal(await page.getByRole('switch').count(), 0)
+    // No per-card enable/disable switches; only the toolbar Show hidden switch (off by default)
+    assert.equal(await page.getByRole('switch', { name: /Enable / }).count(), 0)
+    assert.equal(await page.getByRole('switch', { name: 'Show hidden extensions' }).isChecked(), false)
 
     const reloadResponse = page.waitForResponse(response => response.url().endsWith('/api/extensions/reload') && response.ok())
     await page.getByRole('button', { name: 'Reload' }).click()
