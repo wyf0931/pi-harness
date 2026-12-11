@@ -98,7 +98,7 @@ server.post('/api/settings/retry-policy', async request => {
   await preferences.update(draft => { draft.retryPolicy = policy })
   return policy
 })
-registerControl(server, { workspaces, models, mcp: pi.mcp, automations, profiles, teams, skillDiscovery })
+registerControl(server, { workspaces, models, mcp: pi.mcp, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
 server.get('/api/sessions', async () => pi.list())
 const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
 server.post('/api/sessions', async (request, reply) => {

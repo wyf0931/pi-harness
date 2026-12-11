@@ -201,11 +201,12 @@ export type ProfileInput = {
   description: string
   instructions: string
   skillIds: string[]
+  extensionIds?: string[]
   mcpServers: string[]
   tools?: ProfileTool[]
 }
-export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritMcp: boolean }
-export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritMcp'>>
+export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp: boolean }
+export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
 export const DEFAULT_PROFILE_ID = 'default'
 
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
@@ -266,6 +267,38 @@ export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
   includePiHome: true,
   userPaths: [],
   workspacePaths: ['.pi/skills', '.agents/skills'],
+}
+
+export type PiExtensionSource = 'Pi' | 'Pi package' | 'User' | 'Workspace'
+export type PiExtensionCompatibility = 'compatible' | 'partial' | 'tui-only' | 'error'
+export type PiExtensionDiscoveryPolicy = {
+  includePiHome: boolean
+  includePiPackages: boolean
+  userPaths: string[]
+  workspacePaths: string[]
+}
+export const DEFAULT_EXTENSION_DISCOVERY: PiExtensionDiscoveryPolicy = {
+  includePiHome: true,
+  includePiPackages: true,
+  userPaths: [],
+  workspacePaths: ['.pi/extensions'],
+}
+export type PiExtension = {
+  id: string
+  name: string
+  version?: string
+  description: string
+  source: PiExtensionSource
+  packageName?: string
+  entryPath: string
+  enabled: boolean
+  loaded: boolean
+  compatibility?: PiExtensionCompatibility
+  tools: string[]
+  commands: string[]
+  events: string[]
+  skippedApis: string[]
+  error?: string
 }
 
 export type CommandSource = 'built-in' | 'prompt' | 'skill' | 'plugin'

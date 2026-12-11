@@ -1,0 +1,831 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createJiti } from 'jiti'
+import {
+  AgentDoc, CompactionTask, defineEntry, defineExtension, defineTool, GenerationTask, hook, ToolTask,
+} from '@earendil-works/pi-durable'
+import type {
+  ConversationId, EntryRecord, Extension, HookApi, JsonObject, Registry, ToolExecutionApi, ToolExecutionResult,
+} from '@earendil-works/pi-durable'
+import type { JsonValue } from '@earendil-works/chord/json'
+import type { Context } from '@earendil-works/chord/context'
+import { DEFAULT_EXTENSION_DISCOVERY, DEFAULT_PROFILE_ID } from '../protocol/index.ts'
+import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDiscoveryPolicy } from '../protocol/index.ts'
+import { discoverPiExtensions } from './pi-extension-discovery.ts'
+import type { DiscoveredPiExtension } from './pi-extension-discovery.ts'
+import type { PreferenceStore } from './preferences.ts'
+
+const adapterDir = dirname(fileURLToPath(import.meta.url))
+const shimsDir = resolve(adapterDir, 'shims')
+
+export const ExtensionCustomEntry = defineEntry<{ customType: string; data?: JsonValue }>('app.pi-extension-custom')
+
+type ExtensionToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+
+type CapturedTool = {
+  name: string
+  label?: string
+  description?: string
+  parameters?: Record<string, unknown>
+  prepareArguments?: (args: unknown) => unknown
+  execute: (
+    toolCallId: string,
+    params: unknown,
+    signal: AbortSignal | undefined,
+    onUpdate: ((partial: { content?: ExtensionToolContent[]; details?: unknown }) => void) | undefined,
+    ctx: Record<string, unknown>,
+  ) => Promise<{ content?: ExtensionToolContent[]; details?: unknown; isError?: boolean } | undefined>
+}
+
+type CapturedHandler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown | Promise<unknown>
+
+type SessionScope = {
+  conversationId: ConversationId
+  cwd: string
+  entries: ProjectedSessionEntry[]
+  pendingEntries: { customType: string; data?: JsonValue }[]
+}
+
+type ProjectedSessionEntry =
+  | { type: 'custom'; id: string; parentId: string | null; timestamp: string; customType: string; data?: unknown }
+  | { type: 'message'; id: string; parentId: string | null; timestamp: string; message: unknown }
+
+const sessionScope = new AsyncLocalStorage<SessionScope>()
+
+const SUPPORTED_EVENTS = new Set([
+  'session_start',
+  'before_agent_start',
+  'context',
+  'context_with_system',
+  'before_provider_request',
+  'tool_call',
+  'tool_result',
+  'tool_execution_end',
+  'turn_end',
+  'agent_start',
+  'agent_end',
+  'agent_settled',
+  'session_before_compact',
+])
+
+function resolveSpecifier(specifier: string) {
+  return fileURLToPath(import.meta.resolve(specifier))
+}
+
+function buildModuleAliases(): Record<string, string> {
+  const piAiShim = resolve(shimsDir, 'pi-ai.ts')
+  const piCodingAgentShim = resolve(shimsDir, 'pi-coding-agent.ts')
+  const piTuiShim = resolve(shimsDir, 'pi-tui.ts')
+  const piAgentCoreShim = resolve(shimsDir, 'pi-agent-core.ts')
+  const piAiCompat = resolveSpecifier('@earendil-works/pi-ai/compat')
+  const piAiModels = resolveSpecifier('@earendil-works/pi-ai/models')
+  const piAiOauth = resolveSpecifier('@earendil-works/pi-ai/oauth')
+  const piAiProviders = resolveSpecifier('@earendil-works/pi-ai/providers/all')
+  const piAiOverflow = resolveSpecifier('@earendil-works/pi-ai/utils/overflow')
+  const piAiRetry = resolveSpecifier('@earendil-works/pi-ai/utils/retry')
+  const piAiTranscript = resolveSpecifier('@earendil-works/pi-ai/utils/transcript')
+  const piAiSessionResources = resolveSpecifier('@earendil-works/pi-ai/session-resources')
+  const typeboxEntry = resolveSpecifier('typebox')
+  const typeboxCompile = resolveSpecifier('typebox/compile')
+  const typeboxValue = resolveSpecifier('typebox/value')
+
+  return {
+    '@earendil-works/pi-coding-agent': piCodingAgentShim,
+    '@mariozechner/pi-coding-agent': piCodingAgentShim,
+    '@earendil-works/pi-tui': piTuiShim,
+    '@mariozechner/pi-tui': piTuiShim,
+    '@earendil-works/pi-agent-core': piAgentCoreShim,
+    '@mariozechner/pi-agent-core': piAgentCoreShim,
+    '@earendil-works/pi-ai/providers/all': piAiProviders,
+    '@mariozechner/pi-ai/providers/all': piAiProviders,
+    '@earendil-works/pi-ai/models': piAiModels,
+    '@mariozechner/pi-ai/models': piAiModels,
+    '@earendil-works/pi-ai/oauth': piAiOauth,
+    '@mariozechner/pi-ai/oauth': piAiOauth,
+    '@earendil-works/pi-ai/utils/overflow': piAiOverflow,
+    '@mariozechner/pi-ai/utils/overflow': piAiOverflow,
+    '@earendil-works/pi-ai/utils/retry': piAiRetry,
+    '@mariozechner/pi-ai/utils/retry': piAiRetry,
+    '@earendil-works/pi-ai/utils/transcript': piAiTranscript,
+    '@mariozechner/pi-ai/utils/transcript': piAiTranscript,
+    '@earendil-works/pi-ai/session-resources': piAiSessionResources,
+    '@mariozechner/pi-ai/session-resources': piAiSessionResources,
+    '@earendil-works/pi-ai/compat': piAiCompat,
+    '@mariozechner/pi-ai/compat': piAiCompat,
+    '@earendil-works/pi-ai': piAiShim,
+    '@mariozechner/pi-ai': piAiShim,
+    'typebox/compile': typeboxCompile,
+    'typebox/value': typeboxValue,
+    typebox: typeboxEntry,
+    '@sinclair/typebox/compile': typeboxCompile,
+    '@sinclair/typebox/value': typeboxValue,
+    '@sinclair/typebox': typeboxEntry,
+  }
+}
+
+function createHeadlessUi() {
+  const identity = (text: string) => String(text ?? '')
+  const theme = new Proxy({}, { get: () => identity })
+  return {
+    select: async () => undefined,
+    confirm: async () => false,
+    input: async () => undefined,
+    notify: () => {},
+    onTerminalInput: () => () => {},
+    setStatus: () => {},
+    setWorkingMessage: () => {},
+    setWorkingVisible: () => {},
+    setWorkingIndicator: () => {},
+    setHiddenThinkingLabel: () => {},
+    setWidget: () => {},
+    setFooter: () => {},
+    setHeader: () => {},
+    setTitle: () => {},
+    custom: async () => undefined,
+    pasteToEditor: () => {},
+    setEditorText: () => {},
+    getEditorText: () => '',
+    editor: async () => undefined,
+    addAutocompleteProvider: () => {},
+    setEditorComponent: () => {},
+    getEditorComponent: () => undefined,
+    theme,
+    getAllThemes: () => [],
+    getTheme: () => undefined,
+    setTheme: () => ({ success: false, error: 'TUI themes are unavailable in headless mode.' }),
+    getToolsExpanded: () => false,
+    setToolsExpanded: () => {},
+  }
+}
+
+function createEventBus() {
+  const emitter = new EventEmitter()
+  return {
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      emitter.on(event, listener)
+      return () => { emitter.off(event, listener) }
+    },
+    emit: (event: string, ...args: unknown[]) => { emitter.emit(event, ...args) },
+  }
+}
+
+function runSubprocess(command: string, args: string[], options?: { cwd?: string; timeout?: number; signal?: AbortSignal }) {
+  return new Promise<{ stdout: string; stderr: string; code: number; killed: boolean }>(resolvePromise => {
+    const cwd = options?.cwd ?? sessionScope.getStore()?.cwd ?? process.cwd()
+    execFile(command, args, {
+      cwd,
+      timeout: options?.timeout ?? 30_000,
+      signal: options?.signal,
+      maxBuffer: 4 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      const err = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null
+      const code = !err ? 0 : typeof err.code === 'number' ? err.code : 1
+      resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code, killed: Boolean(err?.killed) })
+    })
+  })
+}
+
+function projectSessionEntries(records: readonly EntryRecord[]): ProjectedSessionEntry[] {
+  const out: ProjectedSessionEntry[] = []
+  let parentId: string | null = null
+  for (const record of records) {
+    const rawTs = (record.model?.[0] as { timestamp?: number } | undefined)?.timestamp
+    const timestamp = new Date(typeof rawTs === 'number' ? rawTs : Date.now()).toISOString()
+    if (ExtensionCustomEntry.is(record) && record.data) {
+      const id = String(record.id)
+      out.push({ type: 'custom', id, parentId, timestamp, customType: record.data.customType, data: record.data.data })
+      parentId = id
+      continue
+    }
+    for (const [index, message] of (record.model ?? []).entries()) {
+      const id = `${record.id}:${index}`
+      out.push({ type: 'message', id, parentId, timestamp, message })
+      parentId = id
+    }
+  }
+  return out
+}
+
+function toJsonValue(value: unknown): JsonValue | undefined {
+  if (value === undefined) return undefined
+  try {
+    return JSON.parse(JSON.stringify(value)) as JsonValue
+  } catch {
+    return undefined
+  }
+}
+
+function buildExtensionContext(scope: SessionScope, extra: {
+  signal?: AbortSignal
+  model?: unknown
+  executeTool?: (name: string, args: unknown) => Promise<unknown>
+}) {
+  const sessionId = String(scope.conversationId)
+  const ui = createHeadlessUi()
+  const sessionManager = {
+    getSessionId: () => sessionId,
+    getSessionFile: () => undefined,
+    getCwd: () => scope.cwd,
+    getBranch: () => scope.entries,
+    getEntries: () => scope.entries,
+    getLeafId: () => scope.entries.at(-1)?.id ?? null,
+    getLeafEntry: () => scope.entries.at(-1),
+    getEntry: (id: string) => scope.entries.find(item => item.id === id),
+    getHeader: () => ({ type: 'session', version: 3, id: sessionId, timestamp: new Date().toISOString(), cwd: scope.cwd }),
+  }
+  return {
+    ui,
+    mode: 'print' as const,
+    hasUI: false,
+    cwd: scope.cwd,
+    sessionManager,
+    modelRegistry: { getApiKey: async () => undefined, getAvailable: () => [], getAll: () => [] },
+    model: extra.model,
+    scopedModels: [],
+    thinkingLevel: undefined,
+    isIdle: () => false,
+    isProjectTrusted: () => true,
+    signal: extra.signal,
+    abort: () => {},
+    hasPendingMessages: () => false,
+    shutdown: () => {},
+    getContextUsage: () => undefined,
+    compact: () => {},
+    getSystemPrompt: () => '',
+    tools: [],
+    ...(extra.executeTool ? { executeTool: extra.executeTool } : {}),
+  }
+}
+
+function normalizeOutput(content: ExtensionToolContent[] | undefined): ToolExecutionResult['output'] {
+  if (!Array.isArray(content) || content.length === 0) return [{ type: 'text', text: '' }]
+  const blocks: ToolExecutionResult['output'] = []
+  for (const item of content) {
+    if (item?.type === 'text' && typeof item.text === 'string') {
+      blocks.push({ type: 'text', text: item.text })
+    } else if (item?.type === 'image' && typeof item.data === 'string' && typeof item.mimeType === 'string') {
+      blocks.push({ type: 'image', data: item.data, mimeType: item.mimeType })
+    }
+  }
+  return blocks.length ? blocks : [{ type: 'text', text: '' }]
+}
+
+async function readHookEntries(api: HookApi, context: Context): Promise<ProjectedSessionEntry[]> {
+  try {
+    const page = await api.entries({ order: 'ascending' }, 200, undefined, context)
+    return projectSessionEntries(page.items)
+  } catch {
+    return []
+  }
+}
+
+async function readToolEntries(api: ToolExecutionApi, context: Context): Promise<ProjectedSessionEntry[]> {
+  try {
+    const page = await api.commit(tx => tx.scanEntries({ conversationId: api.conversationId, order: 'ascending' }, 200), context)
+    return projectSessionEntries(page.items)
+  } catch {
+    return []
+  }
+}
+
+async function readHookCwd(api: HookApi, context: Context): Promise<string> {
+  try {
+    return (await api.snapshot(AgentDoc, api.conversationId, context))?.cwd ?? process.cwd()
+  } catch {
+    return process.cwd()
+  }
+}
+
+function safeNamespace(name: string, id: string) {
+  const cleaned = name.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32)
+  return cleaned || `pi_ext_${id.slice(0, 8)}`
+}
+
+export type LoadedPiExtension = {
+  candidate: DiscoveredPiExtension
+  durableName: string
+  extension?: Extension
+  compatibility: PiExtensionCompatibility
+  tools: string[]
+  commands: string[]
+  events: string[]
+  skippedApis: string[]
+  error?: string
+}
+
+export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension): Promise<LoadedPiExtension> {
+  const durableName = `pi-ext:${candidate.id}`
+  const tools = new Map<string, CapturedTool>()
+  const handlers = new Map<string, CapturedHandler[]>()
+  const commands: string[] = []
+  const flags = new Map<string, boolean | string | undefined>()
+  const skipped = new Set<string>()
+  const eventsBus = createEventBus()
+  let activeTools: string[] = []
+
+  const recordSkip = (apiName: string) => { skipped.add(apiName) }
+
+  const piApi = {
+    on(event: string, handler: CapturedHandler) {
+      if (typeof handler !== 'function') return () => {}
+      const list = handlers.get(event) ?? []
+      list.push(handler)
+      handlers.set(event, list)
+      return () => {
+        const current = handlers.get(event)
+        if (current) handlers.set(event, current.filter(item => item !== handler))
+      }
+    },
+    registerTool(tool: CapturedTool) {
+      if (tool && typeof tool.name === 'string' && typeof tool.execute === 'function') {
+        tools.set(tool.name, tool)
+        if (!activeTools.includes(tool.name)) activeTools.push(tool.name)
+      }
+    },
+    registerCommand(name: string, _options?: unknown) {
+      if (typeof name === 'string' && name.trim() && !commands.includes(name.trim())) {
+        commands.push(name.trim())
+      }
+    },
+    registerShortcut: () => recordSkip('registerShortcut'),
+    registerFlag(name: string, options?: { default?: boolean | string }) {
+      flags.set(name, options?.default)
+    },
+    getFlag(name: string) { return flags.get(name) },
+    registerMessageRenderer: () => recordSkip('registerMessageRenderer'),
+    registerMarkdownTransformer: () => recordSkip('registerMarkdownTransformer'),
+    registerEntryRenderer: () => recordSkip('registerEntryRenderer'),
+    registerToolRenderer: () => recordSkip('registerToolRenderer'),
+    sendMessage: () => recordSkip('sendMessage'),
+    sendUserMessage: () => recordSkip('sendUserMessage'),
+    appendEntry(customType: string, data?: unknown) {
+      const store = sessionScope.getStore()
+      if (!store || typeof customType !== 'string' || !customType) return
+      const json = toJsonValue(data)
+      store.pendingEntries.push({ customType, data: json })
+      store.entries.push({
+        type: 'custom',
+        id: `pending-${store.pendingEntries.length}`,
+        parentId: store.entries.at(-1)?.id ?? null,
+        timestamp: new Date().toISOString(),
+        customType,
+        data: json,
+      })
+    },
+    appendUsage: () => {},
+    setSessionName: () => {},
+    getSessionName: () => undefined,
+    setLabel: () => {},
+    exec: runSubprocess,
+    getActiveTools: () => [...activeTools],
+    getAllTools: () => [...tools.values()].map(tool => ({
+      name: tool.name,
+      description: tool.description ?? '',
+      parameters: tool.parameters ?? { type: 'object', properties: {} },
+      exposure: 'default',
+    })),
+    getSettings: () => ({}),
+    setActiveTools(names: string[]) {
+      if (Array.isArray(names)) activeTools = names.filter(name => typeof name === 'string')
+    },
+    getCommands: () => commands.map(name => ({ name, description: '' })),
+    setModel: async () => false,
+    getThinkingLevel: () => 'off',
+    setThinkingLevel: () => {},
+    registerProvider: () => recordSkip('registerProvider'),
+    unregisterProvider: () => {},
+    registerMcpServer: () => recordSkip('registerMcpServer'),
+    unregisterMcpServer: () => {},
+    getMcpServers: () => [],
+    registerVirtualModel: () => recordSkip('registerVirtualModel'),
+    unregisterVirtualModel: () => {},
+    events: eventsBus,
+  }
+
+  try {
+    const jiti = createJiti(import.meta.url, {
+      alias: buildModuleAliases(),
+      interopDefault: true,
+      moduleCache: false,
+    })
+    const loaded = await jiti.import(candidate.filePath) as unknown
+    const factory = typeof loaded === 'function'
+      ? loaded as (api: typeof piApi) => unknown | Promise<unknown>
+      : (loaded && typeof loaded === 'object' && typeof (loaded as { default?: unknown }).default === 'function'
+        ? (loaded as { default: (api: typeof piApi) => unknown | Promise<unknown> }).default
+        : undefined)
+    if (!factory) {
+      throw new Error('Extension module does not export a default factory function.')
+    }
+    await factory(piApi)
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause)
+    return {
+      candidate,
+      durableName,
+      compatibility: 'error',
+      tools: [...tools.keys()],
+      commands,
+      events: [...handlers.keys()],
+      skippedApis: [...skipped],
+      error: message.slice(0, 500),
+    }
+  }
+
+  const eventNames = [...handlers.keys()]
+  const supportedHooksCount = eventNames.filter(name => SUPPORTED_EVENTS.has(name)).length
+  const toolNames = [...tools.keys()]
+  const hasRuntimeSurface = toolNames.length > 0 || supportedHooksCount > 0 || commands.length > 0
+  const compatibility: PiExtensionCompatibility = !hasRuntimeSurface
+    ? 'tui-only'
+    : skipped.size > 0 ? 'partial' : 'compatible'
+
+  const startedSessions = new Set<ConversationId>()
+
+  async function ensureSessionStarted(scope: SessionScope, ctx: Record<string, unknown>) {
+    if (startedSessions.has(scope.conversationId)) return
+    startedSessions.add(scope.conversationId)
+    for (const handler of handlers.get('session_start') ?? []) {
+      try { await handler({ type: 'session_start', reason: 'startup' }, ctx) } catch { /* isolate extension errors */ }
+    }
+  }
+
+  async function flushEntries(api: { commit: ToolExecutionApi['commit']; conversationId: ConversationId }, scope: SessionScope, context: Context) {
+    if (!scope.pendingEntries.length) return
+    const batch = scope.pendingEntries.splice(0, scope.pendingEntries.length)
+    await api.commit(async tx => {
+      for (const item of batch) {
+        await tx.appendEntry(ExtensionCustomEntry, api.conversationId, { data: item })
+      }
+    }, context)
+  }
+
+  async function readToolCwd(api: ToolExecutionApi, context: Context) {
+    try { return (await api.agent(context)).cwd ?? process.cwd() } catch { return process.cwd() }
+  }
+
+  const bridgedTools = [...tools.values()].map(tool => defineTool({
+    name: tool.name,
+    description: tool.description ?? `Pi extension tool from ${candidate.name}`,
+    parameters: (tool.parameters ?? { type: 'object', properties: {} }) as Record<string, unknown>,
+    ...(tool.prepareArguments ? { prepareArguments: (args: unknown) => tool.prepareArguments!(args) } : {}),
+    execute: async (args, api, context): Promise<ToolExecutionResult> => {
+      const [entries, cwd] = await Promise.all([readToolEntries(api, context), readToolCwd(api, context)])
+      const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+      return sessionScope.run(scope, async () => {
+        const ctx = buildExtensionContext(scope, {
+          signal: context.abortSignal,
+          executeTool: async (name, toolArgs) => {
+            const nested = await api.executeTool(name, (toolArgs ?? {}) as JsonObject, context)
+            const text = typeof nested.structuredOutput === 'string'
+              ? nested.structuredOutput
+              : nested.structuredOutput !== undefined ? JSON.stringify(nested.structuredOutput)
+              : nested.diagnostics.map(item => item.message).join('\n')
+            return {
+              content: [{ type: 'text', text }],
+              details: nested.details ?? nested.structuredOutput,
+              isError: nested.isError,
+            }
+          },
+        })
+        await ensureSessionStarted(scope, ctx)
+        const result = await tool.execute(
+          api.callId,
+          args,
+          context.abortSignal,
+          partial => {
+            const text = (partial?.content ?? []).flatMap(item => item.type === 'text' ? [item.text] : []).join('\n')
+            if (text) api.output(text)
+          },
+          ctx,
+        )
+        await flushEntries(api, scope, context)
+        const details = toJsonValue(result?.details)
+        return {
+          output: normalizeOutput(result?.content),
+          ...(result?.isError ? { isError: true } : {}),
+          ...(details !== undefined ? { details } : {}),
+        }
+      })
+    },
+  }))
+
+  const bridgedHooks = []
+
+  if (handlers.has('tool_call') || handlers.has('tool_result') || handlers.has('tool_execution_end')) {
+    bridgedHooks.push(hook(ToolTask, {
+      ...(handlers.has('tool_call') ? {
+        async beforeTool(call, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          return sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+            await ensureSessionStarted(scope, ctx)
+            for (const handler of handlers.get('tool_call') ?? []) {
+              const verdict = await handler({
+                type: 'tool_call', toolName: call.name, toolCallId: call.id, input: call.arguments,
+              }, ctx) as { block?: boolean; reason?: string } | undefined
+              if (verdict?.block) return { block: verdict.reason || `Blocked by ${candidate.name}` }
+            }
+          })
+        },
+      } : {}),
+      ...(handlers.has('tool_result') || handlers.has('tool_execution_end') ? {
+        async afterTool(call, result, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          return sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+            await ensureSessionStarted(scope, ctx)
+            let current = result
+            for (const handler of handlers.get('tool_result') ?? []) {
+              const updated = await handler({
+                type: 'tool_result',
+                toolName: call.name,
+                toolCallId: call.id,
+                input: call.arguments,
+                content: current.output,
+                details: current.details,
+                isError: Boolean(current.isError),
+              }, ctx) as { content?: ExtensionToolContent[]; details?: unknown; isError?: boolean } | undefined
+              if (updated && (updated.content || updated.isError !== undefined || updated.details !== undefined)) {
+                const nextDetails = updated.details !== undefined ? toJsonValue(updated.details) : current.details
+                current = {
+                  ...current,
+                  ...(updated.content ? { output: normalizeOutput(updated.content) } : {}),
+                  ...(updated.isError !== undefined ? { isError: updated.isError } : {}),
+                  ...(nextDetails !== undefined ? { details: nextDetails } : {}),
+                }
+              }
+            }
+            for (const handler of handlers.get('tool_execution_end') ?? []) {
+              try {
+                await handler({
+                  type: 'tool_execution_end',
+                  toolCallId: call.id,
+                  toolName: call.name,
+                  result: { content: current.output, details: current.details },
+                  isError: Boolean(current.isError),
+                }, ctx)
+              } catch { /* isolate notification errors */ }
+            }
+            return current === result ? undefined : current
+          })
+        },
+      } : {}),
+    }))
+  }
+
+  if (handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start')
+    || handlers.has('before_provider_request') || handlers.has('turn_end') || handlers.has('agent_end') || handlers.has('agent_settled')) {
+    bridgedHooks.push(hook(GenerationTask, {
+      ...(handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start') ? {
+        async beforeRequest(request, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          return sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+            await ensureSessionStarted(scope, ctx)
+            let messages = [...request.messages]
+            let modified = false
+            for (const handler of handlers.get('context') ?? []) {
+              const next = await handler({ type: 'context', messages }, ctx) as { messages?: typeof messages } | undefined
+              if (Array.isArray(next?.messages)) {
+                messages = next.messages
+                modified = true
+              }
+            }
+            for (const handler of handlers.get('context_with_system') ?? []) {
+              const next = await handler({ type: 'context_with_system', messages }, ctx) as { messages?: typeof messages } | undefined
+              if (Array.isArray(next?.messages)) {
+                messages = next.messages
+                modified = true
+              }
+            }
+            return modified ? { messages } : undefined
+          })
+        },
+      } : {}),
+      ...(handlers.has('before_provider_request') ? {
+        async beforeProviderRequest(request, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          return sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal, model: request.model })
+            await ensureSessionStarted(scope, ctx)
+            let payload = request.payload
+            let changed = false
+            for (const handler of handlers.get('before_provider_request') ?? []) {
+              const next = await handler({ type: 'before_provider_request', payload, model: request.model }, ctx)
+              if (next !== undefined) {
+                payload = next
+                changed = true
+              }
+            }
+            return changed ? { payload } : undefined
+          })
+        },
+      } : {}),
+      ...(handlers.has('turn_end') ? {
+        async afterResponse(message, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          await sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+            for (const handler of handlers.get('turn_end') ?? []) {
+              try { await handler({ type: 'turn_end', turnIndex: 0, message, toolResults: [] }, ctx) } catch { /* isolate */ }
+            }
+          })
+        },
+      } : {}),
+      ...(handlers.has('agent_end') || handlers.has('agent_settled') ? {
+        async afterRun(_run, api, context) {
+          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          await sessionScope.run(scope, async () => {
+            const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+            for (const name of ['agent_end', 'agent_settled'] as const) {
+              for (const handler of handlers.get(name) ?? []) {
+                try { await handler({ type: name, messages: [] }, ctx) } catch { /* isolate */ }
+              }
+            }
+          })
+        },
+      } : {}),
+    }))
+  }
+
+  if (handlers.has('session_before_compact')) {
+    bridgedHooks.push(hook(CompactionTask, {
+      async beforeCompact(compaction, api, context) {
+        const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
+        const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+        return sessionScope.run(scope, async () => {
+          const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
+          for (const handler of handlers.get('session_before_compact') ?? []) {
+            const result = await handler({
+              type: 'session_before_compact',
+              preparation: { messagesToSummarize: compaction.messages, firstKeptEntryId: String(compaction.firstKept) },
+              branchEntries: entries,
+              customInstructions: compaction.instructions,
+              signal: context.abortSignal,
+            }, ctx) as { cancel?: boolean } | undefined
+            if (result?.cancel) return { kind: 'decline' as const }
+          }
+        })
+      },
+    }))
+  }
+
+  const extension = defineExtension({
+    name: durableName,
+    ...(bridgedTools.length ? {
+      namespace: {
+        name: safeNamespace(candidate.name, candidate.id),
+        description: candidate.description || `Tools provided by Pi extension ${candidate.name}`,
+      },
+      tools: bridgedTools,
+    } : {}),
+    ...(bridgedHooks.length ? { hooks: bridgedHooks } : {}),
+  })
+
+  return {
+    candidate,
+    durableName,
+    extension,
+    compatibility,
+    tools: toolNames,
+    commands,
+    events: eventNames,
+    skippedApis: [...skipped],
+  }
+}
+
+export function managePiExtensions(
+  store: PreferenceStore,
+  registry: Registry,
+  workspaces: () => readonly { id: string; path: string }[],
+) {
+  const loaded = new Map<string, LoadedPiExtension>()
+  const policy = (): PiExtensionDiscoveryPolicy => store.read().extensionDiscovery ?? DEFAULT_EXTENSION_DISCOVERY
+  const enabledSet = () => new Set(store.read().extensionsEnabled ?? [])
+
+  async function discoverAll(workspacePath?: string) {
+    if (workspacePath) return discoverPiExtensions(workspacePath, policy())
+    const lists = await Promise.all([
+      discoverPiExtensions(undefined, policy()),
+      ...workspaces().map(item => discoverPiExtensions(item.path, policy())),
+    ])
+    const merged = new Map<string, DiscoveredPiExtension>()
+    for (const item of lists.flat()) merged.set(item.id, item)
+    return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  function formatInfo(candidate: DiscoveredPiExtension, enabled: boolean, state?: LoadedPiExtension): PiExtension {
+    return {
+      id: candidate.id,
+      name: candidate.name,
+      version: candidate.version,
+      description: candidate.description,
+      source: candidate.source,
+      packageName: candidate.packageName,
+      entryPath: candidate.entryPath,
+      enabled,
+      loaded: Boolean(enabled && state && !state.error),
+      compatibility: state?.compatibility,
+      tools: state?.tools ?? [],
+      commands: state?.commands ?? [],
+      events: state?.events ?? [],
+      skippedApis: state?.skippedApis ?? [],
+      error: state?.error,
+    }
+  }
+
+  async function activate(candidate: DiscoveredPiExtension) {
+    const previous = loaded.get(candidate.id)
+    if (previous?.extension) registry.uninstall(previous.extension)
+    const state = await loadAndBridgePiExtension(candidate)
+    loaded.set(candidate.id, state)
+    if (state.extension && !state.error) registry.install(state.extension)
+    return state
+  }
+
+  function deactivate(id: string) {
+    const previous = loaded.get(id)
+    if (previous?.extension) registry.uninstall(previous.extension)
+    loaded.delete(id)
+  }
+
+  return {
+    async start() {
+      const enabled = enabledSet()
+      if (!enabled.size) return
+      const candidates = await discoverAll()
+      for (const candidate of candidates) {
+        if (enabled.has(candidate.id)) await activate(candidate)
+      }
+    },
+    async list(workspacePath?: string): Promise<PiExtension[]> {
+      const enabled = enabledSet()
+      const candidates = await discoverPiExtensions(workspacePath, policy())
+      return candidates.map(candidate => formatInfo(candidate, enabled.has(candidate.id), loaded.get(candidate.id)))
+    },
+    async listAll(): Promise<PiExtension[]> {
+      const enabled = enabledSet()
+      const candidates = await discoverAll()
+      return candidates.map(candidate => formatInfo(candidate, enabled.has(candidate.id), loaded.get(candidate.id)))
+    },
+    async enable(id: string, workspacePath?: string): Promise<PiExtension | undefined> {
+      const candidates = workspacePath
+        ? await discoverPiExtensions(workspacePath, policy())
+        : await discoverAll()
+      const candidate = candidates.find(item => item.id === id)
+      if (!candidate) return undefined
+      await store.update(draft => {
+        draft.extensionsEnabled = [...new Set([...(draft.extensionsEnabled ?? []), id])]
+      })
+      const state = await activate(candidate)
+      return formatInfo(candidate, true, state)
+    },
+    async disable(id: string, workspacePath?: string): Promise<PiExtension | undefined> {
+      deactivate(id)
+      await store.update(draft => {
+        draft.extensionsEnabled = (draft.extensionsEnabled ?? []).filter(item => item !== id)
+      })
+      const candidates = workspacePath
+        ? await discoverPiExtensions(workspacePath, policy())
+        : await discoverAll()
+      const candidate = candidates.find(item => item.id === id)
+      return candidate ? formatInfo(candidate, false, undefined) : undefined
+    },
+    async reload(workspacePath?: string): Promise<PiExtension[]> {
+      const enabled = enabledSet()
+      for (const id of loaded.keys()) {
+        if (!enabled.has(id)) deactivate(id)
+      }
+      const all = await discoverAll()
+      for (const candidate of all) {
+        if (enabled.has(candidate.id)) await activate(candidate)
+      }
+      return this.list(workspacePath)
+    },
+    forProfile(profile: AgentProfile, workspacePath?: string): Extension[] {
+      const enabled = enabledSet()
+      const inherit = profile.id === DEFAULT_PROFILE_ID && profile.inheritExtensions !== false
+      const allowed = inherit ? enabled : new Set((profile.extensionIds ?? []).filter(id => enabled.has(id)))
+      const selected: Extension[] = []
+      for (const id of allowed) {
+        const state = loaded.get(id)
+        if (!state?.extension || state.error) continue
+        if (state.candidate.source === 'Workspace' && state.candidate.workspacePath !== workspacePath) continue
+        selected.push(state.extension)
+      }
+      return selected
+    },
+  }
+}

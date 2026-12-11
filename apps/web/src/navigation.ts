@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ContentPage, PluginTab } from './plugins.tsx'
 
 const contentPages: readonly ContentPage[] = ['plugins', 'profiles', 'teams', 'library', 'automations']
-const pluginTabs: readonly PluginTab[] = ['plugins', 'skills', 'integrations', 'commands']
+const pluginTabs: readonly PluginTab[] = ['plugins', 'extensions', 'skills', 'integrations', 'commands']
 const navigationParams = ['page', 'tab', 'session', 'trace'] as const
 
 type ChatRoute = { kind: 'chat'; session?: number; trace?: string }
