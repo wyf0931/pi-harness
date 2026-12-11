@@ -2,11 +2,11 @@
 
 ## 2026-12-12 · Pi Extension 自动发现、兼容桥接与 Profile 授权（F41 Phase 1）
 
-新增社区 Pi Coding Agent Extension 自动发现与 Pi Durable 兼容桥接层：`packages/pi-adapter/pi-extension-discovery.ts` 静态扫描 `~/.pi/agent/extensions`、`~/.pi/agent/settings.json` 中的 npm 包（`pi.extensions`）与工作区 `.pi/extensions`（默认只发现不执行）；`packages/pi-adapter/pi-extension-bridge.ts` 与 `packages/pi-adapter/shims/` 通过 `jiti` 与虚拟模块别名加载 `.ts`/`.js` 扩展，将 `registerTool`（TypeBox Schema）、`tool_call` / `tool_result` / `context` / `before_provider_request` / `turn_end` / `agent_end` / `session_before_compact`、`appendEntry`（SQLite 持久化的 `ExtensionCustomEntry`）、`sessionManager.getBranch()` 与 `exec` 翻译为标准 Pi Durable `Extension`，并对 TUI-only API 优雅降级和透明标注兼容等级（`compatible` / `partial` / `tui-only` / `error`）。
+新增社区 Pi Coding Agent Extension 自动发现与 Pi Durable 兼容桥接层：`packages/pi-adapter/pi-extension-discovery.ts` 扫描 `~/.pi/agent/extensions`、`~/.pi/agent/settings.json` 中的 npm 包（`pi.extensions`）与工作区 `.pi/extensions`；`packages/pi-adapter/pi-extension-bridge.ts` 与 `packages/pi-adapter/shims/` 通过 `jiti` 与虚拟模块别名加载 `.ts`/`.js` 扩展，将 `registerTool`（TypeBox Schema）、`tool_call` / `tool_result` / `context` / `before_provider_request` / `turn_end` / `agent_end` / `session_before_compact`、`appendEntry`（SQLite 持久化的 `ExtensionCustomEntry`）、`sessionManager.getBranch()` 与 `exec` 翻译为标准 Pi Durable `Extension`，并对 TUI-only API 优雅降级和透明标注兼容等级（`compatible` / `partial` / `tui-only` / `error`）。
 
-前端在 `Plugins` 新增 `Extensions` 标签页（支持 URL `?page=plugins&tab=extensions`、搜索、Enable/Disable 开关、重载与详情展开），并在 `Profiles` 新建/编辑弹窗新增 `Extensions` 标签页与 `Default` Profile 的继承开关，服务端校验并跨 Host 重启持久化。
+前端在 `Plugins` 新增只读的 `Extensions` 目录标签页（与 `Skills` 一致：支持 `?page=plugins&tab=extensions`、搜索、重载与详情展开，不设重复开关），并在 `Profiles` 新建/编辑弹窗新增 `Extensions` 标签页与 `Default` Profile 的继承开关作为唯一能力授权入口，服务端校验并跨 Host 重启持久化。
 
-类型检查、Lint（0 warnings / 0 errors）、构建、`git diff --check`、F41 验证器（3/3，覆盖安全门控、TypeBox 工具执行、SQLite `appendEntry` 跨重启读取、`tool_call` 拦截、Profile 权限隔离、本机 4 个真实社区扩展 `@juicesharp/rpiv-todo` / `@narumitw/pi-goal` / `pi-lens` / `pi-subagents` 无错加载，以及 Chrome `Plugins → Extensions` 与 `Profiles` 编辑流程）与 `test:profile-workspace` 回归通过。下一步在 `develop` 做人工 UAT，确认后进入 Phase 2（slash 命令桥接、`agent_before_settle → onYield`、`registerMcpServer`）。
+类型检查、Lint（0 warnings / 0 errors）、构建、`git diff --check`、F41 验证器（3/3，覆盖发现与兼容评级、TypeBox 工具执行、SQLite `appendEntry` 跨重启读取、`tool_call` 拦截、Profile 权限隔离、本机 4 个真实社区扩展 `@juicesharp/rpiv-todo` / `@narumitw/pi-goal` / `pi-lens` / `pi-subagents` 无错加载，以及 Chrome `Plugins → Extensions` 无开关目录与 `Profiles` 新建/编辑扩展配置流程）、`test:profile-workspace` 与 `test:turn-limits` 回归通过。下一步在 `develop` 做人工 UAT，确认后进入 Phase 2（slash 命令桥接、`agent_before_settle → onYield`、`registerMcpServer`）。
 
 ## 2026-12-12 · LLM 自动重试与指数退避策略配置（F40）
 

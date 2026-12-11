@@ -713,7 +713,6 @@ export function managePiExtensions(
 ) {
   const loaded = new Map<string, LoadedPiExtension>()
   const policy = (): PiExtensionDiscoveryPolicy => store.read().extensionDiscovery ?? DEFAULT_EXTENSION_DISCOVERY
-  const enabledSet = () => new Set(store.read().extensionsEnabled ?? [])
 
   async function discoverAll(workspacePath?: string) {
     if (workspacePath) return discoverPiExtensions(workspacePath, policy())
@@ -726,7 +725,7 @@ export function managePiExtensions(
     return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  function formatInfo(candidate: DiscoveredPiExtension, enabled: boolean, state?: LoadedPiExtension): PiExtension {
+  function formatInfo(candidate: DiscoveredPiExtension, state: LoadedPiExtension): PiExtension {
     return {
       id: candidate.id,
       name: candidate.name,
@@ -735,97 +734,78 @@ export function managePiExtensions(
       source: candidate.source,
       packageName: candidate.packageName,
       entryPath: candidate.entryPath,
-      enabled,
-      loaded: Boolean(enabled && state && !state.error),
-      compatibility: state?.compatibility,
-      tools: state?.tools ?? [],
-      commands: state?.commands ?? [],
-      events: state?.events ?? [],
-      skippedApis: state?.skippedApis ?? [],
-      error: state?.error,
+      loaded: Boolean(!state.error && state.compatibility !== 'tui-only'),
+      compatibility: state.compatibility,
+      tools: state.tools,
+      commands: state.commands,
+      events: state.events,
+      skippedApis: state.skippedApis,
+      error: state.error,
     }
   }
 
-  async function activate(candidate: DiscoveredPiExtension) {
-    const previous = loaded.get(candidate.id)
-    if (previous?.extension) registry.uninstall(previous.extension)
+  async function ensureLoaded(candidate: DiscoveredPiExtension, force = false): Promise<LoadedPiExtension> {
+    const existing = loaded.get(candidate.id)
+    if (existing && !force) return existing
+    if (existing?.extension) registry.uninstall(existing.extension)
     const state = await loadAndBridgePiExtension(candidate)
     loaded.set(candidate.id, state)
-    if (state.extension && !state.error) registry.install(state.extension)
+    if (state.extension && !state.error && state.compatibility !== 'tui-only') {
+      registry.install(state.extension)
+    }
     return state
   }
 
-  function deactivate(id: string) {
-    const previous = loaded.get(id)
-    if (previous?.extension) registry.uninstall(previous.extension)
-    loaded.delete(id)
+  function selectForProfile(profile: AgentProfile, workspacePath?: string): Extension[] {
+    const inherit = profile.id === DEFAULT_PROFILE_ID && profile.inheritExtensions !== false
+    const allowed = inherit ? undefined : new Set(profile.extensionIds ?? [])
+    const selected: Extension[] = []
+    for (const [id, state] of loaded.entries()) {
+      if (allowed && !allowed.has(id)) continue
+      if (!state.extension || state.error || state.compatibility === 'tui-only') continue
+      if (state.candidate.source === 'Workspace' && state.candidate.workspacePath !== workspacePath) continue
+      selected.push(state.extension)
+    }
+    return selected
   }
 
   return {
     async start() {
-      const enabled = enabledSet()
-      if (!enabled.size) return
       const candidates = await discoverAll()
-      for (const candidate of candidates) {
-        if (enabled.has(candidate.id)) await activate(candidate)
-      }
+      for (const candidate of candidates) await ensureLoaded(candidate)
     },
     async list(workspacePath?: string): Promise<PiExtension[]> {
-      const enabled = enabledSet()
       const candidates = await discoverPiExtensions(workspacePath, policy())
-      return candidates.map(candidate => formatInfo(candidate, enabled.has(candidate.id), loaded.get(candidate.id)))
+      const results: PiExtension[] = []
+      for (const candidate of candidates) {
+        results.push(formatInfo(candidate, await ensureLoaded(candidate)))
+      }
+      return results
     },
     async listAll(): Promise<PiExtension[]> {
-      const enabled = enabledSet()
       const candidates = await discoverAll()
-      return candidates.map(candidate => formatInfo(candidate, enabled.has(candidate.id), loaded.get(candidate.id)))
-    },
-    async enable(id: string, workspacePath?: string): Promise<PiExtension | undefined> {
-      const candidates = workspacePath
-        ? await discoverPiExtensions(workspacePath, policy())
-        : await discoverAll()
-      const candidate = candidates.find(item => item.id === id)
-      if (!candidate) return undefined
-      await store.update(draft => {
-        draft.extensionsEnabled = [...new Set([...(draft.extensionsEnabled ?? []), id])]
-      })
-      const state = await activate(candidate)
-      return formatInfo(candidate, true, state)
-    },
-    async disable(id: string, workspacePath?: string): Promise<PiExtension | undefined> {
-      deactivate(id)
-      await store.update(draft => {
-        draft.extensionsEnabled = (draft.extensionsEnabled ?? []).filter(item => item !== id)
-      })
-      const candidates = workspacePath
-        ? await discoverPiExtensions(workspacePath, policy())
-        : await discoverAll()
-      const candidate = candidates.find(item => item.id === id)
-      return candidate ? formatInfo(candidate, false, undefined) : undefined
+      const results: PiExtension[] = []
+      for (const candidate of candidates) {
+        results.push(formatInfo(candidate, await ensureLoaded(candidate)))
+      }
+      return results
     },
     async reload(workspacePath?: string): Promise<PiExtension[]> {
-      const enabled = enabledSet()
-      for (const id of loaded.keys()) {
-        if (!enabled.has(id)) deactivate(id)
+      for (const state of loaded.values()) {
+        if (state.extension) registry.uninstall(state.extension)
       }
+      loaded.clear()
       const all = await discoverAll()
-      for (const candidate of all) {
-        if (enabled.has(candidate.id)) await activate(candidate)
-      }
+      for (const candidate of all) await ensureLoaded(candidate, true)
       return this.list(workspacePath)
     },
+    async ensureForProfile(profile: AgentProfile, workspacePath?: string): Promise<Extension[]> {
+      const candidates = await discoverPiExtensions(workspacePath, policy())
+      for (const candidate of candidates) await ensureLoaded(candidate)
+      return selectForProfile(profile, workspacePath)
+    },
     forProfile(profile: AgentProfile, workspacePath?: string): Extension[] {
-      const enabled = enabledSet()
-      const inherit = profile.id === DEFAULT_PROFILE_ID && profile.inheritExtensions !== false
-      const allowed = inherit ? enabled : new Set((profile.extensionIds ?? []).filter(id => enabled.has(id)))
-      const selected: Extension[] = []
-      for (const id of allowed) {
-        const state = loaded.get(id)
-        if (!state?.extension || state.error) continue
-        if (state.candidate.source === 'Workspace' && state.candidate.workspacePath !== workspacePath) continue
-        selected.push(state.extension)
-      }
-      return selected
+      return selectForProfile(profile, workspacePath)
     },
   }
 }

@@ -28,7 +28,7 @@ export function ProfilesPage({ profiles, workspace, workspaces, added }: {
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
           {profile.inheritSkills === false ? `${profile.skillIds.length} selected skills` : 'All available skills'}
-          {' · '}{profile.inheritExtensions === false ? `${(profile.extensionIds ?? []).length} selected extensions` : 'All enabled extensions'}
+          {' · '}{profile.inheritExtensions === false ? `${(profile.extensionIds ?? []).length} selected extensions` : 'All available extensions'}
           {' · '}{profile.inheritMcp === false ? `${profile.mcpServers.length} selected MCP servers` : 'All connected MCP servers'}
         </p>}
         <details className="profile-details">
@@ -179,7 +179,7 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
       <div {...panel('Extensions')}>
         {isDefault && <label className="check-field">
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritExtensions}
-            onChange={event => setInheritExtensions(event.target.checked)} />Use all enabled Pi extensions
+            onChange={event => setInheritExtensions(event.target.checked)} />Use all available workspace and Pi extensions
         </label>}
         {!inheritExtensions && <>
           <label>Extension source<select aria-label="Extension source" className="select" value={previewWorkspace}
@@ -187,12 +187,12 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
             <option value="">User &amp; Pi extensions only</option>
             {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
-          <p className="control-muted">Enable extensions in Plugins → Extensions first. Disabled extensions stay inactive until enabled.</p>
+          <p className="control-muted">User and Pi extensions apply in every workspace. Workspace extensions only load in their own workspace.</p>
         </>}
         {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
-        {!inheritExtensions && scopedExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No Pi extensions discovered in this source.</p>}
+        {!inheritExtensions && scopedExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No extensions available in this source.</p>}
         {!inheritExtensions && Boolean(unavailableExtensions?.length) && <p className="control-muted" role="status">
-          Selected extensions unavailable in this view stay inactive; uncheck to remove.
+          Selected extensions unavailable in this view stay inactive in other workspaces; uncheck to remove.
         </p>}
         <div className="profile-resource-list" hidden={inheritExtensions}>
           {scopedExtensions?.map(item => <label className="check-field" key={item.id}>
@@ -202,7 +202,7 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
             <span>{item.name}</span>
             <span className="control-muted">
               {' · '}{item.source}
-              {' · '}{item.enabled ? (item.loaded ? `${item.tools.length} tools` : 'Error') : 'Disabled'}
+              {' · '}{item.error ? 'Load error' : item.compatibility === 'tui-only' ? 'TUI-only' : `${item.tools.length} ${item.tools.length === 1 ? 'tool' : 'tools'}`}
             </span>
           </label>)}
           {unavailableExtensions?.map(extId => <label className="check-field" key={extId}>
