@@ -25,7 +25,8 @@ export type LiveRetry = {
   error?: string
 }
 export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; canChooseWorkspaceFolder: boolean; busyEnter: BusyInputMode; turnLimits: TurnLimits; retryPolicy: RetryPolicy }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number }
+export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number; busy?: boolean }
+export type SessionActivity = { running: number[] }
 export type ToolMessage = {
   id: string
   kind: 'tool'

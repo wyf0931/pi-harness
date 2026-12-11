@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-12 · 侧栏会话运行中状态指示与后台完成提示
+
+补齐全链路会话运行状态实时推送与侧栏 UI/UX 细节：`packages/protocol/index.ts` 为 `Session` 增补 `busy?: boolean` 并新增 `SessionActivity`；`packages/pi-adapter/index.ts` 在 `list()` 读取 `LiveDoc` / `TeamState` 同步初始运行态，并通过 `harness.watchTaskGraph` 实现 `watchActivity()` 监听普通聊天（`pi.generation`）与 Team（`app.team-workflow`）任务变化且仅在集合变化时发布；`apps/server/index.ts` 抽离共享 SSE 传输逻辑并新增全局 `GET /api/sessions/events`。
+
+前端（`apps/web/src/App.tsx`、`SidebarPanels.tsx`、`styles.css`）接入全局活动流并实现完整体验闭环：运行中的会话行在左侧固定 14px 视觉槽显示相位同步、纯 CSS GPU 合成的双弧呼吸转圈（使用主题 `--accent`、零 `<svg>`、空闲会话零装饰且切换运行态时标题零横向抖动），并与右侧 Pin / `...` 操作零冲突；后台非当前会话完成后在同槽位转为绿色未读完成圆点，点击打开即时清除，当前正在阅读的会话完成则不显示未读点；折叠的工作区在有运行或未读完成会话时显示右侧汇总指示与并发数量，桌面悬停或焦点进入工作区操作区时平滑让位；折叠侧栏与移动端菜单按钮在存在后台运行或未读完成会话时显示角标提示，并完整适配 Light/Dark 多主题、`prefers-reduced-motion` 与高对比模式。
+
+类型检查、Lint、Vite 构建、`git diff --check`、新增专项 `npm run test:sidebar-running`（2/2，覆盖并发运行 SSE/列表、转圈动画与标题零偏移、Pin 共存、折叠工作区汇总与悬停让位、折叠侧栏/390px 移动角标、后台完成圆点与点击清除、当前会话完成无多余圆点、刷新恢复、停止清理、reduced-motion）及 `session-rename-actions`、`turn-process`、`themes`、`Chrome workspace actions` 回归均通过，并在 Chrome 完成 Light/Dark/折叠态视觉截图核验。未验证条件：真实外部 Provider 长时任务与多成员 Team 并发运行待本地 `develop` 人工 UAT 复验。下一步合入 `develop` 后进行人工 UAT。
+
 ## 2026-12-12 · LLM 自动重试与指数退避策略配置（F40）
 
 将 Pi Durable 1.8.0 原生持久化重试与单次请求超时配置接出到偏好存储与 `Settings → Conversation`：`packages/protocol/index.ts` 新增 `RetryPolicy`、`DEFAULT_RETRY_POLICY`（默认启用、最多 `10` 次重试、初始退避 `2s`、上限 `60s`、单次请求超时可选留空）与 `LiveRetry`；`packages/pi-adapter/index.ts` 在 `Harness.open()` 通过动态 `settings: () => ({ retry, stream })` 实时生效，无需重启或额外扩展；`packages/pi-adapter/project.ts` 与 `apps/web/src/App.tsx` 在聊天区实时展示脱敏后的重试计数、倒计时与原因；`apps/server/index.ts` 新增 `POST /api/settings/retry-policy` 校验并持久化配置。

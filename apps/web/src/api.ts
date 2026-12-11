@@ -50,5 +50,6 @@ export const api = {
     if (before) query.set('before', before)
     return request<TracePage>(`/sessions/${id}/trace?${query}`)
   },
+  sessionEvents: () => new EventSource('/api/sessions/events'),
   events: (id: number) => new EventSource(`/api/sessions/${id}/events`),
 }

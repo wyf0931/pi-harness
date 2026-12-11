@@ -31,6 +31,8 @@ export type WorkspaceSidebarProps = {
   canChooseWorkspaceFolder?: boolean
   selected: number | null
   sessions: Session[]
+  runningSessions: ReadonlySet<number>
+  completedSessions: ReadonlySet<number>
   selectWorkspace: (id: string) => void
   newChat: (workspace: string) => void
   selectSession: (session: Session) => void
