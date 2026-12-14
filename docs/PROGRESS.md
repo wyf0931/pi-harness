@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-15 · Profile Skills / Extensions 去工作区绑定与分组展示
+
+移除 Agent Profile 编辑器 `Skills` 与 `Extensions` 标签页的 `Skill source` / `Extension source` 工作区下拉选择，使 Profile 定义彻底保持工作区无关：`packages/pi-adapter/index.ts`（`visibleSkills`）与 `packages/pi-adapter/pi-extension-bridge.ts`（`selectForProfile`）改为默认自动发现并加载当前会话工作区内的本地 Skills（`.pi/skills`、`.agents/skills`）和工作区 Extensions（`.pi/extensions`），同时保持跨工作区严格隔离；Profile 的 `skillIds` / `extensionIds` 专注管理全局资源关联。
+
+界面（`apps/web/src/profile-tools.ts`、`ProfilesPage.tsx`、`styles.css`）复用 `Tools` 标签页分组卡片样式：`Skills` 按 **Pi skills**（`~/.pi/agent/skills`）、**Shared skills**（`~/.agents/skills` 及用户技能目录）与 `Other skills` / `Unavailable` 分组展示；`Extensions` 将提供工具的扩展突出展示在 **Tool extensions**（显示工具数量），将 `0 tools` 的事件钩子/Pi CLI 脚本（如本地 `~/.pi/agent/extensions/` 下的 `profile`、`turn-timer`、`orca-*`）归入默认折叠的 **Hooks & CLI scripts**（若已勾选则自动展开），并省略未选中的 `tui-only` / `error` 扩展以减少噪音。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`e209096`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run test:profile-tools-groups`（4/4）、`npm run test:profile-workspace`（3/3）、`npm run test:pi-extensions`（3/3）、`npm run test:catalog-visibility`（2/2）与 `npm run test:themes`（1/1），并在 Chrome 完成 Skills 与 Extensions 折叠/展开及 Light/Dark 视觉核验。未验证条件：依赖真实 Qwen 凭据的真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #87 Profile Tools 标签页按功能分组展示
 
 优化 `Profiles` 新建/编辑弹窗的 `Tools` 标签页展示：新增 `apps/web/src/profile-tools.ts` 对 `PROFILE_TOOLS` 进行盘点与单主类分组，按 **Read**（`read`、`grep`、`find`、`ls`）、**Write**（`write`、`edit`）、**Script**（`bash`、`codemode`）、**Discovery**（`search_tools`）与 **Models**（`Image generation`、`Decision model`，附 `CodeMode` 与 `Settings → Models` 提示）五个功能组渲染，并将未来新增的未分类工具自动兜底归入尾部 `Other` 组（空组不渲染），确保 11 个内置工具不遗漏、不重复且跨类归属清晰。仅调整展示与选中态视觉区分，不改变默认启用集合（`DEFAULT_PROFILE_TOOLS`）、权限语义或保存逻辑。
