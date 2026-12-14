@@ -156,7 +156,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .model-trigger[aria-expanded="true"] svg:last-child { rotate: 180deg; }
 .model-options { position: absolute; z-index: 5; bottom: calc(100% + 8px); right: 0; width: min(270px, 70vw);
   padding: 6px; border: 1px solid var(--stroke); border-radius: 14px; background: var(--canvas); box-shadow: 0 5px 24px rgb(0 0 0 / 8%); }
-.model-search.input { width: 100%; min-height: 32px; height: 32px; background: var(--canvas); border: 1px solid var(--field-border); font-size: 13px; }
+.model-search.input { width: 100%; min-height: 32px; height: 32px; background: var(--canvas); border: 1px solid var(--field-border); border-radius: 8px; font-size: 13px; }
+.model-search.input:is(:focus, :focus-within) { border-color: var(--accent); outline: none; box-shadow: none; }
 .model-groups { max-height: min(300px, 39dvh); overflow-y: auto; margin-top: 3px; overscroll-behavior: contain; }
 .model-groups :is(h3, p) { padding: 7px 8px; color: var(--muted); font-size: 12px; }
 .model-groups h3 { position: sticky; top: 0; background: var(--canvas); z-index: 1; }
