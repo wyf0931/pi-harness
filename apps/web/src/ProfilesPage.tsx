@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../
 import type { AgentProfile, ProfileTool } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
-import { groupProfileExtensions, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
+import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 
 export function ProfilesPage({ profiles, added }: {
   profiles: AgentProfile[]; added: (profile: AgentProfile) => void
@@ -78,6 +78,7 @@ function ProfileDialog({ initial, close, saved }: {
   const skillGroups = visibleSkills ? groupProfileSkills(visibleSkills) : undefined
   const extensionGroups = visibleExtensions ? groupProfileExtensions(visibleExtensions, selectedExtensions) : undefined
   const servers = integrations.data?.servers
+  const mcpGroups = servers ? groupProfileMcpServers(servers) : undefined
   const knownSkillIds = [...new Set([...(initial?.skillIds ?? []), ...selectedSkills])]
   const knownExtensionIds = [...new Set([...(initial?.extensionIds ?? []), ...selectedExtensions])]
   const knownMcpNames = [...new Set([...(initial?.mcpServers ?? []), ...selectedMcp])]
@@ -267,23 +268,53 @@ function ProfileDialog({ initial, close, saved }: {
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritMcp}
             onChange={event => setInheritMcp(event.target.checked)} />Use all connected MCP servers
         </label>}
-        {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
-        {!inheritMcp && servers?.length === 0 && !unavailableServers?.length && <p className="control-muted">No servers configured in Integrations.</p>}
-        {!inheritMcp && Boolean(unavailableServers?.length) && <p className="control-muted" role="status">
-          Unavailable MCP servers are skipped until reconnected; uncheck to remove.
+        {!inheritMcp && <p className="control-muted">
+          Choose MCP servers for this profile. Manage connections in Plugins → MCP servers.
         </p>}
-        <div className="profile-resource-list" hidden={inheritMcp}>
-          {servers?.map(server => <label className="check-field" key={server.name}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} disabled={inheritMcp}
-              checked={selectedMcp.includes(server.name)}
-              onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />{server.name}
-          </label>)}
-          {unavailableServers?.map(name => <label className="check-field" key={name}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
-              checked={selectedMcp.includes(name)}
-              onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
-            {name} · Unavailable
-          </label>)}
+        {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
+        {!inheritMcp && integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
+        {!inheritMcp && mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">
+          No MCP servers configured. Add servers in Plugins → MCP servers.
+        </p>}
+        <div className="profile-resource-groups" hidden={inheritMcp}>
+          {mcpGroups?.map(group => <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-mcp-${group.id}`} key={group.id}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-mcp-${group.id}`}>{group.label}</h3>
+              <span className="profile-tool-group-description">{group.description}</span>
+            </div>
+            <div className="profile-resource-grid">
+              {group.servers.map(server => <label className="check-field profile-tool-item" key={server.name} title={server.issue}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} aria-label={server.name}
+                  disabled={inheritMcp} checked={selectedMcp.includes(server.name)}
+                  onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />
+                <span className="profile-mcp-dot" data-status={server.status} aria-hidden="true" />
+                <span className="profile-item-name">{server.name}</span>
+                <span className="profile-item-meta">
+                  {server.status === 'connected'
+                    ? `${server.tools.length} ${server.tools.length === 1 ? 'tool' : 'tools'}`
+                    : server.status === 'error' ? 'Error' : server.status === 'connecting' ? 'Connecting' : 'Disconnected'}
+                </span>
+              </label>)}
+            </div>
+          </section>)}
+          {Boolean(unavailableServers?.length) && <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-mcp-unavailable`}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-mcp-unavailable`}>Unavailable</h3>
+              <span className="profile-tool-group-description" role="status">
+                Removed from configuration; uncheck to remove.
+              </span>
+            </div>
+            <div className="profile-resource-grid">
+              {unavailableServers?.map(name => <label className="check-field profile-tool-item" key={name}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
+                  checked={selectedMcp.includes(name)}
+                  onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
+                <span className="profile-item-name">{name} · Unavailable</span>
+              </label>)}
+            </div>
+          </section>}
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
