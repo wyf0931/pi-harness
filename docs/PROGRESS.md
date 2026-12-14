@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-15 · #87 Profile Tools 标签页按功能分组展示
+
+优化 `Profiles` 新建/编辑弹窗的 `Tools` 标签页展示：新增 `apps/web/src/profile-tools.ts` 对 `PROFILE_TOOLS` 进行盘点与单主类分组，按 **Read**（`read`、`grep`、`find`、`ls`）、**Write**（`write`、`edit`）、**Script**（`bash`、`codemode`）、**Discovery**（`search_tools`）与 **Models**（`Image generation`、`Decision model`，附 `CodeMode` 与 `Settings → Models` 提示）五个功能组渲染，并将未来新增的未分类工具自动兜底归入尾部 `Other` 组（空组不渲染），确保 11 个内置工具不遗漏、不重复且跨类归属清晰。仅调整展示与选中态视觉区分，不改变默认启用集合（`DEFAULT_PROFILE_TOOLS`）、权限语义或保存逻辑。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`1d36dde`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、新增 `npm run test:profile-tools-groups`（2/2，覆盖分组完备性/去重/未分类 `Other` 兜底、默认选中态一致性、跨组勾选保存与重载持久化、`390px` 窄屏无横向溢出）以及 `test:profile-workspace`（3/3）、`test:catalog-visibility`（2/2）、`test:themes`（1/1）与 Pi Durable Profile 绑定用例，并在 Chrome 完成 Light/Dark/窄屏截图核验。未验证条件：依赖真实 Qwen 凭据的 `tests/profiles.test.mjs` 真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-12 · Plugins Skills / Extensions 隐藏与 Show hidden 过滤（F42）
 
 为 `Plugins → Skills` 与 `Plugins → Extensions` 卡片新增隐藏/恢复图标按钮（`EyeOff` / `Eye`），并在两页工具栏 `Reload` 旁新增默认关闭的 `Show hidden` 开关（显示隐藏项数量）。隐藏状态持久化在 `preferences.json` 的 `hiddenSkillIds` / `hiddenExtensionIds`，并通过 `POST /api/skills/visibility`、`POST /api/extensions/visibility` 与 `GET /api/{skills,extensions}?includeHidden=1` 提供查询与更新。
