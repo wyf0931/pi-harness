@@ -2,8 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createJiti } from 'jiti'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   AgentDoc, CompactionTask, defineEntry, defineExtension, defineTool, GenerationTask, hook, ToolTask,
 } from '@earendil-works/pi-durable'
@@ -17,9 +16,7 @@ import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDi
 import { discoverPiExtensions } from './pi-extension-discovery.ts'
 import type { DiscoveredPiExtension } from './pi-extension-discovery.ts'
 import type { PreferenceStore } from './preferences.ts'
-
-const adapterDir = dirname(fileURLToPath(import.meta.url))
-const shimsDir = resolve(adapterDir, 'shims')
+import { isBunRuntime } from './sqlite.ts'
 
 export const ExtensionCustomEntry = defineEntry<{ customType: string; data?: JsonValue }>('app.pi-extension-custom')
 
@@ -78,6 +75,7 @@ function resolveSpecifier(specifier: string) {
 }
 
 function buildModuleAliases(): Record<string, string> {
+  const shimsDir = resolve(dirname(fileURLToPath(import.meta.url)), 'shims')
   const piAiShim = resolve(shimsDir, 'pi-ai.ts')
   const piCodingAgentShim = resolve(shimsDir, 'pi-coding-agent.ts')
   const piTuiShim = resolve(shimsDir, 'pi-tui.ts')
@@ -126,6 +124,119 @@ function buildModuleAliases(): Record<string, string> {
     '@sinclair/typebox/value': typeboxValue,
     '@sinclair/typebox': typeboxEntry,
   }
+}
+
+interface BunPluginBuilder {
+  module(specifier: string, callback: () => { exports: Record<string, unknown>; loader: 'object' }): void
+}
+
+interface BunGlobal {
+  plugin(definition: { name: string; setup: (build: BunPluginBuilder) => void | Promise<void> }): void | Promise<void>
+}
+
+let bunShimsRegistered: Promise<void> | undefined
+let bunReloadNonce = 0
+
+function ensureBunShimPlugin(): Promise<void> {
+  if (bunShimsRegistered) return bunShimsRegistered
+  bunShimsRegistered = (async () => {
+    const bunGlobal = (globalThis as { Bun?: BunGlobal }).Bun
+    if (!bunGlobal?.plugin) return
+    const [
+      piCodingAgentShim,
+      piTuiShim,
+      piAgentCoreShim,
+      piAiShim,
+      piAiProviders,
+      piAiModels,
+      piAiOauth,
+      piAiOverflow,
+      piAiRetry,
+      piAiTranscript,
+      piAiSessionResources,
+      piAiCompat,
+      typeboxEntry,
+      typeboxCompile,
+      typeboxValue,
+    ] = await Promise.all([
+      import('./shims/pi-coding-agent.ts'),
+      import('./shims/pi-tui.ts'),
+      import('./shims/pi-agent-core.ts'),
+      import('./shims/pi-ai.ts'),
+      import('@earendil-works/pi-ai/providers/all'),
+      import('@earendil-works/pi-ai/models'),
+      import('@earendil-works/pi-ai/oauth'),
+      import('@earendil-works/pi-ai/utils/overflow'),
+      import('@earendil-works/pi-ai/utils/retry'),
+      import('@earendil-works/pi-ai/utils/transcript'),
+      import('@earendil-works/pi-ai/session-resources'),
+      import('@earendil-works/pi-ai/compat'),
+      import('typebox'),
+      import('typebox/compile'),
+      import('typebox/value'),
+    ])
+    const modules: Record<string, Record<string, unknown>> = {
+      '@earendil-works/pi-coding-agent': piCodingAgentShim,
+      '@mariozechner/pi-coding-agent': piCodingAgentShim,
+      '@earendil-works/pi-tui': piTuiShim,
+      '@mariozechner/pi-tui': piTuiShim,
+      '@earendil-works/pi-agent-core': piAgentCoreShim,
+      '@mariozechner/pi-agent-core': piAgentCoreShim,
+      '@earendil-works/pi-ai/providers/all': piAiProviders,
+      '@mariozechner/pi-ai/providers/all': piAiProviders,
+      '@earendil-works/pi-ai/models': piAiModels,
+      '@mariozechner/pi-ai/models': piAiModels,
+      '@earendil-works/pi-ai/oauth': piAiOauth,
+      '@mariozechner/pi-ai/oauth': piAiOauth,
+      '@earendil-works/pi-ai/utils/overflow': piAiOverflow,
+      '@mariozechner/pi-ai/utils/overflow': piAiOverflow,
+      '@earendil-works/pi-ai/utils/retry': piAiRetry,
+      '@mariozechner/pi-ai/utils/retry': piAiRetry,
+      '@earendil-works/pi-ai/utils/transcript': piAiTranscript,
+      '@mariozechner/pi-ai/utils/transcript': piAiTranscript,
+      '@earendil-works/pi-ai/session-resources': piAiSessionResources,
+      '@mariozechner/pi-ai/session-resources': piAiSessionResources,
+      '@earendil-works/pi-ai/compat': piAiCompat,
+      '@mariozechner/pi-ai/compat': piAiCompat,
+      '@earendil-works/pi-ai': piAiShim,
+      '@mariozechner/pi-ai': piAiShim,
+      'typebox/compile': typeboxCompile,
+      'typebox/value': typeboxValue,
+      typebox: typeboxEntry,
+      '@sinclair/typebox/compile': typeboxCompile,
+      '@sinclair/typebox/value': typeboxValue,
+      '@sinclair/typebox': typeboxEntry,
+    }
+    await bunGlobal.plugin({
+      name: 'ohmyagent-pi-extension-shims',
+      setup(build) {
+        for (const [specifier, exports] of Object.entries(modules)) {
+          build.module(specifier, () => ({ exports, loader: 'object' }))
+        }
+      },
+    })
+  })()
+  return bunShimsRegistered
+}
+
+async function importExtensionModule(filePath: string): Promise<unknown> {
+  if (isBunRuntime) {
+    await ensureBunShimPlugin()
+    const specifier = `${pathToFileURL(filePath).href}?v=${++bunReloadNonce}`
+    return await import(specifier) as unknown
+  }
+  const jitiSpecifier = 'jiti'
+  const { createJiti } = await import(jitiSpecifier) as {
+    createJiti: (base: string, options: { alias: Record<string, string>; interopDefault: boolean; moduleCache: boolean }) => {
+      import: (id: string) => Promise<unknown>
+    }
+  }
+  const jiti = createJiti(import.meta.url, {
+    alias: buildModuleAliases(),
+    interopDefault: true,
+    moduleCache: false,
+  })
+  return await jiti.import(filePath)
 }
 
 function createHeadlessUi() {
@@ -408,12 +519,7 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
   }
 
   try {
-    const jiti = createJiti(import.meta.url, {
-      alias: buildModuleAliases(),
-      interopDefault: true,
-      moduleCache: false,
-    })
-    const loaded = await jiti.import(candidate.filePath) as unknown
+    const loaded = await importExtensionModule(candidate.filePath)
     const factory = typeof loaded === 'function'
       ? loaded as (api: typeof piApi) => unknown | Promise<unknown>
       : (loaded && typeof loaded === 'object' && typeof (loaded as { default?: unknown }).default === 'function'

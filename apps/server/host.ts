@@ -1,0 +1,538 @@
+import { commandName, customCommand, manageCommands } from './commands.ts'
+import type { ReplyFeedbackUpdate, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
+import { manageTeams } from './teams.ts'
+import { manageProfiles } from './profiles.ts'
+import { manageSkillDiscovery } from './skills.ts'
+import { mkdir, readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import fastify from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { create as contentDisposition } from 'content-disposition'
+import serveStatic from '@fastify/static'
+import { z } from 'zod'
+import { openPi } from '../../packages/pi-adapter/index.ts'
+import type { PiRuntimeOptions } from '../../packages/pi-adapter/index.ts'
+import { configureModels } from '../../packages/pi-adapter/models.ts'
+import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
+import { manageAutomations } from './automations.ts'
+import { registerControl } from './control.ts'
+import { manageWorkspaces } from './workspaces.ts'
+import { canChooseWorkspaceFolder } from './folder-picker.ts'
+
+export interface EmbeddedWebAsset {
+  readonly path: string
+  readonly mime: string
+  readonly etag: string
+  readonly immutable?: boolean
+}
+
+export interface StartHostOptions {
+  host?: string
+  port?: number
+  dataDir?: string
+  dev?: boolean
+  logger?: boolean | { level: string }
+  installSignalHandlers?: boolean
+  embeddedWeb?: ReadonlyMap<string, EmbeddedWebAsset>
+  runtime?: PiRuntimeOptions
+}
+
+export interface RunningHost {
+  readonly url: string
+  readonly host: string
+  readonly port: number
+  readonly dataDir: string
+  close(): Promise<void>
+}
+
+export async function startHost(options: StartHostOptions = {}): Promise<RunningHost> {
+  const root = options.embeddedWeb ? process.cwd() : fileURLToPath(new URL('../../', import.meta.url))
+  const host = options.host ?? '127.0.0.1'
+  if (!/^(127\.0\.0\.1|localhost)$/.test(host)) {
+    throw new Error(`Unsupported host "${host}". ohmyagent only binds to loopback (127.0.0.1 or localhost).`)
+  }
+  const port = z.coerce.number().int().min(0).max(65535).parse(options.port ?? process.env.PORT ?? 4317)
+  const data = options.dataDir ? resolve(options.dataDir) : resolve(root, process.env.PI_DATA_DIR ?? '.pi-harness')
+  await mkdir(data, { recursive: true, mode: 0o700 })
+  const preferences = await openPreferences(resolve(data, 'preferences.json'))
+  const workspaces = await manageWorkspaces(preferences, data)
+  const models = await configureModels(preferences)
+  const profiles = manageProfiles(preferences)
+  const teams = manageTeams(preferences, profiles.find)
+  const skillDiscovery = manageSkillDiscovery(preferences)
+  const commands = manageCommands(preferences, skillDiscovery)
+  const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1',
+    models, preferences, skillDiscovery.list, () => workspaces.currentDefault().id, options.runtime)
+  const server = fastify({ logger: options.logger ?? true })
+  server.decorate('registerCommand', commands.register)
+  const automations = await manageAutomations(preferences, {
+    async dispatch(item, runId) {
+      const workspace = workspaces.list().find(entry => entry.id === item.workspace)
+      if (!workspace) return 'workspace-unavailable'
+      const session = await pi.create(workspace, profiles.list()[0], undefined, undefined, runId)
+      const conversation = await pi.find(session.id)
+      if (!conversation || await pi.send(conversation, item.prompt, runId, 'automation') !== 'accepted') return 'dispatch-failed'
+    },
+    evidence: pi.automationEvidence,
+    visible: async id => Boolean(await pi.find(id)),
+    logError: error => server.log.error(error),
+  })
+  const streams = new Map<() => void, number | undefined>()
+  const dev = options.dev ?? false
+
+server.addHook('onRequest', async (request, reply) => {
+  const host = request.headers.host ?? ''
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return reply.code(403).send({ error: 'Local host required' })
+  const origin = request.headers.origin
+  if (origin && origin !== `http://${host}`) return reply.code(403).send({ error: 'Origin rejected' })
+  if (request.method === 'POST' && request.url.startsWith('/api/') &&
+      request.headers['content-type']?.split(';')[0] !== 'application/json') {
+    return reply.code(415).send({ error: 'JSON required' })
+  }
+})
+server.setErrorHandler((error, request, reply) => {
+  if (error instanceof z.ZodError) return reply.code(400).send({ error: error.issues[0]?.message ?? 'Invalid request' })
+  const code = typeof error === 'object' && error !== null && 'statusCode' in error ? Number(error.statusCode) : 500
+  if (code >= 400 && code < 500) return reply.code(code).send({ error: 'Invalid request' })
+  request.log.error(error)
+  return reply.code(500).send({ error: 'The workspace host could not complete the request' })
+})
+const busyInput = z.enum(['steer', 'followUp'])
+const retryPolicyInput = z.object({
+  enabled: z.boolean(),
+  maxRetries: z.number().int().min(0).max(20),
+  baseDelayMs: z.number().int().min(100).max(60_000),
+  maxDelayMs: z.number().int().min(100).max(300_000),
+  requestTimeoutMs: z.number().int().min(1_000).max(600_000).nullable(),
+}).refine(policy => policy.maxDelayMs >= policy.baseDelayMs, {
+  message: 'Maximum backoff must be greater than or equal to initial backoff.',
+})
+server.get('/api/settings', async () => ({
+  ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
+  turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
+  retryPolicy: { ...DEFAULT_RETRY_POLICY, ...preferences.read().retryPolicy },
+}))
+server.post('/api/settings/busy-enter', async request => {
+  const { mode } = z.object({ mode: busyInput }).parse(request.body)
+  await preferences.update(draft => { draft.busyEnter = mode })
+  return { mode }
+})
+const turnLimit = z.number().int().positive().nullable()
+server.post('/api/settings/turn-limits', async request => {
+  const limits = z.object({ chat: turnLimit, team: turnLimit }).parse(request.body)
+  await preferences.update(draft => { draft.turnLimits = limits })
+  return limits
+})
+server.post('/api/settings/retry-policy', async request => {
+  const policy = retryPolicyInput.parse(request.body)
+  await preferences.update(draft => { draft.retryPolicy = policy })
+  return policy
+})
+registerControl(server, { workspaces, models, mcp: pi.mcp, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
+server.get('/api/sessions', async () => pi.list())
+const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
+server.post('/api/sessions', async (request, reply) => {
+  const body = z.object({ workspace: z.string().optional(), model: modelChoice.optional(), profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID), team: z.uuid().optional() }).parse(request.body)
+  const workspace = body.workspace === undefined ? workspaces.currentDefault() : workspaces.list().find(item => item.id === body.workspace)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  if (body.model && !await models.available(body.model)) return reply.code(400).send({ error: 'This model is unavailable.' })
+  if (body.team) {
+    const team = teams.find(body.team)
+    const resolved = team && teams.resolve(team)
+    if (!team || !resolved) {
+      return reply.code(400).send({ error: 'This team is unavailable.' })
+    }
+    return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
+      id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
+    }))
+  }
+  const profile = profiles.find(body.profile)
+  if (!profile) {
+    return reply.code(400).send({ error: 'This profile is unavailable.' })
+  }
+  return reply.code(201).send(await pi.create(workspace, profile, body.model))
+})
+
+const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+const params = z.object({ id })
+const input = z.object({ text: z.string().trim().min(1).max(64_000), requestId: z.uuid(), whenBusy: busyInput.optional() })
+const upload = z.object({
+  name: z.string().min(1).max(255).refine(name => !/[\\/\p{Cc}]/u.test(name) && name !== '.' && name !== '..', 'Invalid attachment name'),
+  data: z.base64().max(Math.ceil(MAX_CHAT_FILE_BYTES / 3) * 4),
+})
+const messageInput = input.extend({ files: z.array(upload).max(MAX_CHAT_FILES).optional() }).superRefine(({ files }, ctx) => {
+  if (files?.some(file => Buffer.from(file.data, 'base64').toString('base64') !== file.data)) {
+    ctx.addIssue({ code: 'custom', message: 'Invalid attachment data' })
+  }
+  if (files && files.reduce((sum, file) => sum + Buffer.byteLength(file.data, 'base64'), 0) > MAX_CHAT_FILE_BYTES) {
+    ctx.addIssue({ code: 'custom', message: 'Attachments can be up to 512 KiB total.' })
+  }
+})
+const fileParams = params.extend({ file: z.string().regex(/^(?:input-[1-9]\d{0,15}-\d{1,6}|output-[1-9]\d{0,15})$/) })
+
+function sendFileDownload(reply: FastifyReply, file: { name: string; body: unknown }) {
+  return reply.type('application/octet-stream')
+    .header('Content-Disposition', contentDisposition(file.name))
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store')
+    .send(file.body)
+}
+
+server.get('/api/artifacts', async () => pi.artifacts())
+server.get('/api/artifacts/:id', async (request, reply) => {
+  const artifact = await pi.artifact(params.parse(request.params).id)
+  return artifact ?? reply.code(404).send({ error: 'Artifact not found' })
+})
+server.get('/api/artifacts/:id/image', async (request, reply) => {
+  const image = await pi.artifactImage(params.parse(request.params).id)
+  if (!image) return reply.code(404).send({ error: 'Image unavailable' })
+  return reply.type(image.mime).header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store').send(image.bytes)
+})
+server.get('/api/artifacts/:id/download', async (request, reply) => {
+  const artifact = await pi.artifactDownload(params.parse(request.params).id)
+  if (!artifact) return reply.code(404).send({ error: 'File is unavailable for download' })
+  return sendFileDownload(reply, artifact)
+})
+server.get('/api/sessions/:id/files', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Chat not found' })
+  return reply.header('Cache-Control', 'no-store').send(await pi.chatFiles(conversation.id))
+})
+server.get('/api/sessions/:id/files/:file', async (request, reply) => {
+  const { id: sessionId, file } = fileParams.parse(request.params)
+  const [, entry, index] = file.split('-')
+  const conversation = await pi.find(sessionId)
+  const preview = conversation && Number.isSafeInteger(Number(entry)) &&
+    await pi.chatFile(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
+  if (!preview) return reply.code(404).send({ error: 'File record not found' })
+  return reply.header('Cache-Control', 'no-store').send(preview)
+})
+server.get('/api/sessions/:id/files/:file/download', async (request, reply) => {
+  const { id: sessionId, file } = fileParams.parse(request.params)
+  const [, entry, index] = file.split('-')
+  const conversation = await pi.find(sessionId)
+  const download = conversation && Number.isSafeInteger(Number(entry)) &&
+    await pi.chatFileDownload(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
+  if (!download) return reply.code(404).send({ error: 'File is unavailable for download' })
+  return sendFileDownload(reply, download)
+})
+server.post('/api/sessions/:id/delete', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  await pi.remove(conversation)
+  for (const [close, watched] of streams) if (watched === sessionId) close()
+  await pi.stop(conversation).catch(error => request.log.error(error))
+  return { deleted: true }
+})
+
+server.post('/api/sessions/:id/pin', async (request, reply) => {
+  const body: SessionPinUpdate = z.object({ pinned: z.boolean() }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  const result = conversation && await pi.setPinned(conversation, body.pinned)
+  return result ?? reply.code(404).send({ error: 'Session not found' })
+})
+
+server.post('/api/sessions/:id/rename', async (request, reply) => {
+  const body: SessionRename = z.object({ title: z.string().trim().min(1).max(120) }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  const result = conversation && await pi.renameSession(conversation, body.title)
+  return result ?? reply.code(404).send({ error: 'Session not found' })
+})
+
+const feedbackVote = z.object({ vote: z.enum(['up', 'down']).nullable() })
+server.route({
+  method: ['GET', 'POST'], url: '/api/sessions/:id/messages/:messageId/feedback',
+  async handler(request, reply) {
+    const { id: sessionId, messageId } = params.extend({ messageId: z.string().regex(/^[1-9]\d*:(?:0|[1-9]\d*)$/) }).parse(request.params)
+    const [entryId, index] = messageId.split(':').map(Number)
+    if (!Number.isSafeInteger(entryId) || !Number.isSafeInteger(index)) return reply.code(404).send({ error: 'Reply not found' })
+    const body: ReplyFeedbackUpdate | undefined = request.method === 'POST' ? feedbackVote.parse(request.body) : undefined
+    const conversation = await pi.find(sessionId)
+    const result = conversation && await pi.feedback(conversation, entryId, index, body?.vote)
+    reply.header('Cache-Control', 'no-store')
+    return result ?? reply.code(404).send({ error: 'Reply not found' })
+  },
+})
+
+server.post('/api/sessions/:id/model', async (request, reply) => {
+  const choice = modelChoice.parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  if (!await models.available(choice)) return reply.code(400).send({ error: 'This model is unavailable.' })
+  const session = await pi.setModel(conversation, choice)
+  return session ?? reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
+})
+server.get('/api/commands', async (request, reply) => {
+  const { workspace } = z.object({ workspace: z.string() }).parse(request.query)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.list(target.path)
+})
+server.get('/api/sessions/:id/commands', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const workspace = await pi.sessionWorkspace(conversation)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.list(workspace.path)
+})
+server.get('/api/commands/catalog', async (request, reply) => {
+  const { workspace } = z.object({ workspace: z.string() }).parse(request.query)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  return commands.catalog(target.path)
+})
+server.post('/api/commands/save', async (request, reply) => {
+  const { command, previous, workspace } = z.object({
+    command: customCommand, previous: commandName.optional(), workspace: z.string(),
+  }).parse(request.body)
+  const target = workspaces.list().find(item => item.id === workspace)
+  if (!target) return reply.code(404).send({ error: 'Workspace not found' })
+  if (command.source === 'skill') {
+    const original = commands.custom().find(item => item.name === previous)
+    const sameSkill = original?.source === 'skill' && original.skillId === command.skillId
+    if (!sameSkill && !(await skillDiscovery.list(target.path)).some(skill => skill.id === command.skillId)) {
+      return reply.code(400).send({ error: 'Select a skill available in this workspace.' })
+    }
+  }
+  const result = await commands.save(command, previous)
+  if (result === 'missing') return reply.code(404).send({ error: 'Command not found' })
+  if (result === 'conflict') return reply.code(409).send({ error: 'This command name is already in use.' })
+  return command
+})
+server.post('/api/commands/delete', async (request, reply) => {
+  const { name } = z.object({ name: commandName }).parse(request.body)
+  if (!await commands.remove(name)) return reply.code(404).send({ error: 'Custom command not found' })
+  return { deleted: true }
+})
+server.post('/api/commands/run', async (request, reply) => {
+  const { name, args, requestId, sessionId, whenBusy } = z.object({
+    name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
+    requestId: z.uuid(), sessionId: z.number().int().positive(), whenBusy: busyInput.optional(),
+  }).parse(request.body)
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const workspace = await pi.sessionWorkspace(conversation)
+  const command = await commands.resolve(name, workspace?.path)
+  if (!command) return reply.code(404).send({ error: 'Unknown command: /' + name })
+  const run = { name, args, outcome: 'accepted' as const }
+  let prompt: string
+  try { prompt = (await command.expand(args)).trim() }
+  catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }
+  if (!prompt || prompt.length > 64_000) return reply.code(400).send({ error: 'The expanded prompt must contain 1–64,000 characters.' })
+  const result = await pi.send(conversation, prompt, requestId, 'chat', run, whenBusy)
+  if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
+  return reply.code(202).send({ accepted: true })
+})
+server.post('/api/sessions/:id/messages', { bodyLimit: 1_200_000 }, async (request, reply) => {
+  const body = messageInput.parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const result = await pi.send(conversation, body.text, body.requestId, 'chat', undefined, body.whenBusy, body.files)
+  if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
+  return reply.code(202).send({ accepted: true })
+})
+server.get('/api/sessions/:id/inbox', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return reply.header('Cache-Control', 'no-store').send(await pi.queue(conversation))
+})
+const queueAction = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('edit'), text: input.shape.text }),
+  z.object({ action: z.literal('remove') }),
+  z.object({ action: z.literal('send') }),
+])
+server.post('/api/sessions/:id/inbox/:item', async (request, reply) => {
+  const target = params.extend({ item: id }).parse(request.params)
+  const update = queueAction.parse(request.body)
+  const conversation = await pi.find(target.id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  if (!await pi.changeQueuedInput(conversation, target.item, update)) {
+    return reply.code(409).send({ error: 'This message is no longer waiting in the queue.' })
+  }
+  return { updated: true }
+})
+server.post('/api/sessions/:id/stop', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  await pi.stop(conversation)
+  return { stopped: true }
+})
+server.get('/api/sessions/:id/history', async (request, reply) => {
+  const before = z.object({ before: id }).parse(request.query).before
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return pi.history(conversation, before)
+})
+server.get('/api/sessions/:id/trace', async (request, reply) => {
+  const runRef = z.string().regex(/^(?:[0-9a-f-]{36}|input-[0-9]+|team-[0-9]+)$/i)
+  const { run, before } = z.object({ run: runRef.optional(), before: runRef.optional() }).parse(request.query)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  reply.header('Cache-Control', 'no-store')
+  return await pi.trace(conversation, run, before) ?? reply.code(404).send({ error: 'Session not found' })
+})
+async function serveSse(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  watchedSessionId: number | undefined,
+  subscribe: (send: (payload: unknown) => void, end: () => void) => Promise<() => Promise<void>>,
+) {
+  if (reply.raw.destroyed) return
+  reply.hijack()
+  const response = reply.raw
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+  })
+  response.flushHeaders()
+
+  let unwatch: (() => Promise<void>) | undefined
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    clearInterval(heartbeat)
+    streams.delete(close)
+    response.destroy()
+    void unwatch?.().catch(error => request.log.error(error))
+  }
+  let blocked = false
+  let pending: string | undefined
+  response.on('drain', () => {
+    blocked = false
+    const next = pending
+    pending = undefined
+    if (next) write(next)
+  })
+  const write = (data: string) => {
+    if (closed) return
+    if (blocked) {
+      if (data.startsWith('data:')) pending = data
+      return
+    }
+    blocked = !response.write(data)
+  }
+  const heartbeat = setInterval(() => write(': heartbeat\n\n'), 15_000)
+  streams.set(close, watchedSessionId)
+  response.on('close', close)
+  try {
+    const unsubscribe = await subscribe(payload => write(`data: ${JSON.stringify(payload)}\n\n`), close)
+    if (closed) await unsubscribe()
+    else unwatch = unsubscribe
+  } catch (error) {
+    request.log.error(error)
+    close()
+  }
+}
+
+server.get('/api/sessions/events', async (request, reply) =>
+  serveSse(request, reply, undefined, (send, close) => pi.watchActivity(send, close)))
+
+server.get('/api/sessions/:id/events', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const conversation = await pi.find(sessionId)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return serveSse(request, reply, sessionId, (send, close) => pi.watch(conversation, send, close))
+})
+
+  if (dev) {
+    const vitePkg = 'vite'
+    const { createServer } = await import(vitePkg) as typeof import('vite')
+    const vite = await createServer({
+      configFile: resolve(root, 'vite.config.ts'),
+      server: {
+        middlewareMode: true,
+        hmr: { server: server.server },
+        fs: { allow: [root], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/*.sqlite*', '**/.pi-harness/**', '**/preferences.json*', '**/mcp.json', '**/auth.json', '**/models.json'] },
+      },
+    })
+    server.setNotFoundHandler((request, reply) => {
+      if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'The local Host does not recognize this API route.' })
+      reply.hijack()
+      vite.middlewares(request.raw, reply.raw, () => {
+        reply.raw.statusCode = 404
+        reply.raw.end()
+      })
+    })
+    // HMR WebSockets must close before Fastify waits for its HTTP server to drain.
+    server.addHook('preClose', () => vite.close())
+  } else if (options.embeddedWeb) {
+    const assets = options.embeddedWeb
+    const cache = new Map<string, Buffer>()
+    server.setNotFoundHandler(async (request, reply) => {
+      if (request.url.startsWith('/api/')) {
+        return reply.code(404).send({ error: 'The local Host does not recognize this API route.' })
+      }
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return reply.code(405).send({ error: 'Method not allowed' })
+      }
+      const rawPath = request.url.split('?', 1)[0] ?? '/'
+      let pathname: string
+      try {
+        pathname = decodeURIComponent(rawPath)
+      } catch {
+        return reply.code(400).send({ error: 'Invalid path' })
+      }
+      const asset = assets.get(pathname === '/' ? '/index.html' : pathname)
+      if (!asset) return reply.code(404).send('Not Found')
+      reply.header('ETag', asset.etag)
+      reply.header('Cache-Control', asset.immutable ? 'public, max-age=31536000, immutable' : 'no-cache')
+      if (request.headers['if-none-match'] === asset.etag) {
+        return reply.code(304).send()
+      }
+      let bytes = cache.get(asset.path)
+      if (!bytes) {
+        bytes = await readFile(asset.path)
+        cache.set(asset.path, bytes)
+      }
+      reply.type(asset.mime)
+      if (request.method === 'HEAD') {
+        return reply.header('Content-Length', bytes.byteLength).send()
+      }
+      return reply.send(bytes)
+    })
+  } else {
+    await server.register(serveStatic, { root: resolve(root, 'dist/web') })
+  }
+
+  server.addHook('onClose', async () => { await automations.close(); await pi.close() })
+  let closing: Promise<void> | undefined
+  const close = () => {
+    if (closing) return closing
+    for (const closeStream of streams.keys()) closeStream()
+    closing = server.close()
+    return closing
+  }
+  if (options.installSignalHandlers ?? true) {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      process.once(signal, () => {
+        void close().then(() => process.exit(), error => {
+          server.log.error(error)
+          process.exit(1)
+        })
+      })
+    }
+  }
+  try {
+    await server.listen({ host, port })
+  } catch (error) {
+    await close().catch(() => {})
+    throw error
+  }
+  const address = server.server.address()
+  const actualPort = typeof address === 'object' && address ? address.port : port
+  return {
+    url: `http://${host}:${actualPort}`,
+    host,
+    port: actualPort,
+    dataDir: data,
+    close,
+  }
+}

@@ -4,17 +4,32 @@
 
 ## 快速开始
 
-1. **安装** · Apple Silicon Mac 用户可从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases) 下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`。安装包自带 Node.js。首个安装包发布前，可[从源码启动](#从源码启动)。
-2. **启动** · 解压安装包，在解压出的目录中运行：
+1. **安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，可从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases) 下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`（Bun 编译的单文件独立 CLI，内置服务端、前端资源与运行时，不依赖 Node.js 或源码仓库）。首个安装包发布前，可[从源码构建或启动](#从源码启动)。
+2. **安装到本机 PATH 并启动 WebUI** · 解压安装包，在解压出的目录中运行：
 
    ```sh
-   ./ohmyagent install
-   ~/.local/bin/ohmyagent
+   ./oma install
+   oma webui
    ```
 
-3. **开始聊天** · 打开 [本地工作台](http://127.0.0.1:4317)，在 **Settings → Models** 配置模型和自己的 Provider 凭据，再用 **New chat** 选择工作区并发送消息。
+   执行 `oma webui` 后会启动本机回环 WebUI（默认 `http://127.0.0.1:4317`）、输出可访问地址并自动在默认浏览器中打开页面；按 `Ctrl+C` 优雅停止服务。
+3. **开始聊天** · 在浏览器中打开 [本地工作台](http://127.0.0.1:4317)，在 **Settings → Models** 配置模型和自己的 Provider 凭据，再用 **New chat** 选择工作区并发送消息。
 
-如果 `~/.local/bin` 已加入 PATH，可直接运行 `oma` 或 `ohmyagent`。如果本地已有同名的 `oma`，安装会保留它。端口冲突时可用 `~/.local/bin/ohmyagent --port 4320`，按 Ctrl+C 停止。
+如果 `~/.local/bin` 尚未加入 `PATH`，可直接运行 `~/.local/bin/oma webui` 或 `~/.local/bin/ohmyagent webui`（若本地已有非本项目的 `oma`，安装会保留原文件并提示使用 `ohmyagent`）。`oma` 与 `ohmyagent` 参数完全一致，无子命令运行 `oma` 等同于 `oma webui`。
+
+### 常用 CLI 命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `oma webui` | 启动本地 WebUI 并自动打开浏览器（默认 `http://127.0.0.1:4317`） |
+| `oma webui --port 4320` | 指定监听端口（传 `0` 由系统分配空闲端口） |
+| `oma webui --no-open` | 仅启动并输出地址，不自动打开浏览器（也支持 `OMA_NO_OPEN=1`） |
+| `oma webui --host localhost` | 指定回环监听地址（仅允许 `127.0.0.1` 或 `localhost`） |
+| `oma webui --data-dir <dir>` | 指定独立用户数据目录（默认读取 `PI_DATA_DIR`） |
+| `oma webui --help` / `oma --help` | 查看命令与参数说明 |
+| `oma --version` | 查看当前 CLI 版本 |
+
+> 平台说明：当前已实际验证并发布的平台为 **macOS Apple Silicon（`darwin-arm64`）**。构建脚本同时预留了 `darwin-x64`、`linux-x64`、`linux-arm64` 的 Bun 交叉编译目标，但未在这些平台完成端到端验收前不作为正式支持平台承诺。
 
 ## 使用
 
@@ -38,21 +53,28 @@
 
 | 操作 | 命令 |
 | --- | --- |
-| 查看版本 | `~/.local/bin/ohmyagent --version` |
-| 更新 | `~/.local/bin/ohmyagent update` |
-| 卸载 | `~/.local/bin/ohmyagent uninstall` |
+| 查看版本 | `oma --version` |
+| 更新 | `oma update` |
+| 卸载 | `oma uninstall` |
 
-更新和卸载会保留数据库、Provider 配置和工作区。数据默认位于 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 指定安装目录以外的位置。
+更新和卸载会保留数据库、Provider 配置和工作区。macOS 默认数据目录为 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 或 `--data-dir` 指定安装目录以外的位置。
 
 ## 从源码启动
 
-需要 Node.js 22.19.0 或更新版本。
+需要 Node.js 22.19.0 或更新版本（本地打包独立 CLI 额外需要 [Bun](https://bun.sh) 1.3+）。
 
 ```sh
 git clone https://github.com/wyf0931/pi-harness.git
 cd pi-harness
 npm ci
 npm run dev
+```
+
+如需从源码自行构建单文件 CLI 并在本地直接体验：
+
+```sh
+npm run build:cli
+./dist/release/oma webui
 ```
 
 打开 [本地工作台](http://127.0.0.1:4317)。开发配置和测试见[启动与验收](docs/BOOTSTRAP.md)，贡献流程见 [AGENTS.md](AGENTS.md)。问题或建议请提交到 [GitHub Issues](https://github.com/wyf0931/pi-harness/issues)。

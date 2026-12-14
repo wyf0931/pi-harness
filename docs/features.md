@@ -635,6 +635,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-11T19:25:41.527Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F43",
+    "issue": 80,
+    "stage": "active",
+    "behavior": "Bun 编译生成的独立单文件 CLI 提供 `oma webui` 子命令（兼容无子命令快捷启动与 `ohmyagent` 别名），不依赖源码仓库或 Node 运行时即可启动本地 WebUI、输出可访问地址并按策略自动打开默认浏览器（支持 `--port`、`--host`、`--no-open`、`--data-dir`、`--help`、`--version`、端口占用与参数错误提示及 `SIGINT`/`SIGTERM` 优雅退出），同时完整运行嵌入式前端、Pi Durable SQLite、CodeMode QuickJS Worker 与外部社区 Pi Extension。",
+    "verification": "npm run test:cli",
+    "state": "pending"
   }
 ]
 ```

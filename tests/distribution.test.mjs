@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
@@ -9,40 +9,59 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { eventUntil, json } from './host.mjs'
 
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const tar = (args) => execFileSync('/usr/bin/tar', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+const execFileAsync = promisify(execFile)
 
-test('macOS arm64 archive installs, chats, updates and uninstalls with independent user data', { timeout: 240_000 }, async () => {
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const platformKey = `${process.platform}-${process.arch}`
+const tarBin = process.platform === 'darwin' ? '/usr/bin/tar' : 'tar'
+const tar = (args) => execFileSync(tarBin, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+
+test('standalone Bun archive installs, runs oma webui, chats, updates and uninstalls with independent user data', { timeout: 240_000 }, async () => {
   const productionVersion = process.env.OHMYAGENT_BUILD_VERSION ?? '0.1.1'
   assert.notEqual(productionVersion, '0.0.0')
-  const archive = resolve(`dist/release/ohmyagent-${productionVersion}-darwin-arm64.tar.gz`)
+  const archive = resolve(`dist/release/ohmyagent-${productionVersion}-${platformKey}.tar.gz`)
   if (!process.env.OHMYAGENT_TEST_PREBUILT) {
     execFileSync('npm', ['run', 'build:distribution'], {
-      stdio: 'inherit', env: { ...process.env, OHMYAGENT_BUILD_VERSION: productionVersion },
+      stdio: 'inherit',
+      env: { ...process.env, OHMYAGENT_BUILD_VERSION: productionVersion },
     })
   }
 
   const files = tar(['-tzf', archive])
-  for (const path of ['runtime/node', 'dist/web/index.html', 'LICENSE.md', 'licenses/deepseek-harness.txt',
-    'licenses/mermaid.txt', 'licenses/mermaid-notices.txt']) {
-    assert.ok(files.split('\n').includes('ohmyagent/' + path), path)
+  for (const path of [
+    'oma', 'ohmyagent', 'LICENSE.md', 'licenses/deepseek-harness.txt',
+    'licenses/mermaid.txt', 'licenses/mermaid-notices.txt',
+  ]) {
+    assert.ok(files.split('\n').includes('ohmyagent/' + path), `missing ${path}`)
   }
   assert.doesNotMatch(files, /(^|\/)(\.env(?:\.[^\s/]*)?|\.pi-harness|sessions\.sqlite(?:-wal|-shm)?|preferences\.json|auth\.json)(?:\s|\/|$)/m)
-  assert.doesNotMatch(files, /^ohmyagent\/node_modules\/(?:vite|playwright-core|oxlint|typescript)\//m)
+  assert.doesNotMatch(files, /^ohmyagent\/node_modules\//m)
+  assert.doesNotMatch(files, /^ohmyagent\/runtime\//m)
 
-  const temp = await mkdtemp(join(tmpdir(), 'ohmyagent-test-'))
+  const temp = await mkdtemp(join(tmpdir(), 'ohmyagent-dist-test-'))
   const home = join(temp, 'home')
   const work = join(temp, 'work')
-  const data = join(home, 'Library', 'Application Support', 'ohmyagent')
+  const oldReleaseDir = join(temp, 'old-release')
+  const data = process.platform === 'darwin'
+    ? join(home, 'Library', 'Application Support', 'ohmyagent')
+    : join(home, '.local', 'share', 'ohmyagent-data')
   const sample = join(temp, 'ohmyagent')
   const executable = join(home, '.local', 'bin', 'ohmyagent')
   const short = join(home, '.local', 'bin', 'oma')
-  const env = { HOME: home, PATH: '/usr/bin:/bin', PI_CODING_AGENT_DIR: join(temp, 'pi'), PI_ENABLE_CODING: '0' }
+  const env = {
+    HOME: home,
+    PATH: '/usr/bin:/bin',
+    PI_CODING_AGENT_DIR: join(temp, 'pi'),
+    PI_ENABLE_CODING: '0',
+    OMA_NO_OPEN: '1',
+  }
   const children = []
   let browser
+
   const provider = createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
@@ -61,8 +80,35 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     ].join('\n\n'))
   })
 
-  const start = async () => {
-    const child = spawn(short, ['--port', '0'], { cwd: work, env })
+  let badDigest = false
+  const archiveBytes = await readFile(archive)
+  const archiveDigest = createHash('sha256').update(archiveBytes).digest('hex')
+  const assetName = `ohmyagent-${productionVersion}-${platformKey}.tar.gz`
+  const releaseServer = createServer((request, response) => {
+    const addr = releaseServer.address()
+    const base = `http://127.0.0.1:${addr.port}`
+    if (request.url === '/releases/latest') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        tag_name: `v${productionVersion}`,
+        assets: [{
+          name: assetName,
+          digest: 'sha256:' + (badDigest ? '0'.repeat(64) : archiveDigest),
+          browser_download_url: `${base}/download/${assetName}`,
+        }],
+      }))
+      return
+    }
+    if (request.url === `/download/${assetName}`) {
+      response.writeHead(200, { 'content-type': 'application/gzip' })
+      response.end(archiveBytes)
+      return
+    }
+    response.writeHead(404).end('not found')
+  })
+
+  const start = async (bin = short, launchArgs = ['webui', '--port', '0', '--no-open']) => {
+    const child = spawn(bin, launchArgs, { cwd: work, env })
     const exited = once(child, 'close')
     let stderr = ''
     child.stderr.on('data', chunk => { stderr += chunk })
@@ -84,95 +130,132 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     })
     return { url, stop }
   }
-  const cli = (file, args, custom = {}) => execFileSync(file, args, { encoding: 'utf8', cwd: work, env: { ...env, ...custom } })
+
+  const cli = (file, args, custom = {}) => execFileSync(file, args, {
+    encoding: 'utf8',
+    cwd: work,
+    env: { ...env, ...custom },
+  })
+  const cliAsync = async (file, args, custom = {}) => {
+    const { stdout } = await execFileAsync(file, args, {
+      encoding: 'utf8',
+      cwd: work,
+      env: { ...env, ...custom },
+    })
+    return stdout
+  }
 
   try {
     provider.listen(0, '127.0.0.1')
-    await once(provider, 'listening')
+    releaseServer.listen(0, '127.0.0.1')
+    await Promise.all([once(provider, 'listening'), once(releaseServer, 'listening')])
     await mkdir(home)
     await mkdir(work)
+
+    // Verify extracted production archive CLI metadata
     tar(['-xzf', archive, '-C', temp])
-    const installer = join(sample, 'ohmyagent')
-    assert.equal(cli(installer, ['--version']).trim(), productionVersion)
-    assert.match(cli(installer, ['--help']), /127\.0\.0\.1/)
-    const metadata = JSON.parse(await readFile(join(sample, 'package.json'), 'utf8'))
-    await writeFile(join(sample, 'package.json'), JSON.stringify({ ...metadata, version: '0.0.0' }))
-    cli(installer, ['install'])
+    const prodBin = join(sample, 'oma')
+    assert.equal(cli(prodBin, ['--version']).trim(), productionVersion)
+    assert.match(cli(prodBin, ['--help']), /oma webui/)
+    assert.match(cli(prodBin, ['webui', '--help']), /127\.0\.0\.1/)
     await rm(sample, { recursive: true })
+
+    // Build a 0.0.0 standalone binary fixture to exercise self-update end-to-end
+    execFileSync('node', ['scripts/build-distribution.mjs'], {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        OHMYAGENT_BUILD_VERSION: '0.0.0',
+        OHMYAGENT_SKIP_WEB_BUILD: '1',
+        OHMYAGENT_OUT_DIR: oldReleaseDir,
+      },
+    })
+    const oldInstaller = join(oldReleaseDir, 'oma')
+    cli(oldInstaller, ['install'])
+    await rm(oldReleaseDir, { recursive: true })
     assert.equal(cli(executable, ['--version']).trim(), '0.0.0')
     assert.equal(cli(short, ['--version']).trim(), '0.0.0')
     assert.ok(!existsSync(data))
 
-    let host = await start()
+    let host = await start(short, ['webui', '--port', '0', '--no-open'])
     assert.ok(existsSync(join(data, 'sessions.sqlite')))
     assert.deepEqual(await json(host, '/sessions'), [])
-    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
+
+    browser = await chromium.launch({
+      executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined),
+    })
     const page = await browser.newPage()
     await page.goto(host.url)
     await page.getByRole('textbox', { name: 'Message' }).waitFor()
+
     const workspace = await json(host, '/workspaces', {
-      body: { path: join(work, 'first workspace'), label: 'My workspace', create: true }, status: 201,
+      body: { path: join(work, 'first workspace'), label: 'My workspace', create: true },
+      status: 201,
     })
     assert.ok(existsSync(workspace.path))
-    await json(host, '/models/custom-provider', { body: {
-      name: 'Distribution fixture', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: 'openai-completions',
-      apiKey: 'fixture-only', models: [{ id: 'distribution-test', name: 'Distribution test', contextWindow: 8192, maxTokens: 1024 }],
-    } })
+    await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Distribution fixture',
+        baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
+        api: 'openai-completions',
+        apiKey: 'fixture-only',
+        models: [{ id: 'distribution-test', name: 'Distribution test', contextWindow: 8192, maxTokens: 1024 }],
+      },
+    })
     const { providers } = await json(host, '/models')
     const configured = providers.find(item => item.name === 'Distribution fixture')
     assert.ok(configured)
     const session = await json(host, '/sessions', {
-      body: { workspace: workspace.id, model: { provider: configured.id, modelId: 'distribution-test' } }, status: 201,
+      body: { workspace: workspace.id, model: { provider: configured.id, modelId: 'distribution-test' } },
+      status: 201,
     })
     await json(host, `/sessions/${session.id}/messages`, {
-      body: { requestId: randomUUID(), text: 'Hello from the installed app' }, status: 202,
+      body: { requestId: randomUUID(), text: 'Hello from the installed app' },
+      status: 202,
     })
     await page.goto(host.url + '?session=' + session.id)
     await page.getByRole('img', { name: 'Mermaid diagram preview' }).waitFor({ timeout: 20_000 })
     await page.getByRole('button', { name: 'Zoom in' }).click()
     assert.equal(await page.getByLabel('Zoom level').textContent(), '125%')
-    assert.throws(() => cli(executable, ['--port', new URL(host.url).port]), /is in use/)
+
+    // Port conflict error
+    assert.throws(() => cli(executable, ['webui', '--port', new URL(host.url).port, '--no-open']), /already in use/)
+
     await browser.close()
     browser = undefined
     assert.deepEqual(await host.stop(), [0, null])
 
-    const shim = join(temp, 'github-fixture.mjs')
-    const digest = createHash('sha256').update(await readFile(archive)).digest('hex')
-    await writeFile(shim, `
-      import { readFile } from 'node:fs/promises'
-      const release = {
-        tag_name: ${JSON.stringify('v' + productionVersion)},
-        assets: [{ name: ${JSON.stringify(`ohmyagent-${productionVersion}-darwin-arm64.tar.gz`)},
-          digest: 'sha256:' + (process.env.BAD_DIGEST ? '0'.repeat(64) : '${digest}') }],
-      }
-      globalThis.fetch = async url => {
-        if (url === 'https://api.github.com/repos/wyf0931/pi-harness/releases/latest') return Response.json(release)
-        if (url === 'https://github.com/wyf0931/pi-harness/releases/download/' + release.tag_name + '/' + release.assets[0].name) {
-          return new Response(await readFile(${JSON.stringify(archive)}))
-        }
-        throw new Error('Unexpected request')
-      }
-    `)
-    const github = { NODE_OPTIONS: '--import=' + shim }
-    assert.throws(() => cli(executable, ['update'], { ...github, BAD_DIGEST: '1' }), /checksum did not match/)
+    // Update flow: reject bad checksum, preserve foreign `oma`, upgrade cleanly
+    const releaseApi = {
+      OHMYAGENT_RELEASE_API_URL: `http://127.0.0.1:${releaseServer.address().port}/releases/latest`,
+    }
+    badDigest = true
+    await assert.rejects(
+      () => cliAsync(executable, ['update'], releaseApi),
+      error => /checksum did not match/.test(String(error.stderr ?? error.message)),
+    )
     assert.equal(cli(executable, ['--version']).trim(), '0.0.0')
+
+    badDigest = false
     await rm(short)
     await writeFile(short, 'another program')
-    assert.match(cli(executable, ['update'], github), /Updated ohmyagent/)
+    assert.match(await cliAsync(executable, ['update'], releaseApi), /Updated ohmyagent/)
     assert.equal(await readFile(short, 'utf8'), 'another program')
     await rm(short)
     cli(executable, ['install'])
     assert.equal(cli(executable, ['--version']).trim(), productionVersion)
     assert.equal(cli(short, ['--version']).trim(), productionVersion)
-    assert.match(cli(short, ['update'], github), /up to date/)
+    assert.match(await cliAsync(short, ['update'], releaseApi), /up to date/)
 
-    host = await start()
+    // Restart after update via bare shorthand `oma --port 0 --no-open` and verify data intact
+    host = await start(short, ['--port', '0', '--no-open'])
     assert.ok((await json(host, '/sessions')).some(item => item.id === session.id))
     assert.ok((await json(host, '/workspaces')).some(item => item.id === workspace.id))
     assert.ok((await json(host, '/models')).providers.some(item => item.id === configured.id))
     await eventUntil(host, session.id, snapshot => JSON.stringify(snapshot).includes('Packaged reply'))
-    await host.stop()
+    assert.deepEqual(await host.stop(), [0, null])
 
+    // Uninstall removes launchers while keeping database, preferences, and workspace
     const database = await readFile(join(data, 'sessions.sqlite'))
     const preferences = await readFile(join(data, 'preferences.json'))
     cli(short, ['uninstall'])
@@ -185,6 +268,7 @@ test('macOS arm64 archive installs, chats, updates and uninstalls with independe
     await browser?.close()
     await Promise.all(children.map(stop => stop()))
     provider.close()
+    releaseServer.close()
     await rm(temp, { recursive: true, force: true })
   }
 })
