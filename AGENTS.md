@@ -6,11 +6,11 @@ ohmyagent 是基于 Pi Durable 的本地 Web 编程工作台。Host 使用 Fasti
 
 ## 接手
 
-分支和 worktree 按 [并行开发与发布](docs/git-workflow.md) 执行。每个任务使用独立分支和 worktree，指定集成人串行合入 `develop`，由人工确认本地 UAT 的提交后推进 `main`。
+分支和 worktree 按 [并行开发与发布](docs/git-workflow.md) 执行。每个 bug fix / feature 使用独立分支和 worktree 开发；完成实现与自测后，由当前任务负责人自动合入本地 `develop` 供用户进行 UAT 验证；待人工确认 UAT 后推进 `main`。
 
 1. 运行 `git status --short --branch`，核对当前工作树和发布基线。读 [项目进度](docs/PROGRESS.md) 获取交接状态，再从 [任务清单](docs/TASKS.md) 选择一个功能项。
 2. 按 [启动与验收](docs/BOOTSTRAP.md) 启动和验证。修改前在受控工作区复现目标流程。已存在的本地改动按当前任务范围处理。
-3. 结束前完成静态检查与对应功能验收。更新进度和下一步，写清已验证的范围与未验证的条件。
+3. 结束前在任务分支完成静态检查（`npm run check`、`npm run lint`、`npm run build`、`git diff --check`）与对应功能自测。自测全部通过后，自动以 `git merge --no-ff` 合入 `develop`，在 `develop` 复跑必要检查与功能验证器，并更新 [项目进度](docs/PROGRESS.md)（写清合入 SHA、已验证范围与未验证条件），交付用户在 `develop` 做 UAT。
 
 ## 实现约定
 
@@ -21,6 +21,6 @@ ohmyagent 是基于 Pi Durable 的本地 Web 编程工作台。Host 使用 Fasti
 
 ## 功能验收
 
-- [功能清单](docs/features.md) 记录可观察行为、验收命令、状态和证据。任务可在独立 worktree 并行开发，共享验收记录由集成人每次处理一个功能项。
+- [功能清单](docs/features.md) 记录可观察行为、验收命令、状态和证据。任务可在独立 worktree 并行开发，合入 `develop` 后按功能项串行运行验证器并提交证据，避免并发覆盖共享验收记录。
 - 新功能先登记行为和验收命令，初始状态为 `pending`。实现可运行测试后，在 `scripts/verify-feature.mjs` 注册命令。
 - 通过 `npm run verify:feature -- <ID>` 提交验收。验证器更新状态和证据。状态和证据由验证器专管。

@@ -29,7 +29,7 @@ npm run dev
 
 ## 验收
 
-并行开发时，在任务 worktree 做功能验证。发布 UAT 从候选提交创建独立 worktree，并用单独的端口、工作区和数据目录启动 Host。 [并行开发与发布](git-workflow.md)
+开发时在独立任务 worktree 完成实现与自测，全部通过后自动合入 `develop`。用户默认在 `develop` 进行本地 UAT；如需固定某个候选提交，再从候选 SHA 创建独立 worktree 并使用单独的端口、工作区和数据目录启动 Host。 [并行开发与发布](git-workflow.md)
 
 ```sh
 npm run check
