@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-15 · #80 Bun 单文件独立 CLI 与 `oma webui` 启动体验（F43 / F29）
+
+完成方案 A 技术 PoC 验证并全面重构独立分发架构，使用 Bun `bun build --compile --minify` 将 Host、Pi Durable、SQLite 适配层、CodeMode QuickJS Worker 与 Vite 前端构建产物打包为单个可执行文件 `oma`（`dist/release/oma` 约 72 MB，发布压缩包 `ohmyagent-<version>-darwin-arm64.tar.gz` 约 26 MB，构建耗时 ~1.5s），移除旧版打包 Node 22 与 `node_modules` 的过渡方案，同时保持开发态 Node >=22.19 全量兼容：
+
+- **双运行时薄适配层**：新增 `packages/pi-adapter/sqlite.ts`（Bun 下基于 `bun:sqlite` 实现 `chord/sqlite` `SqliteDatabase` 接口，与 Node `node:sqlite` 数据库文件双向互通）、`packages/pi-adapter/codemode-worker.ts`（作为独立 Bun entrypoint 编译，保持 QuickJS WASM 运行在真实 Worker 线程中）；升级 `packages/pi-adapter/pi-extension-bridge.ts`，在 Bun 下通过 `Bun.plugin` `build.module` 注册内存 shim 模块并原生加载外部 `.ts`/`.js` 社区扩展（无需 `jiti` 或磁盘 shim）；抽离 `apps/server/host.ts` 导出 `startHost()` 支持嵌入式前端资产的 `ETag`/`304` 静态服务。
+- **顶级 CLI 体验**：新增 `release/cli.ts` 与 `release/open-browser.ts`，提供 `oma webui` 主命令（同时支持无子命令 `oma` 快捷启动与 `ohmyagent` 别名），启动本地回环 WebUI、输出可访问地址并按策略自动在默认浏览器打开（支持 `--port`、`--host`、`--no-open`、`--open`、`--data-dir`、`--verbose`、`OMA_NO_OPEN=1`、`install`、`update`、`uninstall`、`--help`、`--version`、端口占用与参数错误提示及 `SIGINT`/`SIGTERM` 优雅退出）。同步更新 `scripts/build-distribution.mjs`、`.github/workflows/release.yml`、`README.md`、`docs/distribution-research.md`、`docs/DECISIONS.md` 与 `docs/features.md`（登记 F43）。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`0985e27`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 串行通过功能验证器 `npm run verify:feature -- F43`（2/2，覆盖单文件独立运行 `oma webui`、浏览器自动打开策略、参数与回环安全校验、`ETag`/304 嵌入式前端、真实 Chrome 加载、外部 TypeScript Pi Extension 与 CodeMode QuickJS Worker 全链路执行及 `SIGINT` 0 退出）与 `npm run verify:feature -- F29`（1/1，覆盖打包产物清洁度、安装、Chrome 聊天与 Mermaid 渲染、端口冲突拦截、SHA-256 自更新校验与卸载保留用户数据），并完成 Node 态 `test:pi-extensions`（3/3）、`test:catalog-visibility`（2/2）与 `test:retry-policy`（2/2）回归。未验证条件：`darwin-x64`、`linux-x64`、`linux-arm64` 跨平台产物与真实公网 GitHub Releases `oma update` 尚未在对应平台实测（已在 `README.md` 明确标注仅 `darwin-arm64` 已验证）；真实桌面交互自动弹出系统默认浏览器待在 `develop` 人工 UAT 复验。
+
 ## 2026-12-15 · Profile MCP 标签页按连接状态分组与视觉统一
 
 审查并优化 Agent Profile 编辑器 `MCP` 标签页（`apps/web/src/profile-tools.ts`、`ProfilesPage.tsx`、`styles.css`）：新增 `groupProfileMcpServers()`，将已配置 MCP 服务按 **Connected**（就绪，显示绿色状态点与工具数）与 **Not connected**（未连接/连接中/错误，显示状态点、状态文案与错误提示，保持展开便于预选）分组展示，已删除的历史绑定归入 **Unavailable** 组便于取消勾选清理；同步修正旧文案 `"Integrations"` 为 `"Plugins → MCP servers"`，透出全局 MCP 配置告警，并清理已废弃的 `.profile-resource-list` 样式，使 `Tools`、`Skills`、`Extensions`、`MCP` 四个资源标签页视觉与交互完全统一。
