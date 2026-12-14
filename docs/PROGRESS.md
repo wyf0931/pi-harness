@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-15 · #82 统一 New Chat / Chat detail 的 Profile 与 Workspace 顺序 & #83 侧栏置顶图标斜置优化
+
+- **#82**：调整 `apps/web/src/App.tsx` 中 New Chat 顶部的 `.hero-workspace` 顺序，改为先展示 **Profile** 选择器、再展示 **Workspace** 选择器，与 Chat detail 顶栏右侧（`.topbar-profile` → `.topbar-workspace`）保持一致；仅调整展示顺序，不改变选择、绑定或导航行为。同步更新 `tests/profile-workspace.test.mjs` 并显式断言 `.hero-workspace select` 的顺序为 `['Agent profile', 'Workspace']`。
+- **#83**：评估侧栏会话置顶图标（`lucide-react` 的 `Pin`，15px 垂直渲染），垂直图钉在小尺寸下辨识度弱于主流桌面/Web 应用常见的斜置图钉；决定更换为 45° 斜置样式，在 `apps/web/src/styles.css` 为 `.session-record .session-pin svg` 增加 `transform: rotate(45deg)`，保留未置顶（`fill="none"`）与已置顶（`fill="currentColor"`）的清晰区分及既有置顶排序与持久化行为。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`28bd8e0`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `npm run test:profile-workspace`（3/3）与 `npm run test:sidebar-running`（2/2）。未验证条件：无；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · Profile Skills / Extensions 去工作区绑定与分组展示
 
 移除 Agent Profile 编辑器 `Skills` 与 `Extensions` 标签页的 `Skill source` / `Extension source` 工作区下拉选择，使 Profile 定义彻底保持工作区无关：`packages/pi-adapter/index.ts`（`visibleSkills`）与 `packages/pi-adapter/pi-extension-bridge.ts`（`selectForProfile`）改为默认自动发现并加载当前会话工作区内的本地 Skills（`.pi/skills`、`.agents/skills`）和工作区 Extensions（`.pi/extensions`），同时保持跨工作区严格隔离；Profile 的 `skillIds` / `extensionIds` 专注管理全局资源关联。
