@@ -1,0 +1,323 @@
+import { strict as assert } from 'node:assert'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
+import { DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../packages/protocol/index.ts'
+import { fixture, json } from './host.mjs'
+
+const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
+
+test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
+  const groups = groupProfileTools(PROFILE_TOOLS)
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Discovery', 'Models'])
+  assert.deepEqual(groups.map(group => group.tools), [
+    ['read', 'grep', 'find', 'ls'],
+    ['write', 'edit'],
+    ['bash', 'codemode'],
+    ['search_tools'],
+    ['generate_image', 'classify_text'],
+  ])
+
+  const flattened = groups.flatMap(group => group.tools)
+  assert.equal(flattened.length, PROFILE_TOOLS.length)
+  assert.equal(new Set(flattened).size, PROFILE_TOOLS.length)
+  assert.deepEqual([...flattened].sort(), [...PROFILE_TOOLS].sort())
+
+  // Uncategorized tools fall back into a trailing Other group without duplicating known tools.
+  const withExtras = groupProfileTools(['read', 'read', 'custom_admin', 'bash', 'custom_admin', 'audit_log'])
+  assert.deepEqual(withExtras.map(group => group.label), ['Read', 'Script', 'Other'])
+  assert.deepEqual(withExtras.map(group => group.tools), [
+    ['read'],
+    ['bash'],
+    ['custom_admin', 'audit_log'],
+  ])
+
+  assert.equal(profileToolLabel('generate_image'), 'Image generation')
+  assert.equal(profileToolLabel('classify_text'), 'Decision model')
+  assert.equal(profileToolLabel('search_tools'), 'search_tools')
+})
+
+test('groupProfileSkills and groupProfileExtensions group cleanly without duplicates and simplify 0-tool / TUI extensions', () => {
+  const skillGroups = groupProfileSkills([
+    { id: '1', name: 'pi-a', description: '', source: 'Pi' },
+    { id: '2', name: 'user-a', description: '', source: 'User' },
+    { id: '1', name: 'pi-a', description: '', source: 'Pi' },
+    { id: '3', name: 'custom-a', description: '', source: 'Custom' },
+  ])
+  assert.deepEqual(skillGroups.map(group => [group.label, group.skills.map(item => item.name)]), [
+    ['Pi skills', ['pi-a']],
+    ['Shared skills', ['user-a']],
+    ['Other skills', ['custom-a']],
+  ])
+
+  const sampleExts = [
+    { id: 'e1', name: 'pi-lens', description: '', source: 'Pi package', entryPath: '', loaded: true, compatibility: 'partial', tools: ['lens_diagnostics'], commands: [], events: [], skippedApis: [] },
+    { id: 'e2', name: 'turn-timer', description: '', source: 'Pi', entryPath: '', loaded: true, compatibility: 'compatible', tools: [], commands: ['turn-time'], events: ['agent_settled'], skippedApis: [] },
+    { id: 'e3', name: 'tui-only-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'tui-only', tools: [], commands: [], events: [], skippedApis: ['registerShortcut'] },
+    { id: 'e4', name: 'broken-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'error', tools: [], commands: [], events: [], skippedApis: [], error: 'boom' },
+  ]
+  const unselectedGroups = groupProfileExtensions(sampleExts, [])
+  assert.deepEqual(unselectedGroups.map(group => [group.label, Boolean(group.collapsible), group.extensions.map(item => item.name)]), [
+    ['Tool extensions', false, ['pi-lens']],
+    ['Hooks & CLI scripts', true, ['turn-timer']],
+  ])
+
+  const withSelectedIncompatible = groupProfileExtensions(sampleExts, ['e3'])
+  assert.deepEqual(withSelectedIncompatible.map(group => [group.label, group.extensions.map(item => item.name)]), [
+    ['Tool extensions', ['pi-lens']],
+    ['Hooks & CLI scripts', ['turn-timer']],
+    ['Incompatible extensions', ['tui-only-ext']],
+  ])
+
+  const mcpGroups = groupProfileMcpServers([
+    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
+    { name: 'disconnected_b', source: 'pi', transport: 'stdio', status: 'disconnected', enabled: false, tools: [] },
+    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
+    { name: 'broken_c', source: 'harness', transport: 'http', status: 'error', enabled: true, tools: [], issue: 'timeout' },
+  ])
+  assert.deepEqual(mcpGroups.map(group => [group.label, group.servers.map(item => item.name)]), [
+    ['Connected', ['connected_a']],
+    ['Not connected', ['disconnected_b', 'broken_c']],
+  ])
+})
+
+test('Chrome Profile MCP tab groups connected vs disconnected servers, persists cross-group selections, and cleans up unavailable servers', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  try {
+    const host = await temporary.start()
+    await json(host, '/mcp', { status: 201, body: {
+      transport: 'stdio', name: 'live_mcp', command: process.execPath,
+      args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')], env: {},
+    } })
+    await json(host, '/mcp/connection', { body: { name: 'live_mcp', enabled: true } })
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'New profile' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await dialog.getByLabel('Name', { exact: true }).fill('Grouped MCP')
+    await dialog.getByLabel('Agent instructions').fill('Use selected MCP servers.')
+    await dialog.getByRole('tab', { name: 'MCP', exact: true }).click()
+
+    const panel = dialog.getByRole('tabpanel', { name: 'MCP' })
+    const connectedGroup = panel.getByRole('group', { name: 'Connected', exact: true })
+    const disconnectedGroup = panel.getByRole('group', { name: 'Not connected', exact: true })
+    await connectedGroup.getByText('1 tool').waitFor()
+    await disconnectedGroup.getByText('Disconnected').waitFor()
+
+    await connectedGroup.getByRole('checkbox', { name: 'live_mcp', exact: true }).check()
+    await disconnectedGroup.getByRole('checkbox', { name: 'installed_files', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    const created = (await json(host, '/profiles')).find(item => item.name === 'Grouped MCP')
+    assert.deepEqual(created.mcpServers, ['live_mcp', 'installed_files'])
+
+    // Remove live_mcp and verify it appears under Unavailable so it can be unchecked cleanly.
+    await json(host, '/mcp/live_mcp/remove', { body: {} })
+    await page.getByRole('button', { name: 'Edit profile: Grouped MCP' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped MCP' })
+    await edit.getByRole('tab', { name: 'MCP', exact: true }).click()
+    const editPanel = edit.getByRole('tabpanel', { name: 'MCP' })
+    assert.equal(await editPanel.getByRole('group', { name: 'Not connected', exact: true })
+      .getByRole('checkbox', { name: 'installed_files', exact: true }).isChecked(), true)
+    const unavailableBox = editPanel.getByRole('group', { name: 'Unavailable', exact: true })
+      .getByRole('checkbox', { name: 'live_mcp · Unavailable' })
+    assert.equal(await unavailableBox.isChecked(), true)
+    await unavailableBox.uncheck()
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await edit.waitFor({ state: 'hidden' })
+
+    const updated = (await json(host, '/profiles')).find(item => item.name === 'Grouped MCP')
+    assert.deepEqual(updated.mcpServers, ['installed_files'])
+  } finally {
+    await browser?.close()
+    await temporary.close()
+  }
+})
+
+test('Chrome Profile Extensions tab hides workspace selector, spotlights tool extensions, and collapses 0-tool scripts', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  const isolatedAgentDir = await mkdtemp(join(tmpdir(), 'pi-ext-groups-'))
+  const userExtDir = join(isolatedAgentDir, 'extensions')
+  await mkdir(userExtDir, { recursive: true })
+  await writeFile(join(userExtDir, 'helper-tool.ts'), `
+import { Type } from "typebox";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function helperTool(pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "helper_ping",
+    description: "Ping",
+    parameters: Type.Object({}),
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+}
+`)
+  await writeFile(join(userExtDir, 'turn-timer.ts'), `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function timer(pi: ExtensionAPI) {
+  pi.on("agent_settled", () => {});
+}
+`)
+  await writeFile(join(userExtDir, 'tui-only.ts'), `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function tui(pi: ExtensionAPI) {
+  pi.registerShortcut("ctrl+k", { description: "Shortcut", handler: () => {} });
+}
+`)
+  let browser
+  try {
+    const host = await temporary.start({ providerEnv: { PI_CODING_AGENT_DIR: isolatedAgentDir } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'New profile' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await dialog.getByLabel('Name', { exact: true }).fill('Grouped extensions')
+    await dialog.getByLabel('Agent instructions').fill('Use selected extensions.')
+    await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click()
+
+    const panel = dialog.getByRole('tabpanel', { name: 'Extensions' })
+    assert.equal(await panel.getByRole('combobox', { name: 'Extension source' }).count(), 0)
+    assert.equal(await panel.getByRole('checkbox', { name: 'tui-only', exact: true }).count(), 0)
+
+    const toolGroup = panel.getByRole('group', { name: 'Tool extensions', exact: true })
+    await toolGroup.getByRole('checkbox', { name: 'helper-tool', exact: true }).check()
+
+    const secondary = panel.locator('details.profile-extension-secondary')
+    assert.equal(await secondary.getAttribute('open'), null)
+    await secondary.locator('summary').click()
+    await secondary.getByRole('checkbox', { name: 'turn-timer', exact: true }).check()
+
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    // Reopen: secondary group auto-opens because turn-timer is selected.
+    await page.getByRole('button', { name: 'Edit profile: Grouped extensions' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped extensions' })
+    await edit.getByRole('tab', { name: 'Extensions', exact: true }).click()
+    const editPanel = edit.getByRole('tabpanel', { name: 'Extensions' })
+    assert.equal(await editPanel.getByRole('checkbox', { name: 'helper-tool', exact: true }).isChecked(), true)
+    assert.notEqual(await editPanel.locator('details.profile-extension-secondary').getAttribute('open'), null)
+    assert.equal(await editPanel.getByRole('checkbox', { name: 'turn-timer', exact: true }).isChecked(), true)
+  } finally {
+    await browser?.close()
+    await temporary.close()
+    await rm(isolatedAgentDir, { recursive: true, force: true })
+  }
+})
+
+test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cross-group selections', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  try {
+    const host = await temporary.start()
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'New profile' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await dialog.getByLabel('Name', { exact: true }).fill('Grouped tools check')
+    await dialog.getByLabel('Agent instructions').fill('Use only the selected tools.')
+    await dialog.getByRole('tab', { name: 'Tools', exact: true }).click()
+
+    const panel = dialog.getByRole('tabpanel', { name: 'Tools' })
+    const expectedGroups = [
+      { name: 'Read', tools: ['read', 'grep', 'find', 'ls'] },
+      { name: 'Write', tools: ['write', 'edit'] },
+      { name: 'Script', tools: ['bash', 'codemode'] },
+      { name: 'Discovery', tools: ['search_tools'] },
+      { name: 'Models', tools: ['generate_image', 'classify_text'] },
+    ]
+
+    const renderedGroups = await panel.locator('.profile-tool-group').count()
+    assert.equal(renderedGroups, expectedGroups.length)
+
+    const seenValues = []
+    for (const expected of expectedGroups) {
+      const group = panel.getByRole('group', { name: expected.name, exact: true })
+      await group.waitFor()
+      const values = await group.locator('input[type="checkbox"][name="tool"]').evaluateAll(
+        nodes => nodes.map(node => node.value),
+      )
+      assert.deepEqual(values, expected.tools)
+      seenValues.push(...values)
+    }
+
+    assert.equal(seenValues.length, PROFILE_TOOLS.length)
+    assert.equal(new Set(seenValues).size, PROFILE_TOOLS.length)
+
+    // Default checked state remains identical to DEFAULT_PROFILE_TOOLS.
+    for (const tool of PROFILE_TOOLS) {
+      const box = panel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), DEFAULT_PROFILE_TOOLS.includes(tool), `default state for ${tool}`)
+    }
+
+    // Check responsive narrow viewport has zero horizontal overflow.
+    await page.setViewportSize({ width: 390, height: 700 })
+    assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    // Select and deselect tools across every group.
+    await panel.getByRole('checkbox', { name: 'grep', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'codemode', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'search_tools', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Image generation', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Decision model', exact: true }).check()
+
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    const expectedAfterCreate = ['read', 'edit', 'find', 'ls', 'codemode', 'search_tools', 'generate_image', 'classify_text']
+    const saved = (await json(host, '/profiles')).find(item => item.name === 'Grouped tools check')
+    assert.ok(saved)
+    assert.deepEqual(saved.tools, expectedAfterCreate)
+
+    // Reopen the profile and confirm every tool checkbox across all groups matches.
+    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await edit.getByRole('tab', { name: 'Tools', exact: true }).click()
+    const editPanel = edit.getByRole('tabpanel', { name: 'Tools' })
+    for (const tool of PROFILE_TOOLS) {
+      const box = editPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), expectedAfterCreate.includes(tool), `reopened state for ${tool}`)
+    }
+
+    // Toggle across groups again, save, reload, and verify persistence.
+    await editPanel.getByRole('checkbox', { name: 'write', exact: true }).check()
+    await editPanel.getByRole('checkbox', { name: 'Decision model', exact: true }).uncheck()
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await edit.waitFor({ state: 'hidden' })
+
+    const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'codemode', 'search_tools', 'generate_image']
+    await page.reload()
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
+    const reopened = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await reopened.getByRole('tab', { name: 'Tools', exact: true }).click()
+    const reopenedPanel = reopened.getByRole('tabpanel', { name: 'Tools' })
+    for (const tool of PROFILE_TOOLS) {
+      const box = reopenedPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), expectedAfterEdit.includes(tool), `reloaded state for ${tool}`)
+    }
+  } finally {
+    await browser?.close()
+    await temporary.close()
+  }
+})

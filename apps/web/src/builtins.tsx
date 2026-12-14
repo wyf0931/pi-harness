@@ -1,6 +1,7 @@
 import { toolStatus } from './TurnProcess.tsx'
 import { lazy, Suspense } from 'react'
 import { ModelPicker } from './ModelPicker.tsx'
+import { SelectMenu } from './SelectMenu.tsx'
 import { AutomationsPage, SkillsPage } from './LibraryPages.tsx'
 import { McpPage } from './McpPage.tsx'
 import type { UiPluginDefinition } from './plugins.tsx'
@@ -17,14 +18,12 @@ const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ d
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
 
 function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Workspace[]; selected: string; onSelect: (id: string) => void }) {
-  return <label className="workspace-switch">
-    <Folder size={16} />
-    <select className="select" aria-label="Workspace" value={selected} onChange={event => onSelect(event.target.value)}>
-      {!workspaces.some(item => item.id === selected) && <option value={selected}>Unavailable workspace</option>}
-      {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-    </select>
-    <ChevronDown size={14} className="workspace-chevron" />
-  </label>
+  const options = workspaces.map(item => ({ value: item.id, label: item.label }))
+  if (!workspaces.some(item => item.id === selected)) {
+    options.unshift({ value: selected, label: 'Unavailable workspace' })
+  }
+  return <SelectMenu ariaLabel="Workspace" icon={<Folder size={16} aria-hidden="true" />}
+    value={selected} fallbackLabel="Unavailable workspace" groups={[{ options }]} onSelect={onSelect} />
 }
 
 function ToolCard({ message }: { message: ToolMessage }) {
@@ -80,7 +79,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
-      ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} workspaces={props.workspaces} added={props.profileAdded} /> : null))
+      ? <ProfilesPage profiles={props.profiles} added={props.profileAdded} /> : null))
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'

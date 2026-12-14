@@ -869,9 +869,13 @@ export function managePiExtensions(
     const allowed = inherit ? undefined : new Set(profile.extensionIds ?? [])
     const selected: Extension[] = []
     for (const [id, state] of loaded.entries()) {
-      if (allowed && !allowed.has(id)) continue
       if (!state.extension || state.error || state.compatibility === 'tui-only') continue
-      if (state.candidate.source === 'Workspace' && state.candidate.workspacePath !== workspacePath) continue
+      if (state.candidate.source === 'Workspace') {
+        if (state.candidate.workspacePath !== workspacePath) continue
+        selected.push(state.extension)
+        continue
+      }
+      if (allowed && !allowed.has(id)) continue
       selected.push(state.extension)
     }
     return selected

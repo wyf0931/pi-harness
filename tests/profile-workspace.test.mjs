@@ -25,6 +25,7 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
     const userSkillsDir = join(temporary.projects, 'user-skills')
     await mkdir(userSkillsDir, { recursive: true })
     await writeFile(join(userSkillsDir, 'user-helper.md'), '---\nname: user-helper\ndescription: User skill\n---\nUSER_SKILL_BODY')
+    await writeFile(join(userSkillsDir, 'unselected-user.md'), '---\nname: unselected-user\ndescription: Unselected user skill\n---\nUNSELECTED_USER_BODY')
     await writeFile(join(userSkillsDir, 'shadowed-user.md'), '---\nname: shadowed-user\ndescription: User shadowed\n---\nUSER_SHADOWED_BODY')
 
     await mkdir(join(temporary.paths[0], '.pi', 'skills', 'shared-name'), { recursive: true })
@@ -54,19 +55,17 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
     await pi.mcp.setEnabled('allowed_fixture', true)
 
     const userSkills = await listSkills(undefined, policy)
-    const ws1Skills = await listSkills(ws1.path, policy)
     const userHelper = userSkills.find(item => item.name === 'user-helper')
+    const unselectedUser = userSkills.find(item => item.name === 'unselected-user')
     const shadowedUser = userSkills.find(item => item.name === 'shadowed-user')
-    const ws1Only = ws1Skills.find(item => item.name === 'explain-fixture')
-    const ws1Shared = ws1Skills.find(item => item.name === 'shared-name')
-    assert.ok(userHelper && shadowedUser && ws1Only && ws1Shared)
+    assert.ok(userHelper && unselectedUser && shadowedUser)
 
     const profiles = manageProfiles(store)
     const profile = await profiles.add({
       name: 'Cross-workspace specialist',
       description: 'Reusable across workspaces',
       instructions: 'Stay inside the active session workspace.',
-      skillIds: [userHelper.id, shadowedUser.id, ws1Only.id, ws1Shared.id],
+      skillIds: [userHelper.id, shadowedUser.id],
       mcpServers: ['allowed_fixture'],
       tools: ['read', 'write'],
     })
@@ -95,22 +94,31 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
 
     const list1 = await runTool(s1.id, 'list_skills')
     const list2 = await runTool(s2.id, 'list_skills')
+    // Selected global skills + active workspace skills auto-discover; unselected global skills stay hidden; workspaces stay isolated.
     assert.match(list1.result.output[0].text, /user-helper/)
     assert.match(list1.result.output[0].text, /explain-fixture/)
     assert.match(list1.result.output[0].text, /shared-name/)
     assert.match(list1.result.output[0].text, /shadowed-user/)
+    assert.doesNotMatch(list1.result.output[0].text, /unselected-user/)
+    assert.doesNotMatch(list1.result.output[0].text, /ws2-only/)
+
     assert.match(list2.result.output[0].text, /user-helper/)
+    assert.match(list2.result.output[0].text, /ws2-only/)
+    assert.match(list2.result.output[0].text, /shared-name/)
+    assert.match(list2.result.output[0].text, /shadowed-user/)
     assert.doesNotMatch(list2.result.output[0].text, /explain-fixture/)
-    assert.doesNotMatch(list2.result.output[0].text, /ws2-only/)
-    assert.doesNotMatch(list2.result.output[0].text, /shared-name/)
-    assert.doesNotMatch(list2.result.output[0].text, /shadowed-user/)
+    assert.doesNotMatch(list2.result.output[0].text, /unselected-user/)
 
     const loadWs1Shared = await runTool(s1.id, 'load_skill', { name: 'shared-name' })
     assert.match(loadWs1Shared.result.output[0].text, /WS1_SHARED_BODY/)
     const loadWs2Shared = await runTool(s2.id, 'load_skill', { name: 'shared-name' })
-    assert.equal(loadWs2Shared.result.isError, true)
+    assert.match(loadWs2Shared.result.output[0].text, /WS2_SHARED_BODY/)
     const loadWs2Shadowed = await runTool(s2.id, 'load_skill', { name: 'shadowed-user' })
-    assert.equal(loadWs2Shadowed.result.isError, true)
+    assert.match(loadWs2Shadowed.result.output[0].text, /WS2_SHADOW_BODY/)
+    const loadWs1Shadowed = await runTool(s1.id, 'load_skill', { name: 'shadowed-user' })
+    assert.match(loadWs1Shadowed.result.output[0].text, /USER_SHADOWED_BODY/)
+    const loadUnselected = await runTool(s1.id, 'load_skill', { name: 'unselected-user' })
+    assert.equal(loadUnselected.result.isError, true)
     const loadWs2User = await runTool(s2.id, 'load_skill', { name: 'user-helper' })
     assert.match(loadWs2User.result.output[0].text, /USER_SKILL_BODY/)
 
@@ -221,15 +229,26 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
   }
 })
 
-test('Chrome UI removes workspace scope, handles unavailable skills, and exposes profiles across workspaces', { timeout: 60_000 }, async () => {
+test('Chrome UI removes workspace source selectors, groups global skills, handles unavailable skills, and exposes profiles across workspaces', { timeout: 60_000 }, async () => {
   const temporary = await fixture()
   let browser
   try {
-    const host = await temporary.start()
+    const home = join(temporary.projects, 'home')
+    const piSkillsDir = join(home, '.pi', 'agent', 'skills')
+    const sharedSkillsDir = join(home, '.agents', 'skills')
+    await mkdir(piSkillsDir, { recursive: true })
+    await mkdir(sharedSkillsDir, { recursive: true })
+    await writeFile(join(piSkillsDir, 'pi-global-skill.md'), '---\nname: pi-global-skill\ndescription: Global Pi skill\n---\nPI_BODY')
+    await writeFile(join(sharedSkillsDir, 'shared-global-skill.md'), '---\nname: shared-global-skill\ndescription: Shared Agents skill\n---\nSHARED_BODY')
+
+    const host = await temporary.start({ home, providerEnv: { PI_CODING_AGENT_DIR: join(home, '.pi', 'agent') } })
     const { workspaces } = await json(host, '/settings')
-    const skills1 = await json(host, `/skills?workspace=${workspaces[0].id}`)
-    const explain = skills1.find(item => item.name === 'explain-fixture')
-    assert.ok(explain)
+    const currentPolicy = await json(host, '/skills/discovery')
+    await json(host, '/skills/discovery', { body: { ...currentPolicy, userPaths: [sharedSkillsDir] } })
+    const globalSkills = await json(host, '/skills')
+    const piGlobal = globalSkills.find(item => item.name === 'pi-global-skill')
+    const sharedGlobal = globalSkills.find(item => item.name === 'shared-global-skill')
+    assert.ok(piGlobal && sharedGlobal)
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
@@ -241,11 +260,13 @@ test('Chrome UI removes workspace scope, handles unavailable skills, and exposes
     await dialog.getByLabel('Name', { exact: true }).fill('Portable specialist')
     await dialog.getByLabel('Agent instructions').fill('Work in whichever workspace is chosen.')
     await dialog.getByRole('tab', { name: 'Skills', exact: true }).click()
-    await dialog.getByRole('combobox', { name: 'Skill source' }).selectOption(workspaces[0].id)
-    await dialog.getByRole('checkbox', { name: /explain-fixture/ }).check()
-    await dialog.getByRole('combobox', { name: 'Skill source' }).selectOption(workspaces[1].id)
-    await dialog.getByText(/Selected skills unavailable in this view/).waitFor()
-    assert.equal(await dialog.getByRole('checkbox', { name: `Unavailable skill · ${explain.id}` }).isChecked(), true)
+    assert.equal(await dialog.getByRole('combobox', { name: 'Skill source' }).count(), 0)
+    await dialog.getByRole('group', { name: 'Pi skills', exact: true }).getByRole('checkbox', { name: 'pi-global-skill', exact: true }).check()
+    await dialog.getByRole('group', { name: 'Shared skills', exact: true }).getByRole('checkbox', { name: 'shared-global-skill', exact: true }).check()
+    // Workspace-only skill does not clutter the Profile Skills tab.
+    assert.equal(await dialog.getByRole('checkbox', { name: 'explain-fixture', exact: true }).count(), 0)
+    await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click()
+    assert.equal(await dialog.getByRole('combobox', { name: 'Extension source' }).count(), 0)
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
 
@@ -253,18 +274,18 @@ test('Chrome UI removes workspace scope, handles unavailable skills, and exposes
     await card.waitFor()
     assert.equal(await card.getByText(/workspace-one/).count(), 0)
 
-    // Remove the skill file from disk and verify user can uncheck the unavailable skill to clean up
-    await rm(join(temporary.paths[0], '.pi', 'skills', 'explain-fixture'), { recursive: true, force: true })
+    // Remove the Pi global skill file from disk and verify user can uncheck the unavailable skill to clean up
+    await rm(join(piSkillsDir, 'pi-global-skill.md'), { force: true })
     await page.getByRole('button', { name: 'Edit profile: Portable specialist' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit profile: Portable specialist' })
     await edit.getByRole('tab', { name: 'Skills', exact: true }).click()
-    const missingCheckbox = edit.getByRole('checkbox', { name: `Unavailable skill · ${explain.id}` })
+    const missingCheckbox = edit.getByRole('checkbox', { name: `Unavailable skill · ${piGlobal.id}` })
     assert.equal(await missingCheckbox.isChecked(), true)
     await missingCheckbox.uncheck()
     await edit.getByRole('button', { name: 'Save', exact: true }).click()
     await edit.waitFor({ state: 'hidden' })
     const savedProfile = (await json(host, '/profiles')).find(item => item.name === 'Portable specialist')
-    assert.deepEqual(savedProfile.skillIds, [])
+    assert.deepEqual(savedProfile.skillIds, [sharedGlobal.id])
 
     // Create a team and verify both profile & team appear in New chat across both workspaces
     await json(host, '/teams', { status: 201, body: {
@@ -273,13 +294,19 @@ test('Chrome UI removes workspace scope, handles unavailable skills, and exposes
     } })
     await page.reload()
     await page.getByRole('button', { name: 'New chat', exact: true }).click()
-    const workspacePicker = page.locator('.hero-workspace select').first()
+    const pickerLabels = await page.locator('.hero-workspace [role="combobox"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
+    assert.deepEqual(pickerLabels, ['Agent profile', 'Workspace'])
+    const workspacePicker = page.locator('.hero-workspace').getByRole('combobox', { name: 'Workspace', exact: true })
     const profilePicker = page.getByRole('combobox', { name: 'Agent profile' })
-    await workspacePicker.selectOption(workspaces[1].id)
-    await profilePicker.selectOption({ label: 'Portable specialist' })
-    assert.equal(await profilePicker.inputValue(), savedProfile.id)
-    await profilePicker.selectOption({ label: 'Portable team' })
-    assert.match(await profilePicker.inputValue(), /^team:/)
+    await workspacePicker.click()
+    await page.getByRole('listbox', { name: 'Workspace' }).getByRole('option', { name: workspaces[1].label, exact: true }).click()
+    assert.equal((await workspacePicker.textContent()).trim(), workspaces[1].label)
+    await profilePicker.click()
+    await page.getByRole('listbox', { name: 'Agent profile' }).getByRole('option', { name: 'Portable specialist', exact: true }).click()
+    assert.equal((await profilePicker.textContent()).trim(), 'Portable specialist')
+    await profilePicker.click()
+    await page.getByRole('listbox', { name: 'Agent profile' }).getByRole('option', { name: 'Portable team', exact: true }).click()
+    assert.equal((await profilePicker.textContent()).trim(), 'Portable team')
   } finally {
     await browser?.close()
     await temporary.close()

@@ -4,7 +4,7 @@ import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, ChevronDown, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
@@ -12,6 +12,7 @@ import type { AgentProfile, AgentTeam, LiveRetry, Message, ModelChoice, Session,
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
+import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
 import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
@@ -648,20 +649,15 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       {!active && <>
         <h1 className="welcome"><PiMark large />New chat</h1>
         <div className="hero-workspace">
+          <SelectMenu className="profile-picker" ariaLabel="Agent profile" icon={<UserRound size={16} aria-hidden="true" />}
+            value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
+            disabled={Boolean(session || createdSession.current || posting)}
+            groups={[
+              { label: 'Profiles', options: profiles.map(profile => ({ value: profile.id, label: profile.name })) },
+              ...(teams.length > 0 ? [{ label: 'Teams', options: teams.map(team => ({ value: 'team:' + team.id, label: team.name })) }] : []),
+            ]}
+            onSelect={setProfileId} />
           {workspacePicker}
-          <label className="workspace-switch profile-picker">
-            <UserRound size={16} aria-hidden="true" />
-            <select className="select" aria-label="Agent profile" value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
-              disabled={Boolean(session || createdSession.current || posting)} onChange={event => setProfileId(event.target.value)}>
-              <optgroup label="Profiles">
-                {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
-              </optgroup>
-              {teams.length > 0 && <optgroup label="Teams">
-                {teams.map(team => <option key={team.id} value={'team:' + team.id}>{team.name}</option>)}
-              </optgroup>}
-            </select>
-            <ChevronDown size={14} className="workspace-chevron" aria-hidden="true" />
-          </label>
         </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}

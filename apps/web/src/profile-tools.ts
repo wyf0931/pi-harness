@@ -1,0 +1,253 @@
+import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
+import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
+
+export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'discovery' | 'models' | 'other'
+
+export type ProfileToolGroup<T extends string = ProfileTool> = {
+  id: ProfileToolGroupId
+  label: string
+  description: string
+  tools: T[]
+}
+
+type ToolCategoryDefinition = {
+  id: Exclude<ProfileToolGroupId, 'other'>
+  label: string
+  description: string
+  tools: readonly ProfileTool[]
+}
+
+/**
+ * Functional groups for built-in Profile tools.
+ *
+ * Cross-category rule: each tool is assigned to one primary group based on its main
+ * user-facing capability so entries are never duplicated across groups (`codemode` in
+ * Script, `search_tools` in Discovery, `generate_image` and `classify_text` in Models).
+ *
+ * Uncategorized rule: any tool not matched by an explicit category is collected once
+ * into a trailing `Other` group (omitted when empty) so new tools stay discoverable.
+ */
+export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
+  {
+    id: 'read',
+    label: 'Read',
+    description: 'Read files and search the workspace',
+    tools: ['read', 'grep', 'find', 'ls'],
+  },
+  {
+    id: 'write',
+    label: 'Write',
+    description: 'Create and edit workspace files',
+    tools: ['write', 'edit'],
+  },
+  {
+    id: 'script',
+    label: 'Script',
+    description: 'Run shell commands and sandbox scripts',
+    tools: ['bash', 'codemode'],
+  },
+  {
+    id: 'discovery',
+    label: 'Discovery',
+    description: 'Find and load MCP tools on demand',
+    tools: ['search_tools'],
+  },
+  {
+    id: 'models',
+    label: 'Models',
+    description: 'Requires CodeMode and Settings → Models',
+    tools: ['generate_image', 'classify_text'],
+  },
+]
+
+const OTHER_GROUP = {
+  id: 'other' as const,
+  label: 'Other',
+  description: 'Additional tools',
+}
+
+const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
+  generate_image: 'Image generation',
+  classify_text: 'Decision model',
+}
+
+export function profileToolLabel(tool: string): string {
+  return TOOL_LABELS[tool as ProfileTool] ?? tool
+}
+
+export function groupProfileTools(): ProfileToolGroup<ProfileTool>[]
+export function groupProfileTools<T extends string>(tools: readonly T[]): ProfileToolGroup<T>[]
+export function groupProfileTools(tools: readonly string[] = PROFILE_TOOLS): ProfileToolGroup<string>[] {
+  const uniqueTools: string[] = []
+  const seenInput = new Set<string>()
+  for (const tool of tools) {
+    if (seenInput.has(tool)) continue
+    seenInput.add(tool)
+    uniqueTools.push(tool)
+  }
+
+  const assigned = new Set<string>()
+  const groups: ProfileToolGroup<string>[] = []
+
+  for (const category of PROFILE_TOOL_CATEGORIES) {
+    const members: string[] = []
+    for (const candidate of category.tools) {
+      if (!seenInput.has(candidate) || assigned.has(candidate)) continue
+      assigned.add(candidate)
+      members.push(candidate)
+    }
+    if (members.length > 0) {
+      groups.push({
+        id: category.id,
+        label: category.label,
+        description: category.description,
+        tools: members,
+      })
+    }
+  }
+
+  const uncategorized = uniqueTools.filter(tool => !assigned.has(tool))
+  if (uncategorized.length > 0) {
+    groups.push({ ...OTHER_GROUP, tools: uncategorized })
+  }
+
+  return groups
+}
+
+export type ProfileSkillGroupId = 'pi' | 'shared' | 'other'
+export type ProfileSkillGroup = {
+  id: ProfileSkillGroupId
+  label: string
+  description: string
+  skills: Skill[]
+}
+
+const SKILL_GROUPS: readonly { id: Exclude<ProfileSkillGroupId, 'other'>; label: string; description: string; source: string }[] = [
+  { id: 'pi', label: 'Pi skills', description: 'From ~/.pi/agent/skills', source: 'Pi' },
+  { id: 'shared', label: 'Shared skills', description: 'From ~/.agents/skills and user skill directories', source: 'User' },
+]
+
+export function groupProfileSkills(skills: readonly Skill[]): ProfileSkillGroup[] {
+  const unique: Skill[] = []
+  const seen = new Set<string>()
+  for (const skill of skills) {
+    if (seen.has(skill.id)) continue
+    seen.add(skill.id)
+    unique.push(skill)
+  }
+
+  const assigned = new Set<string>()
+  const groups: ProfileSkillGroup[] = []
+  for (const def of SKILL_GROUPS) {
+    const members = unique.filter(skill => skill.source === def.source)
+    if (members.length > 0) {
+      for (const item of members) assigned.add(item.id)
+      groups.push({ id: def.id, label: def.label, description: def.description, skills: members })
+    }
+  }
+
+  const other = unique.filter(skill => !assigned.has(skill.id))
+  if (other.length > 0) {
+    groups.push({ id: 'other', label: 'Other skills', description: 'Additional skill directories', skills: other })
+  }
+  return groups
+}
+
+export type ProfileExtensionGroupId = 'tools' | 'hooks' | 'incompatible'
+export type ProfileExtensionGroup = {
+  id: ProfileExtensionGroupId
+  label: string
+  description: string
+  collapsible?: boolean
+  extensions: PiExtension[]
+}
+
+export function groupProfileExtensions(
+  extensions: readonly PiExtension[],
+  selectedIds: readonly string[] = [],
+): ProfileExtensionGroup[] {
+  const selected = new Set(selectedIds)
+  const seen = new Set<string>()
+  const toolExtensions: PiExtension[] = []
+  const hookExtensions: PiExtension[] = []
+  const incompatible: PiExtension[] = []
+
+  for (const ext of extensions) {
+    if (seen.has(ext.id)) continue
+    seen.add(ext.id)
+    if (ext.error || ext.compatibility === 'tui-only') {
+      if (selected.has(ext.id)) incompatible.push(ext)
+      continue
+    }
+    if (ext.tools.length > 0) toolExtensions.push(ext)
+    else hookExtensions.push(ext)
+  }
+
+  const groups: ProfileExtensionGroup[] = []
+  if (toolExtensions.length > 0) {
+    groups.push({
+      id: 'tools',
+      label: 'Tool extensions',
+      description: 'Provide tools for the agent',
+      extensions: toolExtensions,
+    })
+  }
+  if (hookExtensions.length > 0) {
+    groups.push({
+      id: 'hooks',
+      label: 'Hooks & CLI scripts',
+      description: 'No agent tools · event hooks or Pi CLI scripts',
+      collapsible: true,
+      extensions: hookExtensions,
+    })
+  }
+  if (incompatible.length > 0) {
+    groups.push({
+      id: 'incompatible',
+      label: 'Incompatible extensions',
+      description: 'Skipped at runtime; uncheck to remove',
+      extensions: incompatible,
+    })
+  }
+  return groups
+}
+
+export type ProfileMcpGroupId = 'connected' | 'disconnected'
+export type ProfileMcpGroup = {
+  id: ProfileMcpGroupId
+  label: string
+  description: string
+  servers: McpServer[]
+}
+
+export function groupProfileMcpServers(servers: readonly McpServer[]): ProfileMcpGroup[] {
+  const seen = new Set<string>()
+  const connected: McpServer[] = []
+  const disconnected: McpServer[] = []
+
+  for (const server of servers) {
+    if (seen.has(server.name)) continue
+    seen.add(server.name)
+    if (server.status === 'connected') connected.push(server)
+    else disconnected.push(server)
+  }
+
+  const groups: ProfileMcpGroup[] = []
+  if (connected.length > 0) {
+    groups.push({
+      id: 'connected',
+      label: 'Connected',
+      description: 'Ready for new chats',
+      servers: connected,
+    })
+  }
+  if (disconnected.length > 0) {
+    groups.push({
+      id: 'disconnected',
+      label: 'Not connected',
+      description: 'Connect in Plugins → MCP servers to expose their tools',
+      servers: disconnected,
+    })
+  }
+  return groups
+}

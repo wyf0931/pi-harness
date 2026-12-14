@@ -1,5 +1,32 @@
 # 项目进度
 
+## 2026-12-15 · Profile MCP 标签页按连接状态分组与视觉统一
+
+审查并优化 Agent Profile 编辑器 `MCP` 标签页（`apps/web/src/profile-tools.ts`、`ProfilesPage.tsx`、`styles.css`）：新增 `groupProfileMcpServers()`，将已配置 MCP 服务按 **Connected**（就绪，显示绿色状态点与工具数）与 **Not connected**（未连接/连接中/错误，显示状态点、状态文案与错误提示，保持展开便于预选）分组展示，已删除的历史绑定归入 **Unavailable** 组便于取消勾选清理；同步修正旧文案 `"Integrations"` 为 `"Plugins → MCP servers"`，透出全局 MCP 配置告警，并清理已废弃的 `.profile-resource-list` 样式，使 `Tools`、`Skills`、`Extensions`、`MCP` 四个资源标签页视觉与交互完全统一。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`de13cf5`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run test:profile-tools-groups`（5/5，新增 MCP 分组单测与 Chrome 跨组勾选/删除清理 E2E）、`npm run test:mcp-edit-delete`（2/2）、`npm run test:profile-workspace`（3/3）与 `npm run test:themes`（1/1），并在 Chrome 完成 Light/Dark 截图核验。未验证条件：依赖真实外部 MCP 服务断连重连场景待本地 `develop` 人工 UAT 复验。
+
+## 2026-12-15 · #82 统一 New Chat / Chat detail 的 Profile 与 Workspace 顺序 & #83 侧栏置顶图标斜置优化
+
+- **#82**：调整 `apps/web/src/App.tsx` 中 New Chat 顶部的 `.hero-workspace` 顺序，改为先展示 **Profile** 选择器、再展示 **Workspace** 选择器，与 Chat detail 顶栏右侧（`.topbar-profile` → `.topbar-workspace`）保持一致；仅调整展示顺序，不改变选择、绑定或导航行为。同步更新 `tests/profile-workspace.test.mjs` 并显式断言 `.hero-workspace select` 的顺序为 `['Agent profile', 'Workspace']`。
+- **#83**：评估侧栏会话置顶图标（`lucide-react` 的 `Pin`，15px 垂直渲染），垂直图钉在小尺寸下辨识度弱于主流桌面/Web 应用常见的斜置图钉；决定更换为 45° 斜置样式，在 `apps/web/src/styles.css` 为 `.session-record .session-pin svg` 增加 `transform: rotate(45deg)`，保留未置顶（`fill="none"`）与已置顶（`fill="currentColor"`）的清晰区分及既有置顶排序与持久化行为。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`28bd8e0`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `npm run test:profile-workspace`（3/3）与 `npm run test:sidebar-running`（2/2）。未验证条件：无；待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · Profile Skills / Extensions 去工作区绑定与分组展示
+
+移除 Agent Profile 编辑器 `Skills` 与 `Extensions` 标签页的 `Skill source` / `Extension source` 工作区下拉选择，使 Profile 定义彻底保持工作区无关：`packages/pi-adapter/index.ts`（`visibleSkills`）与 `packages/pi-adapter/pi-extension-bridge.ts`（`selectForProfile`）改为默认自动发现并加载当前会话工作区内的本地 Skills（`.pi/skills`、`.agents/skills`）和工作区 Extensions（`.pi/extensions`），同时保持跨工作区严格隔离；Profile 的 `skillIds` / `extensionIds` 专注管理全局资源关联。
+
+界面（`apps/web/src/profile-tools.ts`、`ProfilesPage.tsx`、`styles.css`）复用 `Tools` 标签页分组卡片样式：`Skills` 按 **Pi skills**（`~/.pi/agent/skills`）、**Shared skills**（`~/.agents/skills` 及用户技能目录）与 `Other skills` / `Unavailable` 分组展示；`Extensions` 将提供工具的扩展突出展示在 **Tool extensions**（显示工具数量），将 `0 tools` 的事件钩子/Pi CLI 脚本（如本地 `~/.pi/agent/extensions/` 下的 `profile`、`turn-timer`、`orca-*`）归入默认折叠的 **Hooks & CLI scripts**（若已勾选则自动展开），并省略未选中的 `tui-only` / `error` 扩展以减少噪音。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`e209096`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run test:profile-tools-groups`（4/4）、`npm run test:profile-workspace`（3/3）、`npm run test:pi-extensions`（3/3）、`npm run test:catalog-visibility`（2/2）与 `npm run test:themes`（1/1），并在 Chrome 完成 Skills 与 Extensions 折叠/展开及 Light/Dark 视觉核验。未验证条件：依赖真实 Qwen 凭据的真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · #87 Profile Tools 标签页按功能分组展示
+
+优化 `Profiles` 新建/编辑弹窗的 `Tools` 标签页展示：新增 `apps/web/src/profile-tools.ts` 对 `PROFILE_TOOLS` 进行盘点与单主类分组，按 **Read**（`read`、`grep`、`find`、`ls`）、**Write**（`write`、`edit`）、**Script**（`bash`、`codemode`）、**Discovery**（`search_tools`）与 **Models**（`Image generation`、`Decision model`，附 `CodeMode` 与 `Settings → Models` 提示）五个功能组渲染，并将未来新增的未分类工具自动兜底归入尾部 `Other` 组（空组不渲染），确保 11 个内置工具不遗漏、不重复且跨类归属清晰。仅调整展示与选中态视觉区分，不改变默认启用集合（`DEFAULT_PROFILE_TOOLS`）、权限语义或保存逻辑。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`1d36dde`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、新增 `npm run test:profile-tools-groups`（2/2，覆盖分组完备性/去重/未分类 `Other` 兜底、默认选中态一致性、跨组勾选保存与重载持久化、`390px` 窄屏无横向溢出）以及 `test:profile-workspace`（3/3）、`test:catalog-visibility`（2/2）、`test:themes`（1/1）与 Pi Durable Profile 绑定用例，并在 Chrome 完成 Light/Dark/窄屏截图核验。未验证条件：依赖真实 Qwen 凭据的 `tests/profiles.test.mjs` 真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-12 · Plugins Skills / Extensions 隐藏与 Show hidden 过滤（F42）
 
 为 `Plugins → Skills` 与 `Plugins → Extensions` 卡片新增隐藏/恢复图标按钮（`EyeOff` / `Eye`），并在两页工具栏 `Reload` 旁新增默认关闭的 `Show hidden` 开关（显示隐藏项数量）。隐藏状态持久化在 `preferences.json` 的 `hiddenSkillIds` / `hiddenExtensionIds`，并通过 `POST /api/skills/visibility`、`POST /api/extensions/visibility` 与 `GET /api/{skills,extensions}?includeHidden=1` 提供查询与更新。

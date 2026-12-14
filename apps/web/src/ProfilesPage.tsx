@@ -1,12 +1,13 @@
 import { useCallback, useId, useState } from 'react'
 import { ChevronDown, Pencil, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, ProfileTool, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, ProfileTool } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 
-export function ProfilesPage({ profiles, workspace, workspaces, added }: {
-  profiles: AgentProfile[]; workspace: string; workspaces: Workspace[]; added: (profile: AgentProfile) => void
+export function ProfilesPage({ profiles, added }: {
+  profiles: AgentProfile[]; added: (profile: AgentProfile) => void
 }) {
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   return <div className="control-list">
@@ -38,7 +39,7 @@ export function ProfilesPage({ profiles, workspace, workspaces, added }: {
         </details>
       </article>)}
     </div>
-    {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor} defaultWorkspace={workspace} workspaces={workspaces}
+    {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
       close={() => setEditor(undefined)} saved={profile => { added(profile); setEditor(undefined) }} />}
   </div>
 }
@@ -50,14 +51,12 @@ function toggleSelection(current: string[], value: string, checked: boolean) {
   return checked ? (current.includes(value) ? current : [...current, value]) : current.filter(item => item !== value)
 }
 
-function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: {
-  initial?: AgentProfile; defaultWorkspace: string; workspaces: Workspace[]; close: () => void; saved: (profile: AgentProfile) => void
+function ProfileDialog({ initial, close, saved }: {
+  initial?: AgentProfile; close: () => void; saved: (profile: AgentProfile) => void
 }) {
   const isDefault = initial?.id === DEFAULT_PROFILE_ID
   const id = useId()
   const [activeTab, setActiveTab] = useState<ProfileTab>('Basic')
-  const [previewWorkspace, setPreviewWorkspace] = useState(() =>
-    workspaces.some(item => item.id === defaultWorkspace) ? defaultWorkspace : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inheritSkills, setInheritSkills] = useState(Boolean(isDefault && initial?.inheritSkills !== false))
@@ -66,25 +65,28 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
-  const loadSkills = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.skills(previewWorkspace, true) }), [previewWorkspace])
-  const loadExtensions = useCallback(async () => ({ workspace: previewWorkspace, items: await controls.extensions(previewWorkspace, true) }), [previewWorkspace])
+  const loadSkills = useCallback(() => controls.skills('', true), [])
+  const loadExtensions = useCallback(() => controls.extensions('', true), [])
   const skills = useLoad(loadSkills)
   const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
 
-  const scopedSkills = skills.data?.workspace === previewWorkspace ? skills.data.items : undefined
-  const scopedExtensions = extensions.data?.workspace === previewWorkspace ? extensions.data.items : undefined
-  const visibleSkills = scopedSkills?.filter(item => !item.hidden || selectedSkills.includes(item.id))
-  const visibleExtensions = scopedExtensions?.filter(item => !item.hidden || selectedExtensions.includes(item.id))
+  const globalSkills = skills.data
+  const globalExtensions = extensions.data
+  const visibleSkills = globalSkills?.filter(item => !item.hidden || selectedSkills.includes(item.id))
+  const visibleExtensions = globalExtensions?.filter(item => !item.hidden || selectedExtensions.includes(item.id))
+  const skillGroups = visibleSkills ? groupProfileSkills(visibleSkills) : undefined
+  const extensionGroups = visibleExtensions ? groupProfileExtensions(visibleExtensions, selectedExtensions) : undefined
   const servers = integrations.data?.servers
+  const mcpGroups = servers ? groupProfileMcpServers(servers) : undefined
   const knownSkillIds = [...new Set([...(initial?.skillIds ?? []), ...selectedSkills])]
   const knownExtensionIds = [...new Set([...(initial?.extensionIds ?? []), ...selectedExtensions])]
   const knownMcpNames = [...new Set([...(initial?.mcpServers ?? []), ...selectedMcp])]
-  const unavailableSkills = !inheritSkills && scopedSkills
-    ? knownSkillIds.filter(skillId => !scopedSkills.some(item => item.id === skillId))
+  const unavailableSkills = !inheritSkills && globalSkills
+    ? knownSkillIds.filter(skillId => !globalSkills.some(item => item.id === skillId))
     : undefined
-  const unavailableExtensions = !inheritExtensions && scopedExtensions
-    ? knownExtensionIds.filter(extId => !scopedExtensions.some(item => item.id === extId))
+  const unavailableExtensions = !inheritExtensions && globalExtensions
+    ? knownExtensionIds.filter(extId => !globalExtensions.some(item => item.id === extId))
     : undefined
   const unavailableServers = !inheritMcp && servers
     ? knownMcpNames.filter(name => !servers.some(server => server.name === name))
@@ -147,73 +149,118 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
       <div {...panel('Skills')}>
         {isDefault && <label className="check-field">
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritSkills}
-            onChange={event => setInheritSkills(event.target.checked)} />Use all workspace and Pi skills
+            onChange={event => setInheritSkills(event.target.checked)} />Use all global Pi and shared skills
         </label>}
-        {!inheritSkills && <>
-          <label>Skill source<select aria-label="Skill source" className="select" value={previewWorkspace}
-            onChange={event => setPreviewWorkspace(event.target.value)}>
-            <option value="">User skills only</option>
-            {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select></label>
-          <p className="control-muted">User skills apply in every workspace. Workspace skills only load in their own workspace.</p>
-        </>}
-        {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
-        {!inheritSkills && visibleSkills?.length === 0 && !unavailableSkills?.length && <p className="control-muted">No skills available in this source.</p>}
-        {!inheritSkills && Boolean(unavailableSkills?.length) && <p className="control-muted" role="status">
-          Selected skills unavailable in this view stay inactive in other workspaces; uncheck to remove.
+        {!inheritSkills && <p className="control-muted">
+          Workspace skills load automatically in the active workspace. Choose global Pi or shared skills for this profile.
         </p>}
-        <div className="profile-resource-list" hidden={inheritSkills}>
-          {visibleSkills?.map(item => <label className="check-field" key={item.id}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
-              disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
-              onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
-            <span>{item.name}</span>
-            <span className="control-muted"> · {item.source}{item.hidden ? ' · Hidden' : ''}</span>
-          </label>)}
-          {unavailableSkills?.map(skillId => <label className="check-field" key={skillId}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
-              checked={selectedSkills.includes(skillId)}
-              onChange={event => setSelectedSkills(current => toggleSelection(current, skillId, event.target.checked))} />
-            Unavailable skill · {skillId}
-          </label>)}
+        {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
+        {!inheritSkills && skillGroups?.length === 0 && !unavailableSkills?.length && <p className="control-muted">
+          No global skills found. Configure directories in Settings → Skills.
+        </p>}
+        <div className="profile-resource-groups" hidden={inheritSkills}>
+          {skillGroups?.map(group => <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-skill-${group.id}`} key={group.id}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-skill-${group.id}`}>{group.label}</h3>
+              <span className="profile-tool-group-description">{group.description}</span>
+            </div>
+            <div className="profile-resource-grid">
+              {group.skills.map(item => <label className="check-field profile-tool-item" key={item.id}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
+                  disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
+                  onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
+                <span className="profile-item-name">{item.name}</span>
+                {item.hidden && <span className="profile-item-meta">Hidden</span>}
+              </label>)}
+            </div>
+          </section>)}
+          {Boolean(unavailableSkills?.length) && <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-skill-unavailable`}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-skill-unavailable`}>Unavailable</h3>
+              <span className="profile-tool-group-description" role="status">
+                Previously selected skills no longer found; uncheck to remove.
+              </span>
+            </div>
+            <div className="profile-resource-grid">
+              {unavailableSkills?.map(skillId => <label className="check-field profile-tool-item" key={skillId}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
+                  checked={selectedSkills.includes(skillId)}
+                  onChange={event => setSelectedSkills(current => toggleSelection(current, skillId, event.target.checked))} />
+                <span className="profile-item-name">Unavailable skill · {skillId}</span>
+              </label>)}
+            </div>
+          </section>}
         </div>
       </div>
       <div {...panel('Extensions')}>
         {isDefault && <label className="check-field">
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritExtensions}
-            onChange={event => setInheritExtensions(event.target.checked)} />Use all available workspace and Pi extensions
+            onChange={event => setInheritExtensions(event.target.checked)} />Use all global Pi extensions
         </label>}
-        {!inheritExtensions && <>
-          <label>Extension source<select aria-label="Extension source" className="select" value={previewWorkspace}
-            onChange={event => setPreviewWorkspace(event.target.value)}>
-            <option value="">User &amp; Pi extensions only</option>
-            {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select></label>
-          <p className="control-muted">User and Pi extensions apply in every workspace. Workspace extensions only load in their own workspace.</p>
-        </>}
-        {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
-        {!inheritExtensions && visibleExtensions?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">No extensions available in this source.</p>}
-        {!inheritExtensions && Boolean(unavailableExtensions?.length) && <p className="control-muted" role="status">
-          Selected extensions unavailable in this view stay inactive in other workspaces; uncheck to remove.
+        {!inheritExtensions && <p className="control-muted">
+          Workspace extensions load automatically in the active workspace. Choose global extensions for this profile.
         </p>}
-        <div className="profile-resource-list" hidden={inheritExtensions}>
-          {visibleExtensions?.map(item => <label className="check-field" key={item.id}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
-              disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
-              onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
-            <span>{item.name}</span>
-            <span className="control-muted">
-              {' · '}{item.source}
-              {' · '}{item.error ? 'Load error' : item.compatibility === 'tui-only' ? 'TUI-only' : `${item.tools.length} ${item.tools.length === 1 ? 'tool' : 'tools'}`}
-              {item.hidden ? ' · Hidden' : ''}
-            </span>
-          </label>)}
-          {unavailableExtensions?.map(extId => <label className="check-field" key={extId}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={extId} disabled={inheritExtensions}
-              checked={selectedExtensions.includes(extId)}
-              onChange={event => setSelectedExtensions(current => toggleSelection(current, extId, event.target.checked))} />
-            Unavailable extension · {extId}
-          </label>)}
+        {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
+        {!inheritExtensions && extensionGroups?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">
+          No global extensions available.
+        </p>}
+        <div className="profile-resource-groups" hidden={inheritExtensions}>
+          {extensionGroups?.map(group => {
+            const items = <div className="profile-resource-grid">
+              {group.extensions.map(item => <label className="check-field profile-tool-item" key={item.id}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
+                  disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
+                  onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
+                <span className="profile-item-name">{item.name}</span>
+                <span className="profile-item-meta">
+                  {group.id === 'tools'
+                    ? `${item.tools.length} ${item.tools.length === 1 ? 'tool' : 'tools'}`
+                    : group.id === 'incompatible'
+                      ? (item.error ? 'Load error' : 'TUI-only')
+                      : item.source}
+                  {item.hidden ? ' · Hidden' : ''}
+                </span>
+              </label>)}
+            </div>
+            if (group.collapsible) {
+              const hasSelected = group.extensions.some(item => selectedExtensions.includes(item.id))
+              return <details className="profile-tool-group profile-extension-secondary" key={group.id} open={hasSelected}>
+                <summary className="profile-tool-group-summary">
+                  <span className="profile-tool-group-title">{group.label} ({group.extensions.length})</span>
+                  <span className="profile-tool-group-description">{group.description}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </summary>
+                {items}
+              </details>
+            }
+            return <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-ext-${group.id}`} key={group.id}>
+              <div className="profile-tool-group-header">
+                <h3 className="profile-tool-group-title" id={`${id}-ext-${group.id}`}>{group.label}</h3>
+                <span className="profile-tool-group-description">{group.description}</span>
+              </div>
+              {items}
+            </section>
+          })}
+          {Boolean(unavailableExtensions?.length) && <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-ext-unavailable`}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-ext-unavailable`}>Unavailable</h3>
+              <span className="profile-tool-group-description" role="status">
+                Previously selected extensions no longer found; uncheck to remove.
+              </span>
+            </div>
+            <div className="profile-resource-grid">
+              {unavailableExtensions?.map(extId => <label className="check-field profile-tool-item" key={extId}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={extId} disabled={inheritExtensions}
+                  checked={selectedExtensions.includes(extId)}
+                  onChange={event => setSelectedExtensions(current => toggleSelection(current, extId, event.target.checked))} />
+                <span className="profile-item-name">Unavailable extension · {extId}</span>
+              </label>)}
+            </div>
+          </section>}
         </div>
       </div>
       <div {...panel('MCP')}>
@@ -221,27 +268,57 @@ function ProfileDialog({ initial, defaultWorkspace, workspaces, close, saved }: 
           <input className="checkbox checkbox-sm" type="checkbox" checked={inheritMcp}
             onChange={event => setInheritMcp(event.target.checked)} />Use all connected MCP servers
         </label>}
-        {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
-        {!inheritMcp && servers?.length === 0 && !unavailableServers?.length && <p className="control-muted">No servers configured in Integrations.</p>}
-        {!inheritMcp && Boolean(unavailableServers?.length) && <p className="control-muted" role="status">
-          Unavailable MCP servers are skipped until reconnected; uncheck to remove.
+        {!inheritMcp && <p className="control-muted">
+          Choose MCP servers for this profile. Manage connections in Plugins → MCP servers.
         </p>}
-        <div className="profile-resource-list" hidden={inheritMcp}>
-          {servers?.map(server => <label className="check-field" key={server.name}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} disabled={inheritMcp}
-              checked={selectedMcp.includes(server.name)}
-              onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />{server.name}
-          </label>)}
-          {unavailableServers?.map(name => <label className="check-field" key={name}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
-              checked={selectedMcp.includes(name)}
-              onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
-            {name} · Unavailable
-          </label>)}
+        {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
+        {!inheritMcp && integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
+        {!inheritMcp && mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">
+          No MCP servers configured. Add servers in Plugins → MCP servers.
+        </p>}
+        <div className="profile-resource-groups" hidden={inheritMcp}>
+          {mcpGroups?.map(group => <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-mcp-${group.id}`} key={group.id}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-mcp-${group.id}`}>{group.label}</h3>
+              <span className="profile-tool-group-description">{group.description}</span>
+            </div>
+            <div className="profile-resource-grid">
+              {group.servers.map(server => <label className="check-field profile-tool-item" key={server.name} title={server.issue}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} aria-label={server.name}
+                  disabled={inheritMcp} checked={selectedMcp.includes(server.name)}
+                  onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />
+                <span className="profile-mcp-dot" data-status={server.status} aria-hidden="true" />
+                <span className="profile-item-name">{server.name}</span>
+                <span className="profile-item-meta">
+                  {server.status === 'connected'
+                    ? `${server.tools.length} ${server.tools.length === 1 ? 'tool' : 'tools'}`
+                    : server.status === 'error' ? 'Error' : server.status === 'connecting' ? 'Connecting' : 'Disconnected'}
+                </span>
+              </label>)}
+            </div>
+          </section>)}
+          {Boolean(unavailableServers?.length) && <section className="profile-tool-group" role="group"
+            aria-labelledby={`${id}-mcp-unavailable`}>
+            <div className="profile-tool-group-header">
+              <h3 className="profile-tool-group-title" id={`${id}-mcp-unavailable`}>Unavailable</h3>
+              <span className="profile-tool-group-description" role="status">
+                Removed from configuration; uncheck to remove.
+              </span>
+            </div>
+            <div className="profile-resource-grid">
+              {unavailableServers?.map(name => <label className="check-field profile-tool-item" key={name}>
+                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
+                  checked={selectedMcp.includes(name)}
+                  onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
+                <span className="profile-item-name">{name} · Unavailable</span>
+              </label>)}
+            </div>
+          </section>}
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !scopedSkills) || (!inheritExtensions && !scopedExtensions) || (!inheritMcp && !servers)} />
+      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || (!inheritMcp && !servers)} />
     </form>
   </Overlay>
 }
@@ -252,13 +329,25 @@ function selectedTools(form: FormData) {
 }
 
 function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
+  const id = useId()
+  const groups = groupProfileTools(PROFILE_TOOLS)
   return <>
-    <p className="control-muted">Choose tools for new chats using this profile. Image generation and decision models also require CodeMode and configuration in Settings → Models.</p>
-    <div className="profile-resource-list">
-      {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
-        <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify_text' ? 'Decision model' : tool}
-      </label>)}
+    <p className="control-muted">Choose tools for new chats using this profile.</p>
+    <div className="profile-tool-groups">
+      {groups.map(group => <section className="profile-tool-group" role="group" aria-labelledby={`${id}-${group.id}`}
+        data-wide={group.tools.length > 2 || undefined} key={group.id}>
+        <div className="profile-tool-group-header">
+          <h3 className="profile-tool-group-title" id={`${id}-${group.id}`}>{group.label}</h3>
+          <span className="profile-tool-group-description">{group.description}</span>
+        </div>
+        <div className="profile-tool-grid">
+          {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool}>
+            <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
+              defaultChecked={selected.includes(tool)} />
+            <span>{profileToolLabel(tool)}</span>
+          </label>)}
+        </div>
+      </section>)}
     </div>
   </>
 }
