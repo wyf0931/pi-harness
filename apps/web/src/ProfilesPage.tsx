@@ -4,6 +4,7 @@ import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../
 import type { AgentProfile, ProfileTool, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { groupProfileTools, profileToolLabel } from './profile-tools.ts'
 
 export function ProfilesPage({ profiles, workspace, workspaces, added }: {
   profiles: AgentProfile[]; workspace: string; workspaces: Workspace[]; added: (profile: AgentProfile) => void
@@ -252,13 +253,25 @@ function selectedTools(form: FormData) {
 }
 
 function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
+  const id = useId()
+  const groups = groupProfileTools(PROFILE_TOOLS)
   return <>
-    <p className="control-muted">Choose tools for new chats using this profile. Image generation and decision models also require CodeMode and configuration in Settings → Models.</p>
-    <div className="profile-resource-list">
-      {PROFILE_TOOLS.map(tool => <label className="check-field" key={tool}>
-        <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-          defaultChecked={selected.includes(tool)} />{tool === 'generate_image' ? 'Image generation' : tool === 'classify_text' ? 'Decision model' : tool}
-      </label>)}
+    <p className="control-muted">Choose tools for new chats using this profile.</p>
+    <div className="profile-tool-groups">
+      {groups.map(group => <section className="profile-tool-group" role="group" aria-labelledby={`${id}-${group.id}`}
+        data-wide={group.tools.length > 2 || undefined} key={group.id}>
+        <div className="profile-tool-group-header">
+          <h3 className="profile-tool-group-title" id={`${id}-${group.id}`}>{group.label}</h3>
+          <span className="profile-tool-group-description">{group.description}</span>
+        </div>
+        <div className="profile-tool-grid">
+          {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool}>
+            <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
+              defaultChecked={selected.includes(tool)} />
+            <span>{profileToolLabel(tool)}</span>
+          </label>)}
+        </div>
+      </section>)}
     </div>
   </>
 }

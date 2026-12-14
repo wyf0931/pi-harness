@@ -943,9 +943,37 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .profile-basic-wide { grid-column: 1 / -1; }
 .profile-resource-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-top: 9px; }
 .profile-resource-list label { overflow-wrap: anywhere; }
+.profile-tool-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; align-items: stretch; }
+.profile-tool-group {
+  display: grid; align-content: start; gap: 6px; padding: 8px 10px;
+  border: 1px solid var(--stroke); border-radius: 10px;
+  background: var(--surface); min-width: 0;
+}
+.profile-tool-group[data-wide="true"] { grid-column: 1 / -1; }
+.profile-tool-group-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.profile-tool-group-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+.profile-tool-group-description { font-size: 12px; color: var(--muted); }
+.profile-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 4px 6px; }
+.profile-tool-group[data-wide="true"] .profile-tool-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.control-form label.profile-tool-item {
+  padding: 5px 7px; border-radius: 8px;
+  font-size: 13px; font-weight: 450; color: var(--muted);
+  cursor: pointer; min-width: 0; overflow-wrap: anywhere;
+  transition: background-color .12s ease, color .12s ease;
+}
+.control-form label.profile-tool-item:hover { background: var(--hover); color: var(--ink); }
+.control-form label.profile-tool-item:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--ink); font-weight: 500;
+}
 .profile-editor .dialog-actions { flex: none; border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 640px) {
+  .profile-tool-groups { grid-template-columns: 1fr; }
+  .profile-tool-group[data-wide="true"] .profile-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 520px) {
-  .profile-basic, .profile-resource-list { grid-template-columns: 1fr; }
+  .profile-basic, .profile-resource-list, .profile-tool-grid,
+  .profile-tool-group[data-wide="true"] .profile-tool-grid { grid-template-columns: 1fr; }
 }
 
 .control-dialog.team-dialog { width: min(880px, 100% - 40px); }
