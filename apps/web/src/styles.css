@@ -412,6 +412,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .session-record .session-more.btn { position: absolute; inset-inline-end: 3px; top: 0;
   background: transparent; border: 0; box-shadow: none; opacity: 0; }
 .session-record .session-pin.btn { position: absolute; inset-inline-end: 35px; top: 0; opacity: 0; }
+.session-record .session-pin svg { transform: rotate(45deg); }
 .session-record:is(:hover, :has(:focus-visible, .session-menu:popover-open)) :is(.session-more, .session-pin).btn,
 .session-record .session-pin[aria-pressed="true"] { opacity: 1; }
 @media (hover: none) { .session-record :is(.session-more, .session-pin).btn { opacity: 1; } }

@@ -648,7 +648,6 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       {!active && <>
         <h1 className="welcome"><PiMark large />New chat</h1>
         <div className="hero-workspace">
-          {workspacePicker}
           <label className="workspace-switch profile-picker">
             <UserRound size={16} aria-hidden="true" />
             <select className="select" aria-label="Agent profile" value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
@@ -662,6 +661,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             </select>
             <ChevronDown size={14} className="workspace-chevron" aria-hidden="true" />
           </label>
+          {workspacePicker}
         </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}
