@@ -1,5 +1,5 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { ProfileTool } from '../../../packages/protocol/index.ts'
+import type { PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
 
 export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'discovery' | 'models' | 'other'
 
@@ -111,5 +111,103 @@ export function groupProfileTools(tools: readonly string[] = PROFILE_TOOLS): Pro
     groups.push({ ...OTHER_GROUP, tools: uncategorized })
   }
 
+  return groups
+}
+
+export type ProfileSkillGroupId = 'pi' | 'shared' | 'other'
+export type ProfileSkillGroup = {
+  id: ProfileSkillGroupId
+  label: string
+  description: string
+  skills: Skill[]
+}
+
+const SKILL_GROUPS: readonly { id: Exclude<ProfileSkillGroupId, 'other'>; label: string; description: string; source: string }[] = [
+  { id: 'pi', label: 'Pi skills', description: 'From ~/.pi/agent/skills', source: 'Pi' },
+  { id: 'shared', label: 'Shared skills', description: 'From ~/.agents/skills and user skill directories', source: 'User' },
+]
+
+export function groupProfileSkills(skills: readonly Skill[]): ProfileSkillGroup[] {
+  const unique: Skill[] = []
+  const seen = new Set<string>()
+  for (const skill of skills) {
+    if (seen.has(skill.id)) continue
+    seen.add(skill.id)
+    unique.push(skill)
+  }
+
+  const assigned = new Set<string>()
+  const groups: ProfileSkillGroup[] = []
+  for (const def of SKILL_GROUPS) {
+    const members = unique.filter(skill => skill.source === def.source)
+    if (members.length > 0) {
+      for (const item of members) assigned.add(item.id)
+      groups.push({ id: def.id, label: def.label, description: def.description, skills: members })
+    }
+  }
+
+  const other = unique.filter(skill => !assigned.has(skill.id))
+  if (other.length > 0) {
+    groups.push({ id: 'other', label: 'Other skills', description: 'Additional skill directories', skills: other })
+  }
+  return groups
+}
+
+export type ProfileExtensionGroupId = 'tools' | 'hooks' | 'incompatible'
+export type ProfileExtensionGroup = {
+  id: ProfileExtensionGroupId
+  label: string
+  description: string
+  collapsible?: boolean
+  extensions: PiExtension[]
+}
+
+export function groupProfileExtensions(
+  extensions: readonly PiExtension[],
+  selectedIds: readonly string[] = [],
+): ProfileExtensionGroup[] {
+  const selected = new Set(selectedIds)
+  const seen = new Set<string>()
+  const toolExtensions: PiExtension[] = []
+  const hookExtensions: PiExtension[] = []
+  const incompatible: PiExtension[] = []
+
+  for (const ext of extensions) {
+    if (seen.has(ext.id)) continue
+    seen.add(ext.id)
+    if (ext.error || ext.compatibility === 'tui-only') {
+      if (selected.has(ext.id)) incompatible.push(ext)
+      continue
+    }
+    if (ext.tools.length > 0) toolExtensions.push(ext)
+    else hookExtensions.push(ext)
+  }
+
+  const groups: ProfileExtensionGroup[] = []
+  if (toolExtensions.length > 0) {
+    groups.push({
+      id: 'tools',
+      label: 'Tool extensions',
+      description: 'Provide tools for the agent',
+      extensions: toolExtensions,
+    })
+  }
+  if (hookExtensions.length > 0) {
+    groups.push({
+      id: 'hooks',
+      label: 'Hooks & CLI scripts',
+      description: 'No agent tools · event hooks or Pi CLI scripts',
+      collapsible: true,
+      extensions: hookExtensions,
+    })
+  }
+  if (incompatible.length > 0) {
+    groups.push({
+      id: 'incompatible',
+      label: 'Incompatible extensions',
+      description: 'Skipped at runtime; uncheck to remove',
+      extensions: incompatible,
+    })
+  }
   return groups
 }
