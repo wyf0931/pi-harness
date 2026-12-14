@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-15 · Profile MCP 标签页按连接状态分组与视觉统一
+
+审查并优化 Agent Profile 编辑器 `MCP` 标签页（`apps/web/src/profile-tools.ts`、`ProfilesPage.tsx`、`styles.css`）：新增 `groupProfileMcpServers()`，将已配置 MCP 服务按 **Connected**（就绪，显示绿色状态点与工具数）与 **Not connected**（未连接/连接中/错误，显示状态点、状态文案与错误提示，保持展开便于预选）分组展示，已删除的历史绑定归入 **Unavailable** 组便于取消勾选清理；同步修正旧文案 `"Integrations"` 为 `"Plugins → MCP servers"`，透出全局 MCP 配置告警，并清理已废弃的 `.profile-resource-list` 样式，使 `Tools`、`Skills`、`Extensions`、`MCP` 四个资源标签页视觉与交互完全统一。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`de13cf5`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run test:profile-tools-groups`（5/5，新增 MCP 分组单测与 Chrome 跨组勾选/删除清理 E2E）、`npm run test:mcp-edit-delete`（2/2）、`npm run test:profile-workspace`（3/3）与 `npm run test:themes`（1/1），并在 Chrome 完成 Light/Dark 截图核验。未验证条件：依赖真实外部 MCP 服务断连重连场景待本地 `develop` 人工 UAT 复验。
+
 ## 2026-12-15 · #82 统一 New Chat / Chat detail 的 Profile 与 Workspace 顺序 & #83 侧栏置顶图标斜置优化
 
 - **#82**：调整 `apps/web/src/App.tsx` 中 New Chat 顶部的 `.hero-workspace` 顺序，改为先展示 **Profile** 选择器、再展示 **Workspace** 选择器，与 Chat detail 顶栏右侧（`.topbar-profile` → `.topbar-workspace`）保持一致；仅调整展示顺序，不改变选择、绑定或导航行为。同步更新 `tests/profile-workspace.test.mjs` 并显式断言 `.hero-workspace select` 的顺序为 `['Agent profile', 'Workspace']`。
