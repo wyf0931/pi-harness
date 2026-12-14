@@ -213,7 +213,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const available = await readSkills(workspace.path)
     if (!scope?.skillIds && (!info?.profile || info.profile.id === DEFAULT_PROFILE_ID)) return available
     const selected = new Set(scope?.skillIds ?? [])
-    return available.filter(item => selected.has(item.id))
+    return available.filter(item => item.source === 'Workspace' || selected.has(item.id))
   }
   await piExtensions.start().catch(() => {})
   harness.resume()

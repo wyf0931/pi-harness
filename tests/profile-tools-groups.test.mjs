@@ -1,8 +1,11 @@
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
+import { groupProfileExtensions, groupProfileSkills, groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
 import { DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../packages/protocol/index.ts'
 import { fixture, json } from './host.mjs'
 
@@ -37,6 +40,112 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.equal(profileToolLabel('generate_image'), 'Image generation')
   assert.equal(profileToolLabel('classify_text'), 'Decision model')
   assert.equal(profileToolLabel('search_tools'), 'search_tools')
+})
+
+test('groupProfileSkills and groupProfileExtensions group cleanly without duplicates and simplify 0-tool / TUI extensions', () => {
+  const skillGroups = groupProfileSkills([
+    { id: '1', name: 'pi-a', description: '', source: 'Pi' },
+    { id: '2', name: 'user-a', description: '', source: 'User' },
+    { id: '1', name: 'pi-a', description: '', source: 'Pi' },
+    { id: '3', name: 'custom-a', description: '', source: 'Custom' },
+  ])
+  assert.deepEqual(skillGroups.map(group => [group.label, group.skills.map(item => item.name)]), [
+    ['Pi skills', ['pi-a']],
+    ['Shared skills', ['user-a']],
+    ['Other skills', ['custom-a']],
+  ])
+
+  const sampleExts = [
+    { id: 'e1', name: 'pi-lens', description: '', source: 'Pi package', entryPath: '', loaded: true, compatibility: 'partial', tools: ['lens_diagnostics'], commands: [], events: [], skippedApis: [] },
+    { id: 'e2', name: 'turn-timer', description: '', source: 'Pi', entryPath: '', loaded: true, compatibility: 'compatible', tools: [], commands: ['turn-time'], events: ['agent_settled'], skippedApis: [] },
+    { id: 'e3', name: 'tui-only-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'tui-only', tools: [], commands: [], events: [], skippedApis: ['registerShortcut'] },
+    { id: 'e4', name: 'broken-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'error', tools: [], commands: [], events: [], skippedApis: [], error: 'boom' },
+  ]
+  const unselectedGroups = groupProfileExtensions(sampleExts, [])
+  assert.deepEqual(unselectedGroups.map(group => [group.label, Boolean(group.collapsible), group.extensions.map(item => item.name)]), [
+    ['Tool extensions', false, ['pi-lens']],
+    ['Hooks & CLI scripts', true, ['turn-timer']],
+  ])
+
+  const withSelectedIncompatible = groupProfileExtensions(sampleExts, ['e3'])
+  assert.deepEqual(withSelectedIncompatible.map(group => [group.label, group.extensions.map(item => item.name)]), [
+    ['Tool extensions', ['pi-lens']],
+    ['Hooks & CLI scripts', ['turn-timer']],
+    ['Incompatible extensions', ['tui-only-ext']],
+  ])
+})
+
+test('Chrome Profile Extensions tab hides workspace selector, spotlights tool extensions, and collapses 0-tool scripts', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  const isolatedAgentDir = await mkdtemp(join(tmpdir(), 'pi-ext-groups-'))
+  const userExtDir = join(isolatedAgentDir, 'extensions')
+  await mkdir(userExtDir, { recursive: true })
+  await writeFile(join(userExtDir, 'helper-tool.ts'), `
+import { Type } from "typebox";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function helperTool(pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "helper_ping",
+    description: "Ping",
+    parameters: Type.Object({}),
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+}
+`)
+  await writeFile(join(userExtDir, 'turn-timer.ts'), `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function timer(pi: ExtensionAPI) {
+  pi.on("agent_settled", () => {});
+}
+`)
+  await writeFile(join(userExtDir, 'tui-only.ts'), `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function tui(pi: ExtensionAPI) {
+  pi.registerShortcut("ctrl+k", { description: "Shortcut", handler: () => {} });
+}
+`)
+  let browser
+  try {
+    const host = await temporary.start({ providerEnv: { PI_CODING_AGENT_DIR: isolatedAgentDir } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'New profile' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await dialog.getByLabel('Name', { exact: true }).fill('Grouped extensions')
+    await dialog.getByLabel('Agent instructions').fill('Use selected extensions.')
+    await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click()
+
+    const panel = dialog.getByRole('tabpanel', { name: 'Extensions' })
+    assert.equal(await panel.getByRole('combobox', { name: 'Extension source' }).count(), 0)
+    assert.equal(await panel.getByRole('checkbox', { name: 'tui-only', exact: true }).count(), 0)
+
+    const toolGroup = panel.getByRole('group', { name: 'Tool extensions', exact: true })
+    await toolGroup.getByRole('checkbox', { name: 'helper-tool', exact: true }).check()
+
+    const secondary = panel.locator('details.profile-extension-secondary')
+    assert.equal(await secondary.getAttribute('open'), null)
+    await secondary.locator('summary').click()
+    await secondary.getByRole('checkbox', { name: 'turn-timer', exact: true }).check()
+
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    // Reopen: secondary group auto-opens because turn-timer is selected.
+    await page.getByRole('button', { name: 'Edit profile: Grouped extensions' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped extensions' })
+    await edit.getByRole('tab', { name: 'Extensions', exact: true }).click()
+    const editPanel = edit.getByRole('tabpanel', { name: 'Extensions' })
+    assert.equal(await editPanel.getByRole('checkbox', { name: 'helper-tool', exact: true }).isChecked(), true)
+    assert.notEqual(await editPanel.locator('details.profile-extension-secondary').getAttribute('open'), null)
+    assert.equal(await editPanel.getByRole('checkbox', { name: 'turn-timer', exact: true }).isChecked(), true)
+  } finally {
+    await browser?.close()
+    await temporary.close()
+    await rm(isolatedAgentDir, { recursive: true, force: true })
+  }
 })
 
 test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cross-group selections', { timeout: 60_000 }, async () => {
