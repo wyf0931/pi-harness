@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { groupProfileExtensions, groupProfileSkills, groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
+import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
 import { DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../packages/protocol/index.ts'
 import { fixture, json } from './host.mjs'
 
@@ -73,6 +73,76 @@ test('groupProfileSkills and groupProfileExtensions group cleanly without duplic
     ['Hooks & CLI scripts', ['turn-timer']],
     ['Incompatible extensions', ['tui-only-ext']],
   ])
+
+  const mcpGroups = groupProfileMcpServers([
+    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
+    { name: 'disconnected_b', source: 'pi', transport: 'stdio', status: 'disconnected', enabled: false, tools: [] },
+    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
+    { name: 'broken_c', source: 'harness', transport: 'http', status: 'error', enabled: true, tools: [], issue: 'timeout' },
+  ])
+  assert.deepEqual(mcpGroups.map(group => [group.label, group.servers.map(item => item.name)]), [
+    ['Connected', ['connected_a']],
+    ['Not connected', ['disconnected_b', 'broken_c']],
+  ])
+})
+
+test('Chrome Profile MCP tab groups connected vs disconnected servers, persists cross-group selections, and cleans up unavailable servers', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  try {
+    const host = await temporary.start()
+    await json(host, '/mcp', { status: 201, body: {
+      transport: 'stdio', name: 'live_mcp', command: process.execPath,
+      args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')], env: {},
+    } })
+    await json(host, '/mcp/connection', { body: { name: 'live_mcp', enabled: true } })
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+    await page.getByRole('button', { name: 'New profile' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await dialog.getByLabel('Name', { exact: true }).fill('Grouped MCP')
+    await dialog.getByLabel('Agent instructions').fill('Use selected MCP servers.')
+    await dialog.getByRole('tab', { name: 'MCP', exact: true }).click()
+
+    const panel = dialog.getByRole('tabpanel', { name: 'MCP' })
+    const connectedGroup = panel.getByRole('group', { name: 'Connected', exact: true })
+    const disconnectedGroup = panel.getByRole('group', { name: 'Not connected', exact: true })
+    await connectedGroup.getByText('1 tool').waitFor()
+    await disconnectedGroup.getByText('Disconnected').waitFor()
+
+    await connectedGroup.getByRole('checkbox', { name: 'live_mcp', exact: true }).check()
+    await disconnectedGroup.getByRole('checkbox', { name: 'installed_files', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+
+    const created = (await json(host, '/profiles')).find(item => item.name === 'Grouped MCP')
+    assert.deepEqual(created.mcpServers, ['live_mcp', 'installed_files'])
+
+    // Remove live_mcp and verify it appears under Unavailable so it can be unchecked cleanly.
+    await json(host, '/mcp/live_mcp/remove', { body: {} })
+    await page.getByRole('button', { name: 'Edit profile: Grouped MCP' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped MCP' })
+    await edit.getByRole('tab', { name: 'MCP', exact: true }).click()
+    const editPanel = edit.getByRole('tabpanel', { name: 'MCP' })
+    assert.equal(await editPanel.getByRole('group', { name: 'Not connected', exact: true })
+      .getByRole('checkbox', { name: 'installed_files', exact: true }).isChecked(), true)
+    const unavailableBox = editPanel.getByRole('group', { name: 'Unavailable', exact: true })
+      .getByRole('checkbox', { name: 'live_mcp · Unavailable' })
+    assert.equal(await unavailableBox.isChecked(), true)
+    await unavailableBox.uncheck()
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await edit.waitFor({ state: 'hidden' })
+
+    const updated = (await json(host, '/profiles')).find(item => item.name === 'Grouped MCP')
+    assert.deepEqual(updated.mcpServers, ['installed_files'])
+  } finally {
+    await browser?.close()
+    await temporary.close()
+  }
 })
 
 test('Chrome Profile Extensions tab hides workspace selector, spotlights tool extensions, and collapses 0-tool scripts', { timeout: 60_000 }, async () => {

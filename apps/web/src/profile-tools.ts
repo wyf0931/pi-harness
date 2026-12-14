@@ -1,5 +1,5 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
+import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
 
 export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'discovery' | 'models' | 'other'
 
@@ -207,6 +207,46 @@ export function groupProfileExtensions(
       label: 'Incompatible extensions',
       description: 'Skipped at runtime; uncheck to remove',
       extensions: incompatible,
+    })
+  }
+  return groups
+}
+
+export type ProfileMcpGroupId = 'connected' | 'disconnected'
+export type ProfileMcpGroup = {
+  id: ProfileMcpGroupId
+  label: string
+  description: string
+  servers: McpServer[]
+}
+
+export function groupProfileMcpServers(servers: readonly McpServer[]): ProfileMcpGroup[] {
+  const seen = new Set<string>()
+  const connected: McpServer[] = []
+  const disconnected: McpServer[] = []
+
+  for (const server of servers) {
+    if (seen.has(server.name)) continue
+    seen.add(server.name)
+    if (server.status === 'connected') connected.push(server)
+    else disconnected.push(server)
+  }
+
+  const groups: ProfileMcpGroup[] = []
+  if (connected.length > 0) {
+    groups.push({
+      id: 'connected',
+      label: 'Connected',
+      description: 'Ready for new chats',
+      servers: connected,
+    })
+  }
+  if (disconnected.length > 0) {
+    groups.push({
+      id: 'disconnected',
+      label: 'Not connected',
+      description: 'Connect in Plugins → MCP servers to expose their tools',
+      servers: disconnected,
     })
   }
   return groups

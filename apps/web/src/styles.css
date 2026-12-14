@@ -951,15 +951,17 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .profile-editor-tabs { align-self: start; }
 .profile-editor-panel { min-height: 0; overflow: auto; padding: 4px; }
 .profile-editor-panel:not([hidden]) { height: min(300px, 48dvh); }
-.profile-editor-panel[hidden], .profile-resource-list[hidden], .profile-resource-groups[hidden] { display: none; }
+.profile-editor-panel[hidden], .profile-resource-groups[hidden] { display: none; }
 .profile-basic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
 .profile-basic-wide { grid-column: 1 / -1; }
-.profile-resource-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-top: 9px; }
-.profile-resource-list label { overflow-wrap: anywhere; }
 .profile-resource-groups { display: grid; gap: 8px; margin-top: 9px; }
 .profile-resource-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 .profile-item-name { min-width: 0; overflow-wrap: anywhere; }
 .profile-item-meta { margin-inline-start: auto; flex: none; font-size: 11px; font-weight: 450; color: var(--muted); white-space: nowrap; }
+.profile-mcp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); opacity: .55; }
+.profile-mcp-dot[data-status="connected"] { background: var(--success); opacity: 1; }
+.profile-mcp-dot[data-status="connecting"] { background: var(--accent); opacity: 1; }
+.profile-mcp-dot[data-status="error"] { background: var(--error); opacity: 1; }
 .profile-tool-group-summary {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
   cursor: pointer; list-style: none; border-radius: 6px;
@@ -997,7 +999,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   .profile-tool-group[data-wide="true"] .profile-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
-  .profile-basic, .profile-resource-list, .profile-resource-grid, .profile-tool-grid,
+  .profile-basic, .profile-resource-grid, .profile-tool-grid,
   .profile-tool-group[data-wide="true"] .profile-tool-grid { grid-template-columns: 1fr; }
 }
 
