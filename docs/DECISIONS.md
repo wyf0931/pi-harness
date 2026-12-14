@@ -131,3 +131,10 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 ## 2026-12-08 · 内置工具命名规范（#72）
 
 核心编码与文件工具沿用行业通用短词（`read`、`write`、`edit`、`bash`、`ls`、`find`、`grep`）。应用层新增内置工具统一采用 `snake_case` 动宾短语（`verb_noun`，如 `publish_artifact`、`list_skills`、`load_skill`、`generate_image`），避免名词前置或缺少动词的混用。既有不一致项在早期迭代中通过 #72 统一重构收敛，不背负历史包袱。
+
+
+## 2026-12-15 · Bun 单文件独立 CLI 与 `oma webui` 启动体验（#80）
+
+放弃 #54 中随包分发完整 Node 22 二进制与 `node_modules` 的过渡方案，改用 Bun `bun build --compile` 将 Host、Pi Durable、SQLite 适配层、CodeMode QuickJS Worker 与 Vite 前端构建产物打包为单一可执行文件 `oma`（压缩包约 26 MB，构建约 1.5s）。
+
+实现原则：开发态继续保持 Node >=22.19 原生运行与全量测试兼容；运行时差异隔离在薄适配层中——`packages/pi-adapter/sqlite.ts` 在 Bun 下以 `bun:sqlite` 实现 `chord/sqlite` 接口（与 `node:sqlite` 数据库文件双向互通），`packages/pi-adapter/pi-extension-bridge.ts` 在 Bun 下通过 `Bun.plugin` `build.module` 为外部社区扩展提供内存 shim 模块，`apps/server/host.ts` 抽离可组合的 `startHost()` 支持从嵌入式资产提供 `ETag`/`304` 静态服务。CLI 主命令对齐 DSH 体验提供 `oma webui`（并保留无子命令 `oma` 作为快捷入口与 #54 兼容），启动后输出访问地址并自动在默认浏览器打开（支持 `--no-open`、`--port`、`--host`、`--data-dir`、`--verbose` 及 `OMA_NO_OPEN=1`）。首期仅声明已实测验证的 `darwin-arm64` 平台。

@@ -1,5 +1,6 @@
 import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
+import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
@@ -8,7 +9,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, TaskId, UserInput } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
-import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
+import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
@@ -31,6 +32,13 @@ import { describeUpload, uploadContext, uploadedFiles, uploadKey } from './chat-
 
 export type HostWorkspace = WorkspaceDetails
 
+export type PiRuntimeOptions = {
+  codemode?: {
+    wasm?: Promise<CodemodeWasmModule>
+    workerUrl?: URL | string
+  }
+}
+
 const ProfileScope = defineDoc<{ skillIds?: string[] }>({
   kind: 'app.profile', scope: 'conversation', version: 1, history: 'latest',
   fork: 'current', checkpointWhen: () => false, initial: () => ({}),
@@ -47,7 +55,7 @@ const MessageFeedback = defineDocFamily<{ record?: ReplyFeedback }, null>({
 })
 
 export async function openPi(file: string, workspaces: () => HostWorkspace[], coding: boolean, modelManager: ModelManager, store: PreferenceStore,
-  readSkills: (workspace?: string) => Promise<(Skill & { content: string })[]>, defaultWorkspace?: () => string) {
+  readSkills: (workspace?: string) => Promise<(Skill & { content: string })[]>, defaultWorkspace?: () => string, runtime?: PiRuntimeOptions) {
   const { models } = modelManager
   const registry = createRegistry()
   // Removed folders still belong to the chats that were created in them.
@@ -77,7 +85,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(inspect)
   const toolExtensions = [...(CodingTools.tools ?? []), ...fileTools].map(tool =>
     defineExtension({ name: `profile-tool-${tool.name}`, tools: [tool] }))
-  const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 }) : undefined
+  const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024, ...runtime?.codemode }) : undefined
   const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
   const auxiliary = createAuxiliaryModelExtensions(modelManager)
   const baseToolSearch = createToolSearchTool()
@@ -184,7 +192,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
-  const storage = await openNodeSqliteStorage(file)
+  const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
     models, registry,
     settings: () => {
