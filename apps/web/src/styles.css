@@ -123,6 +123,18 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .workspace-switch .workspace-chevron { left: auto; right: 8px; width: 12px; }
 .workspace-switch .select { appearance: none; background: transparent; background-image: none; color: inherit; padding: 0 25px 0 28px; height: 28px; width: auto; max-width: min(48vw, 340px); border: 0; border-radius: inherit; font-size: 13px; font-weight: 500; }
 .workspace-switch option { background: var(--input); color: var(--ink); }
+.select-menu { position: relative; display: inline-flex; min-width: 0; }
+.select-menu-trigger.btn { height: 28px; min-height: 28px; max-width: min(48vw, 340px); padding: 0 8px; gap: 6px; border-radius: 8px; color: var(--ink); font-size: 13px; font-weight: 500; }
+.select-menu-trigger span, .select-menu-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-menu-trigger svg, .select-menu-option svg { flex: none; }
+.select-menu-chevron { width: 12px; transition: rotate .14s ease; }
+.select-menu-trigger[aria-expanded="true"] .select-menu-chevron { rotate: 180deg; }
+.select-menu-popover { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; min-width: 180px; width: max-content; max-width: min(280px, 75vw);
+  padding: 6px; border: 1px solid var(--stroke); border-radius: 14px; background: var(--canvas); box-shadow: 0 5px 24px rgb(0 0 0 / 8%); }
+.select-menu-groups { max-height: min(300px, 39dvh); overflow-y: auto; overscroll-behavior: contain; }
+.select-menu-groups h3 { position: sticky; top: 0; z-index: 1; background: var(--canvas); padding: 7px 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.select-menu-option.btn { width: 100%; height: 32px; min-height: 32px; justify-content: space-between; gap: 10px; padding-inline: 8px; font-size: 13px; font-weight: 400; color: var(--ink); }
+.select-menu-option[aria-selected="true"] { background: var(--selected); }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .timeline { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; }
 .blank .timeline { display: none; }
