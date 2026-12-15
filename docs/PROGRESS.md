@@ -5,10 +5,10 @@
 盘点原 `Plugins → Plugins` 标签页（12 个硬编码于 `apps/web/src/builtins.tsx` 的纯前端 Cordis UI 插槽模块）并对照 DeepSeek Harness 全栈插件模型与 `HIDDEN_BUNDLES` 策略，明确内部前端解耦机制与面向用户的 Agent 运行时扩展边界：
 
 - **保留内部架构、移除 UI 插件目录**：前端继续使用 Cordis `uiSlots` 管理组件插槽，但移除用户可见的 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”交互（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻），并清理 `.plugin-card` / `.plugin-option-card` 废弃样式。
-- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 **Extensions**（默认首标签，Pi Extensions）、**Skills**、**MCP servers**、**Commands** 四个标签页呈现；旧链接 `?page=plugins&tab=plugins` 与非法 `tab` 自动规范化回落到 `tab=extensions`。
+- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 **Extensions**（默认首标签，Pi Extensions）、**Skills**、**MCP servers**、**Commands** 四个标签页呈现。
 - **Developer tools（Trace）迁入 Settings → General**：在 `Settings → General` 新增默认开启的 `Developer tools`（`Show chat Trace`）开关并经 `localStorage` 持久化，同步更新 `docs/DESIGN.md`、`docs/DECISIONS.md`、`docs/capability-terminology.md`、`docs/trace-product-spec.md` 与浏览器测试。
 
-已以 `git merge --no-ff` 合入本地 `develop`（`a4d7d13`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `tests/pi-extensions.test.mjs`（3/3，覆盖 `?page=plugins` 默认落到 `Extensions`、4 个标签页边界、零 WebUI 内部卡片、旧链接 `tab=plugins` 规范化、以及 `Settings → General → Show chat Trace` 默认开启与开关持久化）、`tests/catalog-visibility.test.mjs`（2/2）、`tests/themes.test.mjs`（1/1）与 `Chrome restores query navigation`（1/1）。未验证条件：依赖真实 Qwen 凭据的 `tests/trace.test.mjs` 真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+已以 `git merge --no-ff` 合入本地 `develop`（`a4d7d13`、清理补充合并见最新提交）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `tests/pi-extensions.test.mjs`（3/3，覆盖 `?page=plugins` 默认落到 `Extensions`、4 个标签页边界、零 WebUI 内部卡片、以及 `Settings → General → Show chat Trace` 默认开启与开关持久化）、`tests/catalog-visibility.test.mjs`（2/2）、`tests/themes.test.mjs`（1/1）与 `Chrome restores query navigation`（1/1）。未验证条件：依赖真实 Qwen 凭据的 `tests/trace.test.mjs` 真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
 
 ## 2026-12-15 · #92 Agent Evaluations 核心闭环：评测数据集、多维度 Grader 与持久化批量运行（F46）
 
