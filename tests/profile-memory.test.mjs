@@ -552,6 +552,8 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await settingsDialog.getByRole('button', { name: 'Memory', exact: true }).click()
     await settingsDialog.getByText('Local (Markdown + SQLite FTS5)').waitFor()
 
+    assert.equal(await settingsDialog.getByRole('button', { name: 'Test connection' }).count(), 0)
+
     // Profile selector: Default has 0 entries, Memory Architect has 1 entry
     const profileSelect = settingsDialog.getByLabel('Memory profile')
     assert.equal(await settingsDialog.locator('.memory-entry-card').count(), 0)
@@ -563,10 +565,16 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     // Configure Mem0 backend pointed to mock server, test connection & save
     await settingsDialog.getByText('Mem0 / OpenMemory (REST API)').click()
     await settingsDialog.getByLabel('Endpoint URL').fill(mockMem0.baseUrl)
+    const testConnection = settingsDialog.getByRole('button', { name: 'Test connection' })
+    await testConnection.click()
+    await settingsDialog.getByRole('status').getByText(/Unauthorized/).waitFor()
     await settingsDialog.getByLabel(/API key/).fill(secretKey)
-    await settingsDialog.getByRole('button', { name: 'Test connection' }).click()
-    await settingsDialog.getByText('Connection verified').waitFor()
-    await settingsDialog.getByRole('button', { name: 'Save memory settings' }).click()
+    await settingsDialog.getByText(/Unauthorized/).waitFor({ state: 'hidden' })
+    await testConnection.click()
+    await settingsDialog.getByRole('status').getByText('Connected', { exact: true }).waitFor()
+    await settingsDialog.getByLabel('Timeout (seconds)').fill('12')
+    await settingsDialog.getByText('Connected', { exact: true }).waitFor({ state: 'hidden' })
+    await settingsDialog.getByRole('button', { name: 'Save memory', exact: true }).click()
     await settingsDialog.getByText('Saved', { exact: true }).waitFor()
 
     // API must never return plaintext Mem0 API key
@@ -577,7 +585,7 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
 
     // Switch back to Local backend
     await settingsDialog.getByText('Local (Markdown + SQLite FTS5)').click()
-    await settingsDialog.getByRole('button', { name: 'Save memory settings' }).click()
+    await settingsDialog.getByRole('button', { name: 'Save memory', exact: true }).click()
     await settingsDialog.getByText('Saved', { exact: true }).waitFor()
 
     // 4. Narrow screen (390px) overflow check on Settings → Memory
