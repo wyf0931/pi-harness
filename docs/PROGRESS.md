@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-16 · #114 Library 工作区筛选（F07）
+
+任务提交 `a534e24` 已合入本地 develop（`be0d9ad`）。Library 可按工作区筛选交付物，并叠加关键词搜索。切换筛选回到第一页，刷新保留筛选、搜索和分页，失效的工作区链接回退到全部工作区并显示提示。
+
+任务分支与 develop 均通过 check、lint、build 和 git diff --check。F07 验收 3/3，通过 390 像素宽的 Chrome 布局与筛选回归，并用真实 Qwen 验证交付物生成、预览、下载和来源跳转。待在 develop 进行人工 UAT。
+
 ## 2026-12-16 · BYOK 文档与交接
 
 已合入本地 develop（`cc9175a`）。AGENTS、项目参考、启动和设计文档统一指向 BYOK 决策，明确 DeepSeek Harness 的参考范围。任务分支通过 check、lint、build，合入后验证文档链接及 diff。仅修改文档，沿用上一轮服务商回归结果。
