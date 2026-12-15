@@ -301,9 +301,13 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .conversation-host[hidden] { display: none; }
 .btn-primary, .btn-primary:hover { color: var(--on-action); background: var(--action); border-color: transparent; }
 .btn-primary:not(:disabled):hover { background: var(--action-hover); }
-.sidebar-panels, .sidebar-footer { display: grid; gap: 2px; padding: 0 3px; }
-.sidebar-panels { margin: 5px 0 0; padding-bottom: 7px; border-bottom: .5px solid var(--line); }
-.sidebar-footer { border-top: .5px solid var(--line); padding-top: 6px; }
+.sidebar-panels { display: grid; gap: 2px; padding: 0 3px; margin: 5px 0 0; padding-bottom: 7px; border-bottom: .5px solid var(--line); }
+.sidebar-footer { display: flex; align-items: center; gap: 6px; padding: 6px 3px 0; border-top: .5px solid var(--line); }
+.sidebar-footer > .session-item.btn { flex: 1; min-width: 0; width: auto; }
+.sidebar-color-mode { display: inline-flex; flex: none; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; border: .5px solid var(--line); background: var(--canvas); }
+.sidebar-color-mode-btn.btn { width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 6px; color: var(--muted); }
+.sidebar-color-mode-btn.btn:hover { color: var(--ink); }
+.sidebar-color-mode-btn.btn[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
 .session-item:is([aria-current="page"], [aria-selected="true"]) { background: var(--selected); color: var(--ink); }
 .workspace-section, .workspace-row { display: flex; align-items: center; }
 .workspace-row { position: relative; }
@@ -473,7 +477,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   background: color-mix(in srgb, var(--error) 8%, transparent);
   color: var(--error); font-size: 12px; line-height: 1.45;
 }
-.control-actions { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
+.control-actions { display: flex; align-items: center; justify-content: end; gap: 8px; flex-wrap: wrap; }
+.control-actions > [role="status"] { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+.control-actions > [role="status"]:empty { display: none; }
 .control-card-actions { align-items: center; gap: 4px; margin-inline-start: auto; }
 .dialog-actions { border-top: .5px solid var(--line); padding-top: 14px; }
 .control-dialog > .dialog-actions { margin-top: 16px; }

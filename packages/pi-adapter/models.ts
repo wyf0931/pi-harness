@@ -97,7 +97,7 @@ export async function configureModels(store: PreferenceStore) {
       ((preferred === qwenLocalId || preferred.startsWith('qwen-')) ? qwenDefault : models.getModels(preferred)[0]?.id ?? ''),
   }
 
-  const managedProviders = (preferences = store.read()) => preferences.managedProviders ?? ['deepseek']
+  const managedProviders = (preferences = store.read()) => preferences.managedProviders ?? []
   const isCustom = (id: string, preferences = store.read()) => Object.hasOwn(preferences.customProviders ?? {}, id)
   function publicCustomConfig(id: string) {
     if (!isCustom(id)) return undefined
@@ -219,10 +219,10 @@ export async function configureModels(store: PreferenceStore) {
       return true
     },
     async unlist(id: string) {
-      if (id === 'deepseek' || isCustom(id)) return
+      if (isCustom(id)) return
       await store.update(draft => {
         draft.managedProviders = managedProviders(draft).filter(item => item !== id)
-        if (draft.defaultModel?.provider === id && id !== preferred) delete draft.defaultModel
+        if (draft.defaultModel?.provider === id) delete draft.defaultModel
       })
     },
     async refresh(id: string) {

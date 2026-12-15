@@ -6,6 +6,7 @@ import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { ColorModeSwitch } from './Appearance.tsx'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 
 export const navigationItems = [
@@ -29,7 +30,8 @@ export function PanelLinks({ page, open }: { page: ControlPage | null; open: (pa
 export function FooterLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
   return <div className="sidebar-footer">
     <button className="btn btn-ghost session-item" type="button" aria-current={page === 'settings' ? 'page' : undefined}
-      onClick={() => open('settings')}><Settings2 size={16} />Settings</button>
+      onClick={() => open('settings')}><Settings2 size={16} /><span>Settings</span></button>
+    <ColorModeSwitch />
   </div>
 }
 

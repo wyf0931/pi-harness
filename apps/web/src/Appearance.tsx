@@ -1,13 +1,15 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
-import { useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { DEFAULT_THEME_ID, resolveTheme, themes } from './themes.ts'
 import type { ThemeId } from './themes.ts'
 
-const colorModes = [
+export const colorModes = [
   { value: 'light', label: 'Light', Icon: Sun },
   { value: 'dark', label: 'Dark', Icon: Moon },
   { value: 'system', label: 'System', Icon: Monitor },
 ] as const
+
+export type ColorMode = (typeof colorModes)[number]['value']
 
 const fontSizes = {
   contentFontSize: { label: 'Content font size', min: 10, max: 22, default: 14, property: '--content-font-size' },
@@ -15,9 +17,11 @@ const fontSizes = {
 } as const
 const fontRoles = ['contentFontSize', 'codeFontSize'] as const
 
+const STORAGE_KEY = 'ohmyagent.appearance'
+
 type AppearanceSettings = {
   theme: ThemeId
-  appearance: (typeof colorModes)[number]['value']
+  appearance: ColorMode
   contentFontSize: number
   codeFontSize: number
 }
@@ -34,7 +38,7 @@ function fontSize(role: (typeof fontRoles)[number], value: unknown) {
 
 function preferences(): AppearanceSettings {
   try {
-    const stored = JSON.parse(localStorage.getItem('ohmyagent.appearance') ?? '{}')
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
     return {
       theme: resolveTheme(stored?.theme),
       appearance: stored?.appearance === 'light' || stored?.appearance === 'dark' ? stored.appearance : 'system',
@@ -43,19 +47,83 @@ function preferences(): AppearanceSettings {
     }
   } catch { return defaults }
 }
-export function applyAppearance(settings = preferences()) {
+
+let currentSettings: AppearanceSettings | undefined
+const appearanceListeners = new Set<() => void>()
+
+function getAppearance(): AppearanceSettings {
+  return currentSettings ??= preferences()
+}
+
+function subscribeAppearance(listener: () => void) {
+  appearanceListeners.add(listener)
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY) return
+    currentSettings = preferences()
+    applyAppearance(currentSettings)
+    for (const notify of appearanceListeners) notify()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    appearanceListeners.delete(listener)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+export function applyAppearance(settings = getAppearance()) {
   const root = document.documentElement
   root.dataset.palette = settings.theme
   root.dataset.appearance = settings.appearance
   for (const role of fontRoles) root.style.setProperty(fontSizes[role].property, settings[role] + 'px')
 }
+
+export function updateAppearance(patch: Partial<AppearanceSettings>) {
+  const next = { ...getAppearance(), ...patch }
+  currentSettings = next
+  applyAppearance(next)
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  for (const listener of appearanceListeners) listener()
+}
+
+export function useAppearanceSettings(): AppearanceSettings {
+  return useSyncExternalStore(subscribeAppearance, getAppearance)
+}
+
+function getSystemColorScheme(): 'light' | 'dark' {
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+function subscribeSystemColorScheme(listener: () => void) {
+  const query = window.matchMedia?.('(prefers-color-scheme: dark)')
+  if (!query) return () => {}
+  query.addEventListener('change', listener)
+  return () => query.removeEventListener('change', listener)
+}
+
+function useSystemColorScheme(): 'light' | 'dark' {
+  return useSyncExternalStore(subscribeSystemColorScheme, getSystemColorScheme)
+}
+
+export function ColorModeSwitch() {
+  const settings = useAppearanceSettings()
+  const systemScheme = useSystemColorScheme()
+  const systemLabel = systemScheme === 'dark' ? 'Dark' : 'Light'
+  return <div className="sidebar-color-mode" role="group" aria-label="Color mode">
+    {colorModes.map(({ value, label, Icon }) => {
+      const active = settings.appearance === value
+      const detail = value === 'system' ? `${label} (${systemLabel})` : label
+      const tip = active ? `Color mode: ${detail}` : `Switch to ${detail} mode`
+      return <button key={value} className="btn btn-ghost sidebar-color-mode-btn" type="button"
+        aria-pressed={active} aria-label={tip} title={tip}
+        onClick={() => updateAppearance({ appearance: value })}>
+        <Icon size={15} aria-hidden="true" />
+      </button>
+    })}
+  </div>
+}
+
 export function Appearance() {
-  const [settings, setSettings] = useState(preferences)
-  function update(next: typeof settings) {
-    applyAppearance(next)
-    setSettings(next)
-    localStorage.setItem('ohmyagent.appearance', JSON.stringify(next))
-  }
+  const settings = useAppearanceSettings()
   return <section className="control-list">
     <div className="control-heading"><h2>Appearance</h2></div>
     <div className="control-form appearance-controls">
@@ -63,13 +131,13 @@ export function Appearance() {
         <legend>Color mode</legend>
         <div className="appearance-mode-grid">
           {colorModes.map(({ value, label, Icon }) => <button key={value} className="btn btn-ghost appearance-mode"
-            type="button" aria-pressed={settings.appearance === value} onClick={() => update({ ...settings, appearance: value })}>
+            type="button" aria-pressed={settings.appearance === value} onClick={() => updateAppearance({ appearance: value })}>
             <Icon size={22} aria-hidden="true" />
             <span>{label}</span>
           </button>)}
         </div>
       </fieldset>
-      <label className="appearance-palette">Theme<select className="select" value={settings.theme} onChange={event => update({ ...settings, theme: resolveTheme(event.target.value) })}>
+      <label className="appearance-palette">Theme<select className="select" value={settings.theme} onChange={event => updateAppearance({ theme: resolveTheme(event.target.value) })}>
         {themes.map(theme => <option key={theme.id} value={theme.id}>{theme.label}</option>)}
       </select></label>
       <fieldset className="appearance-fonts">
@@ -85,7 +153,7 @@ export function Appearance() {
               </span>
               <input className="range range-sm" type="range" min={min} max={max} step={1}
                 value={value} aria-valuetext={value + ' pixels'}
-                onChange={event => update({ ...settings, [role]: fontSize(role, event.currentTarget.valueAsNumber) })} />
+                onChange={event => updateAppearance({ [role]: fontSize(role, event.currentTarget.valueAsNumber) })} />
             </label>
           })}
         </div>
