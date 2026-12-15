@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalCase, EvalCaseInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalImportFromSessionInput, EvalRun, EvalRunInput, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -86,6 +86,27 @@ export const controls = {
     request<{ deleted: boolean }>(`/memory/profiles/${encodeURIComponent(profileId)}/entries/${encodeURIComponent(entryId)}/delete`, {}),
   clearProfileMemory: (profileId: string) =>
     request<{ removed: number }>(`/memory/profiles/${encodeURIComponent(profileId)}/clear`, {}),
+  evalDatasets: () => request<EvalDataset[]>('/evals/datasets'),
+  evalDataset: (id: string) => request<EvalDataset>(`/evals/datasets/${encodeURIComponent(id)}`),
+  createEvalDataset: (input: EvalDatasetInput) => request<EvalDataset>('/evals/datasets', input),
+  updateEvalDataset: (id: string, input: EvalDatasetInput) => request<EvalDataset>(`/evals/datasets/${encodeURIComponent(id)}`, input),
+  deleteEvalDataset: (id: string) => request<{ deleted: boolean }>(`/evals/datasets/${encodeURIComponent(id)}/delete`, {}),
+  addEvalCase: (datasetId: string, input: EvalCaseInput) =>
+    request<EvalCase>(`/evals/datasets/${encodeURIComponent(datasetId)}/cases`, input),
+  updateEvalCase: (datasetId: string, caseId: string, input: EvalCaseInput) =>
+    request<EvalCase>(`/evals/datasets/${encodeURIComponent(datasetId)}/cases/${encodeURIComponent(caseId)}`, input),
+  deleteEvalCase: (datasetId: string, caseId: string) =>
+    request<{ deleted: boolean }>(`/evals/datasets/${encodeURIComponent(datasetId)}/cases/${encodeURIComponent(caseId)}/delete`, {}),
+  importEvalCaseFromSession: (datasetId: string, input: EvalImportFromSessionInput) =>
+    request<EvalCase>(`/evals/datasets/${encodeURIComponent(datasetId)}/cases/from-session`, input),
+  evalFeedbackCandidates: () => request<EvalFeedbackCandidate[]>('/evals/feedback-candidates'),
+  evalRuns: (datasetId?: string) => request<EvalRun[]>(datasetId ? `/evals/runs?datasetId=${encodeURIComponent(datasetId)}` : '/evals/runs'),
+  evalRun: (id: string) => request<EvalRun>(`/evals/runs/${encodeURIComponent(id)}`),
+  startEvalRun: (input: EvalRunInput) => request<EvalRun>('/evals/runs', input),
+  stopEvalRun: (id: string) => request<EvalRun>(`/evals/runs/${encodeURIComponent(id)}/stop`, {}),
+  deleteEvalRun: (id: string) => request<{ deleted: boolean }>(`/evals/runs/${encodeURIComponent(id)}/delete`, {}),
+  evalCaseTrace: (runId: string, caseId: string, trial = 0) =>
+    request<TracePage>(`/evals/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/trace?trial=${trial}`),
 }
 
 function resourceQuery(workspace: string, includeHidden = false) {

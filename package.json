@@ -58,6 +58,7 @@
     "test:profile-memory": "npm run build && node --test tests/profile-memory.test.mjs",
     "test:artifact-markdown": "npm run build && node --test tests/artifact-markdown-preview.test.mjs",
     "test:agent-delegation": "node --test tests/agent-delegation.test.mjs",
+    "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {

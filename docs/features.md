@@ -673,6 +673,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T06:02:37.067Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F46",
+    "issue": 92,
+    "stage": "active",
+    "behavior": "侧栏提供 Evaluations 一级入口，支持评测数据集与用例 CRUD、从聊天 Trace 与赞/踩反馈（F20）一键沉淀为评测用例、确定性/轨迹/决策模型（F34）三类多维度 Grader、在隔离内部子会话中持久化批量运行（不污染主聊天侧栏、支持停止与 Host 重启恢复）及重启后零模型/工具调用的只读报告与 Trace 查看。",
+    "verification": "npm run test:evaluations",
+    "state": "pending"
   }
 ]
 ```

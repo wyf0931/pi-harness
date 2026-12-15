@@ -19,7 +19,7 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
 
-const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
+const names = { profiles: 'Profiles', teams: 'Teams', evaluations: 'Evaluations', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
 type SettingsProps = {
   changed: () => void

@@ -18,6 +18,7 @@ import { configureModels } from '../../packages/pi-adapter/models.ts'
 import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
 import { manageAutomations } from './automations.ts'
 import { registerControl } from './control.ts'
+import { registerEvals } from './evals.ts'
 import { manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder } from './folder-picker.ts'
 
@@ -65,6 +66,23 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   const commands = manageCommands(preferences, skillDiscovery)
   const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1',
     models, preferences, skillDiscovery.list, () => workspaces.currentDefault().id, options.runtime)
+  const evals = pi.initEvals(snapshot => {
+    if (snapshot.targetKind === 'team') {
+      const team = teams.find(snapshot.targetId)
+      const resolved = team && teams.resolve(team)
+      if (!team || !resolved) return undefined
+      return {
+        profile: resolved.leader,
+        team: {
+          id: team.id, name: team.name, mode: team.mode, workflow: team.workflow,
+          leader: resolved.leader, members: resolved.members,
+        },
+      }
+    }
+    const profile = profiles.find(snapshot.targetId)
+    return profile ? { profile } : undefined
+  })
+  await evals.resumePendingRuns()
   const server = fastify({ logger: options.logger ?? true })
   server.decorate('registerCommand', commands.register)
   const automations = await manageAutomations(preferences, {
@@ -131,6 +149,11 @@ server.post('/api/settings/retry-policy', async request => {
   return policy
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
+registerEvals(server, {
+  evals, workspaces, profiles, teams, models,
+  feedbackCandidates: pi.feedbackCandidates,
+  extractCaseFromSession: pi.extractCaseFromSession,
+})
 server.get('/api/sessions', async () => pi.list())
 const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
 server.post('/api/sessions', async (request, reply) => {

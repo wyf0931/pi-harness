@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FlaskConical, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
@@ -11,6 +11,7 @@ import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolde
 export const navigationItems = [
   { page: 'profiles', label: 'Profiles', icon: UserRound },
   { page: 'teams', label: 'Teams', icon: UsersRound },
+  { page: 'evaluations', label: 'Evaluations', icon: FlaskConical },
   { page: 'library', label: 'Library', icon: LibraryBig },
   { page: 'plugins', label: 'Plugins', icon: Blocks },
   { page: 'automations', label: 'Automations', icon: CalendarClock },

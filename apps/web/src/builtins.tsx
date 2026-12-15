@@ -13,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 
 const ProfilesPage = lazy(() => import('./ProfilesPage.tsx').then(module => ({ default: module.ProfilesPage })))
 const TeamsPage = lazy(() => import('./TeamsPage.tsx').then(module => ({ default: module.TeamsPage })))
+const EvaluationsPage = lazy(() => import('./EvaluationsPage.tsx').then(module => ({ default: module.EvaluationsPage })))
 const ArtifactsPage = lazy(() => import('./ArtifactsPage.tsx').then(module => ({ default: module.ArtifactsPage })))
 const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
@@ -84,6 +85,10 @@ export const builtins: UiPluginDefinition[] = [
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
       ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} /> : null))
+  } },
+  { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
+    ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'
+      ? <EvaluationsPage workspace={props.workspace} workspaces={props.workspaces} profiles={props.profiles} teams={props.teams} /> : null))
   } },
   { id: 'library', name: 'Library', description: 'Browse deliverables from all chats.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'library', props => props.page === 'library'
