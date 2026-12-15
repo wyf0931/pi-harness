@@ -168,3 +168,13 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
 - **严禁写入猜测值**：仅自动填充接口真实返回的字段（`id`、显式 `display_name`/`name`、显式上下文窗口与输出上限）；未提供的字段（上下文窗口、最大输出 Token、成本、推理支持等）保持空白并明确标注 `Needs confirmation / 待确认`。根据接口元数据或模型 ID 推断出的输入能力仅作为建议提示展示，必须经用户显式选择或点击确认后才可保存。
 - **多模态附件按声明生效**：更新 `packages/pi-adapter/chat-uploads.ts` 与 `packages/pi-adapter/index.ts`，将聊天图片附件以 Pi 原生 `{ type: "image", data, mimeType }` 块写入用户消息，由 Pi AI 的 `transformMessages` / `downgradeUnsupportedImages` 按当前活动模型的 `model.input` 统一决定透传图片或降级为不支持占位文本；`read` 工具读取图片亦直接复用 Pi Durable 原生 `model.input` 检查。
 - **`inputLimits.images.resize` 取舍（本期不暴露）**：经核查，当前聊天附件体积上限为 `MAX_CHAT_FILE_BYTES = 512 KiB`，远低于 Pi Durable `DEFAULT_IMAGE_LIMITS`（`2000×2000`、`4.5 MiB`）；且 `packages/pi-adapter/index.ts` 使用的 `CodingTools` 尚未接入 `@earendil-works/pi-images` 图像缩放处理器，此时在自定义模型表单暴露 `maxWidth`/`maxHeight`/`maxBytes`/`jpegQuality` 会产生无实际消费方的伪配置（尤其是 `jpegQuality` 完全不会生效）。因此本期不暴露 `inputLimits.images.resize`，沿用 Pi Durable 默认图像限制；待后续引入图片缩放管线并接入 `createCodingTools({ images })` 与聊天上传预处理时，再为支持图片的模型按需增加高级图片限制选项。
+
+## 2026-12-15 · WebUI 多语言（i18n）、系统原生 CJK 字体栈与侧栏术语约定（#101 / #102）
+
+- **零依赖类型安全 i18n 与偏好隔离**：新增 `apps/web/src/i18n/`（`en.ts` 为唯一 `MessageKey` 事实源，`zh-CN.ts` 使用 `Record<MessageKey, string>` 强制编译期齐备），默认 `en`，缺键或空串自动回退英文；语言偏好独立存于 `ohmyagent.locale`，与 `ohmyagent.appearance` 解耦，即时切换无需刷新并同步 `<html lang>`。所有新增页面、标签与弹窗均须接入 `useI18n()`，并在 `tests/i18n.test.mjs` 守护键一致、占位符一致与无裸 key 泄漏。
+- **侧栏与高频中文术语定型**：
+  - `Profiles` 面向用户统一命名为 **`Agents`**（英文）/ **`智能体`**（中文），准确传达深度工具/技能/扩展/记忆定制能力，避免“角色配置”带来轻度提示词预设的误解（内部协议与存储字段仍保持 `AgentProfile` 兼容）。
+  - `Library` 中文统一为 **`文件库`**（页内文案用「对话文件 / 文件」而非「产出库 / 产出物」），对齐主流 AI 应用心智，降低理解成本。
+  - 插件页命令标签与页内标题简化为 **`命令`**；运行与步骤状态徽章简化为简洁结果词（**`成功`** / **`失败`**，不再冗长写「已成功」）；工具栏短标签（如 Trace `.trace-run-picker`）须显式加 `white-space: nowrap` 防止中文字串被下拉框挤压折行。
+- **系统原生 CJK 字体栈（对齐 DeepSeek Harness）**：在 `apps/web/src/styles.css` 通过 Tailwind v4 `@theme` 与 `:root` 统一 `--font-sans`（`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Helvetica, Arial, sans-serif`）与 `--font-mono`（`"SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei"`），并启用 `-webkit-font-smoothing: antialiased` 与 `text-rendering: optimizeLegibility`。**关键经验**：等宽字体栈刻意省略末尾裸 `monospace`，避免 Windows 下代码块中的中文回退到宋体（SimSun）；在 Tailwind v4 项目中必须通过 `@theme` 覆盖 `--font-sans` / `--font-mono`，否则 Tailwind `@layer base` 的默认 `ui-sans-serif` 会导致中文渲染发粗或字体回退不一致。
+- **侧栏外观快捷切换视觉约定（#101）**：侧栏底部 `Light` / `Dark` / `System` 快捷切换共享响应式存储（`useSyncExternalStore` + 单例 `matchMedia`），容器与图标按钮均不叠多层边框，仅通过 `--selected` 色阶底色与 hover 过渡表达选中态，保持轻量克制。
