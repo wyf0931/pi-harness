@@ -104,11 +104,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
                 {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
                   aria-label={t('models.deleteProviderAria', { name: provider.name })} title={t('models.deleteProvider')}
                   onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
-                {!provider.custom && <button className="settings-action settings-action-small destructive-trigger" type="button" disabled={busy}
+                {!provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+                  aria-label={`${t('models.removeFromList')} ${provider.name}`} title={t('models.removeFromList')}
                   onClick={() => {
                     if (isDefault || provider.stored) setUnlisting(provider)
                     else void save(() => controls.unlistProvider(provider.id))
-                  }}>{t('models.removeFromList')}<span className="sr-only"> {provider.name}</span></button>}
+                  }}><Trash2 size={15} aria-hidden="true" /></button>}
               </div>
             </div>
             {isEditing && <div className="provider-entry-body">
