@@ -30,7 +30,9 @@ export function McpPage() {
     {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
     {data?.servers.length === 0 && <p className="control-empty">No MCP servers configured</p>}
     {data?.servers.map(server => {
-      const statusText = busy?.name === server.name ? busy.text : server.status
+      const isBusy = busy?.name === server.name
+      const statusText = isBusy ? busy.text : server.status
+      const showStatus = isBusy || server.status !== 'disconnected'
       return <article key={server.name} className="control-card mcp-card" data-status={server.status}>
         <div className="mcp-card-main">
           <span className="plugin-icon-box mcp-icon-box" data-status={server.status} aria-hidden="true">
@@ -39,10 +41,10 @@ export function McpPage() {
           <div className="mcp-card-info">
             <div className="mcp-card-title-row">
               <h3>{server.name}</h3>
-              <span className="status-label mcp-status-pill" data-status={server.status}>
+              {showStatus && <span className="status-label mcp-status-pill" data-status={server.status}>
                 <span className="status status-dot" aria-hidden="true" />
                 {statusText}
-              </span>
+              </span>}
             </div>
             <p className="control-muted mcp-card-meta">
               <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
@@ -52,20 +54,29 @@ export function McpPage() {
           </div>
           <div className="control-actions control-card-actions mcp-card-actions">
             {server.status === 'connected'
-              ? <button className="btn btn-sm mcp-action-btn" data-variant="disconnect" type="button" disabled={Boolean(busy)}
-                onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}><Unplug size={14} aria-hidden="true" /> Disconnect</button>
-              : <button className="btn btn-sm mcp-action-btn" data-variant="connect" type="button" disabled={Boolean(busy)}
-                onClick={() => void changeConnection(server.name, true, 'Connecting…')}><Plug size={14} aria-hidden="true" /> Connect</button>}
-            {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost btn-sm" type="button" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, false, 'Disabling…')}>Disable</button>}
+              ? <button className="btn btn-ghost icon-button mcp-action-btn" data-variant="disconnect" type="button"
+                aria-label="Disconnect" title="Disconnect" disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}>
+                <Unplug size={15} aria-hidden="true" />
+              </button>
+              : <button className="btn btn-ghost icon-button mcp-action-btn" data-variant="connect" type="button"
+                aria-label="Connect" title="Connect" disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, true, 'Connecting…')}>
+                <Plug size={15} aria-hidden="true" />
+              </button>}
+            {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost icon-button" type="button"
+              aria-label="Disable" title="Disable" disabled={Boolean(busy)}
+              onClick={() => void changeConnection(server.name, false, 'Disabling…')}>
+              <Unplug size={15} aria-hidden="true" />
+            </button>}
             {server.source === 'harness' && <>
               <button className="btn btn-ghost icon-button" type="button" aria-label={`Edit ${server.name}`} title="Edit"
                 disabled={Boolean(busy)} onClick={() => void openEdit(server.name)}>
-                <Pencil size={14} aria-hidden="true" />
+                <Pencil size={15} aria-hidden="true" />
               </button>
               <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={`Delete ${server.name}`} title="Delete"
                 disabled={Boolean(busy)} onClick={() => setDeleting(server.name)}>
-                <Trash2 size={14} aria-hidden="true" />
+                <Trash2 size={15} aria-hidden="true" />
               </button>
             </>}
           </div>
