@@ -145,7 +145,6 @@ export function TracePanel({ sessionId, target, choose }: {
           </div>
         </div>
         {selected && <div className="trace-runs-right">
-          {selected.run.reconstructed && <span className="trace-subtle-tag">Reconstructed</span>}
           <a className="btn btn-ghost btn-xs" href={api.traceExportUrl(sessionId, selected.run.id, 'jsonl')}
             download title="Download redacted trace (JSONL)">
             <Download size={12} aria-hidden="true" /> Export

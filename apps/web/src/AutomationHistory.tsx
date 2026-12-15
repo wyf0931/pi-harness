@@ -5,7 +5,7 @@ import { Overlay, useLoad } from './control-ui.tsx'
 import { RunStatus, RunTime, runNote } from './RunStatus.tsx'
 import { useUiPlugins } from './plugins.tsx'
 
-const triggerNames = { manual: 'Run now', scheduled: 'Scheduled', legacy: 'Legacy record' }
+const triggerNames = { manual: 'Run now', scheduled: 'Scheduled' }
 
 export function AutomationHistory({ item, openSession, close }: {
   item: Automation; openSession: (id: number, trace?: string) => void; close: () => void
@@ -39,7 +39,7 @@ export function AutomationHistory({ item, openSession, close }: {
           {run.sessionId !== undefined && (run.sessionAvailable
             ? <div className="flex flex-wrap gap-1">
               <button className="btn btn-ghost" onClick={() => openSession(run.sessionId!)}>Open chat</button>
-              {hasTrace && run.trigger !== 'legacy' && run.reason !== 'not-admitted' && run.reason !== 'dispatch-failed' &&
+              {hasTrace && run.reason !== 'not-admitted' && run.reason !== 'dispatch-failed' &&
                 <button className="btn btn-ghost" onClick={() => openSession(run.sessionId!, run.id)}>View trace</button>}
             </div>
             : <p className="control-muted">Source chat unavailable</p>)}

@@ -47,14 +47,6 @@ export async function manageAutomations(store: PreferenceStore, {
     })
   }
 
-  if (!store.read().automationRuns) {
-    await store.update(draft => {
-      draft.automationRuns = draft.automations.flatMap(item => item.lastSession ? [{
-        id: randomUUID(), automationId: item.id, name: item.name, workspace: item.workspace,
-        trigger: 'legacy', status: 'unknown', sessionId: item.lastSession,
-      }] : [])
-    })
-  }
   for (const run of store.read().automationRuns?.filter(active) ?? []) {
     await reconcile(run, { status: 'interrupted', reason: 'not-admitted' })
   }

@@ -10,7 +10,7 @@ import { listSkills } from '../apps/server/skills.ts'
 import { manageTeams } from '../apps/server/teams.ts'
 import { openPi } from '../packages/pi-adapter/index.ts'
 import { configureModels } from '../packages/pi-adapter/models.ts'
-import { migratePreferences, openPreferences } from '../packages/pi-adapter/preferences.ts'
+import { openPreferences } from '../packages/pi-adapter/preferences.ts'
 import { DEFAULT_SKILL_DISCOVERY } from '../packages/protocol/index.ts'
 import { fixture, json } from './host.mjs'
 
@@ -135,7 +135,7 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
   }
 })
 
-test('Legacy scoped preferences migrate idempotently and preserve historical sessions across restarts', async () => {
+test('Workspace-independent profiles and teams validate resources and preserve sessions across restarts', async () => {
   const temporary = await fixture()
   try {
     let host = await temporary.start()
@@ -145,11 +145,11 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
     assert.ok(skill1)
 
     const createdProfile = await json(host, '/profiles', { status: 201, body: {
-      name: 'Legacy specialist', description: 'Migrated', instructions: 'Keep instructions intact.',
-      skillIds: [skill1.id], mcpServers: ['installed_files'], tools: ['read', 'grep'],
+      name: 'Cross-workspace specialist', description: 'Reusable', instructions: 'Keep instructions intact.',
+      skillIds: [skill1.id], mcpServers: ['installed_files'], tools: ['read', 'grep', 'search_tools', 'classify_text'],
     } })
     const createdTeam = await json(host, '/teams', { status: 201, body: {
-      name: 'Legacy team', workflow: 'Step by step', mode: 'sequential', leaderProfileId: createdProfile.id,
+      name: 'Cross-workspace team', workflow: 'Step by step', mode: 'sequential', leaderProfileId: createdProfile.id,
       members: [{ profileId: createdProfile.id, role: 'Analyst', artifact: 'Summary', handoff: '' }],
     } })
     const s1 = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[0].id, profile: createdProfile.id } })
@@ -158,34 +158,30 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
 
     const prefsPath = join(temporary.data, 'preferences.json')
     const raw = JSON.parse(await readFile(prefsPath, 'utf8'))
-    raw.profiles[0].workspace = workspaces[0].id
-    raw.profiles[0].tools = ['read', 'grep', 'tool_search', 'classify']
     raw.profiles.push({
       id: '11111111-1111-4111-8111-111111111111',
-      name: 'Orphaned scope',
-      description: 'From removed workspace',
+      name: 'Orphaned resources',
+      description: 'Has missing skill and MCP',
       instructions: 'Keep orphan instructions.',
-      workspace: 'deleted-workspace-id',
       skillIds: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
       mcpServers: ['missing_mcp'],
-      tools: ['read', 'tool_search'],
+      tools: ['read', 'search_tools'],
     })
-    raw.teams[0].workspace = workspaces[0].id
     await writeFile(prefsPath, JSON.stringify(raw, null, 2))
 
     host = await temporary.start()
-    const migratedProfiles = await json(host, '/profiles')
-    const migratedTeams = await json(host, '/teams')
-    const legacy = migratedProfiles.find(item => item.id === createdProfile.id)
-    const orphan = migratedProfiles.find(item => item.name === 'Orphaned scope')
-    const team = migratedTeams.find(item => item.id === createdTeam.id)
-    assert.equal('workspace' in legacy, false)
+    const profilesList = await json(host, '/profiles')
+    const teamsList = await json(host, '/teams')
+    const restored = profilesList.find(item => item.id === createdProfile.id)
+    const orphan = profilesList.find(item => item.name === 'Orphaned resources')
+    const team = teamsList.find(item => item.id === createdTeam.id)
+    assert.equal('workspace' in restored, false)
     assert.equal('workspace' in orphan, false)
     assert.equal('workspace' in team, false)
-    assert.equal(legacy.instructions, 'Keep instructions intact.')
-    assert.deepEqual(legacy.skillIds, [skill1.id])
-    assert.deepEqual(legacy.mcpServers, ['installed_files'])
-    assert.deepEqual(legacy.tools, ['read', 'grep', 'search_tools', 'classify_text'])
+    assert.equal(restored.instructions, 'Keep instructions intact.')
+    assert.deepEqual(restored.skillIds, [skill1.id])
+    assert.deepEqual(restored.mcpServers, ['installed_files'])
+    assert.deepEqual(restored.tools, ['read', 'grep', 'search_tools', 'classify_text'])
     assert.deepEqual(orphan.tools, ['read', 'search_tools'])
     assert.deepEqual(orphan.skillIds, ['aaaaaaaaaaaaaaaaaaaaaaaa'])
     assert.deepEqual(orphan.mcpServers, ['missing_mcp'])
@@ -209,21 +205,18 @@ test('Legacy scoped preferences migrate idempotently and preserve historical ses
     assert.deepEqual(editedOrphan.mcpServers, [])
     assert.deepEqual(editedOrphan.skillIds, ['aaaaaaaaaaaaaaaaaaaaaaaa'])
 
-    // Cross-workspace session creation succeeds for migrated profile & team
+    // Cross-workspace session creation succeeds for profile & team
     const teamSession1 = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[0].id, team: team.id } })
     const teamSession2 = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[1].id, team: team.id } })
     assert.equal(teamSession1.workspace, workspaces[0].id)
     assert.equal(teamSession2.workspace, workspaces[1].id)
 
     await host.stop()
-    // Idempotent check on preferences store directly + second restart
-    const store = await openPreferences(prefsPath)
-    assert.equal(await migratePreferences(store), false)
     host = await temporary.start()
     const sessions = await json(host, '/sessions')
     assert.equal(sessions.find(item => item.id === s1.id).workspace, workspaces[0].id)
     assert.equal(sessions.find(item => item.id === s2.id).workspace, workspaces[1].id)
-    assert.deepEqual((await json(host, '/profiles')).find(item => item.id === createdProfile.id), legacy)
+    assert.deepEqual((await json(host, '/profiles')).find(item => item.id === createdProfile.id), restored)
   } finally {
     await temporary.close()
   }

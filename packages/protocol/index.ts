@@ -195,7 +195,7 @@ export type AutomationRun = RunOutcome & {
   automationId: string
   name: string
   workspace: string
-  trigger: 'manual' | 'scheduled' | 'legacy'
+  trigger: 'manual' | 'scheduled'
   scheduledFor?: number
   acceptedAt?: number
   sessionId?: number
@@ -206,7 +206,6 @@ export type TraceRun = RunOutcome & {
   id: string
   source: 'chat' | 'automation' | 'team'
   acceptedAt?: number
-  reconstructed?: boolean
   inputs?: number
 }
 export type TraceStep = {

@@ -267,7 +267,7 @@ export async function conversationTrace(harness: Harness, storage: Storage, id: 
     const admission = item.input.requestId ? await harness.snapshot(TraceAdmission, id, item.input.requestId, ctx) : undefined
     const acceptedAt = admission?.acceptedAt
     return { ...outcome, number: item.number, id: item.id, source: admission?.source ?? 'chat', acceptedAt,
-      reconstructed: !admission || undefined, inputs: item.count > 1 ? item.count : undefined }
+      inputs: item.count > 1 ? item.count : undefined }
   }
 
   const runs = await Promise.all(projection.list.map(runOf))
@@ -312,7 +312,7 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
         : state === 'aborted' || outcome === 'aborted' ? 'stopped' : state === 'failed' || (outcome && outcome !== 'completed') ? 'failed'
           : task ? (task.startedAt === undefined ? 'starting' : 'running') : 'unknown'
       const run: TraceRun = { number: item.number, id: item.id, source: 'team', status, acceptedAt: item.data.at, startedAt: task?.startedAt,
-        endedAt: task?.endedAt ?? item.end?.data.at, reconstructed: !item.data.requestId || undefined,
+        endedAt: task?.endedAt ?? item.end?.data.at,
         reason: status === 'failed' ? (state === 'failed' ? 'no-answer' : 'runtime-failed') : undefined }
       return run
     }
