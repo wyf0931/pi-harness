@@ -155,7 +155,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F07",
     "stage": "delivered",
-    "behavior": "在 Library 表格中搜索交付物，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。",
+    "behavior": "在 Library 表格中按工作区筛选和搜索交付物，刷新后保留筛选、搜索和分页，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。",
     "verification": "npm run test:artifacts",
     "state": "passing",
     "evidence": {

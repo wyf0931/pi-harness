@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
-import { Download, Eye, MessageSquare, Search } from 'lucide-react'
-import type { ArtifactPreview } from '../../../packages/protocol/index.ts'
+import { useEffect, useRef, useState } from 'react'
+import { Download, Eye, Folder, MessageSquare, Search } from 'lucide-react'
+import type { ArtifactPreview, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { SelectMenu } from './SelectMenu.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
@@ -22,29 +23,77 @@ function pageNumbers(current: number, total: number): Array<number | 'ellipsis'>
   return items
 }
 
-export function ArtifactsPage({ openSession }: { openSession: (id: number) => void }) {
+function readLibraryFilters() {
+  const params = new URLSearchParams(location.search)
+  const page = Number(params.get('libraryPage'))
+  return {
+    workspace: params.get('workspace') ?? '',
+    query: params.get('libraryQuery') ?? '',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  }
+}
+
+function writeLibraryFilters(filters: ReturnType<typeof readLibraryFilters>) {
+  const url = new URL(location.href)
+  for (const [key, value] of Object.entries({
+    workspace: filters.workspace,
+    libraryQuery: filters.query,
+    libraryPage: filters.page > 1 ? String(filters.page) : '',
+  })) {
+    if (value) url.searchParams.set(key, value)
+    else url.searchParams.delete(key)
+  }
+  if (url.href !== location.href) history.replaceState(history.state, '', url)
+}
+
+export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: number) => void; workspaces: Workspace[] }) {
   const { t, formatDateTime } = useI18n()
   const { data, error, setError } = useLoad(controls.artifacts)
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState(readLibraryFilters)
+  const [missingWorkspaceNotice, setMissingWorkspaceNotice] = useState(false)
+  const { query, page } = filters
+  const missingWorkspace = !!filters.workspace && !workspaces.some(item => item.id === filters.workspace)
+  const workspace = missingWorkspace ? '' : filters.workspace
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [loading, setLoading] = useState(false)
   const topRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const needle = query.trim().toLowerCase()
-  const visible = data?.filter(item =>
+  const scoped = workspace ? data?.filter(item => item.workspace === workspace) : data
+  const visible = scoped?.filter(item =>
     [item.title, item.sessionTitle, item.path, item.workspaceLabel].some(value => value?.toLowerCase().includes(needle)))
   const total = visible?.length ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const currentPage = Math.min(page, totalPages)
+  const currentPage = Math.min(missingWorkspace ? 1 : page, totalPages)
   const startIndex = (currentPage - 1) * PAGE_SIZE
   const paged = visible?.slice(startIndex, startIndex + PAGE_SIZE)
 
-  function goToPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages))
-    setPage(clamped)
+  useEffect(() => {
+    function sync() {
+      setFilters(readLibraryFilters())
+      setMissingWorkspaceNotice(false)
+    }
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!missingWorkspace) return
+    const fallback = { workspace: '', query, page: 1 }
+    writeLibraryFilters(fallback)
+    setFilters(fallback)
+    setMissingWorkspaceNotice(true)
+  }, [missingWorkspace, query])
+
+  function updateFilters(next: typeof filters) {
+    writeLibraryFilters(next)
+    setFilters(next)
     scrollRef.current?.scrollTo({ top: 0 })
     topRef.current?.scrollIntoView({ block: 'start' })
+  }
+
+  function goToPage(next: number) {
+    updateFilters({ ...filters, page: Math.max(1, Math.min(next, totalPages)) })
   }
 
   async function view(id: number) {
@@ -56,13 +105,26 @@ export function ArtifactsPage({ openSession }: { openSession: (id: number) => vo
   }
 
   return <div ref={topRef} className="control-list">
-    <div className="control-heading">
+    <div className="control-heading library-heading">
       <h2>{t('library.heading')}</h2>
-      <label className="control-search"><Search size={15} /><input aria-label={t('library.searchPlaceholder')} placeholder={t('library.searchPlaceholder')}
-        value={query} onChange={event => { setQuery(event.target.value); setPage(1) }} /></label>
+      <div className="library-filters">
+        <label className="control-search"><Search size={15} aria-hidden="true" /><input
+          aria-label={t('library.searchPlaceholder')} placeholder={t('library.searchPlaceholder')}
+          value={query} onChange={event => updateFilters({ ...filters, query: event.target.value, page: 1 })} /></label>
+        <SelectMenu ariaLabel={t('sidebar.workspaceLabel')} icon={<Folder size={15} aria-hidden="true" />}
+          value={workspace} groups={[{ options: [{ value: '', label: t('library.allWorkspaces') },
+            ...workspaces.map(item => ({ value: item.id, label: item.label }))] }]}
+          onSelect={value => {
+            setMissingWorkspaceNotice(false)
+            updateFilters({ ...filters, workspace: value, page: 1 })
+          }} />
+      </div>
     </div>
     {error && <p role="alert">{error}</p>}
-    {total === 0 && data && <p className="control-empty">{needle ? t('library.emptySearch') : t('library.empty')}</p>}
+    {(missingWorkspace || missingWorkspaceNotice) && <p role="status" className="control-muted">{t('library.workspaceRemoved')}</p>}
+    {total === 0 && data && <p className="control-empty">
+      {workspace && !scoped?.length ? t('library.emptyWorkspace') : needle ? t('library.emptySearch') : t('library.empty')}
+    </p>}
     {!!paged?.length && <>
       <div ref={scrollRef} className="collection-table-scroll" role="region" aria-label={t('library.scrollAria')} tabIndex={0}>
         <table className="table collection-table" aria-label={t('library.heading')}>

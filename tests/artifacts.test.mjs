@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { eventUntil, fixture, json } from './host.mjs'
 
+const model = process.env.ARTIFACT_TEST_MODEL ? JSON.parse(process.env.ARTIFACT_TEST_MODEL) : undefined
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 test('Library registers real text deliverables and file snapshots with a source chat', { timeout: 120_000 }, async () => {
   const temporary = await fixture()
@@ -18,7 +19,7 @@ test('Library registers real text deliverables and file snapshots with a source 
       name: 'Library verification', description: '', instructions: 'Only call tools explicitly requested by the user and then give a short answer.',
       skillIds: [], mcpServers: [],
     } })
-    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id, model } })
     await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(),
       text: [
         'Call publish_artifact with title Library brief and text LIBRARY_TEXT_MARKER.',
@@ -141,7 +142,7 @@ test('Library keeps the latest canonical file and named text while Trace preserv
       name: 'Artifact revisions', description: '', instructions: 'Follow the exact tool calls specified. Give a brief reply after completing them.',
       skillIds: [], mcpServers: [],
     } })
-    const create = selected => json(host, '/sessions', { status: 201, body: { workspace: selected.id, profile: profile.id } })
+    const create = selected => json(host, '/sessions', { status: 201, body: { workspace: selected.id, profile: profile.id, model } })
     const first = await create(workspace)
     const second = await create(workspace)
     const other = await create(otherWorkspace)
@@ -210,12 +211,13 @@ test('Library -> Chat deliverables paginates at 10 items per page with daisyUI j
   let browser
   try {
     const host = await working.start()
+    const [first, second] = (await json(host, '/settings')).workspaces
     const items = Array.from({ length: 25 }, (_, index) => ({
       id: index + 1,
       sessionId: 1,
       sessionTitle: 'Session ' + (index + 1),
-      workspace: 'ws-one',
-      workspaceLabel: 'workspace-one',
+      workspace: (index < 13 ? first : second).id,
+      workspaceLabel: (index < 13 ? first : second).label,
       source: 'text',
       title: `Deliverable ${String(index + 1).padStart(2, '0')}`,
       kind: 'text',
@@ -266,6 +268,37 @@ test('Library -> Chat deliverables paginates at 10 items per page with daisyUI j
     await page.getByRole('textbox', { name: 'Search deliverables' }).fill('Deliverable 0')
     assert.equal(await table.locator('tbody tr').count(), 9)
     assert.equal(await nav.count(), 0)
+
+    const workspace = page.getByRole('combobox', { name: 'Workspace', exact: true })
+    const search = page.getByRole('textbox', { name: 'Search deliverables' })
+    assert.equal(await page.locator('.library-filters').evaluate(filters => {
+      const [search, picker] = [...filters.children].map(element => element.getBoundingClientRect())
+      return search.right <= picker.left && search.top < picker.bottom && picker.right <= innerWidth
+    }), true)
+    await search.fill('')
+    await nav.getByRole('button', { name: '3', exact: true }).click()
+    await workspace.click({ timeout: 5000 })
+    await page.getByRole('option', { name: second.label, exact: true }).click()
+    await nav.getByText('Showing 1–10 of 12', { exact: true }).waitFor()
+    assert.equal(await table.getByText(first.label, { exact: true }).count(), 0)
+    await nav.getByRole('button', { name: 'Next page' }).click()
+    await page.reload()
+    await nav.getByText('Showing 11–12 of 12', { exact: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('workspace'), second.id)
+    await search.fill('Deliverable 01')
+    await page.getByText('No matching deliverables.').waitFor()
+    await workspace.click()
+    await page.getByRole('option', { name: 'All workspaces', exact: true }).click()
+    await table.getByText('Deliverable 01', { exact: true }).waitFor()
+
+    await page.route('**/api/artifacts', route => route.fulfill({ json: items.slice(0, 13) }))
+    await page.goto(host.url + '?page=library&workspace=' + encodeURIComponent(second.id))
+    await page.getByText('No deliverables in this workspace yet.').waitFor()
+    await page.goto(host.url + '?page=library&workspace=removed-workspace')
+    await page.getByRole('status').getByText('This workspace is no longer available. Showing all workspaces.').waitFor()
+    await table.waitFor()
+    assert.equal(new URL(page.url()).searchParams.has('workspace'), false)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true)
   } finally {
     await browser?.close()
     await working.close()

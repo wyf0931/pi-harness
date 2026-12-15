@@ -44,6 +44,9 @@ function routeUrl(route: Route) {
     if (value === undefined) url.searchParams.delete(key)
     else url.searchParams.set(key, value)
   }
+  if (route.kind !== 'control' || route.page !== 'library') {
+    for (const key of ['workspace', 'libraryPage', 'libraryQuery']) url.searchParams.delete(key)
+  }
   return url
 }
 
