@@ -307,16 +307,14 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .sidebar-settings-link { flex: 1; min-width: 0; }
 .sidebar-color-modes {
   display: inline-flex; align-items: center; gap: 2px; flex: none;
-  padding: 2px; border-radius: 8px; background: var(--surface); border: .5px solid var(--line);
 }
 .sidebar-color-mode.icon-button {
-  width: 26px; height: 26px; min-height: 26px; border-radius: 6px; color: var(--muted);
-  transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
+  width: 28px; height: 28px; min-height: 28px; border: 0; border-radius: 7px; color: var(--muted);
+  transition: background-color .14s ease, color .14s ease;
 }
 .sidebar-color-mode.icon-button:hover { color: var(--ink); background: var(--hover); }
 .sidebar-color-mode.icon-button[aria-pressed="true"] {
-  background: var(--canvas); color: var(--ink);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 10%), inset 0 0 0 .5px var(--line);
+  background: var(--selected); color: var(--ink);
 }
 .sidebar-color-mode.icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .session-item:is([aria-current="page"], [aria-selected="true"]) { background: var(--selected); color: var(--ink); }
