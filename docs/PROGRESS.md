@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-16 · #107 MCP 目录与智能体授权（F37）
+
+已合入本地 `develop`（`6dd8d6d`）。MCP 目录保留来源、范围、工具信息及编辑、删除、重载，移除全局连接控制。智能体仅获得明确选中的服务，旧全局开关不授权。通用真实模型测试选项和命令见 [启动与验收](BOOTSTRAP.md#真实模型测试)。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check 和 test:cli（2/2）。任务分支 MCP、智能体与工作区回归 14/14；SenseNova 6.9 Flash 工具测试 3/3，6.8 Flash Lite 通过 MCP 延迟发现与越权拒绝测试。`develop` 通过 F37（2/2）及 6.9 Flash 同项 MCP 复测。Qwen 专项及 Chrome 加载技能完整流程未通过验收；工作区级 MCP 隔离另见 #7。待人工 UAT。
+
 ## 2026-12-16 · #112 自定义生图与决策模型（F49）
 
 已合入本地 `develop`（`06482b6`）。三个标签页共用服务商编辑器、凭据和拉取流程，按当前标签页导入模型。同名且规范化地址相同的服务商需通过编辑复用。生图使用 OpenRouter Chat Images，决策使用 TypeSafe System One。移除模型或服务商时清理关联选择。
