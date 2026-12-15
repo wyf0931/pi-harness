@@ -449,8 +449,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .control-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .control-form label.check-field { display: flex; align-items: center; gap: 8px; }
 .workspace-folder-field { display: grid; gap: 6px; }
-.workspace-folder-controls { display: flex; align-items: center; gap: 8px; }
-.workspace-folder-chooser.settings-action { flex: none; border: 0; background: var(--surface-control); white-space: nowrap; }
+.workspace-folder-controls { display: flex; align-items: stretch; gap: 8px; }
+.workspace-folder-chooser.settings-action { flex: none; height: 40px; min-height: 40px; border: 1px solid var(--field-border); border-radius: 10px; background: var(--surface-control); white-space: nowrap; }
 .workspace-folder-chooser.settings-action:hover:not(:disabled) { background: var(--selected); }
 .workspace-folder-chooser[aria-disabled="true"] { opacity: .55; cursor: default; }
 .control-form :is(.input, .textarea, .select) {
@@ -733,7 +733,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .appearance-font-value { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .model-tabs { margin-bottom: 14px; }
 .workspace-folder-path {
-  width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid transparent;
+  width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid transparent;
   border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 13px;
   transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
 }

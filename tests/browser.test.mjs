@@ -493,6 +493,9 @@ async function assertWorkspaceChooserStyle(page, path, chooser) {
     return [button === document.activeElement, style.outlineStyle, style.outlineWidth, style.outlineOffset]
   }), [true, 'solid', '2px', '-2px'])
   assert.equal(await chooser.evaluate(button => button.scrollWidth <= button.clientWidth), true)
+  const [pathBox, chooserBox] = await Promise.all([path.boundingBox(), chooser.boundingBox()])
+  assert.ok(pathBox && chooserBox)
+  assert.ok(Math.abs(pathBox.height - chooserBox.height) <= 1, `expected matching height, got path=${pathBox.height} chooser=${chooserBox.height}`)
 }
 
 test('Chrome Add workspace uses the folder choice and supports manual paths', { timeout: 25_000 }, async () => {
@@ -546,7 +549,7 @@ test('Chrome Add workspace uses the folder choice and supports manual paths', { 
     await dialog.waitFor({ state: 'hidden' })
     const selectedWorkspace = (await json(host, '/workspaces')).find(item => item.label === 'Local_project_')
     assert.equal(selectedWorkspace?.path, await realpath(selectedPath))
-    assert.equal(await page.getByRole('combobox', { name: 'Workspace' }).inputValue(), selectedWorkspace.id)
+    assert.equal((await page.getByRole('combobox', { name: 'Workspace' }).textContent()).trim(), selectedWorkspace.label)
 
     await openDialog()
     await choose()
