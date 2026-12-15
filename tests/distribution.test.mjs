@@ -81,6 +81,10 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
   })
 
   let badDigest = false
+  let preArchiveBytes
+  let preArchiveDigest = ''
+  const preVersion = '0.0.1-rc.1'
+  const preAssetName = `ohmyagent-${preVersion}-${platformKey}.tar.gz`
   const archiveBytes = await readFile(archive)
   const archiveDigest = createHash('sha256').update(archiveBytes).digest('hex')
   const assetName = `ohmyagent-${productionVersion}-${platformKey}.tar.gz`
@@ -91,6 +95,8 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
         tag_name: `v${productionVersion}`,
+        draft: false,
+        prerelease: false,
         assets: [{
           name: assetName,
           digest: 'sha256:' + (badDigest ? '0'.repeat(64) : archiveDigest),
@@ -99,9 +105,28 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
       }))
       return
     }
+    if (request.url === '/releases/pre-only') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify([{
+        tag_name: `v${preVersion}`,
+        draft: false,
+        prerelease: true,
+        assets: [{
+          name: preAssetName,
+          digest: 'sha256:' + preArchiveDigest,
+          browser_download_url: `${base}/download/${preAssetName}`,
+        }],
+      }]))
+      return
+    }
     if (request.url === `/download/${assetName}`) {
       response.writeHead(200, { 'content-type': 'application/gzip' })
       response.end(archiveBytes)
+      return
+    }
+    if (request.url === `/download/${preAssetName}` && preArchiveBytes) {
+      response.writeHead(200, { 'content-type': 'application/gzip' })
+      response.end(preArchiveBytes)
       return
     }
     response.writeHead(404).end('not found')
@@ -225,16 +250,42 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
     browser = undefined
     assert.deepEqual(await host.stop(), [0, null])
 
-    // Update flow: reject bad checksum, preserve foreign `oma`, upgrade cleanly
+    // Update flow: reject bad checksum, exercise pre-release channel (0.0.0 -> 0.0.1-rc.1 -> productionVersion), preserve foreign `oma`
+    const preReleaseDir = join(temp, 'pre-release')
+    execFileSync('node', ['scripts/build-distribution.mjs'], {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        OHMYAGENT_BUILD_VERSION: preVersion,
+        OHMYAGENT_SKIP_WEB_BUILD: '1',
+        OHMYAGENT_OUT_DIR: preReleaseDir,
+      },
+    })
+    preArchiveBytes = await readFile(join(preReleaseDir, preAssetName))
+    preArchiveDigest = createHash('sha256').update(preArchiveBytes).digest('hex')
+    await rm(preReleaseDir, { recursive: true })
+
+    const preApi = {
+      OHMYAGENT_RELEASE_API_URL: `http://127.0.0.1:${releaseServer.address().port}/releases/pre-only`,
+    }
     const releaseApi = {
       OHMYAGENT_RELEASE_API_URL: `http://127.0.0.1:${releaseServer.address().port}/releases/latest`,
     }
+    // Stable update ignores pre-release-only feed
+    await assert.rejects(
+      () => cliAsync(executable, ['update'], preApi),
+      error => /No stable releases found/.test(String(error.stderr ?? error.message)),
+    )
+    // Pre-release update upgrades 0.0.0 -> 0.0.1-rc.1
+    assert.match(await cliAsync(executable, ['update', '--pre'], preApi), /Updated ohmyagent from 0\.0\.0 to 0\.0\.1-rc\.1 \(pre-release\)/)
+    assert.equal(cli(executable, ['--version']).trim(), preVersion)
+
     badDigest = true
     await assert.rejects(
       () => cliAsync(executable, ['update'], releaseApi),
       error => /checksum did not match/.test(String(error.stderr ?? error.message)),
     )
-    assert.equal(cli(executable, ['--version']).trim(), '0.0.0')
+    assert.equal(cli(executable, ['--version']).trim(), preVersion)
 
     badDigest = false
     await rm(short)

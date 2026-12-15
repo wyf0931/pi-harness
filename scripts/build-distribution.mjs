@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, posix, resolve } from 'node:path'
+import { basename, dirname, extname, join, posix, resolve } from 'node:path'
+import { isValidSemver } from '../release/semver.ts'
 
 const SUPPORTED_TARGETS = new Map([
   ['darwin-arm64', 'bun-darwin-arm64'],
@@ -69,7 +70,7 @@ function parseTarget() {
 
 const packageJson = JSON.parse(await readFile('package.json', 'utf8'))
 const version = process.env.OHMYAGENT_BUILD_VERSION || packageJson.version
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a numeric release version.')
+if (!isValidSemver(version)) throw new Error(`Expected a valid SemVer 2.0.0 release version, got "${version}".`)
 
 const { platformKey, bunTarget } = parseTarget()
 const run = (file, args, options = {}) => execFileSync(file, args, { stdio: 'inherit', ...options })
@@ -174,6 +175,11 @@ await runCli({
   run(tarBin, ['-czf', artifact, '-C', temporary, 'ohmyagent'], {
     env: { ...process.env, COPYFILE_DISABLE: '1' },
   })
+  const archiveBytes = await readFile(artifact)
+  const sha256 = createHash('sha256').update(archiveBytes).digest('hex')
+  const checksumLine = `${sha256}  ${basename(artifact)}\n`
+  await writeFile(`${artifact}.sha256`, checksumLine)
+  await writeFile(join(outDir, 'SHA256SUMS.txt'), checksumLine)
   console.log(binaryPath)
   console.log(artifact)
 } finally {

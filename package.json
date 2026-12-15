@@ -1,6 +1,6 @@
 {
   "name": "pi-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -37,8 +37,10 @@
     "test:command-management": "npm run build && node --test --test-name-pattern=\"Chrome command management\" tests/browser.test.mjs",
     "build:cli": "node scripts/build-distribution.mjs",
     "build:distribution": "node scripts/build-distribution.mjs",
+    "release": "node scripts/release.mjs",
     "test:cli": "node --test tests/cli.test.mjs",
     "test:distribution": "node --test tests/distribution.test.mjs",
+    "test:release-system": "node --test tests/release-system.test.mjs",
     "test:turn-process": "npm run build && node --test tests/turn-process.test.mjs",
     "test:image-model": "npm run build && node --test --test-name-pattern='^image model' tests/auxiliary-models.test.mjs",
     "test:decision-model": "npm run build && node --test --test-name-pattern='^decision model' tests/auxiliary-models.test.mjs",

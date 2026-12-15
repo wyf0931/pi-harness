@@ -10,6 +10,7 @@ import { loadQuickJSWasm } from '@earendil-works/pi-codemode'
 import { startHost } from '../apps/server/host.ts'
 import type { EmbeddedWebAsset } from '../apps/server/host.ts'
 import { openInBrowser, shouldAutoOpen } from './open-browser.ts'
+import { compareSemver, isNewerVersion, isPrerelease, isValidSemver } from './semver.ts'
 
 export interface CliBundle {
   readonly version: string
@@ -20,7 +21,6 @@ export interface CliBundle {
 }
 
 const repository = 'wyf0931/pi-harness'
-const versionPattern = /^\d+\.\d+\.\d+$/
 const installRoot = join(homedir(), '.local', 'share', 'ohmyagent')
 const binDir = join(homedir(), '.local', 'bin')
 const primaryBin = join(binDir, 'ohmyagent')
@@ -55,7 +55,7 @@ Usage:
   oma webui [options]              Start the local WebUI and open it in your browser
   oma [options]                    Shorthand for \`oma webui [options]\`
   oma install                      Install standalone CLI to ~/.local/bin (oma & ohmyagent)
-  oma update                       Update installed CLI to the latest GitHub release
+  oma update [--pre]               Update installed CLI to latest stable (or pre-release with --pre)
   oma uninstall                    Remove installed CLI while preserving user data
   oma --version | -v               Show CLI version
   oma --help | -h                  Show this help
@@ -205,13 +205,6 @@ async function checkDataLocation(dataDir: string): Promise<void> {
   }
 }
 
-function newer(next: string, previous: string): boolean {
-  const prior = previous.split('.').map(Number)
-  const parts = next.split('.').map(Number)
-  const changed = parts.findIndex((part, index) => part !== prior[index])
-  return changed >= 0 && parts[changed] > prior[changed]
-}
-
 async function maintain(dataDir: string, action: (stage: string) => Promise<void>): Promise<void> {
   await checkDataLocation(dataDir)
   await mkdir(installRoot, { recursive: true, mode: 0o700 })
@@ -231,11 +224,11 @@ async function maintain(dataDir: string, action: (stage: string) => Promise<void
 }
 
 async function installBinary(sourceBinary: string, nextVersion: string, stage: string): Promise<void> {
-  if (!versionPattern.test(nextVersion)) throw new Error('Invalid package version.')
+  if (!isValidSemver(nextVersion)) throw new Error('Invalid package version.')
   await access(sourceBinary, constants.X_OK)
   const targetDir = join(installRoot, 'versions', nextVersion)
   const active = await readlink(currentLink).catch(() => '')
-  if (active && active !== targetDir && !newer(nextVersion, basename(active))) {
+  if (active && active !== targetDir && !isNewerVersion(nextVersion, basename(active))) {
     throw new Error(`Version ${basename(active)} is already installed. This installer cannot downgrade it.`)
   }
 
@@ -296,12 +289,18 @@ interface ReleaseAsset {
 
 interface ReleasePayload {
   readonly tag_name?: string
+  readonly draft?: boolean
+  readonly prerelease?: boolean
   readonly assets?: readonly ReleaseAsset[]
 }
 
-function resolveReleaseEndpoint(): string {
+function resolveReleaseEndpoint(includePrerelease: boolean): string {
   const custom = process.env.OHMYAGENT_RELEASE_API_URL
-  if (!custom) return `https://api.github.com/repos/${repository}/releases/latest`
+  if (!custom) {
+    return includePrerelease
+      ? `https://api.github.com/repos/${repository}/releases?per_page=20`
+      : `https://api.github.com/repos/${repository}/releases/latest`
+  }
   const parsed = new URL(custom)
   const isLoopbackHttp = parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
   if (parsed.protocol !== 'https:' && !isLoopbackHttp) {
@@ -310,14 +309,38 @@ function resolveReleaseEndpoint(): string {
   return parsed.href
 }
 
-async function fetchLatestRelease(): Promise<ReleasePayload> {
-  const endpoint = resolveReleaseEndpoint()
+function extractReleaseVersion(release: ReleasePayload): string | null {
+  const tag = release.tag_name ?? ''
+  if (!tag.startsWith('v')) return null
+  const version = tag.slice(1)
+  return isValidSemver(version) ? version : null
+}
+
+async function fetchTargetRelease(includePrerelease: boolean): Promise<ReleasePayload> {
+  const endpoint = resolveReleaseEndpoint(includePrerelease)
   const response = await fetch(endpoint, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok) throw new Error(`Release lookup returned HTTP ${response.status}.`)
-  return await response.json() as ReleasePayload
+  const payload = await response.json() as ReleasePayload | readonly ReleasePayload[]
+  if (!Array.isArray(payload)) {
+    const single = payload as ReleasePayload
+    if (!includePrerelease && (single.prerelease || isPrerelease(single.tag_name?.slice(1) ?? ''))) {
+      throw new Error('Latest release is a pre-release. Pass --pre to install pre-release versions.')
+    }
+    return single
+  }
+  const candidates = payload
+    .filter(item => !item.draft)
+    .map(item => ({ item, version: extractReleaseVersion(item) }))
+    .filter((entry): entry is { item: ReleasePayload; version: string } => entry.version !== null)
+    .filter(entry => includePrerelease || (!entry.item.prerelease && !isPrerelease(entry.version)))
+    .sort((left, right) => compareSemver(right.version, left.version))
+  if (candidates.length === 0) {
+    throw new Error(includePrerelease ? 'No published releases found.' : 'No stable releases found.')
+  }
+  return candidates[0].item
 }
 
 function validateDownloadUrl(rawUrl: string): string {
@@ -329,7 +352,7 @@ function validateDownloadUrl(rawUrl: string): string {
   return parsed.href
 }
 
-async function runUpdate(bundle: CliBundle, stage: string): Promise<void> {
+async function runUpdate(bundle: CliBundle, stage: string, includePrerelease: boolean): Promise<void> {
   const [activeBinary, runningBinary] = await Promise.all([
     realpath(launcherPath).catch(() => ''),
     realpath(process.execPath),
@@ -337,12 +360,12 @@ async function runUpdate(bundle: CliBundle, stage: string): Promise<void> {
   if (!activeBinary || activeBinary !== runningBinary) {
     throw new Error('Run update from your installed oma / ohmyagent command.')
   }
-  const release = await fetchLatestRelease()
-  const next = release.tag_name?.slice(1) ?? ''
-  if (!versionPattern.test(next) || release.tag_name !== `v${next}`) {
+  const release = await fetchTargetRelease(includePrerelease)
+  const next = extractReleaseVersion(release) ?? ''
+  if (!next || release.tag_name !== `v${next}`) {
     throw new Error('Invalid release version.')
   }
-  if (!newer(next, bundle.version)) {
+  if (!isNewerVersion(next, bundle.version)) {
     console.log(`ohmyagent ${bundle.version} is up to date.`)
     return
   }
@@ -377,7 +400,8 @@ async function runUpdate(bundle: CliBundle, stage: string): Promise<void> {
       throw new Error('Archive binary version does not match its release.')
     }
     await installBinary(candidateBinary, next, stage)
-    console.log(`Updated ohmyagent from ${bundle.version} to ${next}.`)
+    const channelLabel = isPrerelease(next) ? ' (pre-release)' : ''
+    console.log(`Updated ohmyagent from ${bundle.version} to ${next}${channelLabel}.`)
   } finally {
     await rm(unpackDir, { recursive: true, force: true })
   }
@@ -489,8 +513,12 @@ export async function runCli(bundle: CliBundle): Promise<void> {
       return
     }
     if (command === 'update') {
-      if (rest.length > 0) throw new Error('`oma update` does not accept extra arguments.')
-      await maintain(dataDir, stage => runUpdate(bundle, stage))
+      let includePrerelease = false
+      for (const arg of rest) {
+        if (arg === '--pre' || arg === '--prerelease') includePrerelease = true
+        else throw new Error(`Unknown option "${arg}" for \`oma update\`. Supported: --pre, --prerelease.`)
+      }
+      await maintain(dataDir, stage => runUpdate(bundle, stage, includePrerelease))
       return
     }
     if (command === 'uninstall') {
