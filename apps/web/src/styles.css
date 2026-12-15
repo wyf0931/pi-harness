@@ -533,19 +533,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 .mcp-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .mcp-card-actions { flex: none; gap: 4px; }
-.control-page .mcp-action-btn.btn {
-  height: 30px; min-height: 30px; padding-inline: 11px; gap: 6px; font-size: 12px; font-weight: 500;
-  border: 0; border-radius: var(--radius-field); box-shadow: none;
-}
-.mcp-action-btn[data-variant="connect"] {
-  background: var(--surface-control); color: var(--ink);
-}
-.mcp-action-btn[data-variant="connect"]:hover:not(:disabled) {
-  background: var(--selected);
-}
-.mcp-action-btn[data-variant="disconnect"] {
-  background: transparent; color: var(--muted);
-}
+.mcp-action-btn[data-variant="connect"] { color: var(--ink); }
+.mcp-action-btn[data-variant="disconnect"] { color: var(--muted); }
 .mcp-action-btn[data-variant="disconnect"]:hover:not(:disabled) {
   color: var(--error); background: color-mix(in srgb, var(--error) 9%, transparent);
 }
