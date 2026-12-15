@@ -1,5 +1,20 @@
 # 项目进度
 
+## 2026-12-15 · #99 自主运行优先 Guardrails 护栏体系 & #93 Tracing 开放导出（JSONL / OpenTelemetry OTLP）
+
+- **四层自主护栏引擎**（`packages/pi-adapter/guardrails.ts`、`packages/pi-adapter/redaction.ts`、`packages/protocol/index.ts`）：基于 Pi Durable 原生 Hooks 实现默认宽松自主、边界刚性、零频繁人工打断的四层护栏（支持 `autonomous` 默认 / `audit` / `strict` 三档预设与可配置阈值）：
+  - **Tool Input（`ToolTask.beforeTool`）**：拦截不可逆宿主破坏命令（`rm -rf /`、清空 `~`/`.ssh`、强推 `main/master` 等）、限制宿主敏感凭据路径（`~/.ssh`、`~/.aws`、`~/.gnupg`、`/etc/shadow` 等）、对外部 MCP/HTTP 工具参数中的明文凭据在自主模式下自动 `redact`（严格模式 `block`），常规工作区读写/命令零摩擦通过；
+  - **Tool Output（`ToolTask.afterTool`）**：自动脱敏工具输出（含 `structuredOutput`）中的高置信度密钥/Token 防入模型上下文，并对外部工具返回中的疑似 Prompt Injection 记录告警且附非破坏性安全提示；
+  - **Loop / Runaway Tripwire（`GenerationTask.afterTools`）**：检测同一工具连续失败的 Doom Loop，达到 `steer` 阈值（默认 3 次）自动注入一次纠偏引导，达到 `tripwire` 阈值（默认 5 次）返回 `{ terminate: true }` 优雅止损；
+  - **Output Self-Heal（`GenerationTask.onYield`）**：检测最终回复草稿中的明文密钥/私钥，自动触发至多 `maxOutputSelfHeals`（默认 1 次）无人工介入自修重写；同时增强 `packages/pi-adapter/redaction.ts` 对独立密钥前缀（`sk-`/`ghp_`/`AKIA`/私钥/`Bearer`）的统一脱敏。
+- **Trace 护栏整合、脱敏 JSONL/JSON 导出与 OTLP 遥测**（`packages/pi-adapter/trace.ts`、`packages/pi-adapter/telemetry.ts`、`packages/pi-adapter/index.ts`、`apps/server/host.ts`）：
+  - 持久化 `GuardrailEventEntry` 直接投影为 Trace `guardrail` 步骤（含 Team 与 `delegate_agent` 子代理 `seat` 归因）；
+  - 新增只读导出端点 `GET /api/sessions/:id/trace/export?run=<id>&format=jsonl|json`（强制脱敏、零模型/工具调用）；
+  - 基于 `@earendil-works/pi-telemetry` 实现 OTLP/HTTP（JSON）导出适配器并接入 `Harness.open()`，支持 Settings 或 `OTEL_EXPORTER_OTLP_*` 环境变量配置，默认关闭（零请求）、写保护自定义鉴权头不回传明文、远端异常严格非阻塞。
+- **前端界面**（`apps/web/src/TracePanel.tsx`、`apps/web/src/ControlPage.tsx`、`apps/web/src/api.ts`、`apps/web/src/App.tsx`、`apps/web/src/plugins.tsx`）：Trace 面板新增 `Guardrails` 筛选与一键 `Export` 按钮；`Settings → Conversation` 新增 **Guardrails** 配置表单；`Settings → General` 新增 **OpenTelemetry (OTLP) export** 配置区。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`63ab924`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `node --test tests/guardrails-and-trace-export.test.mjs tests/agent-delegation.test.mjs tests/retry-policy.test.mjs tests/turn-limits.test.mjs`（7/7，覆盖四层护栏阻断/脱敏/Doom-loop steer+tripwire/onYield 自修、Trace 护栏投影、JSONL/JSON 脱敏只读导出、重启持久化、OTLP 默认关闭/开启上报/断连非阻塞，以及 Agent-as-Tool、Retry policy Chrome UI 与 Team 回归）。未验证条件：对接公网真实 OTLP 收集器（如 Langfuse / Arize Phoenix / Jaeger）及真实大模型触发护栏的端到端体验待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #81 收敛 Plugins 标签页与 WebUI Cordis 插件边界
 
 盘点原 `Plugins → Plugins` 标签页（12 个硬编码于 `apps/web/src/builtins.tsx` 的纯前端 Cordis UI 插槽模块）并对照 DeepSeek Harness 全栈插件模型与 `HIDDEN_BUNDLES` 策略，明确内部前端解耦机制与面向用户的 Agent 运行时扩展边界：
