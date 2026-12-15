@@ -58,7 +58,12 @@
 
 ## 3. 配置模型与 Fail-Closed 语义
 
-- **配置入口**：`Settings → Sandbox`（`GET/POST /api/settings/sandbox`、`POST /api/settings/sandbox/test`），持久化在 `preferences.json` 的 `sandboxPolicy` 字段，保存后对下一次工具调用立即生效（无需重启 Host）。
+- **配置入口（三处联动，单一事实来源）**：
+  - **全局基线与例外总览**：`Settings → Sandbox`（`GET/POST /api/settings/sandbox`、`POST /api/settings/sandbox/test`），聚焦全局策略，并以稀疏列表仅展示实际偏离全局默认的 `Overrides (N)`（支持 `+ Add override` 与一键恢复继承）。
+  - **工作区就地配置**：左侧边栏工作区 `…` 菜单 → **`Workspace settings`** 弹窗（`POST /api/settings/sandbox/workspace/:id`），顶部展示当前继承的全局默认基线并支持按工作区覆盖与恢复继承。
+  - **智能体就地配置**：`Profiles → New / Edit profile → Sandbox` 标签页（`POST /api/settings/sandbox/profile/:id`），支持新建/编辑时一站式设置该智能体的覆盖策略；存在覆盖时在卡片元信息轻提示摘要。
+  - **会话状态透明**：当当前会话解析出的有效沙箱策略为启用时，聊天顶栏在工作区信息旁显示轻量盾牌图标与生效策略提示（支持中英文 i18n）。
+  - 所有配置持久化在 `preferences.json` 的 `sandboxPolicy` 字段，保存后对下一次工具调用立即生效（无需重启 Host）。
 - **多层覆盖优先级**：
   `全局默认（SandboxPolicy）` → `Workspace 覆盖（workspaceOverrides[workspaceId]）` → `Profile 覆盖（profileOverrides[profileId]）`
   - 既支持全局开启、针对个别受信任工作区关闭或放开网络，也支持全局关闭、仅针对特定工作区或高风险 Profile 强制开启隔离。

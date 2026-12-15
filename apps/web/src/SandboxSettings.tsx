@@ -1,5 +1,5 @@
-import { useId, useState } from 'react'
-import { CheckCircle2, Shield, XCircle } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
+import { CheckCircle2, Plus, RotateCcw, Shield, XCircle } from 'lucide-react'
 import type {
   AgentProfile,
   SandboxBackendId,
@@ -8,20 +8,26 @@ import type {
   SandboxPolicy,
   SandboxScopeOverride,
   SandboxStatus,
+  SandboxTestCheck,
   SandboxTestResult,
   Workspace,
 } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
-type ScopeModeChoice = 'inherit' | 'on' | 'off'
-type ScopeNetworkChoice = 'inherit' | 'off' | 'on'
+export type ScopeModeChoice = 'inherit' | 'on' | 'off'
+export type ScopeFilesystemChoice = 'inherit' | SandboxFilesystemMode
+export type ScopeNetworkChoice = 'inherit' | SandboxNetworkMode
 
-function pathsToText(paths: readonly string[] | undefined): string {
+type TranslateFn = (key: MessageKey, params?: Record<string, string | number>) => string
+
+export function pathsToText(paths: readonly string[] | undefined): string {
   return (paths ?? []).join('\n')
 }
 
-function textToPaths(raw: string): string[] {
+export function textToPaths(raw: string): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const line of raw.split(/\r?\n/)) {
@@ -33,35 +39,237 @@ function textToPaths(raw: string): string[] {
   return out
 }
 
-function scopeEnabledChoice(override?: SandboxScopeOverride): ScopeModeChoice {
+export function scopeEnabledChoice(override?: SandboxScopeOverride): ScopeModeChoice {
   if (override?.enabled === true) return 'on'
   if (override?.enabled === false) return 'off'
   return 'inherit'
 }
 
-function scopeNetworkChoice(override?: SandboxScopeOverride): ScopeNetworkChoice {
+export function scopeFilesystemChoice(override?: SandboxScopeOverride): ScopeFilesystemChoice {
+  return override?.filesystemMode ?? 'inherit'
+}
+
+export function scopeNetworkChoice(override?: SandboxScopeOverride): ScopeNetworkChoice {
   return override?.networkMode ?? 'inherit'
+}
+
+export function cleanSandboxOverride(override: SandboxScopeOverride | undefined): SandboxScopeOverride | null {
+  if (!override) return null
+  const extraReadPaths = override.extraReadPaths?.map(p => p.trim()).filter(Boolean)
+  const extraWritePaths = override.extraWritePaths?.map(p => p.trim()).filter(Boolean)
+  const out: SandboxScopeOverride = {
+    ...(typeof override.enabled === 'boolean' ? { enabled: override.enabled } : {}),
+    ...(override.filesystemMode ? { filesystemMode: override.filesystemMode } : {}),
+    ...(override.networkMode ? { networkMode: override.networkMode } : {}),
+    ...(extraReadPaths?.length ? { extraReadPaths } : {}),
+    ...(extraWritePaths?.length ? { extraWritePaths } : {}),
+  }
+  return Object.keys(out).length ? out : null
 }
 
 function updateOverrideMap(
   current: Record<string, SandboxScopeOverride>,
   id: string,
-  patch: Partial<{ mode: ScopeModeChoice; network: ScopeNetworkChoice }>,
+  patch: Partial<{ mode: ScopeModeChoice; filesystem: ScopeFilesystemChoice; network: ScopeNetworkChoice }>,
 ): Record<string, SandboxScopeOverride> {
   const existing = current[id] ?? {}
   const mode = patch.mode ?? scopeEnabledChoice(existing)
+  const filesystem = patch.filesystem ?? scopeFilesystemChoice(existing)
   const network = patch.network ?? scopeNetworkChoice(existing)
-  const nextOverride: SandboxScopeOverride = {
-    ...(existing.filesystemMode ? { filesystemMode: existing.filesystemMode } : {}),
+  const cleaned = cleanSandboxOverride({
     ...(existing.extraReadPaths?.length ? { extraReadPaths: existing.extraReadPaths } : {}),
     ...(existing.extraWritePaths?.length ? { extraWritePaths: existing.extraWritePaths } : {}),
     ...(mode === 'on' ? { enabled: true } : mode === 'off' ? { enabled: false } : {}),
+    ...(filesystem !== 'inherit' ? { filesystemMode: filesystem } : {}),
     ...(network !== 'inherit' ? { networkMode: network } : {}),
-  }
+  })
   const next = { ...current }
-  if (Object.keys(nextOverride).length === 0) delete next[id]
-  else next[id] = nextOverride
+  if (!cleaned) delete next[id]
+  else next[id] = cleaned
   return next
+}
+
+export function localizeSandboxStatusDetail(status: SandboxStatus, t: TranslateFn): string {
+  const readyMatch = /^Ready \((.+)\)$/.exec(status.detail)
+  if (readyMatch) return t('sandbox.detailReady', { path: readyMatch[1] })
+  const unsupportedMatch = /^Unavailable on ([^.]+)\./.exec(status.detail)
+  if (unsupportedMatch) return t('sandbox.detailUnsupportedPlatform', { platform: unsupportedMatch[1] })
+  const missingMatch = /^Sandbox binary not found or not executable: (.+)$/.exec(status.detail)
+  if (missingMatch) return t('sandbox.detailBinaryMissing', { path: missingMatch[1] })
+  const probeMatch = /^macOS Seatbelt probe failed \((.+)\)$/.exec(status.detail)
+  if (probeMatch) return t('sandbox.detailProbeFailed', { detail: probeMatch[1] })
+  if (status.detail.startsWith('No OS sandbox backend is available')) {
+    return t('sandbox.detailNoBackend', { platform: status.platform })
+  }
+  return status.detail
+}
+
+function localizeSandboxCheck(check: SandboxTestCheck, t: TranslateFn): { name: string; detail: string } {
+  const nameMap: Record<string, MessageKey> = {
+    'Backend availability': 'sandbox.checkBackendAvailability',
+    'Workspace read & write': 'sandbox.checkWorkspaceReadWrite',
+    'Block unauthorized write': 'sandbox.checkBlockWrite',
+    'Block unauthorized read': 'sandbox.checkBlockRead',
+    'File tool workspace boundary': 'sandbox.checkFileBoundary',
+    'Network isolation': 'sandbox.checkNetworkIsolation',
+  }
+  const okDetailMap: Record<string, MessageKey> = {
+    'Allowed reading and writing inside the active workspace.': 'sandbox.checkWorkspaceReadWriteOk',
+    'Blocked writing outside the active workspace (kernel denied).': 'sandbox.checkBlockWriteOk',
+    'Blocked reading Host data directory and sibling workspaces.': 'sandbox.checkBlockReadOk',
+    'Blocked direct file tool access outside the active workspace.': 'sandbox.checkFileBoundaryOk',
+    'Blocked outbound network requests while network mode is Off.': 'sandbox.checkNetworkIsolationOk',
+  }
+  const readyMatch = /^Ready \((.+)\)$/.exec(check.detail)
+  const missingMatch = /^Sandbox binary not found or not executable: (.+)$/.exec(check.detail)
+  const detail = readyMatch
+    ? t('sandbox.detailReady', { path: readyMatch[1] })
+    : missingMatch
+      ? t('sandbox.detailBinaryMissing', { path: missingMatch[1] })
+      : okDetailMap[check.detail]
+        ? t(okDetailMap[check.detail])
+        : check.detail
+  return {
+    name: nameMap[check.name] ? t(nameMap[check.name]) : check.name,
+    detail,
+  }
+}
+
+export function formatSandboxOverrideSummary(override: SandboxScopeOverride | undefined, t: TranslateFn): string | undefined {
+  const cleaned = cleanSandboxOverride(override)
+  if (!cleaned) return undefined
+  const parts: string[] = []
+  if (cleaned.enabled === true) parts.push(t('sandbox.cardForcedOn'))
+  else if (cleaned.enabled === false) parts.push(t('sandbox.cardDisabled'))
+  else parts.push(t('sandbox.cardCustom'))
+  if (cleaned.filesystemMode) {
+    parts.push(cleaned.filesystemMode === 'workspace-strict' ? t('sandbox.fsShortStrict') : t('sandbox.fsShortWrite'))
+  }
+  if (cleaned.networkMode) {
+    parts.push(cleaned.networkMode === 'on' ? t('sandbox.baselineNetworkOn') : t('sandbox.baselineNetworkOff'))
+  }
+  return parts.join(' · ')
+}
+
+export function resolveClientEffectiveSandbox(
+  policy: SandboxPolicy | undefined,
+  scope?: { workspaceId?: string; profileId?: string },
+): { enabled: boolean; filesystemMode: SandboxFilesystemMode; networkMode: SandboxNetworkMode } | undefined {
+  if (!policy) return undefined
+  let enabled = policy.enabled
+  let filesystemMode = policy.filesystemMode
+  let networkMode = policy.networkMode
+  const ws = scope?.workspaceId ? policy.workspaceOverrides[scope.workspaceId] : undefined
+  if (ws) {
+    if (typeof ws.enabled === 'boolean') enabled = ws.enabled
+    if (ws.filesystemMode) filesystemMode = ws.filesystemMode
+    if (ws.networkMode) networkMode = ws.networkMode
+  }
+  const prof = scope?.profileId ? policy.profileOverrides[scope.profileId] : undefined
+  if (prof) {
+    if (typeof prof.enabled === 'boolean') enabled = prof.enabled
+    if (prof.filesystemMode) filesystemMode = prof.filesystemMode
+    if (prof.networkMode) networkMode = prof.networkMode
+  }
+  return { enabled, filesystemMode, networkMode }
+}
+
+export function SandboxBaselineBanner({ policy, status }: { policy: SandboxPolicy; status?: SandboxStatus }) {
+  const { t } = useI18n()
+  const state = policy.enabled ? t('sandbox.baselineEnabled') : t('sandbox.baselineDisabled')
+  const fs = policy.filesystemMode === 'workspace-strict' ? t('sandbox.fsShortStrict') : t('sandbox.fsShortWrite')
+  const net = policy.networkMode === 'on' ? t('sandbox.baselineNetworkOn') : t('sandbox.baselineNetworkOff')
+  return <div className="sandbox-status-banner">
+    <Shield size={15} aria-hidden="true" />
+    <span>
+      <strong>{t('sandbox.baselineLabel')}</strong>{' '}
+      {`${state} · ${fs} · ${net}`}
+    </span>
+    {status && <span className="memory-status-pill sandbox-banner-pill" data-status={status.available ? 'ready' : 'error'}>
+      {status.available ? t('sandbox.statusReady') : t('sandbox.statusUnavailable')}
+    </span>}
+  </div>
+}
+
+export type ScopeOverrideDraft = {
+  mode: ScopeModeChoice
+  filesystem: ScopeFilesystemChoice
+  network: ScopeNetworkChoice
+  extraReadText: string
+  extraWriteText: string
+}
+
+export function draftFromOverride(override?: SandboxScopeOverride): ScopeOverrideDraft {
+  return {
+    mode: scopeEnabledChoice(override),
+    filesystem: scopeFilesystemChoice(override),
+    network: scopeNetworkChoice(override),
+    extraReadText: pathsToText(override?.extraReadPaths),
+    extraWriteText: pathsToText(override?.extraWritePaths),
+  }
+}
+
+export function overrideFromDraft(draft: ScopeOverrideDraft): SandboxScopeOverride | null {
+  return cleanSandboxOverride({
+    ...(draft.mode === 'on' ? { enabled: true } : draft.mode === 'off' ? { enabled: false } : {}),
+    ...(draft.filesystem !== 'inherit' ? { filesystemMode: draft.filesystem } : {}),
+    ...(draft.network !== 'inherit' ? { networkMode: draft.network } : {}),
+    extraReadPaths: textToPaths(draft.extraReadText),
+    extraWritePaths: textToPaths(draft.extraWriteText),
+  })
+}
+
+export function SandboxScopeOverrideFields({
+  draft,
+  onChange,
+  disabled,
+}: {
+  draft: ScopeOverrideDraft
+  onChange: (next: ScopeOverrideDraft) => void
+  disabled?: boolean
+}) {
+  const { t } = useI18n()
+  const isDisabledOverride = draft.mode === 'off'
+  return <div className="sandbox-scope-fields">
+    <div className="turn-limit-fields">
+      <label>{t('sandbox.modeLabel')}
+        <select className="select" value={draft.mode} disabled={disabled}
+          onChange={event => onChange({ ...draft, mode: event.target.value as ScopeModeChoice })}>
+          <option value="inherit">{t('sandbox.modeInherit')}</option>
+          <option value="on">{t('sandbox.modeForceOn')}</option>
+          <option value="off">{t('sandbox.modeDisable')}</option>
+        </select>
+      </label>
+      <label>{t('sandbox.networkLabel')}
+        <select className="select" value={draft.network} disabled={disabled || isDisabledOverride}
+          onChange={event => onChange({ ...draft, network: event.target.value as ScopeNetworkChoice })}>
+          <option value="inherit">{t('sandbox.netInherit')}</option>
+          <option value="off">{t('sandbox.netShortOff')}</option>
+          <option value="on">{t('sandbox.netShortOn')}</option>
+        </select>
+      </label>
+    </div>
+    <label>{t('sandbox.filesystemLabel')}
+      <select className="select" value={draft.filesystem} disabled={disabled || isDisabledOverride}
+        onChange={event => onChange({ ...draft, filesystem: event.target.value as ScopeFilesystemChoice })}>
+        <option value="inherit">{t('sandbox.fsInherit')}</option>
+        <option value="workspace-write">{t('sandbox.fsShortWrite')}</option>
+        <option value="workspace-strict">{t('sandbox.fsShortStrict')}</option>
+      </select>
+    </label>
+    <div className="turn-limit-fields">
+      <label>{t('sandbox.extraReadLabel')}
+        <textarea className="textarea" rows={2} placeholder="/opt/datasets"
+          value={draft.extraReadText} disabled={disabled || isDisabledOverride}
+          onChange={event => onChange({ ...draft, extraReadText: event.target.value })} />
+      </label>
+      <label>{t('sandbox.extraWriteLabel')}
+        <textarea className="textarea" rows={2} placeholder="~/Library/Caches/npm"
+          value={draft.extraWriteText} disabled={disabled || isDisabledOverride}
+          onChange={event => onChange({ ...draft, extraWriteText: event.target.value })} />
+      </label>
+    </div>
+  </div>
 }
 
 export function SandboxSettingsSection({
@@ -77,6 +285,7 @@ export function SandboxSettingsSection({
   profiles: AgentProfile[]
   changed: () => void
 }) {
+  const { t } = useI18n()
   const headingId = useId()
   const hintId = useId()
   const [enabled, setEnabled] = useState(initialPolicy.enabled)
@@ -95,9 +304,32 @@ export function SandboxSettingsSection({
   const [status, setStatus] = useState<SandboxStatus>(initialStatus)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [statusNote, setStatusNote] = useState('')
+  const [savedFlag, setSavedFlag] = useState(false)
   const [error, setError] = useState('')
   const [testResult, setTestResult] = useState<SandboxTestResult>()
+  const [addingOverride, setAddingOverride] = useState(false)
+  const [newOverrideTarget, setNewOverrideTarget] = useState('')
+
+  useEffect(() => {
+    setEnabled(initialPolicy.enabled)
+    setBackend(initialPolicy.backend)
+    setFilesystemMode(initialPolicy.filesystemMode)
+    setNetworkMode(initialPolicy.networkMode)
+    setSanitizeEnv(initialPolicy.sanitizeEnv)
+    setExtraReadText(pathsToText(initialPolicy.extraReadPaths))
+    setExtraWriteText(pathsToText(initialPolicy.extraWritePaths))
+    setWorkspaceOverrides({ ...initialPolicy.workspaceOverrides })
+    setProfileOverrides({ ...initialPolicy.profileOverrides })
+    setStatus(initialStatus)
+  }, [initialPolicy, initialStatus])
+
+  const activeWorkspaceIds = Object.keys(workspaceOverrides).filter(id => Boolean(cleanSandboxOverride(workspaceOverrides[id])))
+  const activeProfileIds = Object.keys(profileOverrides).filter(id => Boolean(cleanSandboxOverride(profileOverrides[id])))
+  const activeOverrideCount = activeWorkspaceIds.length + activeProfileIds.length
+
+  const availableWorkspaces = workspaces.filter(ws => !activeWorkspaceIds.includes(ws.id))
+  const availableProfiles = profiles.filter(prof => !activeProfileIds.includes(prof.id))
+  const canAddMoreOverrides = availableWorkspaces.length > 0 || availableProfiles.length > 0
 
   function buildPayload(): SandboxPolicy {
     return {
@@ -113,10 +345,26 @@ export function SandboxSettingsSection({
     }
   }
 
+  function addSelectedOverride() {
+    if (!newOverrideTarget) return
+    const [kind, ...rest] = newOverrideTarget.split(':')
+    const id = rest.join(':')
+    if (!id) return
+    const starter: SandboxScopeOverride = { enabled: !enabled }
+    if (kind === 'workspace') {
+      setWorkspaceOverrides(current => ({ ...current, [id]: starter }))
+    } else if (kind === 'profile') {
+      setProfileOverrides(current => ({ ...current, [id]: starter }))
+    }
+    setNewOverrideTarget('')
+    setAddingOverride(false)
+    setSavedFlag(false)
+  }
+
   async function save() {
     setSaving(true)
     setError('')
-    setStatusNote('')
+    setSavedFlag(false)
     try {
       const response = await api.setSandboxSettings(buildPayload())
       setEnabled(response.policy.enabled)
@@ -129,7 +377,7 @@ export function SandboxSettingsSection({
       setWorkspaceOverrides({ ...response.policy.workspaceOverrides })
       setProfileOverrides({ ...response.policy.profileOverrides })
       setStatus(response.status)
-      setStatusNote('Saved')
+      setSavedFlag(true)
       changed()
     } catch (cause) {
       setError(errorText(cause))
@@ -141,7 +389,7 @@ export function SandboxSettingsSection({
   async function runTest() {
     setTesting(true)
     setError('')
-    setStatusNote('')
+    setSavedFlag(false)
     try {
       const result = await api.testSandbox(buildPayload())
       setTestResult(result)
@@ -152,187 +400,261 @@ export function SandboxSettingsSection({
     }
   }
 
+  const localizedStatusDetail = localizeSandboxStatusDetail(status, t)
+  const testSummaryText = testResult
+    ? testResult.ok
+      ? t('sandbox.testPassedAll', {
+        count: testResult.checks.length,
+        backend: testResult.backend === 'macos-seatbelt' ? t('sandbox.backendMacOsFull') : (testResult.backend ?? ''),
+      })
+      : t('sandbox.testFailed')
+    : ''
+
   return <div className="sandbox-settings">
     <form className="control-form sandbox-settings-group" aria-labelledby={headingId}
       onSubmit={event => { event.preventDefault(); void save() }}>
       <div className="memory-section-head">
         <div>
-          <h2 id={headingId}>OS sandbox</h2>
-          <p className="control-muted" id={hintId}>
-            Isolate built-in shell and file tools (<code>bash</code>, <code>read</code>, <code>write</code>, <code>edit</code>, <code>ls</code>, <code>find</code>, <code>grep</code>) at the OS level alongside Guardrails. When enabled, unavailable backends fail closed without falling back to host execution.
-          </p>
+          <h2 id={headingId}>{t('sandbox.heading')}</h2>
+          <p className="control-muted" id={hintId}>{t('sandbox.description')}</p>
         </div>
         <span className="memory-status-pill" data-status={status.available ? 'ready' : 'error'}>
-          {status.available ? 'Ready' : 'Unavailable'}
+          {status.available ? t('sandbox.statusReady') : t('sandbox.statusUnavailable')}
         </span>
       </div>
 
       <div className="sandbox-status-banner">
         <Shield size={15} aria-hidden="true" />
         <span>
-          <strong>{status.activeBackend ? 'macOS Seatbelt' : 'No active backend'}</strong>
+          <strong>{status.activeBackend ? t('sandbox.backendMacOs') : t('sandbox.noActiveBackend')}</strong>
           {' · '}
-          {status.detail}
+          {localizedStatusDetail}
         </span>
       </div>
 
       <label className="aux-toggle-label settings-toggle-row">
         <input className="toggle toggle-sm" type="checkbox" role="switch" aria-describedby={hintId}
           checked={enabled} disabled={saving || testing}
-          onChange={event => { setEnabled(event.target.checked); setStatusNote('') }} />
-        <span>Enable OS sandbox by default</span>
+          onChange={event => { setEnabled(event.target.checked); setSavedFlag(false) }} />
+        <span>{t('sandbox.enableByDefault')}</span>
       </label>
 
       {enabled && !status.available && (
         <p className="sandbox-warning" role="alert">
-          The selected sandbox backend is currently unavailable on {status.platform}. Tool calls will fail closed until a supported backend is available or the sandbox is disabled.
+          {t('sandbox.unavailableWarning', { platform: status.platform })}
         </p>
       )}
 
       <div className="turn-limit-fields">
-        <label>Sandbox backend
+        <label>{t('sandbox.backendLabel')}
           <select className="select" value={backend} disabled={saving || testing}
-            onChange={event => { setBackend(event.target.value as SandboxBackendId); setStatusNote('') }}>
-            <option value="auto">Auto (macOS Seatbelt on macOS)</option>
-            <option value="macos-seatbelt">macOS Seatbelt (sandbox-exec)</option>
+            onChange={event => { setBackend(event.target.value as SandboxBackendId); setSavedFlag(false) }}>
+            <option value="auto">{t('sandbox.backendAutoOption')}</option>
+            <option value="macos-seatbelt">{t('sandbox.backendMacOsFull')}</option>
           </select>
         </label>
-        <label>Network access
+        <label>{t('sandbox.networkLabel')}
           <select className="select" value={networkMode} disabled={saving || testing}
-            onChange={event => { setNetworkMode(event.target.value as SandboxNetworkMode); setStatusNote('') }}>
-            <option value="off">Off (recommended — block outbound &amp; inbound network)</option>
-            <option value="on">On (allow network access)</option>
+            onChange={event => { setNetworkMode(event.target.value as SandboxNetworkMode); setSavedFlag(false) }}>
+            <option value="off">{t('sandbox.networkOffOption')}</option>
+            <option value="on">{t('sandbox.networkOnOption')}</option>
           </select>
         </label>
       </div>
 
-      <label>Filesystem boundary
+      <label>{t('sandbox.filesystemLabel')}
         <select className="select" value={filesystemMode} disabled={saving || testing}
-          onChange={event => { setFilesystemMode(event.target.value as SandboxFilesystemMode); setStatusNote('') }}>
-          <option value="workspace-write">Workspace write (recommended — write only in active workspace; protect credentials, Host data &amp; sibling workspaces)</option>
-          <option value="workspace-strict">Workspace strict (also deny reading $HOME and host /tmp outside active workspace)</option>
+          onChange={event => { setFilesystemMode(event.target.value as SandboxFilesystemMode); setSavedFlag(false) }}>
+          <option value="workspace-write">{t('sandbox.fsWorkspaceWriteOption')}</option>
+          <option value="workspace-strict">{t('sandbox.fsWorkspaceStrictOption')}</option>
         </select>
       </label>
 
       <label className="check-field">
         <input className="checkbox checkbox-sm" type="checkbox" checked={sanitizeEnv} disabled={saving || testing}
-          onChange={event => { setSanitizeEnv(event.target.checked); setStatusNote('') }} />
-        <span>Strip API keys and secret environment variables from sandboxed shell commands</span>
+          onChange={event => { setSanitizeEnv(event.target.checked); setSavedFlag(false) }} />
+        <span>{t('sandbox.sanitizeEnvLabel')}</span>
       </label>
 
       <div className="turn-limit-fields">
-        <label>Extra readable paths (one absolute or ~/ path per line)
+        <label>{t('sandbox.extraReadLabel')}
           <textarea className="textarea" rows={2} placeholder="/opt/datasets"
             value={extraReadText} disabled={saving || testing}
-            onChange={event => { setExtraReadText(event.target.value); setStatusNote('') }} />
+            onChange={event => { setExtraReadText(event.target.value); setSavedFlag(false) }} />
         </label>
-        <label>Extra writable paths (one absolute or ~/ path per line)
+        <label>{t('sandbox.extraWriteLabel')}
           <textarea className="textarea" rows={2} placeholder="~/Library/Caches/npm"
             value={extraWriteText} disabled={saving || testing}
-            onChange={event => { setExtraWriteText(event.target.value); setStatusNote('') }} />
+            onChange={event => { setExtraWriteText(event.target.value); setSavedFlag(false) }} />
         </label>
       </div>
 
-      {workspaces.length > 0 && (
-        <div className="sandbox-overrides-block">
-          <h3>Workspace overrides</h3>
-          <p className="control-muted">Override sandbox activation or network policy for individual workspaces.</p>
-          <div className="sandbox-override-list">
-            {workspaces.map(workspace => {
-              const override = workspaceOverrides[workspace.id]
-              return <div className="sandbox-override-row" key={workspace.id}>
-                <span className="sandbox-override-name">{workspace.label}</span>
-                <div className="sandbox-override-controls">
-                  <select className="select select-sm" aria-label={`Sandbox mode for workspace ${workspace.label}`}
-                    value={scopeEnabledChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setWorkspaceOverrides(current => updateOverrideMap(current, workspace.id, { mode: event.target.value as ScopeModeChoice }))
-                      setStatusNote('')
-                    }}>
-                    <option value="inherit">Inherit default</option>
-                    <option value="on">Force on</option>
-                    <option value="off">Disable</option>
-                  </select>
-                  <select className="select select-sm" aria-label={`Network access for workspace ${workspace.label}`}
-                    value={scopeNetworkChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setWorkspaceOverrides(current => updateOverrideMap(current, workspace.id, { network: event.target.value as ScopeNetworkChoice }))
-                      setStatusNote('')
-                    }}>
-                    <option value="inherit">Network: Inherit</option>
-                    <option value="off">Network: Off</option>
-                    <option value="on">Network: On</option>
-                  </select>
-                </div>
-              </div>
-            })}
+      <div className="sandbox-overrides-block">
+        <div className="sandbox-overrides-header">
+          <div>
+            <h3>{t('sandbox.overridesHeading', { count: activeOverrideCount })}</h3>
+            <p className="control-muted">{t('sandbox.overridesHint')}</p>
           </div>
+          {canAddMoreOverrides && !addingOverride && (
+            <button className="btn btn-sm btn-ghost" type="button" disabled={saving || testing}
+              onClick={() => setAddingOverride(true)}>
+              <Plus size={14} aria-hidden="true" /> {t('sandbox.addOverride')}
+            </button>
+          )}
         </div>
-      )}
 
-      {profiles.length > 0 && (
-        <div className="sandbox-overrides-block">
-          <h3>Profile overrides</h3>
-          <p className="control-muted">Profile rules apply on top of global and workspace settings for chats, Teams, and delegated subagents.</p>
+        {addingOverride && (
+          <div className="sandbox-add-override-row">
+            <select className="select select-sm" aria-label={t('sandbox.addOverride')}
+              value={newOverrideTarget} disabled={saving || testing}
+              onChange={event => setNewOverrideTarget(event.target.value)}>
+              <option value="">{t('sandbox.addOverrideTargetPlaceholder')}</option>
+              {availableWorkspaces.length > 0 && (
+                <optgroup label={t('sandbox.addOverrideWorkspacesGroup')}>
+                  {availableWorkspaces.map(ws => (
+                    <option key={ws.id} value={`workspace:${ws.id}`}>{ws.label}</option>
+                  ))}
+                </optgroup>
+              )}
+              {availableProfiles.length > 0 && (
+                <optgroup label={t('sandbox.addOverrideProfilesGroup')}>
+                  {availableProfiles.map(prof => (
+                    <option key={prof.id} value={`profile:${prof.id}`}>{prof.name}</option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <button className="btn btn-sm" type="button" disabled={!newOverrideTarget || saving || testing}
+              onClick={addSelectedOverride}>{t('sandbox.addOverrideConfirm')}</button>
+            <button className="btn btn-sm btn-ghost" type="button"
+              onClick={() => { setAddingOverride(false); setNewOverrideTarget('') }}>{t('common.cancel')}</button>
+          </div>
+        )}
+
+        {activeOverrideCount === 0 ? (
+          <p className="control-muted sandbox-overrides-empty">{t('sandbox.overridesEmpty')}</p>
+        ) : (
           <div className="sandbox-override-list">
-            {profiles.map(profile => {
-              const override = profileOverrides[profile.id]
-              return <div className="sandbox-override-row" key={profile.id}>
-                <span className="sandbox-override-name">{profile.name}</span>
+            {activeWorkspaceIds.map(wsId => {
+              const override = workspaceOverrides[wsId]
+              const label = workspaces.find(item => item.id === wsId)?.label ?? wsId
+              return <div className="sandbox-override-row" key={`ws:${wsId}`}>
+                <div className="sandbox-override-identity">
+                  <span className="sandbox-scope-tag">{t('sandbox.scopeWorkspace')}</span>
+                  <span className="sandbox-override-name">{label}</span>
+                </div>
                 <div className="sandbox-override-controls">
-                  <select className="select select-sm" aria-label={`Sandbox mode for profile ${profile.name}`}
+                  <select className="select select-sm" aria-label={t('sandbox.modeAriaWorkspace', { name: label })}
                     value={scopeEnabledChoice(override)} disabled={saving || testing}
                     onChange={event => {
-                      setProfileOverrides(current => updateOverrideMap(current, profile.id, { mode: event.target.value as ScopeModeChoice }))
-                      setStatusNote('')
+                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { mode: event.target.value as ScopeModeChoice }))
+                      setSavedFlag(false)
                     }}>
-                    <option value="inherit">Inherit default</option>
-                    <option value="on">Force on</option>
-                    <option value="off">Disable</option>
+                    <option value="inherit">{t('sandbox.modeInherit')}</option>
+                    <option value="on">{t('sandbox.modeForceOn')}</option>
+                    <option value="off">{t('sandbox.modeDisable')}</option>
                   </select>
-                  <select className="select select-sm" aria-label={`Network access for profile ${profile.name}`}
+                  <select className="select select-sm" aria-label={t('sandbox.networkAriaWorkspace', { name: label })}
                     value={scopeNetworkChoice(override)} disabled={saving || testing}
                     onChange={event => {
-                      setProfileOverrides(current => updateOverrideMap(current, profile.id, { network: event.target.value as ScopeNetworkChoice }))
-                      setStatusNote('')
+                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { network: event.target.value as ScopeNetworkChoice }))
+                      setSavedFlag(false)
                     }}>
-                    <option value="inherit">Network: Inherit</option>
-                    <option value="off">Network: Off</option>
-                    <option value="on">Network: On</option>
+                    <option value="inherit">{t('sandbox.netInherit')}</option>
+                    <option value="off">{t('sandbox.netShortOff')}</option>
+                    <option value="on">{t('sandbox.netShortOn')}</option>
                   </select>
+                  <button className="btn btn-ghost icon-button" type="button"
+                    aria-label={t('sandbox.resetOverrideAria', { name: label })} title={t('sandbox.resetOverride')}
+                    disabled={saving || testing}
+                    onClick={() => {
+                      setWorkspaceOverrides(current => {
+                        const next = { ...current }
+                        delete next[wsId]
+                        return next
+                      })
+                      setSavedFlag(false)
+                    }}>
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            })}
+
+            {activeProfileIds.map(profId => {
+              const override = profileOverrides[profId]
+              const name = profiles.find(item => item.id === profId)?.name ?? profId
+              return <div className="sandbox-override-row" key={`prof:${profId}`}>
+                <div className="sandbox-override-identity">
+                  <span className="sandbox-scope-tag">{t('sandbox.scopeProfile')}</span>
+                  <span className="sandbox-override-name">{name}</span>
+                </div>
+                <div className="sandbox-override-controls">
+                  <select className="select select-sm" aria-label={t('sandbox.modeAriaProfile', { name })}
+                    value={scopeEnabledChoice(override)} disabled={saving || testing}
+                    onChange={event => {
+                      setProfileOverrides(current => updateOverrideMap(current, profId, { mode: event.target.value as ScopeModeChoice }))
+                      setSavedFlag(false)
+                    }}>
+                    <option value="inherit">{t('sandbox.modeInherit')}</option>
+                    <option value="on">{t('sandbox.modeForceOn')}</option>
+                    <option value="off">{t('sandbox.modeDisable')}</option>
+                  </select>
+                  <select className="select select-sm" aria-label={t('sandbox.networkAriaProfile', { name })}
+                    value={scopeNetworkChoice(override)} disabled={saving || testing}
+                    onChange={event => {
+                      setProfileOverrides(current => updateOverrideMap(current, profId, { network: event.target.value as ScopeNetworkChoice }))
+                      setSavedFlag(false)
+                    }}>
+                    <option value="inherit">{t('sandbox.netInherit')}</option>
+                    <option value="off">{t('sandbox.netShortOff')}</option>
+                    <option value="on">{t('sandbox.netShortOn')}</option>
+                  </select>
+                  <button className="btn btn-ghost icon-button" type="button"
+                    aria-label={t('sandbox.resetOverrideAria', { name })} title={t('sandbox.resetOverride')}
+                    disabled={saving || testing}
+                    onClick={() => {
+                      setProfileOverrides(current => {
+                        const next = { ...current }
+                        delete next[profId]
+                        return next
+                      })
+                      setSavedFlag(false)
+                    }}>
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {testResult && (
-        <div className="sandbox-test-results" role="region" aria-label="Sandbox verification results">
-          <p className="sandbox-test-summary" role="status" data-ok={String(testResult.ok)}>{testResult.detail}</p>
+        <div className="sandbox-test-results" role="region" aria-label={t('sandbox.testResultsAria')}>
+          <p className="sandbox-test-summary" role="status" data-ok={String(testResult.ok)}>{testSummaryText}</p>
           <ul>
-            {testResult.checks.map(check => (
-              <li key={check.name} data-passed={String(check.passed)}>
+            {testResult.checks.map(check => {
+              const localized = localizeSandboxCheck(check, t)
+              return <li key={check.name} data-passed={String(check.passed)}>
                 {check.passed ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
-                <span><strong>{check.name}:</strong> {check.detail}</span>
+                <span><strong>{localized.name}:</strong> {localized.detail}</span>
               </li>
-            ))}
+            })}
           </ul>
         </div>
       )}
 
-      <p className="control-muted sandbox-boundary-note">
-        Scope: isolates built-in tools and child processes launched via <code>bash</code>. LLM API requests, Host storage, MCP servers, and Pi Extensions continue running on the Host process.
-      </p>
+      <p className="control-muted sandbox-boundary-note">{t('sandbox.scopeNote')}</p>
 
       {error && <p role="alert">{error}</p>}
       <div className="control-actions">
-        <span role="status">{statusNote}</span>
+        <span role="status">{savedFlag ? t('sandbox.savedNote') : ''}</span>
         <button className="btn" type="button" disabled={saving || testing} onClick={() => void runTest()}>
-          {testing ? 'Testing…' : 'Test sandbox'}
+          {testing ? t('sandbox.testingButton') : t('sandbox.testButton')}
         </button>
         <button className="btn btn-primary" type="submit" disabled={saving || testing}>
-          {saving ? 'Saving…' : 'Save sandbox'}
+          {saving ? t('sandbox.savingButton') : t('sandbox.saveButton')}
         </button>
       </div>
     </form>

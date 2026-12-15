@@ -1,7 +1,8 @@
-import { useCallback, useId, useState } from 'react'
-import { Brain, ChevronDown, Pencil, UserRound } from 'lucide-react'
+import { useCallback, useEffect, useId, useState } from 'react'
+import { Brain, ChevronDown, Pencil, RotateCcw, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, MemoryDiscoveryMode, ProfileTool } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
+import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
@@ -9,6 +10,8 @@ import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
+import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
+import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 
 const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: MessageKey }> = {
   read: { label: 'profiles.toolGroupRead', desc: 'profiles.toolGroupReadDesc' },
@@ -42,19 +45,22 @@ function memorySummaryKey(profile: AgentProfile): MessageKey {
   return profile.memory.mode === 'direct' ? 'profiles.memoryDirect' : 'profiles.memoryDeferred'
 }
 
-export function ProfilesPage({ profiles, added }: {
-  profiles: AgentProfile[]; added: (profile: AgentProfile) => void
+export function ProfilesPage({ profiles, added, changed }: {
+  profiles: AgentProfile[]; added: (profile: AgentProfile) => void; changed?: () => void
 }) {
   const { t } = useI18n()
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
+  const sandbox = useLoad(api.sandboxSettings)
   return <div className="control-list">
     <div className="control-heading">
       <h2>{t('profiles.heading')}</h2>
       <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />
     </div>
     <div className="control-grid">
-      {profiles.map(profile => <article className="control-card profile-card" key={profile.id}>
+      {profiles.map(profile => {
+        const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
+        return <article className="control-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
           <IconAction label={t('profiles.manageMemoriesNamed', { name: profile.name })} tip={t('profiles.memories')} onClick={() => setMemoryProfile(profile)}>
             <Brain size={16} aria-hidden="true" />
@@ -72,33 +78,44 @@ export function ProfilesPage({ profiles, added }: {
             mcp: profile.mcpServers.length,
             memory: t(memorySummaryKey(profile)),
           })}
+          {sandboxSummary && ` · ${sandboxSummary}`}
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
           {profile.inheritSkills === false ? t('profiles.selectedSkills', { count: profile.skillIds.length }) : t('profiles.allAvailableSkills')}
           {' · '}{profile.inheritExtensions === false ? t('profiles.selectedExtensions', { count: (profile.extensionIds ?? []).length }) : t('profiles.allAvailableExtensions')}
           {' · '}{profile.inheritMcp === false ? t('profiles.selectedMcp', { count: profile.mcpServers.length }) : t('profiles.allConnectedMcp')}
           {' · '}{t(memorySummaryKey(profile))}
+          {sandboxSummary && ` · ${sandboxSummary}`}
         </p>}
         <details className="profile-details">
           <summary>{t('profiles.configuration')} <ChevronDown size={14} aria-hidden="true" /></summary>
           <p>{profile.instructions}</p>
           {profile.mcpServers.length > 0 && <p className="control-muted">MCP · {profile.mcpServers.join(', ')}</p>}
         </details>
-      </article>)}
+      </article>
+      })}
     </div>
     {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
-      close={() => setEditor(undefined)} saved={profile => { added(profile); setEditor(undefined) }} />}
+      sandboxSettings={sandbox.data}
+      close={() => setEditor(undefined)}
+      saved={(profile, updatedSandbox) => {
+        if (updatedSandbox) sandbox.setData(updatedSandbox)
+        added(profile)
+        changed?.()
+        setEditor(undefined)
+      }} />}
     {memoryProfile && <ProfileMemoryDialog profile={memoryProfile} close={() => setMemoryProfile(undefined)} />}
   </div>
 }
 
-const profileTabs: readonly { id: 'Basic' | 'Tools' | 'Skills' | 'Extensions' | 'MCP' | 'Memory'; labelKey: MessageKey }[] = [
+const profileTabs: readonly { id: 'Basic' | 'Tools' | 'Skills' | 'Extensions' | 'MCP' | 'Memory' | 'Sandbox'; labelKey: MessageKey }[] = [
   { id: 'Basic', labelKey: 'profiles.tabBasic' },
   { id: 'Tools', labelKey: 'profiles.tabTools' },
   { id: 'Skills', labelKey: 'profiles.tabSkills' },
   { id: 'Extensions', labelKey: 'profiles.tabExtensions' },
   { id: 'MCP', labelKey: 'profiles.tabMcp' },
   { id: 'Memory', labelKey: 'profiles.tabMemory' },
+  { id: 'Sandbox', labelKey: 'profiles.tabSandbox' },
 ] as const
 type ProfileTab = typeof profileTabs[number]['id']
 
@@ -106,8 +123,11 @@ function toggleSelection(current: string[], value: string, checked: boolean) {
   return checked ? (current.includes(value) ? current : [...current, value]) : current.filter(item => item !== value)
 }
 
-function ProfileDialog({ initial, close, saved }: {
-  initial?: AgentProfile; close: () => void; saved: (profile: AgentProfile) => void
+function ProfileDialog({ initial, sandboxSettings, close, saved }: {
+  initial?: AgentProfile
+  sandboxSettings?: SandboxSettingsResponse
+  close: () => void
+  saved: (profile: AgentProfile, updatedSandbox?: SandboxSettingsResponse) => void
 }) {
   const { t } = useI18n()
   const isDefault = initial?.id === DEFAULT_PROFILE_ID
@@ -129,6 +149,24 @@ function ProfileDialog({ initial, close, saved }: {
   const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
   const memoryInfo = useLoad(controls.memorySettings)
+  const [sandboxData, setSandboxData] = useState<SandboxSettingsResponse | undefined>(sandboxSettings)
+  const [sandboxDraft, setSandboxDraft] = useState<ScopeOverrideDraft>(() =>
+    draftFromOverride(initial ? sandboxSettings?.policy.profileOverrides[initial.id] : undefined),
+  )
+  const [sandboxDirty, setSandboxDirty] = useState(false)
+
+  useEffect(() => {
+    if (sandboxSettings) return
+    let active = true
+    void api.sandboxSettings().then(response => {
+      if (!active) return
+      setSandboxData(response)
+      if (!sandboxDirty) {
+        setSandboxDraft(draftFromOverride(initial ? response.policy.profileOverrides[initial.id] : undefined))
+      }
+    }).catch(() => {})
+    return () => { active = false }
+  }, [initial, sandboxDirty, sandboxSettings])
 
   const globalSkills = skills.data
   const globalExtensions = extensions.data
@@ -178,11 +216,18 @@ function ProfileDialog({ initial, close, saved }: {
           mcpServers: inheritMcp ? [] : selectedMcp,
           memory: { enabled: memoryEnabled, mode: memoryMode },
         }
-        if (isDefault) saved(await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp }))
+        let savedProfile: AgentProfile
+        if (isDefault) savedProfile = await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp })
         else {
           const profile = { ...input, name: fieldValue(form, 'name') }
-          saved(initial ? await controls.saveProfile(initial.id, profile) : await controls.addProfile(profile))
+          savedProfile = initial ? await controls.saveProfile(initial.id, profile) : await controls.addProfile(profile)
         }
+        const sandboxOverride = overrideFromDraft(sandboxDraft)
+        let updatedSandbox: SandboxSettingsResponse | undefined
+        if (sandboxDirty || (!initial && sandboxOverride !== null)) {
+          updatedSandbox = await api.setProfileSandboxOverride(savedProfile.id, sandboxOverride)
+        }
+        saved(savedProfile, updatedSandbox)
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
@@ -408,6 +453,18 @@ function ProfileDialog({ initial, close, saved }: {
             {initial && memoryInfo.data.health.profileCounts && ` · ${t('profiles.memoryStoredEntries', { count: memoryInfo.data.health.profileCounts[initial.id] ?? 0 })}`}
           </p>
           <p className="control-muted">{t('profiles.memoryManageInSettings')}</p>
+        </div>}
+      </div>
+      <div {...panel('Sandbox')} className="profile-editor-panel profile-sandbox-panel">
+        <p className="control-muted">{t('sandbox.profileSectionHint')}</p>
+        {sandboxData && <SandboxBaselineBanner policy={sandboxData.policy} status={sandboxData.status} />}
+        <SandboxScopeOverrideFields draft={sandboxDraft} disabled={busy}
+          onChange={next => { setSandboxDraft(next); setSandboxDirty(true) }} />
+        {overrideFromDraft(sandboxDraft) !== null && <div className="sandbox-reset-row">
+          <button className="btn btn-sm btn-ghost" type="button" disabled={busy}
+            onClick={() => { setSandboxDraft(draftFromOverride()); setSandboxDirty(true) }}>
+            <RotateCcw size={14} aria-hidden="true" /> {t('sandbox.resetOverride')}
+          </button>
         </div>}
       </div>
       {error && <p role="alert">{error}</p>}

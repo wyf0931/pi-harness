@@ -467,17 +467,17 @@ test('Host + Pi Durable enforce macOS OS sandbox end-to-end, persist across rest
   }
 })
 
-test('Chrome Settings → Sandbox UI configures policy, overrides, runs live Test sandbox, persists across reload, and fits 390px', { skip: !isMacOs, timeout: 60_000 }, async () => {
+test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings overrides, and live en/zh-CN i18n (#85 #109)', { skip: !isMacOs, timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser
   try {
-    const host = await working.start()
+    let host = await working.start()
     const executablePath = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     browser = await chromium.launch({ headless: true, executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
     await page.goto(host.url, { waitUntil: 'networkidle' })
 
-    // Open Settings -> Sandbox
+    // 1. Open Settings -> Sandbox: verify sparse overrides starts empty (no full workspace/profile dump)
     await page.getByRole('button', { name: 'Settings' }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor()
@@ -485,16 +485,14 @@ test('Chrome Settings → Sandbox UI configures policy, overrides, runs live Tes
     await dialog.getByRole('heading', { name: 'OS sandbox' }).waitFor()
     assert.match(await dialog.innerText(), /macOS Seatbelt/)
     assert.match(await dialog.innerText(), /Ready/)
+    assert.match(await dialog.innerText(), /Overrides \(0\)/)
+    assert.equal(await dialog.locator('.sandbox-override-row').count(), 0)
 
-    // Toggle sandbox on, choose strict filesystem mode, set workspace override
+    // Enable global sandbox + workspace-strict, run live Test sandbox, save
     const toggle = dialog.getByRole('switch', { name: 'Enable OS sandbox by default' })
     assert.equal(await toggle.isChecked(), false)
     await toggle.check()
     await dialog.getByLabel('Filesystem boundary').selectOption('workspace-strict')
-    await dialog.getByLabel('Sandbox mode for workspace workspace-two').selectOption('off')
-    await dialog.getByLabel('Network access for profile Default').selectOption('on')
-
-    // Click Test sandbox and verify live check results render
     await dialog.getByRole('button', { name: 'Test sandbox' }).click()
     const results = dialog.getByRole('region', { name: 'Sandbox verification results' })
     await results.waitFor({ timeout: 15_000 })
@@ -503,26 +501,117 @@ test('Chrome Settings → Sandbox UI configures policy, overrides, runs live Tes
     assert.match(await results.innerText(), /Block unauthorized write/)
     assert.match(await results.innerText(), /Block unauthorized read/)
 
-    // Save sandbox settings
     await dialog.getByRole('button', { name: 'Save sandbox' }).click()
     await dialog.getByText('Saved', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await dialog.waitFor({ state: 'hidden' })
 
-    // Reload browser and confirm settings & overrides persisted (?page=settings restores dialog automatically)
+    // 2. Contextual Workspace entry: Sidebar workspace ... menu -> Workspace settings
+    await page.getByRole('button', { name: 'Workspace actions for workspace-two' }).click()
+    await page.getByRole('button', { name: 'Workspace settings' }).click()
+    const wsDialog = page.getByRole('dialog', { name: 'Workspace settings · workspace-two' })
+    await wsDialog.waitFor()
+    await wsDialog.getByLabel('Sandbox mode').waitFor()
+    assert.match(await wsDialog.innerText(), /Global default:.*Enabled/)
+    await wsDialog.getByLabel('Sandbox mode').selectOption('off')
+    await wsDialog.getByRole('button', { name: 'Save' }).click()
+    await wsDialog.waitFor({ state: 'hidden' })
+
+    // 3. Contextual Profile entry: Agents -> New agent -> Sandbox tab
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const profDialog = page.getByRole('dialog', { name: 'New agent' })
+    await profDialog.waitFor()
+    await profDialog.getByLabel('Name').fill('Strict Auditor')
+    await profDialog.getByLabel('Description').fill('Offline strict sandbox agent')
+    await profDialog.getByLabel('Agent instructions').fill('Inspect files safely.')
+    await profDialog.getByRole('tab', { name: 'Sandbox', exact: true }).click()
+    await profDialog.getByText('Global default:').waitFor()
+    assert.match(await profDialog.innerText(), /Global default:.*Enabled/)
+    await profDialog.getByLabel('Sandbox mode').selectOption('on')
+    await profDialog.getByLabel('Network access').selectOption('on')
+    await profDialog.getByRole('button', { name: 'Create' }).click()
+    await profDialog.waitFor({ state: 'hidden' })
+
+    const auditorCard = page.locator('article.profile-card', { hasText: 'Strict Auditor' })
+    await auditorCard.waitFor()
+    assert.match(await auditorCard.innerText(), /Sandbox: Forced on · Network on/)
+
+    // 4. Verify Settings -> Sandbox reflects ONLY the 2 active overrides (sparse), persists after reload
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await dialog.waitFor()
+    await dialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
+    await dialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
+    assert.equal(await dialog.locator('.sandbox-override-row').count(), 2)
+    assert.equal(await dialog.getByLabel('Sandbox mode for workspace workspace-two').inputValue(), 'off')
+    assert.equal(await dialog.getByLabel('Sandbox mode for profile Strict Auditor').inputValue(), 'on')
+    assert.equal(await dialog.getByLabel('Network access for profile Strict Auditor').inputValue(), 'on')
+
     await page.reload({ waitUntil: 'networkidle' })
     const reloadedDialog = page.getByRole('dialog', { name: 'Settings' })
     await reloadedDialog.waitFor()
     await reloadedDialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
-    await reloadedDialog.getByRole('heading', { name: 'OS sandbox' }).waitFor()
-
+    await reloadedDialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
     assert.equal(await reloadedDialog.getByRole('switch', { name: 'Enable OS sandbox by default' }).isChecked(), true)
     assert.equal(await reloadedDialog.getByLabel('Filesystem boundary').inputValue(), 'workspace-strict')
-    assert.equal(await reloadedDialog.getByLabel('Sandbox mode for workspace workspace-two').inputValue(), 'off')
-    assert.equal(await reloadedDialog.getByLabel('Network access for profile Default').inputValue(), 'on')
 
-    // Narrow 390px mobile viewport check (zero horizontal overflow)
+    // 5. Live language switch to 简体中文 without page reload (#109)
+    await reloadedDialog.getByRole('button', { name: 'General', exact: true }).click()
+    await reloadedDialog.getByLabel('Language').selectOption('zh-CN')
+    const zhDialog = page.getByRole('dialog', { name: '设置' })
+    await zhDialog.waitFor()
+    await zhDialog.getByRole('button', { name: '沙箱', exact: true }).click()
+    await zhDialog.getByRole('heading', { name: '操作系统沙箱' }).waitFor()
+    const zhText = await zhDialog.innerText()
+    assert.match(zhText, /就绪/)
+    assert.match(zhText, /默认启用操作系统沙箱/)
+    assert.match(zhText, /文件系统边界/)
+    assert.match(zhText, /例外覆盖（2）/)
+    assert.doesNotMatch(zhText, /Enable OS sandbox by default|Filesystem boundary|Test sandbox|Save sandbox/)
+
+    // Run live self-test in zh-CN and verify localized check names
+    await zhDialog.getByRole('button', { name: '测试沙箱' }).click()
+    const zhResults = zhDialog.getByRole('region', { name: '沙箱隔离自检结果' })
+    await zhResults.waitFor({ timeout: 15_000 })
+    const zhResultsText = await zhResults.innerText()
+    assert.match(zhResultsText, /全部 \d+ 项沙箱隔离检查均已通过/)
+    assert.match(zhResultsText, /工作区读写放行/)
+    assert.match(zhResultsText, /拦截越权写入/)
+    assert.match(zhResultsText, /拦截越权读取/)
+
+    // 6. Narrow 390px mobile viewport check (zero horizontal overflow)
     await page.setViewportSize({ width: 390, height: 844 })
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     assert.equal(overflow, false, 'Settings → Sandbox must not overflow horizontally at 390px')
+
+    // 7. Verify unavailable / error sandbox state renders cleanly in both en and zh-CN (#109)
+    await host.stop()
+    host = await working.start({
+      providerEnv: { PI_SANDBOX_EXEC_PATH: join(working.paths[0], 'missing-sandbox-exec') },
+    })
+    await page.setViewportSize({ width: 1280, height: 840 })
+    await page.goto(host.url, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const unavailableEnDialog = page.getByRole('dialog', { name: 'Settings' })
+    await unavailableEnDialog.waitFor()
+    await unavailableEnDialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
+    await unavailableEnDialog.getByRole('heading', { name: 'OS sandbox' }).waitFor()
+    const unavailEnText = await unavailableEnDialog.innerText()
+    assert.match(unavailEnText, /Unavailable/)
+    assert.match(unavailEnText, /No active backend/)
+    assert.match(unavailEnText, /Sandbox binary not found or not executable/)
+
+    await unavailableEnDialog.getByRole('button', { name: 'General', exact: true }).click()
+    await unavailableEnDialog.getByLabel('Language').selectOption('zh-CN')
+    const unavailableZhDialog = page.getByRole('dialog', { name: '设置' })
+    await unavailableZhDialog.waitFor()
+    await unavailableZhDialog.getByRole('button', { name: '沙箱', exact: true }).click()
+    await unavailableZhDialog.getByRole('heading', { name: '操作系统沙箱' }).waitFor()
+    const unavailZhText = await unavailableZhDialog.innerText()
+    assert.match(unavailZhText, /不可用/)
+    assert.match(unavailZhText, /无可用后端/)
+    assert.match(unavailZhText, /未找到沙箱可执行文件或无执行权限/)
+    assert.match(unavailZhText, /工具调用将严格拦截失败/)
   } finally {
     await browser?.close()
     await working.close()

@@ -4,7 +4,7 @@ import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
@@ -14,6 +14,7 @@ import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
+import { resolveClientEffectiveSandbox } from './SandboxSettings.tsx'
 import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
@@ -605,6 +606,23 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
+        {(() => {
+          const effective = resolveClientEffectiveSandbox(settings.sandboxPolicy, {
+            workspaceId: session.workspace,
+            profileId: session.profile?.id ?? DEFAULT_PROFILE_ID,
+          })
+          if (!effective?.enabled) return null
+          const fs = effective.filesystemMode === 'workspace-strict' ? t('sandbox.fsShortStrict') : t('sandbox.fsShortWrite')
+          const net = effective.networkMode === 'on' ? t('sandbox.baselineNetworkOn') : t('sandbox.baselineNetworkOff')
+          const unavailable = !settings.sandboxStatus.available
+          const tip = unavailable
+            ? t('sandbox.chatUnavailableTooltip')
+            : t('sandbox.chatActiveTooltip', { fs, net })
+          return <span className="topbar-meta topbar-sandbox" data-unavailable={unavailable ? 'true' : undefined}
+            title={tip} aria-label={tip}>
+            <Shield size={15} aria-hidden="true" />
+          </span>
+        })()}
         {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label={t('chat.conversationViews')}
           onKeyDown={event => {
             const key = event.key

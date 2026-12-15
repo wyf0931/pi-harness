@@ -7,6 +7,7 @@ import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ModelsPage } from './ModelsPage.tsx'
+import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
@@ -19,8 +20,6 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
-const SandboxSettingsSection = lazy(() => import('./SandboxSettings.tsx')
-  .then(module => ({ default: module.SandboxSettingsSection })))
 
 const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
   profiles: 'nav.profiles',
@@ -127,9 +126,8 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
     </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingMemory')}</p>}>
       <MemorySettingsSection profiles={profiles} />
-    </Suspense> : section === 'sandbox' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingSandbox')}</p>}>
-      <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
-    </Suspense> : section === 'conversation' ? <section className="conversation-settings" aria-label={t('settings.conversation')}>
+    </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
+      : section === 'conversation' ? <section className="conversation-settings" aria-label={t('settings.conversation')}>
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />
       <RetryPolicyPreference policy={retryPolicy} changed={changed} />

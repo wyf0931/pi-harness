@@ -54,7 +54,7 @@ Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、�
 
 Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。代码、预格式化文本、工具输出与预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
 
-Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。Settings → Sandbox 提供 OS 级隔离总开关、后端状态与实时自检（`Test sandbox`）、文件系统与网络边界、环境变量脱敏以及按 Workspace / Profile 覆盖策略。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
+Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。Settings → Sandbox 提供 OS 级隔离总开关、后端状态与实时自检（`Test sandbox`）、文件系统与网络边界、环境变量脱敏以及稀疏例外覆盖清单（`Overrides (N)`）；同时可在侧栏工作区 `…` 菜单的 `Workspace settings` 弹窗与 `Profiles` 弹窗的 `Sandbox` 标签页就地配置覆盖，全部文案支持 English / 简体中文实时切换。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
 Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
 
