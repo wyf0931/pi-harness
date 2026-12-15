@@ -51,6 +51,7 @@
 - **Evaluations** · 管理评测数据集与多维度 Grader，执行持久化批量与矩阵回归对比。
 - **Guardrails & Observability** · 默认启用宽松自主的 Guardrails 护栏（防宿主破坏、防密钥泄漏、Doom-loop 自动纠偏与熔断），全部事件进入 **Trace**；支持一键导出脱敏 JSONL/JSON 及接入 **OpenTelemetry（OTLP/HTTP）**。详细操作见 [多 Agent 委派、自主 Guardrails 与可观测性使用手册](docs/guardrails-and-observability-guide.md)。
 - **Library / Automations** · 查看 Markdown/代码/图片交付物与定时任务运行历史。
+- **能力对标审查** · 与 OpenAI Agents SDK 的逐项查漏补缺见 [能力对标审查表](docs/openai-agents-sdk-audit.md)（同源 [CSV](docs/openai-agents-sdk-audit.csv)，最近审查时间：**2026-12-15**）。
 
 ### CodeMode 辅助模型
 
