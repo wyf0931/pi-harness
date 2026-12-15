@@ -537,12 +537,33 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     // 2. Manage profile memories directly from Profile card Brain button
     await card.getByRole('button', { name: 'Manage memories: Memory Architect' }).click()
     const memDialog = page.getByRole('dialog', { name: 'Memories · Memory Architect' })
-    await memDialog.getByRole('button', { name: 'Add memory' }).click()
+    const addMemory = memDialog.getByRole('button', { name: 'Add memory' })
+    const categoryFilter = memDialog.getByRole('combobox', { name: 'Filter by category' })
+    const searchField = memDialog.locator('.control-search')
+    await addMemory.waitFor()
+    const headerWidth = await memDialog.locator('.memory-section-head').evaluate(el => el.clientWidth)
+    const buttonWidth = (await addMemory.boundingBox()).width
+    const searchHeight = (await searchField.boundingBox()).height
+    const filterHeight = (await categoryFilter.boundingBox()).height
+    assert.ok(buttonWidth < headerWidth / 3, `Add memory button takes ${buttonWidth}px of a ${headerWidth}px header`)
+    assert.equal(filterHeight, searchHeight, 'Search and category controls should have the same height')
+    await addMemory.click()
     await memDialog.getByLabel('Title').fill('API error format')
     await memDialog.getByLabel('Content').fill('Always return JSON { error: string } with sanitized diagnostics.')
     await memDialog.getByLabel(/Tags/).fill('api, errors')
     await memDialog.getByRole('button', { name: 'Add memory' }).last().click()
-    await memDialog.locator('.memory-entry-card', { hasText: 'API error format' }).waitFor()
+    const memoryEntry = memDialog.locator('.memory-entry-card', { hasText: 'API error format' })
+    await memoryEntry.waitFor()
+    await categoryFilter.selectOption('fact')
+    await memDialog.getByText('No matching memories found.').waitFor()
+    await categoryFilter.selectOption('')
+    await memoryEntry.waitFor()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal((await categoryFilter.boundingBox()).height, (await searchField.boundingBox()).height)
+    assert.ok(await memDialog.locator('.memory-explorer').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      'Memory dialog should fit a 390px viewport')
+    await page.setViewportSize({ width: 1280, height: 840 })
     await memDialog.getByRole('button', { name: 'Close dialog' }).click()
     await memDialog.waitFor({ state: 'hidden' })
 

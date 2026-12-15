@@ -116,7 +116,7 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
     <form className="control-form memory-settings-group" aria-labelledby={headingId}
       onSubmit={event => { event.preventDefault(); if (!busy) void save() }}>
       <div className="memory-section-head">
-        <div>
+        <div className="memory-section-copy">
           <h2 id={headingId}>Memory backend</h2>
           <p className="control-muted">Choose where agent profiles store persistent cross-session memories. Enable or disable memory per agent in Profiles.</p>
         </div>
@@ -248,7 +248,7 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
 
   return <section className="memory-explorer" aria-labelledby={headingId}>
     <div className="memory-section-head">
-      <div>
+      <div className="memory-section-copy">
         <h2 id={headingId}>{fixedProfileId ? 'Stored memories' : 'Manage profile memories'}</h2>
         <p className="control-muted">
           {currentProfile?.memory?.enabled
@@ -268,7 +268,7 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
     <div className="memory-toolbar">
       {!fixedProfileId && <label className="memory-toolbar-profile">
         <span className="sr-only">Agent profile</span>
-        <select className="select" aria-label="Memory profile" value={profileId}
+        <select className="select select-sm" aria-label="Memory profile" value={profileId}
           onChange={event => { setSelectedProfileId(event.target.value); setEditing(undefined) }}>
           {profiles.map(profile => <option key={profile.id} value={profile.id}>
             {profile.name} ({profile.memory?.enabled ? 'Memory on' : 'Memory off'})
@@ -282,7 +282,7 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
       </label>
       <label className="memory-toolbar-category">
         <span className="sr-only">Category</span>
-        <select className="select" aria-label="Filter by category" value={category}
+        <select className="select select-sm" aria-label="Filter by category" value={category}
           onChange={event => setCategory(event.target.value as '' | MemoryCategory)}>
           <option value="">All categories</option>
           {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>)}
