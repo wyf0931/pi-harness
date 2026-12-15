@@ -24,7 +24,56 @@ export type LiveRetry = {
   at: number
   error?: string
 }
-export type Settings = { configured: boolean; model: string; modelChoice: ModelChoice; coding: boolean; workspaces: Workspace[]; defaultWorkspace: string; canChooseWorkspaceFolder: boolean; busyEnter: BusyInputMode; turnLimits: TurnLimits; retryPolicy: RetryPolicy }
+export type GuardrailMode = 'autonomous' | 'audit' | 'strict'
+export type GuardrailStage = 'tool_input' | 'tool_output' | 'loop' | 'output'
+export type GuardrailAction = 'audit' | 'redact' | 'steer' | 'block' | 'tripwire'
+export type GuardrailSeverity = 'info' | 'warn' | 'high'
+export type GuardrailPolicy = {
+  mode: GuardrailMode
+  doomLoopSteerThreshold: number
+  doomLoopTerminateThreshold: number
+  maxOutputSelfHeals: number
+  disabledRules: string[]
+}
+export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicy = {
+  mode: 'autonomous',
+  doomLoopSteerThreshold: 3,
+  doomLoopTerminateThreshold: 5,
+  maxOutputSelfHeals: 1,
+  disabledRules: [],
+}
+export type TelemetrySettings = {
+  otlpEnabled: boolean
+  otlpEndpoint: string
+  serviceName: string
+  hasHeaders: boolean
+}
+export type TelemetrySettingsInput = {
+  otlpEnabled: boolean
+  otlpEndpoint: string
+  serviceName: string
+  headers?: Record<string, string> | null
+}
+export const DEFAULT_TELEMETRY_SETTINGS: TelemetrySettings = {
+  otlpEnabled: false,
+  otlpEndpoint: '',
+  serviceName: 'ohmyagent',
+  hasHeaders: false,
+}
+export type Settings = {
+  configured: boolean
+  model: string
+  modelChoice: ModelChoice
+  coding: boolean
+  workspaces: Workspace[]
+  defaultWorkspace: string
+  canChooseWorkspaceFolder: boolean
+  busyEnter: BusyInputMode
+  turnLimits: TurnLimits
+  retryPolicy: RetryPolicy
+  guardrailPolicy: GuardrailPolicy
+  telemetry: TelemetrySettings
+}
 export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number; busy?: boolean }
 export type SessionActivity = { running: number[] }
 export type ToolMessage = {
@@ -162,7 +211,7 @@ export type TraceRun = RunOutcome & {
 }
 export type TraceStep = {
   id: string
-  kind: 'model' | 'tool' | 'member' | 'handoff'
+  kind: 'model' | 'tool' | 'member' | 'handoff' | 'guardrail'
   name: string
   status: 'starting' | 'running' | 'succeeded' | 'failed' | 'stopped' | 'unknown'
   at?: number
@@ -178,6 +227,10 @@ export type TraceStep = {
   params?: string
   input?: string
   output?: string
+  ruleId?: string
+  guardrailStage?: GuardrailStage
+  guardrailAction?: GuardrailAction
+  guardrailSeverity?: GuardrailSeverity
 }
 export type TracePage = {
   runs: TraceRun[]

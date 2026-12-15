@@ -1,4 +1,4 @@
-import type { AgentProfile, BusyInputMode, RetryPolicy, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
@@ -26,6 +26,8 @@ type SettingsProps = {
   profiles: AgentProfile[]
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
+  guardrailPolicy: GuardrailPolicy
+  telemetry: TelemetrySettings
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
@@ -90,7 +92,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, telemetry }: SettingsProps) {
   const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills' | 'memory'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
@@ -109,12 +111,15 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, bus
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />
       <RetryPolicyPreference policy={retryPolicy} changed={changed} />
+      <GuardrailPolicyPreference policy={guardrailPolicy} changed={changed} />
     </section> : <div className="general-settings">
       <Appearance />
       <div className="settings-section-divider" aria-hidden="true" />
       <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} />
       <div className="settings-section-divider" aria-hidden="true" />
       <DeveloperToolsSettings />
+      <div className="settings-section-divider" aria-hidden="true" />
+      <TelemetrySettingsSection telemetry={telemetry} changed={changed} />
     </div>}</div>}
   </div>
 }
@@ -356,6 +361,145 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
     <div className="control-actions">
       <span role="status">{saved ? 'Saved' : ''}</span>
       <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save retry policy'}</button>
+    </div>
+  </form>
+}
+
+function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolicy; changed: () => void }) {
+  const [mode, setMode] = useState<GuardrailMode>(policy.mode)
+  const [steerThreshold, setSteerThreshold] = useState(String(policy.doomLoopSteerThreshold))
+  const [terminateThreshold, setTerminateThreshold] = useState(String(policy.doomLoopTerminateThreshold))
+  const [selfHeals, setSelfHeals] = useState(String(policy.maxOutputSelfHeals))
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const headingId = useId()
+  const hint = useId()
+
+  async function save() {
+    setSaving(true)
+    setSaved(false)
+    setError('')
+    try {
+      const next = await api.setGuardrailPolicy({
+        mode,
+        doomLoopSteerThreshold: Number(steerThreshold),
+        doomLoopTerminateThreshold: Number(terminateThreshold),
+        maxOutputSelfHeals: Number(selfHeals),
+        disabledRules: policy.disabledRules,
+      })
+      setMode(next.mode)
+      setSteerThreshold(String(next.doomLoopSteerThreshold))
+      setTerminateThreshold(String(next.doomLoopTerminateThreshold))
+      setSelfHeals(String(next.maxOutputSelfHeals))
+      setSaved(true)
+      changed()
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setSaving(false) }
+  }
+
+  return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
+    onSubmit={event => { event.preventDefault(); void save() }}>
+    <h2 id={headingId}>Guardrails</h2>
+    <p className="control-muted" id={hint}>
+      Autonomous guardrails protect against catastrophic host commands, credential leaks, and doom loops without frequent approval prompts. Every trigger is recorded in Trace.
+    </p>
+    <label>Guardrail mode
+      <select className="select" value={mode} disabled={saving} aria-describedby={hint}
+        onChange={event => { setMode(event.target.value as GuardrailMode); setSaved(false) }}>
+        <option value="autonomous">Autonomous (recommended — redact secrets, steer loops, block host destruction)</option>
+        <option value="audit">Audit only (log events to Trace without blocking or steering)</option>
+        <option value="strict">Strict (block external secret exfiltration and host risks)</option>
+      </select>
+    </label>
+    <div className="turn-limit-fields">
+      <label>Doom-loop steer after (failures)
+        <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={saving}
+          onChange={event => { setSteerThreshold(event.target.value); setSaved(false) }} />
+      </label>
+      <label>Tripwire stop after (failures)
+        <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={saving}
+          onChange={event => { setTerminateThreshold(event.target.value); setSaved(false) }} />
+      </label>
+      <label>Max output self-heals
+        <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={saving}
+          onChange={event => { setSelfHeals(event.target.value); setSaved(false) }} />
+      </label>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <div className="control-actions">
+      <span role="status">{saved ? 'Saved' : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save guardrails'}</button>
+    </div>
+  </form>
+}
+
+function TelemetrySettingsSection({ telemetry, changed }: { telemetry: TelemetrySettings; changed: () => void }) {
+  const [otlpEnabled, setOtlpEnabled] = useState(telemetry.otlpEnabled)
+  const [otlpEndpoint, setOtlpEndpoint] = useState(telemetry.otlpEndpoint)
+  const [serviceName, setServiceName] = useState(telemetry.serviceName)
+  const [authHeader, setAuthHeader] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  const headingId = useId()
+  const hint = useId()
+
+  async function save() {
+    setSaving(true)
+    setSaved(false)
+    setError('')
+    try {
+      const headers = authHeader.trim() ? { Authorization: authHeader.trim() } : undefined
+      const next = await api.setTelemetry({
+        otlpEnabled,
+        otlpEndpoint: otlpEndpoint.trim(),
+        serviceName: serviceName.trim() || 'ohmyagent',
+        ...(headers ? { headers } : {}),
+      })
+      setOtlpEnabled(next.otlpEnabled)
+      setOtlpEndpoint(next.otlpEndpoint)
+      setServiceName(next.serviceName)
+      setAuthHeader('')
+      setSaved(true)
+      changed()
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setSaving(false) }
+  }
+
+  return <form className="control-form" aria-labelledby={headingId}
+    onSubmit={event => { event.preventDefault(); void save() }}>
+    <h3 id={headingId}>OpenTelemetry (OTLP) export</h3>
+    <p className="control-muted" id={hint}>
+      Stream redacted Pi Durable spans to an OTLP/HTTP collector (e.g. Langfuse, Arize Phoenix, Jaeger). Disabled by default; export errors never block chats.
+    </p>
+    <label className="aux-toggle-label settings-toggle-row">
+      <input className="toggle toggle-sm" type="checkbox" role="switch" aria-describedby={hint}
+        checked={otlpEnabled} disabled={saving}
+        onChange={event => { setOtlpEnabled(event.target.checked); setSaved(false) }} />
+      <span>Enable OTLP/HTTP trace export</span>
+    </label>
+    <div className="turn-limit-fields">
+      <label>OTLP endpoint URL
+        <input className="input" type="url" placeholder="http://localhost:4318/v1/traces"
+          value={otlpEndpoint} disabled={saving}
+          onChange={event => { setOtlpEndpoint(event.target.value); setSaved(false) }} />
+      </label>
+      <label>Service name
+        <input className="input" type="text" required value={serviceName} disabled={saving}
+          onChange={event => { setServiceName(event.target.value); setSaved(false) }} />
+      </label>
+    </div>
+    <label>Authorization header (optional, write-only)
+      <input className="input" type="password" autoComplete="off"
+        placeholder={telemetry.hasHeaders ? 'Configured (leave blank to keep)' : 'Bearer ...'}
+        value={authHeader} disabled={saving}
+        onChange={event => { setAuthHeader(event.target.value); setSaved(false) }} />
+    </label>
+    {error && <p role="alert">{error}</p>}
+    <div className="control-actions">
+      <span role="status">{saved ? 'Saved' : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save telemetry'}</button>
     </div>
   </form>
 }

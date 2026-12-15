@@ -1,6 +1,7 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { ReplyFeedbackUpdate, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
+import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
@@ -127,10 +128,30 @@ const retryPolicyInput = z.object({
 }).refine(policy => policy.maxDelayMs >= policy.baseDelayMs, {
   message: 'Maximum backoff must be greater than or equal to initial backoff.',
 })
+const guardrailPolicyInput = z.object({
+  mode: z.enum(['autonomous', 'audit', 'strict']),
+  doomLoopSteerThreshold: z.number().int().min(1).max(20),
+  doomLoopTerminateThreshold: z.number().int().min(2).max(30),
+  maxOutputSelfHeals: z.number().int().min(0).max(5),
+  disabledRules: z.array(z.string().trim().min(1).max(64)).max(32),
+}).refine(policy => policy.doomLoopTerminateThreshold >= policy.doomLoopSteerThreshold, {
+  message: 'Terminate threshold must be greater than or equal to steer threshold.',
+})
+const telemetryInput = z.object({
+  otlpEnabled: z.boolean(),
+  otlpEndpoint: z.string().trim().max(500).refine(
+    value => !value || /^https?:\/\/.+/i.test(value),
+    'OTLP endpoint must be an http:// or https:// URL.',
+  ),
+  serviceName: z.string().trim().min(1).max(120),
+  headers: z.record(z.string().trim().min(1).max(120), z.string().max(1_000)).nullable().optional(),
+})
 server.get('/api/settings', async () => ({
   ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
   turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
   retryPolicy: { ...DEFAULT_RETRY_POLICY, ...preferences.read().retryPolicy },
+  guardrailPolicy: { ...DEFAULT_GUARDRAIL_POLICY, ...preferences.read().guardrailPolicy },
+  telemetry: publicTelemetrySettings(preferences.read().telemetry),
 }))
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
@@ -147,6 +168,25 @@ server.post('/api/settings/retry-policy', async request => {
   const policy = retryPolicyInput.parse(request.body)
   await preferences.update(draft => { draft.retryPolicy = policy })
   return policy
+})
+server.post('/api/settings/guardrail-policy', async request => {
+  const policy = guardrailPolicyInput.parse(request.body)
+  await preferences.update(draft => { draft.guardrailPolicy = policy })
+  return policy
+})
+server.post('/api/settings/telemetry', async request => {
+  const body = telemetryInput.parse(request.body)
+  await preferences.update(draft => {
+    const existingHeaders = draft.telemetry?.headers
+    const headers = body.headers === undefined ? existingHeaders : (body.headers ?? undefined)
+    draft.telemetry = {
+      otlpEnabled: body.otlpEnabled,
+      otlpEndpoint: body.otlpEndpoint,
+      serviceName: body.serviceName,
+      ...(headers && Object.keys(headers).length ? { headers } : {}),
+    }
+  })
+  return publicTelemetrySettings(preferences.read().telemetry)
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
 registerEvals(server, {
@@ -399,6 +439,22 @@ server.get('/api/sessions/:id/trace', async (request, reply) => {
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   reply.header('Cache-Control', 'no-store')
   return await pi.trace(conversation, run, before) ?? reply.code(404).send({ error: 'Session not found' })
+})
+server.get('/api/sessions/:id/trace/export', async (request, reply) => {
+  const runRef = z.string().regex(/^(?:[0-9a-f-]{36}|input-[0-9]+|team-[0-9]+)$/i)
+  const { run, format } = z.object({
+    run: runRef.optional(),
+    format: z.enum(['jsonl', 'json']).default('jsonl'),
+  }).parse(request.query)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const exported = await pi.traceExport(conversation, run, format)
+  if (!exported) return reply.code(404).send({ error: 'Trace run not found' })
+  return reply.type(exported.mime)
+    .header('Content-Disposition', contentDisposition(exported.name))
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'no-store')
+    .send(exported.body)
 })
 async function serveSse(
   request: FastifyRequest,

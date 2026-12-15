@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -25,6 +25,8 @@ export const api = {
   setBusyEnter: (mode: BusyInputMode) => request<{ mode: BusyInputMode }>('/settings/busy-enter', { mode }),
   setTurnLimits: (limits: TurnLimits) => request<TurnLimits>('/settings/turn-limits', limits),
   setRetryPolicy: (policy: RetryPolicy) => request<RetryPolicy>('/settings/retry-policy', policy),
+  setGuardrailPolicy: (policy: GuardrailPolicy) => request<GuardrailPolicy>('/settings/guardrail-policy', policy),
+  setTelemetry: (telemetry: TelemetrySettingsInput) => request<TelemetrySettings>('/settings/telemetry', telemetry),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
@@ -49,6 +51,11 @@ export const api = {
     if (run) query.set('run', run)
     if (before) query.set('before', before)
     return request<TracePage>(`/sessions/${id}/trace?${query}`)
+  },
+  traceExportUrl: (id: number, run?: string, format: 'jsonl' | 'json' = 'jsonl') => {
+    const query = new URLSearchParams({ format })
+    if (run) query.set('run', run)
+    return `/api/sessions/${id}/trace/export?${query.toString()}`
   },
   sessionEvents: () => new EventSource('/api/sessions/events'),
   events: (id: number) => new EventSource(`/api/sessions/${id}/events`),
