@@ -262,12 +262,10 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
   const [busy, setBusy] = useState(false)
   const [folder, setFolder] = useState<WorkspaceFolderSelection>({ path: '', label: '' })
   const [name, setName] = useState<string>()
-  const [create, setCreate] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const picker = useWorkspaceFolderPicker(selection => {
     setFolder(selection)
     setName(current => current?.trim() ? current : undefined)
-    setCreate(false)
     nameInput.current?.focus()
   }, setError)
   const derivedName = folder.label || folderBaseName(folder.path)
@@ -279,16 +277,15 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
       setBusy(true)
       setError('')
       const path = folder.label ? folder.path : folder.path.trim()
-      try { saved((await controls.addWorkspace(path, name ?? '', create)).id) }
+      try { saved((await controls.addWorkspace(path, name ?? '', false)).id) }
       catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
       <WorkspaceFolderField path={folder.path} placeholder="/path/to/project" picker={canChooseFolder ? picker : undefined}
         disabled={busy} autoFocus changePath={path => setFolder({ path, label: '' })} />
-      <label>Name<input className="input" placeholder={derivedName || 'Uses the folder name'} maxLength={96} value={name ?? folder.label} ref={nameInput}
+      <label>Name<input className="input" placeholder={derivedName ? `${derivedName} (default)` : 'Optional · defaults to folder name'}
+        maxLength={96} value={name ?? folder.label} ref={nameInput}
         onChange={event => setName(event.target.value)} /></label>
-      <label className="check-field"><input type="checkbox" className="checkbox checkbox-sm" checked={create}
-        onChange={event => setCreate(event.target.checked)} />Create a new folder</label>
       {error && <p role="alert">{error}</p>}
       <DialogActions action="Add" close={close} busy={busy} disabled={picker.picking || !folder.path.trim()} />
     </form>
