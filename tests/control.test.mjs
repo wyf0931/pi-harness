@@ -45,12 +45,16 @@ test('Qwen settings, workspace creation, Pi skills, MCP tools, and scheduled run
     await writeFile(file, marker)
     await json(host, '/mcp', { body: { name: 'added_files', transport: 'stdio', command: process.execPath,
       args: [working.mcpScript, file], env: {} }, status: 201 })
-    const { servers } = await json(host, '/mcp/connection', { body: { name: 'added_files', enabled: true } })
-    const connected = servers.find(item => item.name === 'added_files')
-    assert.equal(connected.status, 'connected')
-    const [tool] = connected.tools
-    assert.ok(tool?.includes('read_fixture'))
+    const [defaultProfile] = await json(host, '/profiles')
+    await json(host, '/profiles/default', { body: {
+      description: defaultProfile.description, instructions: defaultProfile.instructions,
+      inheritSkills: true, inheritExtensions: true, skillIds: [], extensionIds: [], mcpServers: ['added_files'],
+    } })
     const session = await json(host, '/sessions', { body: { workspace: workspace.id }, status: 201 })
+    const { servers } = await json(host, '/mcp')
+    const mounted = servers.find(item => item.name === 'added_files')
+    const [tool] = mounted.tools
+    assert.ok(tool?.includes('read_fixture'))
     await json(host, `/sessions/${session.id}/messages`, { body: {
       text: `You must call the ${tool} tool with empty arguments. Then return its exact result text.`, requestId: randomUUID(),
     }, status: 202 })
@@ -77,9 +81,11 @@ test('Qwen settings, workspace creation, Pi skills, MCP tools, and scheduled run
     const restored = (await json(host, '/automations')).find(item => item.id === automation.id)
     assert.equal(restored.lastSession, run.lastSession)
     assert.equal(restored.enabled, false)
-    const resumed = await json(host, '/mcp/connection', { body: { name: 'added_files', enabled: true } })
-    assert.equal(resumed.servers.find(item => item.name === 'added_files').status, 'connected')
+    const [reloadedDefault] = await json(host, '/profiles')
+    assert.deepEqual(reloadedDefault.mcpServers, ['added_files'])
+    const resumed = await json(host, '/mcp')
+    assert.ok(resumed.servers.find(item => item.name === 'added_files').tools.includes(tool))
     const prefs = JSON.parse(await readFile(join(working.data, 'preferences.json'), 'utf8'))
-    assert.ok(prefs.mcpEnabled.includes('added_files'))
+    assert.ok(prefs.defaultProfile.mcpServers.includes('added_files'))
   } finally { await working.close() }
 })

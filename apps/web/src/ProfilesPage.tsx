@@ -36,8 +36,8 @@ const extGroupKeys: Record<ProfileExtensionGroupId, { label: MessageKey; desc: M
 }
 
 const mcpGroupKeys: Record<ProfileMcpGroupId, { label: MessageKey; desc: MessageKey }> = {
-  connected: { label: 'profiles.mcpGroupConnected', desc: 'profiles.mcpGroupConnectedDesc' },
-  disconnected: { label: 'profiles.mcpGroupNotConnected', desc: 'profiles.mcpGroupNotConnectedDesc' },
+  harness: { label: 'profiles.mcpGroupHarness', desc: 'profiles.mcpGroupHarnessDesc' },
+  pi: { label: 'profiles.mcpGroupPi', desc: 'profiles.mcpGroupPiDesc' },
 }
 
 function memorySummaryKey(profile: AgentProfile): MessageKey {
@@ -83,7 +83,7 @@ export function ProfilesPage({ profiles, added, changed }: {
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
           {profile.inheritSkills === false ? t('profiles.selectedSkills', { count: profile.skillIds.length }) : t('profiles.allAvailableSkills')}
           {' · '}{profile.inheritExtensions === false ? t('profiles.selectedExtensions', { count: (profile.extensionIds ?? []).length }) : t('profiles.allAvailableExtensions')}
-          {' · '}{profile.inheritMcp === false ? t('profiles.selectedMcp', { count: profile.mcpServers.length }) : t('profiles.allConnectedMcp')}
+          {' · '}{t('profiles.selectedMcp', { count: profile.mcpServers.length })}
           {' · '}{t(memorySummaryKey(profile))}
           {sandboxSummary && ` · ${sandboxSummary}`}
         </p>}
@@ -137,7 +137,6 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
   const [error, setError] = useState('')
   const [inheritSkills, setInheritSkills] = useState(Boolean(isDefault && initial?.inheritSkills !== false))
   const [inheritExtensions, setInheritExtensions] = useState(Boolean(isDefault && initial?.inheritExtensions !== false))
-  const [inheritMcp, setInheritMcp] = useState(Boolean(isDefault && initial?.inheritMcp !== false))
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
@@ -185,7 +184,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
   const unavailableExtensions = !inheritExtensions && globalExtensions
     ? knownExtensionIds.filter(extId => !globalExtensions.some(item => item.id === extId))
     : undefined
-  const unavailableServers = !inheritMcp && servers
+  const unavailableServers = servers
     ? knownMcpNames.filter(name => !servers.some(server => server.name === name))
     : undefined
 
@@ -213,11 +212,11 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
           tools: selectedTools(form),
           skillIds: inheritSkills ? [] : selectedSkills,
           extensionIds: inheritExtensions ? [] : selectedExtensions,
-          mcpServers: inheritMcp ? [] : selectedMcp,
+          mcpServers: selectedMcp,
           memory: { enabled: memoryEnabled, mode: memoryMode },
         }
         let savedProfile: AgentProfile
-        if (isDefault) savedProfile = await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp })
+        if (isDefault) savedProfile = await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp: false })
         else {
           const profile = { ...input, name: fieldValue(form, 'name') }
           savedProfile = initial ? await controls.saveProfile(initial.id, profile) : await controls.addProfile(profile)
@@ -361,15 +360,13 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         </div>
       </div>
       <div {...panel('MCP')}>
-        {isDefault && <label className="check-field">
-          <input className="checkbox checkbox-sm" type="checkbox" checked={inheritMcp}
-            onChange={event => setInheritMcp(event.target.checked)} />{t('profiles.inheritMcpLabel')}
-        </label>}
-        {!inheritMcp && <p className="control-muted">{t('profiles.mcpHint')}</p>}
-        {!inheritMcp && integrations.error && <p role="alert">{integrations.error}</p>}
-        {!inheritMcp && integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
-        {!inheritMcp && mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">{t('profiles.noMcpConfigured')}</p>}
-        <div className="profile-resource-groups" hidden={inheritMcp}>
+        <p className="control-muted">{t('profiles.mcpHint')}</p>
+        {integrations.error && <p role="alert">{integrations.error}</p>}
+        {integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
+        {servers?.map(server => server.issue && selectedMcp.includes(server.name) &&
+          <p key={server.name} className="control-message" role="status">{server.name}: {server.issue}</p>)}
+        {mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">{t('profiles.noMcpConfigured')}</p>}
+        <div className="profile-resource-groups">
           {mcpGroups?.map(group => <section className="profile-tool-group" role="group"
             aria-labelledby={`${id}-mcp-${group.id}`} key={group.id}>
             <div className="profile-tool-group-header">
@@ -379,14 +376,13 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
             <div className="profile-resource-grid">
               {group.servers.map(server => <label className="check-field profile-tool-item" key={server.name} title={server.issue}>
                 <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} aria-label={server.name}
-                  disabled={inheritMcp} checked={selectedMcp.includes(server.name)}
+                  checked={selectedMcp.includes(server.name)}
                   onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />
-                <span className="profile-mcp-dot" data-status={server.status} aria-hidden="true" />
                 <span className="profile-item-name">{server.name}</span>
                 <span className="profile-item-meta">
-                  {server.status === 'connected'
+                  {server.tools.length > 0
                     ? t('extensions.toolsCount', { count: server.tools.length })
-                    : server.status === 'error' ? t('mcp.errorStatus') : server.status === 'connecting' ? t('mcp.connecting') : t('mcp.disconnected')}
+                    : server.transport === 'http' ? 'Streamable HTTP' : 'stdio'}
                 </span>
               </label>)}
             </div>
@@ -399,7 +395,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
             </div>
             <div className="profile-resource-grid">
               {unavailableServers?.map(name => <label className="check-field profile-tool-item" key={name}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name} disabled={inheritMcp}
+                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name}
                   checked={selectedMcp.includes(name)}
                   onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
                 <span className="profile-item-name">{t('profiles.mcpUnavailableItem', { name })}</span>
@@ -468,7 +464,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         </div>}
       </div>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || (!inheritMcp && !servers)} />
+      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || !servers} />
     </form>
   </Overlay>
 }

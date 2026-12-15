@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Plugins → MCP servers is now a configuration catalog. Select servers explicitly in Agents → MCP, including for the default agent. Legacy global connections no longer grant tools (#107).
+
 - Simplified Memory settings with a shorter Save memory button and inline connection feedback for Mem0 and OpenMemory.
 
 ### Fixed

@@ -120,7 +120,7 @@ export const builtins: UiPluginDefinition[] = [
     ctx.effect(() => ctx.uiSlots.register('control.section', 'automations', props =>
       props.page === 'automations' ? <AutomationsPage workspace={props.workspace} workspaces={props.workspaces} openSession={props.openSession} changed={props.changed} /> : null))
   } },
-  { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP connections.', apply(ctx) {
+  { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP server configurations.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage /> : null))
   } },
 ]

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -14,7 +14,7 @@ import { fixture, json } from './host.mjs'
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
 
-test('Pi Durable MCP edit preserves secrets, reconnects, and delete closes connected tools', async () => {
+test('Pi Durable mounts MCP strictly via Profile selection, updates active mounts preserving secrets, reloads config, and closes removed tools', async () => {
   const temporary = await fixture()
   let pi
   try {
@@ -30,15 +30,27 @@ test('Pi Durable MCP edit preserves secrets, reconnects, and delete closes conne
       args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')],
       env: { SECRET_KEY: 'topsecret123' },
     }), true)
-    assert.equal(await pi.mcp.setEnabled('local_files', true), true)
 
-    const session = await pi.create(workspace, {
+    // Configuring an MCP server must NOT expose its tools when unselected in Profile (including Default Profile).
+    const unselectedSession = await pi.create(workspace, {
       id: 'default', name: 'Default', description: '', instructions: 'Test MCP.', skillIds: [], mcpServers: [],
     })
-    const conv = await pi.find(session.id)
+    const unselectedConv = await pi.find(unselectedSession.id)
+    assert.ok(unselectedConv)
+    const unselectedTools = (await unselectedConv.agent(BACKGROUND_CONTEXT)).tools.map(tool => tool.name)
+    assert.equal(unselectedTools.includes('mcp__local_files__read_fixture'), false)
+
+    // Selecting the MCP server in a Profile mounts it automatically for that Profile's session.
+    const selectedSession = await pi.create(workspace, {
+      id: 'scoped-mcp', name: 'Scoped MCP', description: '', instructions: 'Test MCP.', skillIds: [], mcpServers: ['local_files'],
+    })
+    const conv = await pi.find(selectedSession.id)
     assert.ok(conv)
     const beforeTools = (await conv.agent(BACKGROUND_CONTEXT)).tools.map(tool => tool.name)
     assert.ok(beforeTools.includes('mcp__local_files__read_fixture'))
+
+    // Even after local_files is mounted by selectedSession, unselectedSession still cannot see its tools.
+    assert.equal((await unselectedConv.agent(BACKGROUND_CONTEXT)).tools.some(tool => tool.name === 'mcp__local_files__read_fixture'), false)
 
     const details = await pi.mcp.get('local_files')
     assert.equal(details.status, 'ok')
@@ -59,16 +71,20 @@ test('Pi Durable MCP edit preserves secrets, reconnects, and delete closes conne
     assert.equal(updated, 'ok')
     assert.deepEqual(store.read().mcp.local_files.env, { SECRET_KEY: 'topsecret123' })
     const listedAfterUpdate = await pi.mcp.list()
-    assert.equal(listedAfterUpdate.servers.find(item => item.name === 'local_files')?.status, 'connected')
+    const updatedSummary = listedAfterUpdate.servers.find(item => item.name === 'local_files')
+    assert.equal(updatedSummary?.scope, 'global')
+    assert.deepEqual(updatedSummary?.tools, ['mcp__local_files__read_fixture'])
+    assert.equal('status' in updatedSummary, false)
+    assert.equal('enabled' in updatedSummary, false)
+
     const readTool = (await conv.agent(BACKGROUND_CONTEXT)).callable.find(tool => tool.name === 'mcp__local_files__read_fixture')
     assert.ok(readTool)
-    const readResult = await readTool.execute({}, { conversationId: session.id, agent: async () => conv.agent(BACKGROUND_CONTEXT) },
+    const readResult = await readTool.execute({}, { conversationId: selectedSession.id, agent: async () => conv.agent(BACKGROUND_CONTEXT) },
       { abortSignal: new AbortController().signal })
     assert.match(readResult.output[0].text, /A second local test fixture/)
 
     assert.equal(await pi.mcp.remove('local_files'), 'ok')
     assert.equal(store.read().mcp.local_files, undefined)
-    assert.equal(store.read().mcpEnabled.includes('local_files'), false)
     const afterTools = (await conv.agent(BACKGROUND_CONTEXT)).tools.map(tool => tool.name)
     assert.equal(afterTools.includes('mcp__local_files__read_fixture'), false)
   } finally {
@@ -77,12 +93,14 @@ test('Pi Durable MCP edit preserves secrets, reconnects, and delete closes conne
   }
 })
 
-test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets and deletes connected server', { timeout: 60_000 }, async () => {
+test('Chrome Plugins -> MCP servers is a pure catalog (no connect/disconnect or status) with reload, edit, and delete', { timeout: 60_000 }, async () => {
   const temporary = await fixture()
   let browser
   try {
     let host = await temporary.start()
-    // Direct API rejects read-only Pi-imported server edits/deletes
+
+    // Connection endpoint is removed; read-only Pi-imported server edits/deletes remain rejected.
+    await json(host, '/mcp/connection', { status: 404, body: { name: 'installed_files', enabled: true } })
     await json(host, '/mcp/installed_files', { status: 403 })
     await json(host, '/mcp/installed_files/update', { status: 403, body: { transport: 'http', url: 'https://example.com', headers: {} } })
     await json(host, '/mcp/installed_files/remove', { status: 403, body: {} })
@@ -97,6 +115,29 @@ test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets an
     await piCard.waitFor()
     assert.equal(await piCard.getByRole('button', { name: 'Edit installed_files' }).count(), 0)
     assert.equal(await piCard.getByRole('button', { name: 'Delete installed_files' }).count(), 0)
+
+    // Pure catalog: no connect/disconnect buttons, no status pills, static source & scope shown.
+    assert.equal(await page.getByRole('button', { name: /^(Connect|Disconnect|Disable)$/i }).count(), 0)
+    assert.equal(await page.locator('.mcp-status-pill').count(), 0)
+    await piCard.getByText('Pi configuration', { exact: true }).waitFor()
+    await piCard.getByText('Global', { exact: true }).waitFor()
+
+    // Reload re-discovers new entries added to mcp.json without affecting runtime mounting.
+    await writeFile(temporary.mcpConfig, JSON.stringify({
+      mcpServers: {
+        installed_files: {
+          command: process.execPath,
+          args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')],
+        },
+        reloaded_pi_server: {
+          command: process.execPath,
+          args: [temporary.mcpScript, join(temporary.paths[1], 'other.txt')],
+        },
+      },
+    }))
+    await page.getByRole('button', { name: 'Reload', exact: true }).click()
+    const reloadedCard = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'reloaded_pi_server', exact: true }) })
+    await reloadedCard.waitFor()
 
     // Add stdio server with secret env and http server with secret header
     await page.getByRole('button', { name: 'Add server', exact: true }).click()
@@ -120,8 +161,9 @@ test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets an
     await dialog.waitFor({ state: 'hidden' })
 
     const stdioCard = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'ui_stdio', exact: true }) })
-    await stdioCard.getByRole('button', { name: 'Connect', exact: true }).click()
-    await stdioCard.getByText('connected', { exact: true }).waitFor()
+    await stdioCard.waitFor()
+    assert.equal(await stdioCard.getByRole('button', { name: /^(Connect|Disconnect)$/i }).count(), 0)
+    assert.equal(await stdioCard.locator('.mcp-status-pill').count(), 0)
 
     // Check narrow layout and destructive-trigger button styling
     const deleteBtn = stdioCard.getByRole('button', { name: 'Delete ui_stdio', exact: true })
@@ -139,7 +181,6 @@ test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets an
     await editStdio.getByLabel('Arguments').fill(temporary.mcpScript + '\n' + join(temporary.paths[1], 'other.txt'))
     await editStdio.getByRole('button', { name: 'Save', exact: true }).click()
     await editStdio.waitFor({ state: 'hidden' })
-    await stdioCard.getByText('connected', { exact: true }).waitFor()
 
     // Edit http server and clear headers
     const httpCard = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'ui_http', exact: true }) })
@@ -152,9 +193,10 @@ test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets an
     await editHttp.getByRole('button', { name: 'Save', exact: true }).click()
     await editHttp.waitFor({ state: 'hidden' })
 
-    // Delete connected stdio server (cancel once, then confirm)
+    // Delete stdio server (cancel once, then confirm; verify dialog has no residual connection wording)
     await deleteBtn.click()
     const confirmDelete = page.getByRole('dialog', { name: 'Delete ui_stdio' })
+    assert.doesNotMatch(await confirmDelete.textContent(), /active connection/i)
     await confirmDelete.getByRole('button', { name: 'Cancel', exact: true }).click()
     await confirmDelete.waitFor({ state: 'hidden' })
     await deleteBtn.click()
@@ -174,6 +216,7 @@ test('Chrome Plugins -> MCP servers edits stdio/http without exposing secrets an
     const listAfterRestart = await json(host, '/mcp')
     assert.equal(listAfterRestart.servers.some(item => item.name === 'ui_stdio'), false)
     assert.equal(listAfterRestart.servers.some(item => item.name === 'ui_http'), true)
+    assert.equal(listAfterRestart.servers.some(item => item.name === 'reloaded_pi_server'), true)
   } finally {
     await browser?.close()
     await temporary.close()

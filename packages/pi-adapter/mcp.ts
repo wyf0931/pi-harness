@@ -95,14 +95,11 @@ function formatMcpConnectionError(error: unknown, context: {
 }
 
 export function manageMcp(store: PreferenceStore, registry: Registry) {
-  const instances = new Map<string, { client: McpClient; tools: ToolRegistration[] }>()
+  const instances = new Map<string, { client: McpClient; tools: ToolRegistration[]; fingerprint: string }>()
+  const fingerprint = (config: unknown) => createHash('sha256').update(JSON.stringify(config)).digest('hex')
   const connecting = new Map<string, Promise<boolean>>()
   let closing = false
   const failures = new Map<string, string>()
-  const extension = defineExtension<ToolRegistration>({ name: 'external-mcp', tools: [] })
-  registry.install(extension)
-  const deferredExtension = defineExtension<ToolRegistration>({ name: 'external-mcp-deferred', tools: [] })
-  registry.install(deferredExtension)
   const servers = new Map<string, string>()
   function publishTools(name: string, tools: ToolRegistration[]) {
     registry.install(defineExtension({ name, tools }))
@@ -121,14 +118,15 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
     }
     return defineExtension({ name: deferred ? registered + '-deferred' : registered, tools: [] })
   }
+  publishTools('external-mcp', [])
   function publish(name: string) {
-    publishTools(extension.name, [...instances.values()].flatMap(instance => instance.tools))
     publishTools(serverExtension(name, false).name, instances.get(name)?.tools ?? [])
   }
 
   async function configs() {
     const path = process.env.PI_MCP_CONFIG ?? join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent'), 'mcp.json')
     const entries = new Map<string, { source: McpServer['source']; config: unknown }>()
+    failures.delete('@import')
     try {
       const file = JSON.parse(await readFile(path, 'utf8')) as { mcpServers?: Record<string, unknown> }
       for (const [name, config] of Object.entries(file.mcpServers ?? {})) entries.set(name, { source: 'pi', config })
@@ -209,7 +207,7 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
             },
           })
         })
-        instances.set(name, { client, tools })
+        instances.set(name, { client, tools, fingerprint: fingerprint(raw) })
         failures.delete(name)
         client.onClose(() => {
           if (instances.get(name)?.client !== client) return
@@ -243,32 +241,51 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
     await instance?.client.close().catch(() => {})
   }
 
+  async function ensureForServers(names: readonly string[]): Promise<Record<string, boolean>> {
+    const unique = [...new Set(names.filter(Boolean))]
+    if (!unique.length) return {}
+    const entries = await configs()
+    const results = await Promise.all(unique.map(async name => {
+      const item = entries.get(name)
+      const instance = instances.get(name)
+      if (instance && (!item || instance.fingerprint !== fingerprint(item.config))) await disconnect(name)
+      if (!item) return [name, false] as const
+      return [name, await connect(name, item.config)] as const
+    }))
+    return Object.fromEntries(results)
+  }
+
+  async function list(): Promise<{ servers: McpServer[]; issue?: string }> {
+    const entries = await configs()
+    const catalog = [...entries].map(([name, item]): McpServer => {
+      const config = validateMcpServerConfig(name, item.config)
+      const instance = instances.get(name)
+      const issue = config.kind === 'invalid' ? 'Invalid server configuration' : failures.get(name)
+      return {
+        name,
+        source: item.source,
+        scope: 'global',
+        transport: config.kind === 'http' ? 'http' : 'stdio',
+        tools: instance?.fingerprint === fingerprint(item.config) ? instance.tools.map(tool => tool.name) : [],
+        issue,
+      }
+    })
+    return { servers: catalog.sort((a, b) => a.name.localeCompare(b.name)), issue: failures.get('@import') }
+  }
+
   return {
-    allServers: (deferred: boolean) => deferred ? deferredExtension : extension,
     forServers: (names: string[], deferred: boolean) => names.map(name => serverExtension(name, deferred)),
+    ensureForServers,
     issue: (name: string) => failures.get(name),
     async start() {
-      const entries = await configs()
-      await Promise.all(store.read().mcpEnabled.map(name => {
-        const item = entries.get(name)
-        return item ? connect(name, item.config) : undefined
-      }))
+      const prefs = store.read()
+      const referenced = [
+        ...(prefs.defaultProfile?.mcpServers ?? []),
+        ...(prefs.profiles ?? []).flatMap(profile => profile.mcpServers ?? []),
+      ]
+      await ensureForServers(referenced)
     },
-    async list(): Promise<{ servers: McpServer[]; issue?: string }> {
-      const entries = await configs()
-      const servers = [...entries].map(([name, item]): McpServer => {
-        const config = validateMcpServerConfig(name, item.config)
-        const instance = instances.get(name)
-        const issue = config.kind === 'invalid' ? 'Invalid server configuration' : failures.get(name)
-        return {
-          name, source: item.source, transport: config.kind === 'http' ? 'http' : 'stdio',
-          enabled: store.read().mcpEnabled.includes(name),
-          status: instance ? 'connected' : connecting.has(name) ? 'connecting' : issue ? 'error' : 'disconnected',
-          tools: instance?.tools.map(tool => tool.name) ?? [], issue,
-        }
-      })
-      return { servers: servers.sort((a, b) => a.name.localeCompare(b.name)), issue: failures.get('@import') }
-    },
+    list,
     async get(name: string): Promise<{ status: 'ok'; details: McpServerDetails } | { status: 'read-only' | 'missing' }> {
       const current = store.read().mcp[name]
       if (!current) {
@@ -305,11 +322,12 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
         : { name, command: input.command, args: input.args, env: input.env ?? (current.url === undefined ? (current.env ?? {}) : {}) }
       const { name: _ignored, ...config } = next
       if (validateMcpServerConfig(name, config).kind === 'invalid') return 'invalid'
+      const wasActive = instances.has(name)
       await disconnect(name)
       await store.update(draft => {
         draft.mcp[name] = next
       })
-      if (store.read().mcpEnabled.includes(name)) await connect(name, next)
+      if (wasActive) await connect(name, next)
       return 'ok'
     },
     async remove(name: string): Promise<'ok' | 'read-only' | 'missing'> {
@@ -323,19 +341,6 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
       })
       await disconnect(name)
       return 'ok'
-    },
-    async setEnabled(name: string, enabled: boolean) {
-      const item = (await configs()).get(name)
-      if (!item) return false
-      await store.update(draft => {
-        draft.mcpEnabled = draft.mcpEnabled.filter(value => value !== name)
-        if (enabled) draft.mcpEnabled.push(name)
-      })
-      if (enabled) return connect(name, item.config)
-      await connecting.get(name)
-      if (store.read().mcpEnabled.includes(name)) return true
-      await disconnect(name)
-      return true
     },
     async close() {
       closing = true

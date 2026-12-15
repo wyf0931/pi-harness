@@ -143,7 +143,6 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       ...input,
       skillIds: input.inheritSkills ? [] : input.skillIds,
       extensionIds: inheritExtensions ? [] : (input.extensionIds ?? []),
-      mcpServers: input.inheritMcp ? [] : input.mcpServers,
     })
     if (error) return reply.code(400).send({ error })
     return profiles.saveDefault(input)
@@ -390,13 +389,6 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const result = await mcp.remove(serverName)
     if (result === 'missing') return reply.code(404).send({ error: 'MCP server not found.' })
     if (result === 'read-only') return reply.code(403).send({ error: 'Pi-imported MCP servers are read-only.' })
-    return mcp.list()
-  })
-  server.post('/api/mcp/connection', async (request, reply) => {
-    const { name, enabled } = z.object({ name: token, enabled: z.boolean() }).parse(request.body)
-    if (!await mcp.setEnabled(name, enabled)) {
-      return reply.code(422).send({ error: mcp.issue(name) ?? 'The MCP server could not connect. Check its configuration.' })
-    }
     return mcp.list()
   })
   const workspaceByQuery = (workspace?: string) => {

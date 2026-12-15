@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { openPi } from '../packages/pi-adapter/index.ts'
 import { configureModels } from '../packages/pi-adapter/models.ts'
 import { openPreferences } from '../packages/pi-adapter/preferences.ts'
-import { eventUntil, fixture, json } from './host.mjs'
+import { configureTestModel, eventUntil, fixture, json } from './host.mjs'
 
 async function profile(host, workspace, { name, tools, mcpServers = [] }) {
   return json(host, '/profiles', { body: {
@@ -41,6 +41,7 @@ test('file tools find and read matches only within the active workspace', { time
   try {
     await symlink(working.paths[1], join(working.paths[0], 'outside'), 'dir')
     const host = await working.start()
+    await configureTestModel(host)
     const [workspace] = await json(host, '/workspaces')
     const selected = await profile(host, workspace.id, { name: 'File navigator', tools: ['grep', 'find', 'ls'] })
     const newSession = () => json(host, '/sessions', { body: { workspace: workspace.id, profile: selected.id }, status: 201 })
@@ -68,6 +69,7 @@ test('codemode resumes a script without repeating a completed nested call', { ti
   const working = await fixture()
   try {
     let host = await working.start()
+    await configureTestModel(host)
     const [workspace] = await json(host, '/workspaces')
     const selected = await profile(host, workspace.id, { name: 'Sandbox script', tools: ['codemode', 'bash', 'read'] })
     const session = await json(host, '/sessions', { body: { workspace: workspace.id, profile: selected.id }, status: 201 })
@@ -99,11 +101,11 @@ test('tool search loads only the authorized deferred MCP tools', { timeout: 100_
   let pi
   try {
     const host = await working.start()
+    await configureTestModel(host)
     const workspaces = await json(host, '/workspaces')
     const [first, second] = workspaces
     for (const [name, path] of [['allowed_fixture', join(first.path, 'example.txt')], ['other_fixture', join(second.path, 'other.txt')]]) {
       await json(host, '/mcp', { body: { name, transport: 'stdio', command: process.execPath, args: [working.mcpScript, path], env: {} }, status: 201 })
-      await json(host, '/mcp/connection', { body: { name, enabled: true } })
     }
     const selected = await profile(host, first.id, { name: 'MCP discovery', tools: ['search_tools', 'codemode'], mcpServers: ['allowed_fixture'] })
     const create = () => json(host, '/sessions', { body: { workspace: first.id, profile: selected.id }, status: 201 })
