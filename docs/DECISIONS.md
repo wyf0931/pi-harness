@@ -149,6 +149,12 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
 
 盘点原 `Plugins → Plugins` 标签页：其展示的 12 项全部是硬编码在 `apps/web/src/builtins.tsx` 的纯前端 Cordis UI 插槽模块（7 项不可操作的内置骨架 + 5 项仅写 `localStorage` 控制面板显隐的开关），不承载真实的 Agent 运行时能力，且与同页的 `Extensions`（Pi Extensions）产生严重概念混淆。对照 DeepSeek Harness：DSH 是全栈统一 Cordis Loader（Host 驱动 Client 模块同步），且即便如此也在 `HIDDEN_BUNDLES` 中刻意隐藏了 `dsh-base`/`dsh-web-app` 等内置核心与纯前端 UI 骨架包。
 
+## 2026-12-15 · OS 级 Sandbox 可插拔架构与 macOS Seatbelt 首期适配（#85 / F48）
+
+对比 macOS Seatbelt（`sandbox-exec`）、NVIDIA OpenShell 与 Gondolin MicroVM 后，决定先在 `packages/pi-adapter/sandbox.ts` 抽象可插拔 `SandboxBackend` 与 `SandboxedExecutionEnv` 包装层接入 Pi Durable `HarnessOptions.env`，首期交付零外部依赖、毫秒级启动、与 Bun 单文件 `oma` 兼容的 **macOS Seatbelt（`macos-seatbelt`）** 后端，并在 `Settings → Sandbox` 提供全局策略、按 Workspace / Profile 覆盖及在线自检入口。
+
+边界约定：隔离内置 `bash`（含全部子进程）与内置文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`，自动覆盖 Team、委派子代理与 CodeMode 嵌套调用）；Host 进程、SQLite、`preferences.json`、LLM Provider 凭据、MCP Servers 与 Pi Extensions 留在 Host 侧，且沙箱策略始终在末尾强拒绝读写 `PI_DATA_DIR` 与其他注册工作区，并默认剥离敏感环境变量与阻断网络（含 `127.0.0.1` Host API）。启用后若后端不可用或启动失败，严格 fail-closed 报错，绝不静默回退宿主执行。Linux (`bubblewrap` / Landlock) 与 Windows/WSL2 拆至 [#104](https://github.com/wyf0931/pi-harness/issues/104)，Gondolin MicroVM 与 OpenShell / 容器强隔离拆至 [#105](https://github.com/wyf0931/pi-harness/issues/105)。详见 [OS Sandbox 设计](os-sandbox.md)。
+
 决定：
 - **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
 - **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现。

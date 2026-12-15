@@ -61,6 +61,7 @@
     "test:guardrails-trace": "node --test tests/guardrails-and-trace-export.test.mjs",
     "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",
     "test:evaluations-lifecycle": "npm run build && node --test tests/evaluations-lifecycle.test.mjs",
+    "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {
