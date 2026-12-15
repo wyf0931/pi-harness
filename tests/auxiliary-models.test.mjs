@@ -110,7 +110,7 @@ async function setup(t, { real = false } = {}) {
   const setting = (kind, enabled, choice = kind === 'image' ? auxiliary : decision, status = 200) =>
     json(host, '/models/auxiliary', { body: { kind, enabled, choice }, status })
   const configure = () => json(host, '/models/provider', { body: { provider: 'openrouter', fields: { key }, add: true } })
-  return { get host() { return host }, start, catalog, calls, chat, profile, session, submit, completed, setting, configure, auxiliary, decision }
+  return { baseUrl: origin(endpoint) + '/api/v1', get host() { return host }, start, catalog, calls, chat, profile, session, submit, completed, setting, configure, auxiliary, decision }
 }
 
 async function waitUntil(predicate, label) {
@@ -208,7 +208,7 @@ return image;`)
   const chatTab = tabs.getByRole('tab', { name: 'Chat', exact: true })
   const imageTab = tabs.getByRole('tab', { name: 'Image', exact: true })
   const decisionTab = tabs.getByRole('tab', { name: 'Decision', exact: true })
-  const chatPanel = page.getByRole('tabpanel', { name: 'Chat', exact: true })
+  const chatPanel = page.locator('.model-settings').getByRole('tabpanel', { name: 'Chat', exact: true })
   const form = page.getByRole('form', { name: 'Image generation' })
   const decisionForm = page.getByRole('form', { name: 'Decision model' })
   await chatPanel.getByRole('button', { name: 'Add provider', exact: true }).waitFor()
@@ -221,7 +221,7 @@ return image;`)
   assert.equal(await imageTab.evaluate(tab => tab === document.activeElement), true)
   assert.equal(await chatPanel.isVisible(), false)
   await form.getByText('Ready', { exact: true }).waitFor()
-  await form.getByRole('checkbox').uncheck()
+  await form.getByRole('switch').uncheck()
   await imageTab.press('End')
   assert.equal(await decisionTab.getAttribute('aria-selected'), 'true')
   await decisionForm.getByText('Off', { exact: true }).waitFor()
@@ -229,7 +229,7 @@ return image;`)
   await decisionTab.press('Home')
   assert.equal(await chatTab.getAttribute('aria-selected'), 'true')
   await imageTab.click()
-  assert.equal(await form.getByRole('checkbox').isChecked(), false)
+  assert.equal(await form.getByRole('switch').isChecked(), false)
   await form.getByRole('button', { name: 'Save image generation' }).click()
   await form.getByText('Off', { exact: true }).waitFor()
   assert.deepEqual((await json(f.host, '/models')).selected, configured.selected)
@@ -352,4 +352,45 @@ test('live OpenRouter image model', { timeout: 110_000, skip: process.env.PI_TES
   const download = await fetch(f.host.url + '/api/artifacts/' + image.artifactId + '/download')
   assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes)
   t.diagnostic(modelId + ' generated an image that survived Host restart')
+})
+
+test('custom provider routes typed models, persists choices and clears removed references', async t => {
+  const f = await setup(t)
+  const config = { name: 'Shared', baseUrl: f.baseUrl, api: 'openai-completions',
+    models: ['chat', 'image', 'classifier'].map(type => ({
+      type, id: type, name: type, contextWindow: 8192, maxTokens: 512, input: ['text'],
+    })) }
+  const saved = await json(f.host, '/models/custom-provider', { body: { ...config, key } })
+  const shared = saved.providers.find(item => item.name === 'Shared')
+  assert.deepEqual(shared.models.map(item => item.id), ['chat'])
+  const provider = shared.id
+  await json(f.host, '/models/custom-provider', { body: config, status: 409 })
+  await f.setting('image', true, { provider, modelId: 'chat' }, 400)
+  for (const kind of ['image', 'classifier']) {
+    const result = await f.setting(kind, true, { provider, modelId: kind })
+    assert.equal(result.auxiliary[kind].status, 'ready')
+  }
+  await f.host.stop()
+  await f.start()
+  const restored = await json(f.host, '/models')
+  const profile = await f.profile(['codemode', 'generate_image', 'classify_text'])
+  for (const [kind, code] of [['image', imageCode('apple')], ['classifier', decisionCode('apple')]]) {
+    assert.deepEqual(restored.auxiliary[kind].choice, { provider, modelId: kind })
+    const session = await f.session(profile)
+    await f.submit(session, code)
+    const frame = await f.completed(session)
+    if (kind === 'image') assert.ok(frame.messages.some(message => message.kind === 'generated-image'))
+    else assert.match(script(frame).text, /"choice":\s*"fruit"/)
+    assert.equal(f.calls.at(-1)?.kind, kind)
+    assert.ok(f.calls.at(-1).authorized)
+  }
+  const edited = await json(f.host, '/models/custom-provider/' + provider + '/update', {
+    body: { ...config, models: config.models.slice(1) },
+  })
+  assert.equal(edited.auxiliary.image.status, 'ready')
+  const removed = await json(f.host, '/models/custom-provider/remove', { body: { provider } })
+  for (const settings of Object.values(removed.auxiliary)) {
+    assert.equal(settings.choice, undefined)
+    assert.ok(!settings.options.some(option => option.provider === provider))
+  }
 })

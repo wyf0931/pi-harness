@@ -712,6 +712,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T15:37:55.768Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F49",
+    "issue": 112,
+    "stage": "active",
+    "behavior": "三个模型标签页共享自定义服务商与凭据，按类型拉取、编辑和选择模型，重启后保留选择，删除后清理引用。",
+    "verification": "npm run test:custom-provider-models",
+    "state": "pending"
   }
 ]
 ```

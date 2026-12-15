@@ -847,6 +847,7 @@ export const zhCN: Record<MessageKey, string> = {
   'models.saveAux': '保存{title}',
   'models.customProvider': '自定义服务商',
   'models.providerName': '服务商名称',
+  'models.sharedProvider': '当前仅编辑「{type}」模型。所有标签页共享服务地址与凭据，删除服务商会移除其全部模型。',
   'models.protocol': '接口协议',
   'models.endpointUrl': '端点 URL',
   'models.apiKeyOptional': 'API 密钥（可选）',
