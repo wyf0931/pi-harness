@@ -276,7 +276,6 @@ export const zhCN: Record<MessageKey, string> = {
   'chat.attachFilesTitle': '最多添加 4 个文件（总计不超过 512 KiB），Pi 可读取文本摘要。',
   'chat.attachFilesLimitError': '最多添加 4 个文件，且总大小不超过 512 KiB。',
   'chat.reviewAttachedFiles': '请查看附带的文件。',
-  'chat.slashAttachmentError': '请先移除附件再运行此斜杠命令。',
   'chat.sourceUnavailable': '来源消息不可用。',
   'chat.couldNotReadFile': '无法读取 {name}。',
   'chat.send': '发送',

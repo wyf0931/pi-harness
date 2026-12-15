@@ -446,7 +446,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       if (receipt && receipt.accepted) return 'accepted' as const
       const record = async () => {
         if (!receipt || !command) return
-        await tx.appendEntry(CommandEntry, conversation.id, { data: command })
+        if (!files.length) await tx.appendEntry(CommandEntry, conversation.id, { data: command })
         receipt.accepted = true
       }
       if (info.team) {
@@ -460,7 +460,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await record()
         const prompt = [content, ...uploadContext(files)].join('\n\n')
-        return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files)
+        return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files, command)
       }
       if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
       const live = await tx.doc(LiveDoc, conversation.id)
@@ -478,7 +478,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? [{ type: 'text', text: content }, ...uploadBlocks(files)] : content
       await conversation.admit(tx, {
         type: 'input', content: modelInput, requestId, whenBusy,
-        entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
+        entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(command ? { command } : {}), ...(mode ? { mode } : {}) } }
           : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
       })
       await record()
@@ -941,6 +941,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const item = inbox.items[index]
         if (!item || item.mode === 'write') return false
         if (update.action === 'edit') {
+          // Editing replaces the expanded prompt, so the original slash label no longer describes it.
+          if (item.entry?.kind === ChatUploadEntry.kind && item.entry.data && typeof item.entry.data === 'object') {
+            if ('command' in item.entry.data) delete item.entry.data.command
+          }
           item.content = typeof item.content === 'string' ? update.text : [
             { type: 'text', text: update.text }, ...(item.entry?.kind === ChatUploadEntry.kind
               ? item.content.slice(1) : item.content.filter(block => block.type !== 'text')),

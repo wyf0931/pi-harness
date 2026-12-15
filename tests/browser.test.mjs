@@ -1316,14 +1316,16 @@ test('Chrome slash commands filter, claim arguments, execute and persist a trans
       if (error.code !== 'ENOENT') throw error
       return {}
     })
+    if (process.env.SLASH_TEST_MODEL) preferences.defaultModel = JSON.parse(process.env.SLASH_TEST_MODEL)
     preferences.commands = [{ name: 'research', description: 'Research a topic', argumentHint: 'Topic',
-      source: 'prompt', body: 'Reply with the exact phrase {{args}}' }]
+      source: 'prompt', body: 'Reply with only the exact phrase from the attached {{args}} file.' }]
     await writeFile(path, JSON.stringify(preferences))
     host = await working.start()
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage()
     await page.goto(host.url)
-    await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
+    await page.getByRole('combobox', { name: 'Workspace', exact: true }).click()
+    await page.getByRole('option', { name: /workspace-one/ }).click()
     const message = page.getByRole('textbox', { name: 'Message', exact: true })
     const menu = page.getByRole('listbox', { name: 'Slash commands' })
     await message.fill('/')
@@ -1342,16 +1344,19 @@ test('Chrome slash commands filter, claim arguments, execute and persist a trans
     await message.press('Enter')
     assert.equal(await message.inputValue(), '/research ')
     await page.locator('.slash-hint').getByText('Topic').waitFor()
-    await message.fill('/research slash-test-marker')
+    await page.locator('input[type=file][multiple]').setInputFiles({
+      name: 'marker.txt', mimeType: 'text/plain', buffer: Buffer.from('slash-test-marker'),
+    })
+    await message.fill('/research marker.txt')
     await message.press('Enter')
-    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.user-message').filter({ hasText: '/research marker.txt' }).locator('.user-attachments').waitFor()
     assert.equal(await page.locator('.slash-record').count(), 0)
     await page.locator('.assistant-message').getByText('slash-test-marker', { exact: true }).waitFor()
     const sessionUrl = page.url()
     await host.stop()
     host = await working.start()
     await page.goto(host.url + new URL(sessionUrl).search)
-    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.user-message').filter({ hasText: '/research marker.txt' }).locator('.user-attachments').waitFor()
     assert.equal(await page.locator('.slash-record').count(), 0)
     const sessionId = Number(new URL(sessionUrl).searchParams.get('session'))
     for (const name of ['new', 'model', 'settings']) {

@@ -503,7 +503,6 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     if (!hasMessage || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
     const text = draftText || t('chat.reviewAttachedFiles')
     const execution = slash.execution
-    if (execution && attachments.length) { setError(t('chat.slashAttachmentError')); return }
     const requestId = retry.current?.text === text && retry.current.files === attachments ? retry.current.id : crypto.randomUUID()
     retry.current = { text, files: attachments, id: requestId }
     setPosting(true)
@@ -513,11 +512,11 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
       const mode = target.team ? undefined : busyPreference
-      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy: mode }, target.id)
-      else {
-        const files = await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
-        await api.send(target.id, text, requestId, mode, files.length ? files : undefined)
-      }
+      const files = attachments.length
+        ? await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
+        : undefined
+      if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy: mode, files }, target.id)
+      else await api.send(target.id, text, requestId, mode, files)
       retry.current = null
       setDraft(current => current.trim() === draftText ? '' : current)
       setAttachments([])

@@ -169,11 +169,15 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     await eventUntil(host, first.id, snapshot => !snapshot.busy && snapshot.messages.filter(message => message.kind === 'assistant').length === 2)
     await send(second, 'Hold for queued file')
     await eventUntil(host, second.id, snapshot => snapshot.busy)
-    await send(second, 'Second chat', [
-      { name: 'second.txt', data: 'b3RoZXI=' },
-      { name: 'photo.png', data: imageBytes.toString('base64') },
-    ])
+    await json(host, '/commands/run', { status: 202, body: {
+      name: 'skill:explain-fixture', args: 'Second chat', sessionId: second.id, requestId: randomUUID(),
+      files: [
+        { name: 'second.txt', data: 'b3RoZXI=' },
+        { name: 'photo.png', data: imageBytes.toString('base64') },
+      ],
+    } })
     const [queued] = await json(host, `/sessions/${second.id}/inbox`)
+    assert.match(queued.text, /Explain this project concisely/)
     assert.deepEqual(queued.attachments, [{ name: 'second.txt' }, { name: 'photo.png' }])
     await json(host, `/sessions/${second.id}/inbox/${queued.id}`, { body: { action: 'edit', text: 'Edited upload message' } })
     gate.resolve()
