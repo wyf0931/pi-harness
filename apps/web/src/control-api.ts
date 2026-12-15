@@ -19,11 +19,10 @@ export const controls = {
   provider: (provider: string, fields?: Record<string, string>) =>
     request<ModelSettings>('/models/provider', { provider, fields, remove: !fields }),
   addProvider: (provider: string, fields: Record<string, string>) => request<ModelSettings>('/models/provider', { provider, fields, add: true }),
-  unlistProvider: (provider: string) => request<ModelSettings>('/models/provider', { provider, unlist: true }),
+  removeModelProvider: (provider: string) => request<ModelSettings>('/models/provider/remove', { provider }),
   addCustomProvider: (input: CustomProviderInput) => request<ModelSettings>('/models/custom-provider', input),
   updateCustomProvider: (provider: string, input: CustomProviderInput) =>
     request<ModelSettings>(`/models/custom-provider/${encodeURIComponent(provider)}/update`, input),
-  removeCustomProvider: (provider: string) => request<ModelSettings>('/models/custom-provider/remove', { provider }),
   fetchCustomModels: (input: FetchCustomModelsInput) =>
     request<FetchCustomModelsResult>('/models/custom-provider/fetch-models', input),
   refreshModels: (provider: string) => request<ModelSettings>('/models/refresh', { provider }),

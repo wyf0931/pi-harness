@@ -30,6 +30,7 @@ export type Preferences = {
   defaultModel?: ModelChoice
   auxiliaryModels?: Partial<Record<AuxiliaryModelKind, AuxiliaryModelInput>>
   managedProviders?: string[]
+  removedProviders?: string[]
   customProviders?: Record<string, Omit<CustomProviderInput, 'key'>>
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
