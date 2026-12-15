@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -35,6 +35,15 @@ export const controls = {
   skillDiscovery: () => request<SkillDiscoveryPolicy>('/skills/discovery'),
   skillDiscoveryDirectories: () => request<SkillDiscoveryDirectories>('/skills/discovery/directories'),
   saveSkillDiscovery: (policy: SkillDiscoveryPolicy) => request<SkillDiscoveryPolicy>('/skills/discovery', policy),
+  skillRegistry: (q = '', workspace?: string) => {
+    const query = new URLSearchParams()
+    if (q.trim()) query.set('q', q.trim())
+    if (workspace) query.set('workspace', workspace)
+    const suffix = query.toString()
+    return request<SkillRegistryCatalog>(suffix ? `/skills/registry?${suffix}` : '/skills/registry')
+  },
+  installSkill: (input: SkillInstallRequest) => request<{ name: string; installedPath: string }>('/skills/registry/install', input),
+  uninstallSkill: (name: string, workspace?: string) => request<{ removed: boolean }>('/skills/registry/uninstall', { name, workspace }),
   skills: (workspace: string, includeHidden = false) => request<Skill[]>('/skills' + resourceQuery(workspace, includeHidden)),
   skill: (id: string, workspace: string) => request<Skill & { content: string }>(`/skills/${id}` + resourceQuery(workspace)),
   setSkillHidden: (id: string, hidden: boolean) => request<{ id: string; hidden: boolean }>('/skills/visibility', { id, hidden }),

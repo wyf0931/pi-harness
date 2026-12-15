@@ -6,6 +6,7 @@ import { isMap, parseDocument } from 'yaml'
 import { DEFAULT_SKILL_DISCOVERY } from '../../packages/protocol/index.ts'
 import type { SkillDiscoveryDirectories, SkillDiscoveryPolicy } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
+import { normalizeRegistries } from './skill-registry.ts'
 
 function skillMetadata(content: string): { name?: string; description?: string } {
   const frontmatter = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/.exec(content)?.[1]
@@ -25,7 +26,15 @@ function piSkillsDirectory() {
 }
 
 export function manageSkillDiscovery(store: PreferenceStore) {
-  const settings = () => store.read().skillDiscovery ?? DEFAULT_SKILL_DISCOVERY
+  const settings = (): SkillDiscoveryPolicy => {
+    const saved = store.read().skillDiscovery
+    return {
+      ...DEFAULT_SKILL_DISCOVERY,
+      ...saved,
+      installTarget: saved?.installTarget === 'agents-workspace' ? 'agents-workspace' : 'agents-user',
+      registries: normalizeRegistries(saved?.registries),
+    }
+  }
   return {
     settings,
     directories: (): SkillDiscoveryDirectories => ({
@@ -51,11 +60,15 @@ export function manageSkillDiscovery(store: PreferenceStore) {
         || path.split(/[\\/]/).includes('..') || normalize(path) === '.')) {
         throw new Error('Workspace skill directories must be subdirectories relative to the workspace.')
       }
+      const registries = normalizeRegistries(policy.registries)
+      const installTarget = policy.installTarget === 'agents-workspace' ? 'agents-workspace' : 'agents-user'
       return store.update(draft => {
-        const saved = {
+        const saved: SkillDiscoveryPolicy = {
           includePiHome: policy.includePiHome,
           userPaths: [...new Set(userPaths.map(normalize))],
           workspacePaths: [...new Set(policy.workspacePaths.map(normalize))],
+          installTarget,
+          registries,
         }
         draft.skillDiscovery = saved
         return saved
