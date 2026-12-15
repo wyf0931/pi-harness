@@ -1,5 +1,15 @@
 # 项目进度
 
+## 2026-12-15 · SemVer 2.0.0 版本管理与 Tag 驱动发布体系（含预发布通道，F44）
+
+全面升级 ohmyagent 版本治理与发布基础设施，消除此前 `package.json`（`0.1.0`）与 CI `0.1.$GITHUB_RUN_NUMBER` 分裂导致的版本倒退隐患，建立对标顶级开源项目的工程化发布体系：
+
+- **单一版本事实来源与 SemVer 2.0.0（含预发布）**：将 `package.json` 与 `package-lock.json` 对齐至已发布的 `0.2.0`；新增 `release/semver.ts` 实现完整 SemVer 2.0.0 解析、比较与升版（`patch`/`minor`/`major`/`prepatch`/`preminor`/`premajor`/`prerelease`/`graduate` 与显式版本）；升级 `release/cli.ts` 支持 `oma update --pre` 预发布通道及从预发布平滑升级至稳定版；更新 `scripts/build-distribution.mjs` 支持预发布版本号并同步产出 `.sha256` 与 `SHA256SUMS.txt`。
+- **标准化发版工具与一键安装脚本**：新增 `scripts/release.mjs`（`npm run release -- <target> [--dry-run|--push|--local-publish]`），自动完成分支与干净工作区守卫、质量门禁、`package.json`/`package-lock.json` 同步升版、`CHANGELOG.md`（Keep a Changelog）`[Unreleased]` 冻结（空时自动按 Conventional Commits 归类）、annotated tag 打标与 GitHub Release 预发布/稳定版通道自动区分；新增 POSIX `scripts/install.sh` 一键安装脚本（支持默认稳定版、`OMA_PRERELEASE=1`、`OMA_VERSION=...` 及解包前强制 SHA-256 校验）。
+- **CI 与 Release 解耦及治理文档升级**：拆分为 `.github/workflows/ci.yml`（`ubuntu-latest` 监听 `develop`/`main` 快速验证，绝不发版）与 `.github/workflows/release.yml`（仅监听 `v*.*.*` Tag 或 `workflow_dispatch`，强校验 `tag === v${package.json.version}` 并从 `CHANGELOG.md` 提取 Release Notes）；新增根目录 `CHANGELOG.md` 与 `docs/RELEASE.md`，并同步更新 `AGENTS.md`、`docs/git-workflow.md`、`README.md` 与 `docs/features.md`（F44）。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`52d8eaf`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:themes`、`npm run build`、`git diff --check`，并在 `develop` 串行通过功能验证器 `npm run verify:feature -- F44`（5/5，覆盖 SemVer 2.0.0 优先级、SSOT 同步、`scripts/release.mjs` 隔离仓库全生命周期 `preminor → prerelease → graduate` 与 `scripts/install.sh` 稳定/预发布/指定版本/防篡改）、`npm run verify:feature -- F43`（2/2）与 `npm run verify:feature -- F29`（1/1，新增 `0.0.0 → 0.0.1-rc.1 → productionVersion` 的 `oma update --pre` 与稳定版毕业全链路验收）。未验证条件：新 `.github/workflows/ci.yml` 与 tag 触发的 `.github/workflows/release.yml` 待推送远端并在真实 GitHub Actions 环境首次实测验证；交付用户在 `develop` 做 UAT。
+
 ## 2026-12-15 · Library Markdown 交付物渲染修复与 YAML Frontmatter 结构化展示
 
 修复 Library 预览无 `.md` 后缀的 Markdown 交付物（如通过 `publish_artifact` 发布的 `OmniData 前端设计审查与改进报告（frontend-design）` 或 Team 交付物）时直接显示原文的问题：`packages/pi-adapter/artifacts.ts` 新增 `looksLikeMarkdown()`，对无显式纯文本/代码后缀的产物按内容结构（Frontmatter、标题、围栏代码块、GFM 表格、链接、列表/引用/强调组合）以及 `team` 来源识别为 `markdown`；`packages/pi-adapter/index.ts` 下载无扩展名的 Markdown 产物时自动使用 `.md` 后缀（纯文本仍保留 `.txt`）。
