@@ -1766,15 +1766,32 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   color: var(--error); font-size: 13px;
 }
 .sandbox-overrides-block { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.sandbox-overrides-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .sandbox-overrides-block h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.sandbox-overrides-empty { margin: 0; padding: 10px 12px; border-radius: var(--radius-field); background: var(--surface); font-size: 12.5px; }
+.sandbox-add-override-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sandbox-add-override-row .select { flex: 1; min-width: 180px; }
 .sandbox-override-list { display: flex; flex-direction: column; gap: 6px; }
 .sandbox-override-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 8px 12px; border-radius: var(--radius-field); background: var(--surface);
 }
+.sandbox-override-identity { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.sandbox-scope-tag {
+  padding: 2px 7px; border-radius: var(--radius-selector);
+  background: var(--surface-control); color: var(--muted);
+  font-size: 11px; font-weight: 500; flex: none;
+}
 .sandbox-override-name { font-size: 13px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-.sandbox-override-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sandbox-override-controls .select { width: auto; min-width: 132px; }
+.sandbox-override-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sandbox-override-controls .select { width: auto; min-width: 124px; }
+.sandbox-banner-pill { margin-inline-start: auto; }
+.sandbox-scope-fields { display: flex; flex-direction: column; gap: 10px; }
+.sandbox-reset-row { display: flex; justify-content: flex-start; }
+.profile-sandbox-panel { display: flex; flex-direction: column; gap: 10px; }
+.workspace-settings-dialog[open] { width: min(560px, 100% - 32px); }
+.topbar-sandbox { flex: none; gap: 0; color: var(--success); }
+.topbar-sandbox[data-unavailable="true"] { color: var(--error); }
 .sandbox-test-results {
   display: flex; flex-direction: column; gap: 8px;
   padding: 12px; border-radius: var(--radius-box); background: var(--surface);

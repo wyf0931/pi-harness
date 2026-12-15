@@ -197,6 +197,41 @@ server.post('/api/settings/sandbox/test', async request => {
     : normalizeSandboxPolicy(preferences.read().sandboxPolicy)
   return pi.osSandbox.runSelfTest(candidate)
 })
+const sandboxScopedOverrideBody = z.object({ override: sandboxScopeOverrideInput.nullable() })
+server.post('/api/settings/sandbox/workspace/:id', async (request, reply) => {
+  const { id } = z.object({ id: sandboxScopeKey }).parse(request.params)
+  if (!workspaces.list().some(item => item.id === id)) {
+    return reply.code(404).send({ error: 'Workspace not found.' })
+  }
+  const { override } = sandboxScopedOverrideBody.parse(request.body)
+  let updated!: SandboxPolicy
+  await preferences.update(draft => {
+    const current = normalizeSandboxPolicy(draft.sandboxPolicy)
+    const nextOverrides = { ...current.workspaceOverrides }
+    if (override) nextOverrides[id] = override
+    else delete nextOverrides[id]
+    updated = normalizeSandboxPolicy({ ...current, workspaceOverrides: nextOverrides })
+    draft.sandboxPolicy = updated
+  })
+  return { policy: updated, status: await pi.osSandbox.status(updated.backend) }
+})
+server.post('/api/settings/sandbox/profile/:id', async (request, reply) => {
+  const { id } = z.object({ id: sandboxScopeKey }).parse(request.params)
+  if (!profiles.find(id)) {
+    return reply.code(404).send({ error: 'Profile not found.' })
+  }
+  const { override } = sandboxScopedOverrideBody.parse(request.body)
+  let updated!: SandboxPolicy
+  await preferences.update(draft => {
+    const current = normalizeSandboxPolicy(draft.sandboxPolicy)
+    const nextOverrides = { ...current.profileOverrides }
+    if (override) nextOverrides[id] = override
+    else delete nextOverrides[id]
+    updated = normalizeSandboxPolicy({ ...current, profileOverrides: nextOverrides })
+    draft.sandboxPolicy = updated
+  })
+  return { policy: updated, status: await pi.osSandbox.status(updated.backend) }
+})
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
   await preferences.update(draft => { draft.busyEnter = mode })

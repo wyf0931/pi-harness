@@ -1,14 +1,17 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FlaskConical, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FlaskConical, Folder, LibraryBig, Pencil, Pin, Plus, RotateCcw, Search, Settings2, SlidersHorizontal, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { api } from './api.ts'
 import { ColorModeQuickSwitch } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
-import type { Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
+import type { SandboxSettingsResponse, Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { draftFromOverride, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
+import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 
 export const navigationItems: readonly { page: ControlPage; labelKey: MessageKey; icon: typeof UserRound }[] = [
@@ -59,7 +62,7 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Session>()
   const [renaming, setRenaming] = useState<Session>()
-  const [editing, setEditing] = useState<{ item: Workspace; action: 'rename' | 'remove' }>()
+  const [editing, setEditing] = useState<{ item: Workspace; action: 'rename' | 'settings' | 'remove' }>()
   const [pinning, setPinning] = useState<ReadonlySet<number>>(new Set())
   const search = query.trim().toLowerCase()
 
@@ -165,6 +168,8 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
     {adding && <WorkspaceDialog canChooseFolder={canChooseWorkspaceFolder} close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
     {editing?.action === 'rename' && <RenameWorkspaceDialog workspace={editing.item} close={() => setEditing(undefined)}
       renamed={() => workspaceChanged()} />}
+    {editing?.action === 'settings' && <WorkspaceSettingsDialog workspace={editing.item} close={() => setEditing(undefined)}
+      saved={() => workspaceChanged()} />}
     {editing?.action === 'remove' && <DeleteDialog title={t('sidebar.removeWorkspaceTitle')} action="Remove"
       description={t('sidebar.removeWorkspaceDesc', {
         label: editing.item.label,
@@ -222,14 +227,14 @@ function RenameSessionDialog({ session, close, rename }: { session: Session; clo
 }
 
 function WorkspaceActions({ label, removable, newChat, edit }: {
-  label: string; removable: boolean; newChat: () => void; edit: (action: 'rename' | 'remove') => void
+  label: string; removable: boolean; newChat: () => void; edit: (action: 'rename' | 'settings' | 'remove') => void
 }) {
   const { t } = useI18n()
   const id = useId()
   const menu = useRef<HTMLUListElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
 
-  function choose(action: 'rename' | 'remove') {
+  function choose(action: 'rename' | 'settings' | 'remove') {
     menu.current?.hidePopover()
     trigger.current?.focus()
     edit(action)
@@ -240,12 +245,70 @@ function WorkspaceActions({ label, removable, newChat, edit }: {
       aria-label={t('sidebar.workspaceActionsFor', { label })} title={t('sidebar.workspaceActions')}><Ellipsis size={16} aria-hidden="true" /></button>
     <ul className="dropdown menu workspace-menu" aria-label={t('sidebar.workspaceActionsFor', { label })} id={id} popover="auto" ref={menu}>
       <li><button type="button" onClick={() => choose('rename')}><Pencil size={14} aria-hidden="true" />{t('common.rename')}</button></li>
+      <li><button type="button" onClick={() => choose('settings')}><SlidersHorizontal size={14} aria-hidden="true" />{t('sidebar.workspaceSettings')}</button></li>
       {removable && <li><button className="text-error" type="button" onClick={() => choose('remove')}>
         <Trash2 size={14} aria-hidden="true" />{t('sidebar.deleteWorkspace')}</button></li>}
     </ul>
     <button className="btn btn-ghost icon-button" type="button" aria-label={t('sidebar.newChatIn', { label })} title={t('nav.newChat')}
       onClick={newChat}><Plus size={17} aria-hidden="true" /></button>
   </div>
+}
+
+function WorkspaceSettingsDialog({ workspace, close, saved }: { workspace: Workspace; close: () => void; saved: () => Promise<void> }) {
+  const { t } = useI18n()
+  const [loaded, setLoaded] = useState<SandboxSettingsResponse>()
+  const [draft, setDraft] = useState<ScopeOverrideDraft>(() => draftFromOverride())
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    void api.sandboxSettings()
+      .then(response => {
+        if (!active) return
+        setLoaded(response)
+        setDraft(draftFromOverride(response.policy.workspaceOverrides[workspace.id]))
+      })
+      .catch(cause => { if (active) setError(errorText(cause)) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [workspace.id])
+
+  const hasCustomOverride = overrideFromDraft(draft) !== null
+
+  return <Overlay className="workspace-settings-dialog" title={t('sidebar.workspaceSettingsNamed', { label: workspace.label })} close={close} busy={busy}>
+    <form className="control-form" onSubmit={async event => {
+      event.preventDefault()
+      setBusy(true)
+      setError('')
+      try {
+        await api.setWorkspaceSandboxOverride(workspace.id, overrideFromDraft(draft))
+        await saved()
+        close()
+      } catch (cause) {
+        setError(errorText(cause))
+        setBusy(false)
+      }
+    }}>
+      <h3>{t('sandbox.heading')}</h3>
+      <p className="control-muted">{t('sandbox.workspaceSectionHint')}</p>
+      {loading && <p className="control-muted" role="status">{t('settings.loadingSandbox')}</p>}
+      {loaded && <>
+        <SandboxBaselineBanner policy={loaded.policy} status={loaded.status} />
+        <SandboxScopeOverrideFields draft={draft} onChange={setDraft} disabled={busy} />
+        {hasCustomOverride && <div className="sandbox-reset-row">
+          <button className="btn btn-sm btn-ghost" type="button" disabled={busy}
+            onClick={() => setDraft(draftFromOverride())}>
+            <RotateCcw size={14} aria-hidden="true" /> {t('sandbox.resetOverride')}
+          </button>
+        </div>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action="Save" close={close} busy={busy} disabled={loading || !loaded} />
+    </form>
+  </Overlay>
 }
 
 function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Workspace; close: () => void; renamed: () => Promise<void> }) {

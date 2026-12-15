@@ -98,7 +98,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
-      ? <ProfilesPage profiles={props.profiles} added={props.profileAdded} /> : null))
+      ? <ProfilesPage profiles={props.profiles} added={props.profileAdded} changed={props.changed} /> : null))
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
