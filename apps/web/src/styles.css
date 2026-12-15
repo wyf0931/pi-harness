@@ -1492,9 +1492,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .memory-settings { display: grid; gap: 18px; min-width: 0; }
 .memory-settings-group { display: grid; gap: 12px; min-width: 0; }
 .memory-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 14px; }
-.memory-section-head > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.memory-section-copy { flex: 1 1 220px; min-width: 0; display: grid; gap: 3px; }
 .memory-section-head h2 { font-size: 15px; font-weight: 600; color: var(--ink); }
-.memory-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.memory-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .memory-clear-btn { color: var(--muted); }
 .memory-clear-btn:hover { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 
@@ -1537,6 +1537,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .memory-mem0-fields { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-box); background: var(--surface); }
 .memory-mem0-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
 .memory-inline-note { font-size: 12px; font-weight: 400; color: var(--muted); }
+.memory-settings-group > [role="status"]:empty { position: absolute; }
 .memory-detail-error { font-size: 12px; color: var(--error); margin: 0; }
 
 .profile-memory-panel { display: flex; flex-direction: column; gap: 10px; }
