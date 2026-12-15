@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+}
 @plugin "daisyui" { themes: false; logs: false; }
 @plugin "daisyui/theme" {
   name: "pi";
@@ -35,7 +39,10 @@
    See licenses/deepseek-harness.txt. */
 :root {
   color-scheme: light dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   --ink: light-dark(#0f1115, #f9fafb);
   --muted: light-dark(#61666b, #cfd3d6);
   --line: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 16%));
@@ -56,6 +63,8 @@
   /* Size columns against the main pane, including inside independently scrolling views. */
   --content-font-size: 14px;
   --code-font-size: 11px;
+  --code-font: var(--font-mono);
+  --code-size: var(--code-font-size);
   --content-font-delta: calc(var(--content-font-size) - 14px);
   --content-line-height: calc(24px + var(--content-font-delta));
   --page-width: min(100cqw - 40px, 960px);
@@ -182,7 +191,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .markdown a { color: var(--accent); text-decoration: underline; }
 .markdown blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
 .markdown hr { border: 0; border-top: 1px solid var(--line); margin-block: 1em; }
-pre, code { font-size: var(--code-font-size); }
+pre, code { font-family: var(--font-mono); font-size: var(--code-font-size); }
 pre { line-height: calc(var(--code-font-size) + 7px); }
 .markdown pre, .tool-card pre { white-space: pre; overflow: auto; background: var(--rail); padding: 10px; border-radius: 8px; }
 .markdown table { display: block; max-width: 100%; overflow: auto; }
@@ -576,7 +585,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .mcp-tool-list code {
   display: inline-block; padding: 3px 8px; border: 0; border-radius: 6px;
   background: var(--canvas); color: var(--ink);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  font-family: var(--font-mono); font-size: 11px;
 }
 .mcp-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .control-form .mcp-json { min-height: 152px; max-height: 40dvh; padding: 12px 14px; resize: vertical; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -596,7 +605,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; padding: 10px 12px;
   border-top: .5px solid var(--line); font-size: 12px; overflow-wrap: anywhere;
 }
-.mcp-preview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.mcp-preview code { font-family: var(--font-mono); font-size: 11px; }
 .mcp-save-error { margin-top: 12px; }
 .mcp-manual-grid, .command-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 400px) { .mcp-manual-grid, .command-form-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -954,12 +963,12 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 .command-card:hover { background: var(--surface-hover); }
 .command-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.command-card-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; margin-inline-end: auto; }
+.command-card-name { font-family: var(--font-mono); font-size: 13px; font-weight: 600; margin-inline-end: auto; }
 .command-card-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .command-card-args { font-size: 12px; }
 .command-card-args code {
   padding: 2px 7px; border: 0; border-radius: 6px; background: var(--canvas);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  font-family: var(--font-mono); font-size: 11px;
 }
 @media (max-width: 600px) {
   .settings-dialog[open] { height: calc(100dvh - 24px); width: calc(100% - 24px); }
@@ -1257,7 +1266,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; color: var(--muted);
 }
-.trace-step-preview[data-mono="true"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.trace-step-preview[data-mono="true"] { font-family: var(--font-mono); font-size: 11px; }
 .trace-step[data-nested="true"] th { padding-inline-start: 24px; border-inline-start: 2px solid var(--line); }
 
 .trace-mini-track { position: relative; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--line) 45%, transparent); overflow: hidden; }
@@ -1296,7 +1305,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 .trace-drawer-metrics dt { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
 .trace-drawer-metrics dd { margin: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
-.trace-mono-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.trace-mono-value { font-family: var(--font-mono); font-size: 11px; }
 
 .trace-payload { border: .5px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--canvas); }
 .trace-payload summary {
@@ -1314,7 +1323,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .trace-payload pre {
   max-height: 22rem; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 10px 12px;
   border-top: .5px solid var(--line); background: var(--rail);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--code-font-size); line-height: 1.5;
+  font-family: var(--font-mono); font-size: var(--code-font-size); line-height: 1.5;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .trace-artifact-btn { justify-self: start; }
