@@ -166,9 +166,9 @@ test('Chrome Plugins hide/show toggles filter Skills, Extensions, and Profile pi
     await page.getByText('Show hidden (1)').waitFor()
 
     // 3. New profile picker omits hidden skill & hidden extension
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const newDialog = page.getByRole('dialog', { name: 'New profile' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const newDialog = page.getByRole('dialog', { name: 'New agent' })
     await newDialog.getByRole('tab', { name: 'Skills' }).click()
     assert.equal(await newDialog.getByRole('checkbox', { name: 'sample-skill' }).count(), 0)
     await newDialog.getByRole('tab', { name: 'Extensions' }).click()
@@ -176,8 +176,8 @@ test('Chrome Plugins hide/show toggles filter Skills, Extensions, and Profile pi
     await newDialog.getByRole('button', { name: 'Cancel' }).click()
 
     // 4. Existing profile that already selected hidden sample-ext still sees it checked with Hidden label
-    await page.getByRole('button', { name: 'Edit profile: Existing Agent' }).click()
-    const editDialog = page.getByRole('dialog', { name: 'Edit profile: Existing Agent' })
+    await page.getByRole('button', { name: 'Edit agent: Existing Agent' }).click()
+    const editDialog = page.getByRole('dialog', { name: 'Edit agent: Existing Agent' })
     await editDialog.getByRole('tab', { name: 'Extensions' }).click()
     assert.equal(await editDialog.getByRole('checkbox', { name: 'sample-ext' }).isChecked(), true)
     await editDialog.getByText(/sample-ext/).waitFor()

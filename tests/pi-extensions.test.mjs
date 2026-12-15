@@ -272,9 +272,9 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
 
     // Profiles → New profile → Extensions tab selects durable-notes and saves
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name').fill('Extension Tester')
     await dialog.getByLabel('Agent instructions').fill('Use Pi extensions.')
     await dialog.getByRole('tab', { name: 'Extensions' }).click()
@@ -286,8 +286,8 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await page.getByText('0 skills · 1 extensions · 0 MCP servers').waitFor()
 
     // Edit existing profile to uncheck the extension and verify persistence
-    await page.getByRole('button', { name: 'Edit profile: Extension Tester' }).click()
-    const editDialog = page.getByRole('dialog', { name: 'Edit profile: Extension Tester' })
+    await page.getByRole('button', { name: 'Edit agent: Extension Tester' }).click()
+    const editDialog = page.getByRole('dialog', { name: 'Edit agent: Extension Tester' })
     await editDialog.getByRole('tab', { name: 'Extensions' }).click()
     const checkbox = editDialog.getByRole('checkbox', { name: 'durable-notes' })
     assert.equal(await checkbox.isChecked(), true)

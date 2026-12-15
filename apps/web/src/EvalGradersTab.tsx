@@ -3,8 +3,11 @@ import { Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type { EvalGrader, EvalGraderPreset } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DeleteDialog, DialogActions, errorText, Overlay, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
 export function EvalGradersTab() {
+  const { t } = useI18n()
   const load = useCallback(() => controls.evalGraderPresets(), [])
   const state = useLoad(load)
   const [creating, setCreating] = useState(false)
@@ -19,19 +22,19 @@ export function EvalGradersTab() {
 
   return <div className="eval-tabpanel">
     <div className="eval-toolbar">
-      <p className="control-muted">Create reusable grader presets to share deterministic, trajectory, outcome, and LLM Judge checks across datasets.</p>
+      <p className="control-muted">{t('evals.graders.intro')}</p>
       {presets.length > 0 && <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
-        <Plus size={15} aria-hidden="true" /> New grader preset
+        <Plus size={15} aria-hidden="true" /> {t('evals.graders.newPreset')}
       </button>}
     </div>
     {state.error && <p role="alert">{state.error}</p>}
-    {!state.data && !state.error && <p className="control-muted">Loading grader presets…</p>}
+    {!state.data && !state.error && <p className="control-muted">{t('evals.graders.loading')}</p>}
     {state.data && presets.length === 0 && <div className="eval-empty">
       <span className="eval-empty-icon" aria-hidden="true"><SlidersHorizontal size={20} /></span>
-      <h3>No reusable grader presets yet</h3>
-      <p className="control-muted">Save commonly used rubrics, tool assertions, or JSON schema checks for one-click reuse across datasets.</p>
+      <h3>{t('evals.graders.emptyTitle')}</h3>
+      <p className="control-muted">{t('evals.graders.emptyDesc')}</p>
       <button type="button" className="btn btn-primary btn-sm eval-empty-cta" onClick={() => setCreating(true)}>
-        <Plus size={15} aria-hidden="true" /> New grader preset
+        <Plus size={15} aria-hidden="true" /> {t('evals.graders.newPreset')}
       </button>
     </div>}
     <div className="eval-grid">
@@ -41,11 +44,11 @@ export function EvalGradersTab() {
             <strong>{preset.name}</strong>
             {preset.description && <p className="control-muted eval-card-desc">{preset.description}</p>}
           </div>
-          <span className="plugin-meta-tag">{preset.grader.kind}</span>
+          <span className="plugin-meta-tag">{t(`evals.graders.kindBadge.${preset.grader.kind}` as MessageKey)}</span>
         </div>
         <div className="eval-card-actions">
           <button type="button" className="btn btn-ghost btn-sm icon-button destructive-trigger"
-            aria-label={`Delete ${preset.name}`} onClick={() => setDeleting(preset)}>
+            aria-label={t('evals.graders.deleteAria', { name: preset.name })} onClick={() => setDeleting(preset)}>
             <Trash2 size={14} aria-hidden="true" />
           </button>
         </div>
@@ -54,8 +57,8 @@ export function EvalGradersTab() {
 
     {creating && <CreatePresetDialog close={() => setCreating(false)} saved={async () => { setCreating(false); await reload() }} />}
     {deleting && <DeleteDialog
-      title="Delete grader preset?"
-      description={<>Remove <strong>{deleting.name}</strong> from the reusable library?</>}
+      title={t('evals.graders.deleteTitle')}
+      description={t('evals.graders.deleteDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
       remove={async () => {
         await controls.evalDeleteGraderPreset(deleting.id)
@@ -67,11 +70,12 @@ export function EvalGradersTab() {
 }
 
 function CreatePresetDialog({ close, saved }: { close: () => void; saved: () => Promise<void> }) {
+  const { t } = useI18n()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [kind, setKind] = useState<EvalGrader['kind']>('deterministic')
   const [value, setValue] = useState('')
-  const [instructions, setInstructions] = useState('Did the assistant satisfy the task requirements accurately?')
+  const [instructions, setInstructions] = useState(() => t('evals.graders.defaultRubric'))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -103,27 +107,27 @@ function CreatePresetDialog({ close, saved }: { close: () => void; saved: () => 
     }
   }
 
-  return <Overlay title="New reusable grader preset" close={close}>
+  return <Overlay title={t('evals.graders.createDialogTitle')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
-      <label>Preset name
-        <input className="input" required value={name} autoFocus placeholder="e.g. Zero tool errors + read"
+      <label>{t('evals.graders.presetName')}
+        <input className="input" required value={name} autoFocus placeholder={t('evals.graders.presetNamePlaceholder')}
           onChange={event => setName(event.target.value)} />
       </label>
-      <label>Description (optional)
-        <input className="input" value={description} placeholder="When should this grader be applied?"
+      <label>{t('evals.graders.descOptional')}
+        <input className="input" value={description} placeholder={t('evals.graders.descPlaceholder')}
           onChange={event => setDescription(event.target.value)} />
       </label>
-      <label>Grader kind
+      <label>{t('evals.graders.kindLabel')}
         <select className="select" value={kind} onChange={event => setKind(event.target.value as EvalGrader['kind'])}>
-          <option value="deterministic">Deterministic (contains)</option>
-          <option value="trajectory">Trajectory (required tools + zero errors)</option>
-          <option value="outcome">Workspace outcome (command exit code)</option>
-          <option value="llm_judge">LLM-as-a-Judge (bool rubric)</option>
+          <option value="deterministic">{t('evals.graders.kindDeterministic')}</option>
+          <option value="trajectory">{t('evals.graders.kindTrajectory')}</option>
+          <option value="outcome">{t('evals.graders.kindOutcome')}</option>
+          <option value="llm_judge">{t('evals.graders.kindLlmJudge')}</option>
         </select>
       </label>
-      {kind === 'llm_judge' ? <label>Judge rubric instructions
+      {kind === 'llm_judge' ? <label>{t('evals.graders.judgeInstructions')}
         <textarea className="textarea" rows={3} required value={instructions} onChange={event => setInstructions(event.target.value)} />
-      </label> : <label>{kind === 'deterministic' ? 'Substring to check' : kind === 'trajectory' ? 'Required tools (comma-separated, optional)' : 'Verification command (optional)'}
+      </label> : <label>{kind === 'deterministic' ? t('evals.graders.substringToCheck') : kind === 'trajectory' ? t('evals.graders.requiredTools') : t('evals.graders.verifyCommand')}
         <input className="input" value={value} onChange={event => setValue(event.target.value)} />
       </label>}
       {error && <p role="alert">{error}</p>}

@@ -852,7 +852,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
       for (const section of chatColumns) {
         assert.equal(await contentWidth(page.locator(section)), expected, section)
       }
-      for (const name of ['Automations', 'Plugins', 'Library', 'Profiles', 'Teams']) {
+      for (const name of ['Automations', 'Plugins', 'Library', 'Agents', 'Teams']) {
         if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click()
         await panels.getByRole('button', { name, exact: true }).click()
         const widths = name === 'Plugins'
@@ -974,7 +974,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await page.locator('#navigation').evaluate(sidebar =>
       sidebar.querySelector('.new-session').getBoundingClientRect().top - sidebar.querySelector('.brand').getBoundingClientRect().bottom), 10)
     assert.deepEqual(await page.getByRole('navigation', { name: 'Panels' }).getByRole('button').allTextContents(),
-      ['Profiles', 'Teams', 'Library', 'Plugins', 'Automations'])
+      ['Agents', 'Teams', 'Library', 'Plugins', 'Automations'])
     await page.getByRole('button', { name: 'Settings' }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.waitFor(wait)
@@ -1444,7 +1444,7 @@ test('Chrome restores query navigation on refresh and browser back and forward',
     await page.goto(host.url + '/?keep=1&session=' + session.id)
     const chat = page.getByRole('button', { name: 'New session', exact: true })
     await chat.waitFor(wait)
-    for (const name of ['Profiles', 'Teams', 'Library', 'Automations', 'Plugins']) {
+    for (const name of ['Agents', 'Teams', 'Library', 'Automations', 'Plugins']) {
       await control(name).click()
       await expectQuery({ page: name.toLowerCase(), ...(name === 'Plugins' ? { tab: 'extensions' } : {}) })
       await page.reload()

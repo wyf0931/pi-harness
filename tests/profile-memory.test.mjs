@@ -515,9 +515,9 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await page.goto(host.url, { waitUntil: 'networkidle' })
 
     // 1. Create a Profile with Memory enabled (default deferred) in Profiles → Memory tab
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name').fill('Memory Architect')
     await dialog.getByLabel('Description').fill('Agent with isolated persistent memory')
     await dialog.getByLabel('Agent instructions').fill('Keep concise durable notes.')

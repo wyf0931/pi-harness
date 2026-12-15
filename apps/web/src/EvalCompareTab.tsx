@@ -10,6 +10,8 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
 function formatPercent(rate: number) {
   return `${Math.round(rate * 100)}%`
@@ -33,6 +35,7 @@ export function EvalCompareTab({
   initialCandidateId?: string
   refreshRuns: () => Promise<void>
 }) {
+  const { t, formatNumber } = useI18n()
   const completedRuns = runs.filter(r => r.status === 'completed' || r.status === 'stopped')
   const [baseId, setBaseId] = useState(initialBaseId ?? baselines[0]?.runId ?? completedRuns[1]?.id ?? completedRuns[0]?.id ?? '')
   const [candidateId, setCandidateId] = useState(initialCandidateId ?? completedRuns[0]?.id ?? '')
@@ -129,27 +132,27 @@ export function EvalCompareTab({
 
   return <div className="eval-tabpanel">
     <div className="eval-toolbar">
-      <p className="control-muted">Compare any two runs (or against a saved Baseline) to detect regressions, improvements, and Harness diffs.</p>
+      <p className="control-muted">{t('evals.compare.intro')}</p>
     </div>
 
     {completedRuns.length < 2 ? <div className="eval-empty">
       <span className="eval-empty-icon" aria-hidden="true"><GitCompare size={20} /></span>
-      <h3>Run at least two evaluations to compare</h3>
-      <p className="control-muted">Execute two runs on the same dataset (e.g., different Models or Profile instructions) to view side-by-side diffs.</p>
+      <h3>{t('evals.compare.emptyTitle')}</h3>
+      <p className="control-muted">{t('evals.compare.emptyDesc')}</p>
     </div> : <>
       <div className="control-card eval-compare-selectors">
         <div className="eval-inline-fields">
-          <label>Baseline run (A)
+          <label>{t('evals.compare.baselineRun')}
             <select className="select select-sm" value={baseId} onChange={event => setBaseId(event.target.value)}>
               {completedRuns.map(run => {
                 const isBase = baselines.some(b => b.runId === run.id)
                 return <option key={run.id} value={run.id}>
-                  {isBase ? '★ [Baseline] ' : ''}{run.datasetName} v{run.datasetVersion} · {run.harness.targetName} · {run.harness.modelLabel} ({formatPercent(run.summary.passRate)})
+                  {isBase ? t('evals.compare.baselineTag') : ''}{run.datasetName} v{run.datasetVersion} · {run.harness.targetName} · {run.harness.modelLabel} ({formatPercent(run.summary.passRate)})
                 </option>
               })}
             </select>
           </label>
-          <label>Candidate run (B)
+          <label>{t('evals.compare.candidateRun')}
             <select className="select select-sm" value={candidateId} onChange={event => setCandidateId(event.target.value)}>
               {completedRuns.map(run => <option key={run.id} value={run.id}>
                 {run.datasetName} v{run.datasetVersion} · {run.harness.targetName} · {run.harness.modelLabel} ({formatPercent(run.summary.passRate)})
@@ -159,41 +162,41 @@ export function EvalCompareTab({
         </div>
       </div>
 
-      {baseId === candidateId && <p className="control-muted">Select two different runs to compare.</p>}
+      {baseId === candidateId && <p className="control-muted">{t('evals.compare.selectDifferent')}</p>}
       {error && <p role="alert">{error}</p>}
-      {loading && <p className="control-muted">Computing read-only comparison…</p>}
+      {loading && <p className="control-muted">{t('evals.compare.loading')}</p>}
 
       {comparison && <>
         {!comparison.comparable && <div className="eval-warning-banner" role="status">
           <AlertTriangle size={15} aria-hidden="true" />
           <div>
-            <strong>Not fully comparable</strong>
+            <strong>{t('evals.compare.notComparable')}</strong>
             <span> — {comparison.incomparableReasons.join(' ')}</span>
           </div>
         </div>}
 
         <div className="eval-summary-grid">
           <div className="control-card eval-stat-card">
-            <span className="control-muted">Δ Pass rate</span>
+            <span className="control-muted">{t('evals.compare.deltaPassRate')}</span>
             <strong>{formatSignedPercent(comparison.summary.passRateDelta)}</strong>
             <span className="control-muted">
               {formatPercent(comparison.baseRun.summary.passRate)} → {formatPercent(comparison.candidateRun.summary.passRate)}
             </span>
           </div>
           <div className="control-card eval-stat-card">
-            <span className="control-muted">Case changes</span>
-            <strong>+{comparison.summary.improved} improved · -{comparison.summary.regressed} regressed</strong>
-            <span className="control-muted">{comparison.summary.unchanged} unchanged · {comparison.summary.incomparable} incomparable</span>
+            <span className="control-muted">{t('evals.compare.caseChanges')}</span>
+            <strong>{t('evals.compare.improvedRegressed', { improved: comparison.summary.improved, regressed: comparison.summary.regressed })}</strong>
+            <span className="control-muted">{t('evals.compare.unchangedIncomparable', { unchanged: comparison.summary.unchanged, incomparable: comparison.summary.incomparable })}</span>
           </div>
           <div className="control-card eval-stat-card">
-            <span className="control-muted">Δ Tokens</span>
-            <strong>{comparison.summary.tokensDelta >= 0 ? `+${comparison.summary.tokensDelta.toLocaleString()}` : comparison.summary.tokensDelta.toLocaleString()}</strong>
-            <span className="control-muted">Δ Duration: {comparison.summary.durationDeltaMs >= 0 ? `+${comparison.summary.durationDeltaMs}ms` : `${comparison.summary.durationDeltaMs}ms`}</span>
+            <span className="control-muted">{t('evals.compare.deltaTokens')}</span>
+            <strong>{comparison.summary.tokensDelta >= 0 ? `+${formatNumber(comparison.summary.tokensDelta)}` : formatNumber(comparison.summary.tokensDelta)}</strong>
+            <span className="control-muted">{t('evals.compare.deltaDuration', { delta: comparison.summary.durationDeltaMs >= 0 ? `+${comparison.summary.durationDeltaMs}ms` : `${comparison.summary.durationDeltaMs}ms` })}</span>
           </div>
         </div>
 
         {comparison.harnessDiff.length > 0 && <div className="control-card eval-harness-diff">
-          <strong>Harness Snapshot Diff</strong>
+          <strong>{t('evals.compare.harnessDiff')}</strong>
           {comparison.harnessDiff.map(diff => <div key={diff.field} className="eval-diff-row">
             <span className="plugin-meta-tag">{diff.field}</span>
             <span className="control-muted">{diff.base.slice(0, 120)}</span>
@@ -212,26 +215,26 @@ export function EvalCompareTab({
                     item.outcome === 'improved' ? 'passed'
                       : item.outcome === 'regressed' ? 'failed'
                         : item.outcome === 'incomparable' ? 'skipped' : 'completed'
-                  }>{item.outcome}</span>
+                  }>{t(`evals.compare.outcome.${item.outcome}` as MessageKey)}</span>
                   <strong>{item.caseTitle}</strong>
                 </div>
                 {item.base && item.candidate && <button type="button" className="btn btn-xs eval-soft-btn"
                   disabled={pairwiseBusy === item.caseId} onClick={() => void runPairwise(item.caseId)}>
-                  <Scale size={12} aria-hidden="true" /> {pairwiseBusy === item.caseId ? 'Judging…' : 'Pairwise Judge'}
+                  <Scale size={12} aria-hidden="true" /> {pairwiseBusy === item.caseId ? t('evals.compare.judging') : t('evals.compare.pairwiseJudge')}
                 </button>}
               </div>
               {item.incomparableReason && <p className="control-muted">{item.incomparableReason}</p>}
               {pw && <p className="eval-pairwise-note">
-                <strong>Pairwise winner: {pw.winner}</strong> — {pw.reason}
+                <strong>{t('evals.compare.pairwiseWinner', { winner: pw.winner })}</strong> — {pw.reason}
               </p>}
               <div className="eval-compare-columns">
                 <div>
-                  <span className="eval-section-label">Baseline (A): {item.base?.status ?? 'missing'}</span>
-                  <pre className="eval-output-pre">{item.base?.output || '(No output)'}</pre>
+                  <span className="eval-section-label">{t('evals.compare.baselineHeader', { status: item.base?.status ?? t('evals.compare.missing') })}</span>
+                  <pre className="eval-output-pre">{item.base?.output || t('evals.compare.noOutput')}</pre>
                 </div>
                 <div>
-                  <span className="eval-section-label">Candidate (B): {item.candidate?.status ?? 'missing'}</span>
-                  <pre className="eval-output-pre">{item.candidate?.output || '(No output)'}</pre>
+                  <span className="eval-section-label">{t('evals.compare.candidateHeader', { status: item.candidate?.status ?? t('evals.compare.missing') })}</span>
+                  <pre className="eval-output-pre">{item.candidate?.output || t('evals.compare.noOutput')}</pre>
                 </div>
               </div>
             </article>
@@ -243,7 +246,7 @@ export function EvalCompareTab({
     {(proposals.length > 0 || reflections.length > 0) && <section className="eval-detail">
       <div className="eval-detail-title">
         <Sparkles size={16} aria-hidden="true" />
-        <h2>Harness² Optimization Proposals</h2>
+        <h2>{t('evals.compare.proposalsHeading')}</h2>
       </div>
       {proposalError && <p role="alert">{proposalError}</p>}
       <div className="eval-cases-list">
@@ -255,26 +258,26 @@ export function EvalCompareTab({
                 proposal.status === 'composed' ? 'passed'
                   : proposal.status === 'probing' ? 'running'
                     : proposal.status === 'dismissed' ? 'stopped' : 'completed'
-              }>{proposal.status}</span>
+              }>{t(`evals.compare.proposalStatus.${proposal.status}` as MessageKey)}</span>
               <span className="plugin-meta-tag">{proposal.datasetName}</span>
             </div>
             <div className="eval-card-actions">
               {proposal.status === 'proposed' && <button type="button" className="btn btn-xs eval-soft-btn"
                 disabled={proposalBusy === proposal.id} onClick={() => void probeProposal(proposal.id)}>
-                <Play size={12} aria-hidden="true" /> Run Probe
+                <Play size={12} aria-hidden="true" /> {t('evals.compare.runProbe')}
               </button>}
               {(proposal.status === 'proposed' || proposal.status === 'probed') && <>
                 <button type="button" className="btn btn-primary btn-xs"
                   disabled={proposalBusy === proposal.id} onClick={() => void composeProposal(proposal.id, 'apply')}>
-                  <Check size={12} aria-hidden="true" /> Apply to Profile
+                  <Check size={12} aria-hidden="true" /> {t('evals.compare.applyProfile')}
                 </button>
                 <button type="button" className="btn btn-xs eval-soft-btn"
                   disabled={proposalBusy === proposal.id} onClick={() => void composeProposal(proposal.id, 'save_new')}>
-                  Save as new Profile
+                  {t('evals.compare.saveNewProfile')}
                 </button>
                 <button type="button" className="btn btn-ghost btn-xs"
                   disabled={proposalBusy === proposal.id} onClick={() => void dismissProposal(proposal.id)}>
-                  <X size={12} aria-hidden="true" /> Dismiss
+                  <X size={12} aria-hidden="true" /> {t('evals.compare.dismiss')}
                 </button>
               </>}
             </div>
@@ -282,11 +285,11 @@ export function EvalCompareTab({
           <p className="control-muted">{proposal.rationale}</p>
           <div className="eval-compare-columns">
             <div>
-              <span className="eval-section-label">Base instructions</span>
-              <pre className="eval-output-pre">{proposal.baseInstructions || '(Empty)'}</pre>
+              <span className="eval-section-label">{t('evals.compare.baseInstructions')}</span>
+              <pre className="eval-output-pre">{proposal.baseInstructions || t('evals.compare.empty')}</pre>
             </div>
             <div>
-              <span className="eval-section-label">Proposed instructions</span>
+              <span className="eval-section-label">{t('evals.compare.proposedInstructions')}</span>
               <pre className="eval-output-pre">{proposal.proposedInstructions}</pre>
             </div>
           </div>
@@ -294,7 +297,7 @@ export function EvalCompareTab({
       </div>
 
       {reflections.length > 0 && <div className="eval-detail">
-        <span className="eval-section-label">Reflection log ({reflections.length})</span>
+        <span className="eval-section-label">{t('evals.compare.reflectionLog', { count: reflections.length })}</span>
         {reflections.map(ref => <div key={ref.id} className="control-card eval-case-card">
           <div className="eval-run-title-line">
             <strong>{ref.profileName}</strong>

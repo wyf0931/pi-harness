@@ -10,12 +10,14 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DialogActions, errorText, Overlay } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export function HuggingFaceImportDialog({ datasets, close, imported }: {
   datasets: EvalDataset[]
   close: () => void
   imported: (datasetId: string) => Promise<void>
 }) {
+  const { t, formatNumber } = useI18n()
   const [templates, setTemplates] = useState<EvalBenchmarkTemplate[]>([])
   const [repo, setRepo] = useState('openai/gsm8k')
   const [splits, setSplits] = useState<EvalHfSplit[]>([])
@@ -111,10 +113,10 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
     }
   }
 
-  return <Overlay title="Import from HuggingFace Datasets Hub" close={close} className="eval-case-dialog">
+  return <Overlay title={t('evals.hf.title')} close={close} className="eval-case-dialog">
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       {templates.length > 0 && <div className="eval-templates-row">
-        <span className="eval-section-label">Curated benchmark templates</span>
+        <span className="eval-section-label">{t('evals.hf.templatesLabel')}</span>
         <div className="eval-chip-row">
           {templates.map(tpl => <button key={tpl.id} type="button" className="btn btn-xs eval-soft-btn"
             title={tpl.description} onClick={() => applyTemplate(tpl)}>{tpl.name}</button>)}
@@ -122,74 +124,75 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
       </div>}
 
       <div className="eval-inline-fields">
-        <label>HuggingFace dataset ID
+        <label>{t('evals.hf.datasetId')}
           <input className="input input-sm" value={repo} required placeholder="e.g. openai/gsm8k"
             onChange={event => setRepo(event.target.value)} />
         </label>
         <div className="eval-hf-actions">
           <button type="button" className="btn btn-sm eval-soft-btn" disabled={loadingPreview || !repo.trim()}
-            onClick={() => void loadSplits()}>Fetch splits</button>
+            onClick={() => void loadSplits()}>{t('evals.hf.fetchSplits')}</button>
           <button type="button" className="btn btn-sm eval-soft-btn" disabled={loadingPreview || !repo.trim() || !config || !split}
-            onClick={() => void loadPreview()}>Preview rows</button>
+            onClick={() => void loadPreview()}>{t('evals.hf.previewRows')}</button>
         </div>
       </div>
 
       <div className="eval-inline-fields">
-        <label>Subset / Config
+        <label>{t('evals.hf.subsetConfig')}
           {splits.length > 0 ? <select className="select select-sm" value={config}
             onChange={event => setConfig(event.target.value)}>
             {[...new Set(splits.map(s => s.config))].map(c => <option key={c} value={c}>{c}</option>)}
           </select> : <input className="input input-sm" value={config} required onChange={event => setConfig(event.target.value)} />}
         </label>
-        <label>Split
+        <label>{t('evals.hf.split')}
           {splits.length > 0 ? <select className="select select-sm" value={split}
             onChange={event => setSplit(event.target.value)}>
             {splits.filter(s => s.config === config).map(s => <option key={s.split} value={s.split}>{s.split}</option>)}
           </select> : <input className="input input-sm" value={split} required onChange={event => setSplit(event.target.value)} />}
         </label>
-        <label>Offset
+        <label>{t('evals.hf.offset')}
           <input className="input input-sm" type="number" min={0} value={offset} onChange={event => setOffset(Number(event.target.value) || 0)} />
         </label>
-        <label>Rows to import (max 100)
+        <label>{t('evals.hf.rowsToImport')}
           <input className="input input-sm" type="number" min={1} max={100} value={limit}
             onChange={event => setLimit(Math.max(1, Math.min(100, Number(event.target.value) || 10)))} />
         </label>
       </div>
 
       <div className="eval-inline-fields">
-        <label>Prompt column *
+        <label>{t('evals.hf.promptCol')}
           <input className="input input-sm" value={promptCol} required placeholder="question"
             onChange={event => setPromptCol(event.target.value)} />
         </label>
-        <label>Expected answer column
-          <input className="input input-sm" value={expectedCol} placeholder="answer (optional)"
+        <label>{t('evals.hf.expectedCol')}
+          <input className="input input-sm" value={expectedCol} placeholder={t('evals.hf.expectedPlaceholder')}
             onChange={event => setExpectedCol(event.target.value)} />
         </label>
-        <label>Title column
-          <input className="input input-sm" value={titleCol} placeholder="id (optional)"
+        <label>{t('evals.hf.titleCol')}
+          <input className="input input-sm" value={titleCol} placeholder={t('evals.hf.titlePlaceholder')}
             onChange={event => setTitleCol(event.target.value)} />
         </label>
-        <label>Context column
-          <input className="input input-sm" value={contextCol} placeholder="context (optional)"
+        <label>{t('evals.hf.contextCol')}
+          <input className="input input-sm" value={contextCol} placeholder={t('evals.hf.contextPlaceholder')}
             onChange={event => setContextCol(event.target.value)} />
         </label>
       </div>
 
       {preview && <div className="eval-hf-preview">
         <span className="control-muted">
-          Columns: {preview.columns.join(', ')} {preview.numRowsTotal !== undefined ? `· ${preview.numRowsTotal.toLocaleString()} total rows` : ''}
+          {t('evals.hf.columnsPreview', { columns: preview.columns.join(', ') })}
+          {preview.numRowsTotal !== undefined ? t('evals.hf.totalRows', { count: formatNumber(preview.numRowsTotal) }) : ''}
         </span>
         <pre className="eval-output-pre">{JSON.stringify(preview.rows.slice(0, 2), null, 2)}</pre>
       </div>}
 
       <div className="eval-inline-fields">
-        <label>Destination
+        <label>{t('evals.hf.destination')}
           <select className="select select-sm" value={targetDatasetId} onChange={event => setTargetDatasetId(event.target.value)}>
-            <option value="">Create new dataset</option>
-            {datasets.map(d => <option key={d.id} value={d.id}>Append to: {d.name}</option>)}
+            <option value="">{t('evals.hf.createNewDataset')}</option>
+            {datasets.map(d => <option key={d.id} value={d.id}>{t('evals.hf.appendTo', { name: d.name })}</option>)}
           </select>
         </label>
-        {!targetDatasetId && <label>New dataset name
+        {!targetDatasetId && <label>{t('evals.newDatasetName')}
           <input className="input input-sm" value={newDatasetName} placeholder={`${repo} (${split})`}
             onChange={event => setNewDatasetName(event.target.value)} />
         </label>}
@@ -206,6 +209,7 @@ export function FileImportDialog({ datasetId, close, imported }: {
   close: () => void
   imported: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const [format, setFormat] = useState<'jsonl' | 'csv'>('jsonl')
   const [content, setContent] = useState('')
   const [promptCol, setPromptCol] = useState('prompt')
@@ -236,26 +240,26 @@ export function FileImportDialog({ datasetId, close, imported }: {
     }
   }
 
-  return <Overlay title="Import JSONL / CSV cases" close={close}>
+  return <Overlay title={t('evals.file.title')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="eval-inline-fields">
-        <label>Format
+        <label>{t('evals.file.format')}
           <select className="select select-sm" value={format} onChange={event => setFormat(event.target.value as 'jsonl' | 'csv')}>
-            <option value="jsonl">JSONL (one JSON object per line)</option>
-            <option value="csv">CSV (with header row)</option>
+            <option value="jsonl">{t('evals.file.formatJsonl')}</option>
+            <option value="csv">{t('evals.file.formatCsv')}</option>
           </select>
         </label>
-        <label>Prompt field *
+        <label>{t('evals.file.promptField')}
           <input className="input input-sm" value={promptCol} required onChange={event => setPromptCol(event.target.value)} />
         </label>
-        <label>Title field
+        <label>{t('evals.file.titleField')}
           <input className="input input-sm" value={titleCol} onChange={event => setTitleCol(event.target.value)} />
         </label>
-        <label>Expected output field
+        <label>{t('evals.file.expectedField')}
           <input className="input input-sm" value={expectedCol} onChange={event => setExpectedCol(event.target.value)} />
         </label>
       </div>
-      <label>Paste {format.toUpperCase()} content
+      <label>{t('evals.file.pasteContent', { format: format.toUpperCase() })}
         <textarea className="textarea" rows={6} required value={content}
           placeholder={format === 'jsonl' ? '{"title":"Case 1","prompt":"Say hello","expectedOutput":"hello"}' : 'title,prompt,expectedOutput\nCase 1,Say hello,hello'}
           onChange={event => setContent(event.target.value)} />
@@ -267,6 +271,7 @@ export function FileImportDialog({ datasetId, close, imported }: {
 }
 
 export function EvalSettingsDialog({ close }: { close: () => void }) {
+  const { t } = useI18n()
   const [settings, setSettings] = useState<EvalSettings>()
   const [models, setModels] = useState<ModelSettings>()
   const [judgeKey, setJudgeKey] = useState('')
@@ -312,22 +317,22 @@ export function EvalSettingsDialog({ close }: { close: () => void }) {
     }
   }
 
-  return <Overlay title="Evaluation settings" close={close}>
+  return <Overlay title={t('evals.settings.title')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
-      <label>Default LLM-as-a-Judge model (any enabled Chat provider)
+      <label>{t('evals.settings.defaultJudge')}
         <select className="select" value={judgeKey} disabled={busy} onChange={event => setJudgeKey(event.target.value)}>
-          <option value="">Use F34 Decision Model (default fallback)</option>
+          <option value="">{t('evals.settings.judgeFallback')}</option>
           {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
       </label>
-      <label>HuggingFace Access Token (optional, for private / gated datasets)
+      <label>{t('evals.settings.hfToken')}
         <input className="input" type="password" value={hfToken} disabled={busy || clearToken}
-          placeholder={settings?.hfTokenConfigured ? 'Token saved (enter new token to replace)' : 'hf_...'}
+          placeholder={settings?.hfTokenConfigured ? t('evals.settings.hfTokenSavedPlaceholder') : 'hf_...'}
           onChange={event => setHfToken(event.target.value)} />
       </label>
       {settings?.hfTokenConfigured && <label className="eval-checkbox-row">
         <input type="checkbox" checked={clearToken} onChange={event => setClearToken(event.target.checked)} />
-        <span>Remove saved HuggingFace token</span>
+        <span>{t('evals.settings.removeHfToken')}</span>
       </label>}
       {error && <p role="alert">{error}</p>}
       <DialogActions close={close} action="Save" busy={busy} disabled={busy} />

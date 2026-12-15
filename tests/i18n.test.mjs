@@ -221,9 +221,9 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
 
     // Visit primary pages in Chinese and check headings + absence of raw keys
     const navChecks = [
-      ['角色配置', 'Agent 角色配置'],
+      ['智能体', '智能体'],
       ['团队协作', '团队编排'],
-      ['产出库', '对话产出物'],
+      ['文件库', '对话文件'],
       ['插件', '可用扩展'],
       ['定时任务', '定时任务'],
     ]
@@ -231,8 +231,41 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
       await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: navLabel, exact: true }).click()
       await page.getByRole('heading', { name: headingText, level: 2 }).waitFor()
       const bodyText = await page.locator('body').innerText()
-      assert.doesNotMatch(bodyText, /\b(?:common|nav|sidebar|settings|profiles|teams|plugins|mcp|skills|commands|memory|trace)\.[a-zA-Z]+\b/)
+      assert.doesNotMatch(bodyText, /\b(?:common|nav|sidebar|settings|profiles|teams|plugins|mcp|skills|commands|memory|trace|evals)\.[a-zA-Z]+\b/)
     }
+
+    // Check Evaluations page, tabs, and dialogs in Chinese
+    await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '评测', exact: true }).click()
+    await page.getByRole('tab', { name: '数据集（0）', exact: true }).waitFor()
+    await page.getByRole('tab', { name: '运行记录（0）', exact: true }).waitFor()
+    await page.getByRole('tab', { name: '对比', exact: true }).waitFor()
+    await page.getByRole('tab', { name: '评分器', exact: true }).waitFor()
+
+    // Open key Evaluations dialogs and verify Chinese headings/labels + no raw keys
+    await page.getByRole('button', { name: '新建数据集', exact: true }).click()
+    const newDatasetDialog = page.getByRole('dialog', { name: '新建评测数据集' })
+    await newDatasetDialog.waitFor()
+    assert.doesNotMatch(await newDatasetDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
+    await newDatasetDialog.getByRole('button', { name: '关闭对话框' }).click()
+
+    await page.getByRole('button', { name: 'HuggingFace Hub', exact: true }).click()
+    const hfDialog = page.getByRole('dialog', { name: '从 HuggingFace Datasets Hub 导入' })
+    await hfDialog.waitFor()
+    assert.doesNotMatch(await hfDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
+    await hfDialog.getByRole('button', { name: '关闭对话框' }).click()
+
+    await page.getByRole('button', { name: '评测设置', exact: true }).click()
+    const evalSettingsDialog = page.getByRole('dialog', { name: '评测设置' })
+    await evalSettingsDialog.waitFor()
+    assert.doesNotMatch(await evalSettingsDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
+    await evalSettingsDialog.getByRole('button', { name: '关闭对话框' }).click()
+
+    await page.getByRole('tab', { name: '评分器', exact: true }).click()
+    await page.getByRole('button', { name: '新建评分器预设', exact: true }).click()
+    const presetDialog = page.getByRole('dialog', { name: '新建可复用评分器预设' })
+    await presetDialog.waitFor()
+    assert.doesNotMatch(await presetDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
+    await presetDialog.getByRole('button', { name: '关闭对话框' }).click()
 
     // Check Plugin tabs in Chinese
     await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '插件', exact: true }).click()
@@ -240,7 +273,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
       ['扩展', '可用扩展'],
       ['技能', '可用技能'],
       ['MCP 服务器', 'MCP 服务器'],
-      ['斜杠命令', '斜杠命令'],
+      ['命令', '命令'],
     ]) {
       await page.getByRole('tab', { name: tabLabel, exact: true }).click()
       await page.getByRole('heading', { name: expectedHeading }).waitFor()
