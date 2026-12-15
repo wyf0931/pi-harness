@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-16 · #69 Slash 命令携带附件（F21）
+
+任务提交 `dd63800` 已合入本地 develop（`eeda965`）。提示词和技能命令复用聊天附件校验与模型输入。命令信息随上传记录保存，编辑队列中的展开文本后保留附件并显示新文本。
+
+任务分支与 develop 均通过 check、lint、build、git diff --check、Slash 浏览器测试及 slash-projection、session-files 回归。任务分支 test:cli 通过 2/2。develop 的 F21 验收通过，临时配置使用本机 Qwen qwen4-35b-a3b，模型按自定义命令返回了仅存在于附件中的短语。另验证技能命令气泡、重启后读取输入文件及队列编辑（本地测试端点）。未单独验证团队会话和技能的真实模型回复，待人工 UAT。
+
 ## 2026-12-15 · #85 & #109 OS Sandbox 情境配置入口升级（Workspace / Agent / Settings 稀疏覆盖）与全量中英文 i18n（F48）
 
 围绕「全局基线在 Settings、情境配置回对象、例外稀疏收敛」优化 OS Sandbox 配置交互，并完成 #109 沙箱全量中英文 i18n：

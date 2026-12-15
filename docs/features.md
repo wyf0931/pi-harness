@@ -335,7 +335,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "verification": "npm run test:slash",
     "evidence": {
       "command": "npm run test:slash",
-      "verifiedAt": "2026-12-02T12:27:56.162Z",
+      "verifiedAt": "2026-12-15T16:38:52.794Z",
       "exitCode": 0
     }
   },
