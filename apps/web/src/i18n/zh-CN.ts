@@ -814,6 +814,7 @@ export const zhCN: Record<MessageKey, string> = {
   'models.provider': '服务商',
   'models.chooseProvider': '选择服务商',
   'models.addProvider': '添加服务商',
+  'models.newCustomProvider': '新建服务商',
   'models.addCustomProvider': '添加自定义服务商',
   'models.deleteCustomTitle': '删除自定义服务商？',
   'models.deleteCustomDesc': '确定删除 {name} 及其模型和已保存凭据？',

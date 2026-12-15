@@ -550,9 +550,16 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await settings.getByRole('button', { name: 'Models', exact: true }).click()
   }
+  await json(host, '/models/custom-provider', { body: {
+    name: 'Vision chat fixture', api: 'openai-completions', baseUrl: mock.base + '/openai/v1',
+    models: [{ id: 'vision-chat', name: 'Vision Chat', contextWindow: 8192, maxTokens: 512, input: ['text', 'image'] }],
+  } })
   await open()
+  await settings.getByRole('button', { name: 'Edit Vision chat fixture', exact: true }).waitFor()
   for (const tab of ['Image', 'Decision']) {
     await settings.getByRole('tab', { name: tab, exact: true }).click()
+    assert.equal(await settings.getByRole('button', { name: 'Edit Vision chat fixture', exact: true }).count(), 0)
+    assert.equal(await settings.getByRole('button', { name: 'Edit Image fixture', exact: true }).count(), 0)
     await settings.getByRole('button', { name: 'Add custom provider' }).click()
     await settings.getByLabel('Provider name').fill(tab + ' fixture')
     await settings.getByLabel('Endpoint URL').fill(mock.base + '/openai/v1')
@@ -564,14 +571,19 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
     await settings.getByRole('button', { name: 'Save provider' }).click()
     const panel = settings.getByRole('tabpanel', { name: tab, exact: true })
     await panel.getByRole('button', { name: 'Edit ' + tab + ' fixture', exact: true }).waitFor()
+    const addButton = panel.getByRole('button', { name: 'Add custom provider' })
+    assert.ok(await addButton.evaluate(button =>
+      Boolean(button.compareDocumentPosition(button.closest('.provider-cards').querySelector('article')) &
+        Node.DOCUMENT_POSITION_FOLLOWING)))
     await panel.getByRole('switch').check()
     await panel.getByRole('combobox', { name: 'Provider', exact: true }).selectOption({ label: tab + ' fixture' })
     await panel.getByRole('combobox', { name: 'Model', exact: true }).selectOption('text-only-llm')
     await panel.getByRole('button', { name: /^Save / }).click()
     await panel.getByText('Ready', { exact: true }).waitFor()
   }
-  // Reuse the image provider and its saved key without exposing image rows in Decision.
-  await settings.getByRole('button', { name: 'Edit Image fixture', exact: true }).click()
+  // Reuse the image provider and its saved key from the add flow.
+  await settings.getByRole('button', { name: 'Add custom provider' }).click()
+  await settings.getByRole('combobox', { name: 'Custom provider', exact: true }).selectOption({ label: 'Image fixture' })
   const row = settings.getByRole('group', { name: 'Model 1' })
   assert.equal(await row.getByLabel('Model ID').inputValue(), '')
   await settings.getByRole('button', { name: 'Fetch models', exact: true }).click()

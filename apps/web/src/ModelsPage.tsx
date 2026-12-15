@@ -63,8 +63,38 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     setTab(next)
   }
 
+  const reusableProviders = tab === 'chat' ? [] : managed.filter(provider =>
+    provider.custom && !provider.custom.models.some(model => model.type === tab))
+  const reuseProvider = reusableProviders.find(provider => provider.id === candidate)
+  const addProviderRow = !adding && <div className="provider-add-row">
+    {tab === 'chat' && <button className="settings-action provider-add" type="button" disabled={!available.length}
+      onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={15} aria-hidden="true" /> {t('models.addProvider')}</button>}
+    <button className="settings-action provider-add" type="button" disabled={busy}
+      onClick={() => { setEditing(undefined); setCandidate(''); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> {t('models.addCustomProvider')}</button>
+  </div>
+
+  const customEditor = adding === 'custom' && <>
+    {reusableProviders.length > 0 && <label className="control-form">{t('models.customProvider')}
+      <select className="select" aria-label={t('models.customProvider')} disabled={busy} value={candidate}
+        onChange={event => setCandidate(event.target.value)}>
+        <option value="">{t('models.newCustomProvider')}</option>
+        {reusableProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+      </select>
+    </label>}
+    <CustomProviderForm key={reuseProvider?.id ?? 'new'} kind={tab} busy={busy} close={() => setAdding(undefined)}
+      providerId={reuseProvider?.id} stored={reuseProvider?.stored}
+      initial={reuseProvider?.custom && { ...reuseProvider.custom, name: reuseProvider.name }}
+      submit={async input => {
+        if (await save(() => reuseProvider
+          ? controls.updateCustomProvider(reuseProvider.id, input)
+          : controls.addCustomProvider(input))) setAdding(undefined)
+      }} />
+  </>
+
   const cards = data && <div className="provider-cards">
-    {managed.filter(provider => tab === 'chat' || provider.custom).map(provider => {
+    {tab !== 'chat' && addProviderRow}
+    {tab !== 'chat' && customEditor}
+    {managed.filter(provider => tab === 'chat' || provider.custom?.models.some(model => model.type === tab)).map(provider => {
       const isEditing = editing === provider.id
       const isDefault = tab === 'chat' && data.selected.provider === provider.id
       const activeModel = isDefault ? provider.models.find(item => item.id === data.selected.modelId)?.name : undefined
@@ -118,16 +148,8 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           if (chosen && await save(() => controls.addProvider(chosen.id, fields))) { setAdding(undefined); setEditing(chosen.id); setCandidate('') }
         }} />
     </div>}
-    {adding === 'custom' && <CustomProviderForm kind={tab} busy={busy} close={() => setAdding(undefined)}
-      submit={async input => {
-        if (await save(() => controls.addCustomProvider(input))) setAdding(undefined)
-      }} />}
-    {!adding && <div className="provider-add-row">
-      {tab === 'chat' && <button className="settings-action provider-add" type="button" disabled={!available.length}
-        onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={15} aria-hidden="true" /> {t('models.addProvider')}</button>}
-      <button className="settings-action provider-add" type="button"
-        onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> {t('models.addCustomProvider')}</button>
-    </div>}
+    {tab === 'chat' && customEditor}
+    {tab === 'chat' && addProviderRow}
   </div>
 
   return <section className="settings-body model-settings">
