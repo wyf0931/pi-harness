@@ -4,9 +4,9 @@
 
 - **评测页全量 i18n（含所有标签页与弹窗）**：补全 `apps/web/src/EvaluationsPage.tsx`、`EvalGradersTab.tsx`、`EvalCompareTab.tsx`、`EvalImportDialogs.tsx` 与 `apps/web/src/i18n/{en,zh-CN}.ts`，覆盖数据集、运行记录、对比（含 Pairwise Judge 与 Harness² 提案）、评分器预设，以及新建/编辑数据集、用例与 4 类评分器、反馈导入、发起运行、矩阵实验、HuggingFace Hub、JSONL/CSV、评测设置、只读追踪与删除确认等全部弹窗。
 - **Sidebar 菜单与术语对齐**：将 `Profiles` 升级为 `Agents`（英文）/ `智能体`（中文），同步更新页内标题、按钮、弹窗提示与关联 E2E 测试；中文 `Library` 由「产出库」调整为更直观的「文件库」（内部统一为「对话文件 / 文件」）；插件页「斜杠命令」标签与页内标题统一简化为「命令」。
-- **Trace 布局与状态文案优化**：为 `apps/web/src/styles.css` 中 `.trace-run-picker` 增加 `white-space: nowrap` 与 `flex` 约束，修复「运行记录」四字折行；将状态徽章「已成功」统一简化为「成功」（与「失败」对齐）。
+- **Trace 布局、状态文案与系统原生中文字体栈**：为 `apps/web/src/styles.css` 中 `.trace-run-picker` 增加 `white-space: nowrap` 与 `flex` 约束，修复「运行记录」四字折行；将状态徽章「已成功」统一简化为「成功」（与「失败」对齐）；通过 Tailwind v4 `@theme` 与 `:root` 统一系统原生 CJK 字体栈（macOS 优先 `SF Pro Text` + `PingFang SC` / `Hiragino Sans GB`，Windows 回退 `Segoe UI` + `Microsoft YaHei`，Linux 回退 `Noto Sans CJK SC` / `Source Han Sans SC`）、等宽字体 `--font-mono` 及 `-webkit-font-smoothing: antialiased`。
 
-已以 `git merge --no-ff` 合入本地 `develop`（`f98aeec`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/i18n.test.mjs`（5/5，新增评测页 4 标签与核心弹窗、`智能体`、`文件库`、`插件 → 命令` 断言）、`tests/evaluations.test.mjs`（2/2）与 `tests/evaluations-lifecycle.test.mjs`（3/3），并经 Chrome DevTools MCP 实机截图核验。未验证条件：待在 `develop` 进行人工 UAT 终验。
+已以 `git merge --no-ff` 合入本地 `develop`（`f98aeec`、字体优化 `b690f55`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/i18n.test.mjs`（5/5，新增评测页 4 标签与核心弹窗、`智能体`、`文件库`、`插件 → 命令` 断言）、`tests/evaluations.test.mjs`（2/2）与 `tests/evaluations-lifecycle.test.mjs`（3/3），并经 Chrome DevTools MCP 实机截图核验。未验证条件：待在 `develop` 进行人工 UAT 终验。
 
 ## 2026-12-15 · #106 Models 设置：自定义 Provider 拉取模型列表与模型输入能力（text / image）
 
