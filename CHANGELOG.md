@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Show the provider name in the chat reply usage popover.
+
 - Use one removal flow for built-in and custom providers. Removing a provider clears credentials saved in the app and prevents it from returning as the startup default.
 - 自定义提示词和技能命令可随聊天附件一起发送，重启后保留命令与附件（#69）。
 - Kept Add memory compact and aligned the Memory filters with the search field.
