@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-15 · #106 Models 设置：自定义 Provider 拉取模型列表与模型输入能力（text / image）
+
+- **自定义 Provider 拉取模型列表**（`packages/protocol/index.ts`、`packages/pi-adapter/models.ts`、`apps/server/control.ts`、`apps/web/src/ModelsPage.tsx`、`apps/web/src/control-api.ts`）：新增 `POST /api/models/custom-provider/fetch-models`，覆盖 OpenAI 兼容 `GET /models`、Anthropic `GET /v1/models`（自动附带 `anthropic-version` 并支持 `has_more`/`last_id` 分页）以及 `Advanced settings` 下的同源自定义 `modelsPath`（拒绝跨源 URL、查询串与凭据）；编辑已有自定义 Provider 时由 Host 直接复用已保存凭据与请求头且不向前端泄露明文。严格仅自动填充接口真实返回的字段（`id`、显式名称/上下文窗口/最大输出），接口未提供的字段保持为空并标注 `Needs confirmation / 待确认`（绝不写入猜测值）；对接口元数据或模型 ID 推断出的输入能力仅作建议展示，必须经用户显式确认后才可保存；已存在模型自动禁用防重复添加，鉴权失败、网络失败、HTTP 异常与未知返回格式均给出明确提示且不破坏已有配置。
+- **模型输入类型（`text` / `text + image`）与对话图片附件生效**（`packages/pi-adapter/models.ts`、`packages/pi-adapter/chat-uploads.ts`、`packages/pi-adapter/index.ts`、`docs/DECISIONS.md`）：为自定义模型配置增加 `Input type`（`Text only` / `Text + Image`），持久化映射至 Pi 模型定义 `input: ["text"] | ["text", "image"]`；更新聊天上传管线为图片附件写入 Pi 原生 `{ type: "image", data, mimeType }` 块，由 Pi AI `transformMessages` 按当前模型 `model.input` 统一决定透传图片或降级省略（未声明图片的模型不接收图片）。同时在 [docs/DECISIONS.md](DECISIONS.md) 明确记录本期不暴露 `inputLimits.images.resize` 的工程取舍（当前 `MAX_CHAT_FILE_BYTES = 512 KiB` 且 `CodingTools` 未接入 `pi-images` 缩放器，继续沿用 Pi Durable 默认限制）。同步补齐中英文 i18n（`apps/web/src/i18n/{en,zh-CN}.ts`）与测试（`tests/custom-provider-models.test.mjs`），并修复 `tests/browser.test.mjs` 中等待已删除旧标题的竞态。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`2932033`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/custom-provider-models.test.mjs`（3/3，覆盖 OpenAI/Anthropic/自定义路径/分页/不猜测未提供字段/鉴权与格式及网络错误/凭据不泄露、重启后 OpenAI 与 Anthropic 实际聊天按 `input` 声明透传或省略图片附件，以及 Chrome 拉取勾选/待确认拦截/采纳推断/防重复/错误不破坏配置/重启持久化与 `390px` 零横向溢出）、`tests/session-files.test.mjs`（1/1）、`tests/i18n.test.mjs`（5/5）、`tests/browser.test.mjs` 自定义 Provider 用例（1/1）与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行）。未验证条件：连接公网真实第三方自定义 Provider（如 OpenAI / Anthropic / OpenRouter / 自建 vLLM / LiteLLM）拉取模型列表与真实视觉模型识图对话待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #101 Sidebar 底部颜色模式快捷切换 & #102 WebUI 多语言（English / 简体中文）
 
 - **#101（Sidebar 底部颜色模式快捷切换）**：将 `apps/web/src/Appearance.tsx` 的外观偏好升级为共享响应式存储（`useSyncExternalStore` + `storage` 事件 + 单例 `matchMedia('(prefers-color-scheme: dark)')` 监听），并在 `SidebarPanels.tsx` 底部 `Settings` 右侧新增三图标切换组（`Light` / `Dark` / `System`，含当前状态高亮、动态反映系统明暗的 tooltip、键盘操作与 Light/Dark 对比度适配），与 `Settings → Appearance` 实时双向同步且互不覆盖其他偏好。
