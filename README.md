@@ -4,15 +4,21 @@
 
 ## 快速开始
 
-1. **安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，可从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases) 下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`（Bun 编译的单文件独立 CLI，内置服务端、前端资源与运行时，不依赖 Node.js 或源码仓库）。首个安装包发布前，可[从源码构建或启动](#从源码启动)。
-2. **安装到本机 PATH 并启动 WebUI** · 解压安装包，在解压出的目录中运行：
+1. **下载并安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，可从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 获取最新版单文件独立 CLI（Bun 编译，内置服务端、前端资源与运行时，无需 Node.js 或源码仓库）：
 
    ```sh
-   ./oma install
+   curl -fLO https://github.com/wyf0931/pi-harness/releases/download/v0.2.0/ohmyagent-0.2.0-darwin-arm64.tar.gz
+   tar -xzf ohmyagent-0.2.0-darwin-arm64.tar.gz
+   ./ohmyagent/oma install
+   ```
+
+2. **启动 WebUI** · 安装后在任意目录运行：
+
+   ```sh
    oma webui
    ```
 
-   执行 `oma webui` 后会启动本机回环 WebUI（默认 `http://127.0.0.1:4317`）、输出可访问地址并自动在默认浏览器中打开页面；按 `Ctrl+C` 优雅停止服务。
+   执行后将启动本机回环 WebUI（默认 `http://127.0.0.1:4317`）、输出可访问地址并自动在默认浏览器中打开页面；按 `Ctrl+C` 优雅停止服务。
 3. **开始聊天** · 在浏览器中打开 [本地工作台](http://127.0.0.1:4317)，在 **Settings → Models** 配置模型和自己的 Provider 凭据，再用 **New chat** 选择工作区并发送消息。
 
 如果 `~/.local/bin` 尚未加入 `PATH`，可直接运行 `~/.local/bin/oma webui` 或 `~/.local/bin/ohmyagent webui`（若本地已有非本项目的 `oma`，安装会保留原文件并提示使用 `ohmyagent`）。`oma` 与 `ohmyagent` 参数完全一致，无子命令运行 `oma` 等同于 `oma webui`。
