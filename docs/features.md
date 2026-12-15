@@ -686,6 +686,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T07:08:44.996Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F47",
+    "issue": 91,
+    "stage": "active",
+    "behavior": "Agent Evaluations 全生命周期能力：支持基线管理、只读跨配置回归对比、可比性校验与 Pairwise Judge（#91）；HuggingFace Datasets Hub 浏览/字段映射抽样导入、精选 Benchmark 模板与 JSONL/CSV 互通（#94）；多 Trial 可靠性指标（pass@k / pass^k、P50/P95）、Matrix 矩阵实验与可复用 Grader 库（#95）；独立 Chat Judge 模型配置与批量评测预算/并发熔断护栏（#96）；隔离工作区副本/Worktree、Outcome Grader 与人工覆写/一致率校准（#97）；以及 Harness² 风格 Propose–Probe–Compose 递归优化与反思日志（#98）。",
+    "verification": "npm run test:evaluations-lifecycle",
+    "state": "pending"
   }
 ]
 ```

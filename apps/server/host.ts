@@ -150,7 +150,7 @@ server.post('/api/settings/retry-policy', async request => {
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
 registerEvals(server, {
-  evals, workspaces, profiles, teams, models,
+  evals, preferences, workspaces, profiles, teams, models,
   feedbackCandidates: pi.feedbackCandidates,
   extractCaseFromSession: pi.extractCaseFromSession,
 })

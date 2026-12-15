@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import {
-  Activity, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Download, FlaskConical,
-  Pencil, Play, Plus, SkipForward, Square, ThumbsDown, ThumbsUp, Trash2, XCircle,
+  Activity, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CloudDownload, Download, FlaskConical,
+  Grid2x2, Pencil, Play, Plus, Settings2, SkipForward, Sparkles, Square, Star, ThumbsDown, ThumbsUp, Trash2, Upload, XCircle,
 } from 'lucide-react'
 import type {
-  AgentProfile, AgentTeam, EvalCase, EvalCaseInput, EvalDataset,
+  AgentProfile, AgentTeam, EvalBaseline, EvalCase, EvalCaseInput, EvalDataset,
   EvalDeterministicGrader, EvalDeterministicMode, EvalFeedbackCandidate, EvalGrader,
-  EvalGraderResult, EvalLlmJudgeGrader, EvalRun, EvalTrajectoryGrader, ModelChoice,
-  ModelSettings, TracePage, Workspace,
+  EvalGraderPreset, EvalGraderResult, EvalIsolationMode, EvalLlmJudgeGrader, EvalOutcomeGrader,
+  EvalRun, EvalTrajectoryGrader, ModelChoice, ModelSettings, TracePage, Workspace,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DeleteDialog, DialogActions, errorText, Overlay, useLoad } from './control-ui.tsx'
+import { EvalCompareTab } from './EvalCompareTab.tsx'
+import { EvalGradersTab } from './EvalGradersTab.tsx'
+import { EvalSettingsDialog, FileImportDialog, HuggingFaceImportDialog } from './EvalImportDialogs.tsx'
 import { runDuration } from './RunStatus.tsx'
 
-type EvalTab = 'datasets' | 'runs'
+type EvalTab = 'datasets' | 'runs' | 'compare' | 'graders'
 
 function formatDuration(ms?: number) {
   if (ms === undefined) return '—'
@@ -29,6 +32,7 @@ function graderSummary(grader: EvalGrader): string {
   if (grader.name?.trim()) return grader.name.trim()
   if (grader.kind === 'deterministic') return `Deterministic · ${grader.mode}`
   if (grader.kind === 'trajectory') return 'Trajectory'
+  if (grader.kind === 'outcome') return 'Outcome'
   return `LLM Judge · ${grader.judgeType}`
 }
 
@@ -39,6 +43,9 @@ function newGrader(kind: EvalGrader['kind']): EvalGrader {
   }
   if (kind === 'trajectory') {
     return { id, kind: 'trajectory', zeroToolErrors: true }
+  }
+  if (kind === 'outcome') {
+    return { id, kind: 'outcome', filesExist: [], command: '' }
   }
   return {
     id,
@@ -65,10 +72,16 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
   const [editingCase, setEditingCase] = useState<{ datasetId: string; item?: EvalCase }>()
   const [deletingCase, setDeletingCase] = useState<{ datasetId: string; item: EvalCase }>()
   const [importingFeedback, setImportingFeedback] = useState<string>()
+  const [importingHf, setImportingHf] = useState(false)
+  const [importingFile, setImportingFile] = useState<string>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [startingRunFor, setStartingRunFor] = useState<string | null>(null)
+  const [startingMatrix, setStartingMatrix] = useState(false)
   const [deletingRun, setDeletingRun] = useState<EvalRun>()
   const [viewingTrace, setViewingTrace] = useState<{ runId: string; caseId: string; trialIndex: number; title: string }>()
   const [actionError, setActionError] = useState('')
+  const [baselines, setBaselines] = useState<EvalBaseline[]>([])
+  const [compareIds, setCompareIds] = useState<{ base?: string; candidate?: string }>({})
 
   const loadDatasets = useCallback(() => controls.evalDatasets(), [])
   const datasetsState = useLoad(loadDatasets)
@@ -79,8 +92,9 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
 
   const refreshRuns = useCallback(async () => {
     try {
-      const next = await controls.evalRuns()
+      const [next, nextBaselines] = await Promise.all([controls.evalRuns(), controls.evalBaselines()])
       setRuns(next)
+      setBaselines(nextBaselines)
       setRunsError('')
     } catch (cause) {
       setRunsError(errorText(cause))
@@ -130,25 +144,54 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
     }
   }
 
+  async function toggleBaseline(run: EvalRun) {
+    setActionError('')
+    try {
+      const isCurrent = baselines.some(b => b.datasetId === run.datasetId && b.runId === run.id)
+      const next = await controls.evalSetBaseline(run.datasetId, isCurrent ? null : run.id)
+      setBaselines(next)
+    } catch (cause) {
+      setActionError(errorText(cause))
+    }
+  }
+
+  async function proposeHarness(run: EvalRun) {
+    setActionError('')
+    try {
+      await controls.evalProposeOptimization(run.id)
+      setCompareIds({ base: run.id })
+      setTab('compare')
+    } catch (cause) {
+      setActionError(errorText(cause))
+    }
+  }
+
   const tabs: { id: EvalTab; label: string }[] = [
     { id: 'datasets', label: `Datasets (${datasets.length})` },
     { id: 'runs', label: `Runs (${runs.length})` },
+    { id: 'compare', label: 'Compare' },
+    { id: 'graders', label: 'Graders' },
   ]
 
   return <div className="control-list eval-page">
-    <div className="app-tabs eval-tabs" role="tablist" aria-label="Evaluation sections"
-      onKeyDown={event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-        event.preventDefault()
-        const index = tabs.findIndex(item => item.id === tab)
-        const step = event.key === 'ArrowRight' ? 1 : -1
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + step + tabs.length) % tabs.length
-        setTab(tabs[next].id)
-        event.currentTarget.querySelectorAll('button')[next]?.focus()
-      }}>
-      {tabs.map(item => <button key={item.id} type="button" role="tab" id={`${tabId}-${item.id}-tab`}
-        aria-controls={`${tabId}-${item.id}-panel`} aria-selected={tab === item.id}
-        tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>{item.label}</button>)}
+    <div className="eval-tabs-bar">
+      <div className="app-tabs eval-tabs" role="tablist" aria-label="Evaluation sections"
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const index = tabs.findIndex(item => item.id === tab)
+          const step = event.key === 'ArrowRight' ? 1 : -1
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + step + tabs.length) % tabs.length
+          setTab(tabs[next].id)
+          event.currentTarget.querySelectorAll('button')[next]?.focus()
+        }}>
+        {tabs.map(item => <button key={item.id} type="button" role="tab" id={`${tabId}-${item.id}-tab`}
+          aria-controls={`${tabId}-${item.id}-panel`} aria-selected={tab === item.id}
+          tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      </div>
+      <button type="button" className="btn btn-sm eval-soft-btn" onClick={() => setSettingsOpen(true)}>
+        <Settings2 size={14} aria-hidden="true" /> Eval settings
+      </button>
     </div>
 
     {actionError && <p role="alert">{actionError}</p>}
@@ -161,13 +204,19 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
         editCase={item => setEditingCase({ datasetId: selectedDataset.id, item })}
         deleteCase={item => setDeletingCase({ datasetId: selectedDataset.id, item })}
         importFeedback={() => setImportingFeedback(selectedDataset.id)}
+        importFile={() => setImportingFile(selectedDataset.id)}
         runDataset={() => setStartingRunFor(selectedDataset.id)}
       /> : <>
         <div className="eval-toolbar">
-          <p className="control-muted">Create evaluation datasets with deterministic, trajectory, and Decision Model graders.</p>
-          {datasets.length > 0 && <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingDataset(true)}>
-            <Plus size={15} aria-hidden="true" /> New dataset
-          </button>}
+          <p className="control-muted">Create evaluation datasets with deterministic, trajectory, outcome, and LLM Judge graders.</p>
+          <div className="eval-card-actions">
+            <button type="button" className="btn btn-sm eval-soft-btn" onClick={() => setImportingHf(true)}>
+              <CloudDownload size={14} aria-hidden="true" /> HuggingFace Hub
+            </button>
+            {datasets.length > 0 && <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingDataset(true)}>
+              <Plus size={15} aria-hidden="true" /> New dataset
+            </button>}
+          </div>
         </div>
         {datasetsState.error && <p role="alert">{datasetsState.error}</p>}
         {!datasetsState.data && !datasetsState.error && <p className="control-muted" role="status">Loading datasets…</p>}
@@ -219,16 +268,28 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
     {tab === 'runs' && <div className="eval-tabpanel" role="tabpanel" id={`${tabId}-runs-panel`} aria-labelledby={`${tabId}-runs-tab`}>
       {selectedRun ? <RunDetailView
         run={selectedRun}
+        isBaseline={baselines.some(b => b.datasetId === selectedRun.datasetId && b.runId === selectedRun.id)}
         back={() => setSelectedRunId(undefined)}
         stop={() => void stopRun(selectedRun.id)}
+        toggleBaseline={() => void toggleBaseline(selectedRun)}
+        proposeHarness={() => void proposeHarness(selectedRun)}
+        reviewed={async updated => {
+          setRuns(current => current.map(item => item.id === updated.id ? updated : item))
+        }}
         openTrace={(caseId, trialIndex, title) => setViewingTrace({ runId: selectedRun.id, caseId, trialIndex, title })}
       /> : <>
         <div className="eval-toolbar">
-          <p className="control-muted">Batch evaluation runs execute in isolated sessions and persist across Host restarts.</p>
-          <button type="button" className="btn btn-primary btn-sm" disabled={datasets.every(item => item.cases.length === 0)}
-            onClick={() => setStartingRunFor(datasets.find(item => item.cases.length > 0)?.id ?? '')}>
-            <Play size={14} aria-hidden="true" /> New eval run
-          </button>
+          <p className="control-muted">Batch & matrix evaluation runs execute in isolated sessions with budget guardrails and pass@k / pass^k metrics.</p>
+          <div className="eval-card-actions">
+            <button type="button" className="btn btn-sm eval-soft-btn" disabled={datasets.every(item => item.cases.length === 0)}
+              onClick={() => setStartingMatrix(true)}>
+              <Grid2x2 size={14} aria-hidden="true" /> Matrix run
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={datasets.every(item => item.cases.length === 0)}
+              onClick={() => setStartingRunFor(datasets.find(item => item.cases.length > 0)?.id ?? '')}>
+              <Play size={14} aria-hidden="true" /> New eval run
+            </button>
+          </div>
         </div>
         {runsError && <p role="alert">{runsError}</p>}
         {runsLoading && <p className="control-muted" role="status">Loading runs…</p>}
@@ -246,6 +307,8 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
                 </button>
                 <span className="eval-status-pill" data-status={run.status}>{run.status}</span>
                 <span className="plugin-meta-tag">v{run.datasetVersion}</span>
+                {baselines.some(b => b.datasetId === run.datasetId && b.runId === run.id) && <span className="plugin-meta-tag">★ Baseline</span>}
+                {run.trials > 1 && <span className="plugin-meta-tag">k={run.trials}</span>}
               </div>
               <p className="control-muted eval-run-sub">
                 {run.harness.targetKind === 'team' ? 'Team' : 'Profile'}: <strong>{run.harness.targetName}</strong>
@@ -254,6 +317,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
               </p>
               <div className="eval-run-metrics">
                 <span>Pass rate: <strong>{formatPercent(run.summary.passRate)}</strong> ({run.summary.passed}/{run.summary.total})</span>
+                {run.summary.passAtK !== undefined && <span>pass@{run.trials}: <strong>{formatPercent(run.summary.passAtK)}</strong> · pass^{run.trials}: <strong>{formatPercent(run.summary.passPowK ?? 0)}</strong></span>}
                 <span>Duration: {formatDuration(run.summary.totalDurationMs)}</span>
                 {run.summary.totalTokens > 0 && <span>Tokens: {run.summary.totalTokens.toLocaleString()}</span>}
                 <span>{new Date(run.createdAt).toLocaleString()}</span>
@@ -276,6 +340,55 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
         </div>
       </>}
     </div>}
+
+    {tab === 'compare' && <div role="tabpanel" id={`${tabId}-compare-panel`} aria-labelledby={`${tabId}-compare-tab`}>
+      <EvalCompareTab
+        runs={runs}
+        baselines={baselines}
+        initialBaseId={compareIds.base}
+        initialCandidateId={compareIds.candidate}
+        refreshRuns={refreshRuns}
+      />
+    </div>}
+
+    {tab === 'graders' && <div role="tabpanel" id={`${tabId}-graders-panel`} aria-labelledby={`${tabId}-graders-tab`}>
+      <EvalGradersTab />
+    </div>}
+
+    {importingHf && <HuggingFaceImportDialog
+      datasets={datasets}
+      close={() => setImportingHf(false)}
+      imported={async datasetId => {
+        setImportingHf(false)
+        await reloadDatasets()
+        setSelectedDatasetId(datasetId)
+      }}
+    />}
+
+    {importingFile && <FileImportDialog
+      datasetId={importingFile}
+      close={() => setImportingFile(undefined)}
+      imported={async () => {
+        setImportingFile(undefined)
+        await reloadDatasets()
+      }}
+    />}
+
+    {settingsOpen && <EvalSettingsDialog close={() => setSettingsOpen(false)} />}
+
+    {startingMatrix && <StartMatrixDialog
+      datasets={datasets.filter(item => item.cases.length > 0)}
+      workspace={workspace}
+      workspaces={workspaces}
+      profiles={profiles}
+      teams={teams}
+      close={() => setStartingMatrix(false)}
+      started={async () => {
+        setStartingMatrix(false)
+        await refreshRuns()
+        setTab('runs')
+      }}
+    />}
 
     {(creatingDataset || editingDataset) && <DatasetDialog
       initial={editingDataset}
@@ -365,13 +478,14 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
   </div>
 }
 
-function DatasetDetailView({ dataset, back, addCase, editCase, deleteCase, importFeedback, runDataset }: {
+function DatasetDetailView({ dataset, back, addCase, editCase, deleteCase, importFeedback, importFile, runDataset }: {
   dataset: EvalDataset
   back: () => void
   addCase: () => void
   editCase: (item: EvalCase) => void
   deleteCase: (item: EvalCase) => void
   importFeedback: () => void
+  importFile: () => void
   runDataset: () => void
 }) {
   return <div className="eval-detail">
@@ -384,6 +498,12 @@ function DatasetDetailView({ dataset, back, addCase, editCase, deleteCase, impor
         <span className="plugin-meta-tag">v{dataset.version}</span>
       </div>
       <div className="eval-card-actions">
+        <button type="button" className="btn btn-sm eval-soft-btn" onClick={importFile}>
+          <Upload size={14} aria-hidden="true" /> Import JSONL/CSV
+        </button>
+        <a className="btn btn-sm eval-soft-btn" href={controls.evalExportUrl(dataset.id, 'jsonl')} download>
+          <Download size={14} aria-hidden="true" /> Export JSONL
+        </a>
         <button type="button" className="btn btn-sm eval-soft-btn" onClick={importFeedback}>
           <Download size={14} aria-hidden="true" /> Import feedback
         </button>
@@ -430,14 +550,32 @@ function DatasetDetailView({ dataset, back, addCase, editCase, deleteCase, impor
   </div>
 }
 
-function RunDetailView({ run, back, stop, openTrace }: {
+function RunDetailView({ run, isBaseline, back, stop, toggleBaseline, proposeHarness, reviewed, openTrace }: {
   run: EvalRun
+  isBaseline: boolean
   back: () => void
   stop: () => void
+  toggleBaseline: () => void
+  proposeHarness: () => void
+  reviewed: (updated: EvalRun) => Promise<void>
   openTrace: (caseId: string, trialIndex: number, title: string) => void
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [reviewBusy, setReviewBusy] = useState('')
   const toggle = (key: string) => setExpanded(current => ({ ...current, [key]: !current[key] }))
+
+  async function submitReview(caseId: string, trialIndex: number, verdict: 'passed' | 'failed' | null) {
+    const key = `${caseId}:${trialIndex}`
+    setReviewBusy(key)
+    try {
+      const updated = await controls.evalReviewCase(run.id, caseId, { trialIndex, verdict })
+      await reviewed(updated)
+    } finally {
+      setReviewBusy('')
+    }
+  }
+
+  const hasFailures = run.summary.failed > 0 || run.summary.errored > 0
 
   return <div className="eval-detail">
     <div className="eval-detail-header">
@@ -447,32 +585,55 @@ function RunDetailView({ run, back, stop, openTrace }: {
         </button>
         <h2>{run.datasetName}</h2>
         <span className="eval-status-pill" data-status={run.status}>{run.status}</span>
+        {isBaseline && <span className="plugin-meta-tag">★ Baseline</span>}
       </div>
-      {(run.status === 'running' || run.status === 'queued') && <button type="button" className="btn btn-sm eval-soft-btn" onClick={stop}>
-        <Square size={13} aria-hidden="true" /> Stop run
-      </button>}
+      <div className="eval-card-actions">
+        {(run.status === 'completed' || run.status === 'stopped') && <button type="button" className="btn btn-sm eval-soft-btn" onClick={toggleBaseline}>
+          <Star size={13} aria-hidden="true" /> {isBaseline ? 'Clear baseline' : 'Set as baseline'}
+        </button>}
+        {run.status === 'completed' && hasFailures && run.harness.targetKind === 'profile' && <button type="button" className="btn btn-primary btn-sm" onClick={proposeHarness}>
+          <Sparkles size={13} aria-hidden="true" /> Optimize Harness (Harness²)
+        </button>}
+        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="btn btn-sm eval-soft-btn" onClick={stop}>
+          <Square size={13} aria-hidden="true" /> Stop run
+        </button>}
+      </div>
     </div>
+
+    {run.budgetExceededReason && <div className="eval-warning-banner" role="status">
+      <strong>Budget guardrail triggered:</strong> <span>{run.budgetExceededReason}</span>
+    </div>}
 
     <div className="eval-summary-grid">
       <div className="control-card eval-stat-card">
         <span className="control-muted">Pass rate</span>
         <strong>{formatPercent(run.summary.passRate)}</strong>
-        <span className="control-muted">{run.summary.passed} / {run.summary.total} passed</span>
+        <span className="control-muted">
+          {run.summary.passed} / {run.summary.total} passed
+          {run.summary.passAtK !== undefined ? ` · pass@${run.trials} ${formatPercent(run.summary.passAtK)} · pass^${run.trials} ${formatPercent(run.summary.passPowK ?? 0)}` : ''}
+        </span>
       </div>
       <div className="control-card eval-stat-card">
-        <span className="control-muted">Breakdown</span>
+        <span className="control-muted">Breakdown & Calibration</span>
         <strong>{run.summary.failed} failed · {run.summary.errored} error</strong>
-        <span className="control-muted">{run.summary.completed} / {run.summary.total} completed</span>
+        <span className="control-muted">
+          {run.summary.humanReviewed
+            ? `${run.summary.humanReviewed} human reviewed · ${formatPercent(run.summary.humanJudgeAgreement ?? 0)} agreement`
+            : `${run.summary.completed} / ${run.summary.total} completed`}
+        </span>
       </div>
       <div className="control-card eval-stat-card">
-        <span className="control-muted">Total duration</span>
+        <span className="control-muted">Latency & Tokens</span>
         <strong>{formatDuration(run.summary.totalDurationMs)}</strong>
-        <span className="control-muted">{run.summary.totalTokens > 0 ? `${run.summary.totalTokens.toLocaleString()} tokens` : 'Tokens n/a'}</span>
+        <span className="control-muted">
+          {run.summary.p50DurationMs !== undefined ? `P50 ${formatDuration(run.summary.p50DurationMs)} · P95 ${formatDuration(run.summary.p95DurationMs)} · ` : ''}
+          {run.summary.totalTokens > 0 ? `${run.summary.totalTokens.toLocaleString()} tok` : 'Tokens n/a'}
+        </span>
       </div>
       <div className="control-card eval-stat-card">
         <span className="control-muted">Harness</span>
         <strong>{run.harness.targetName}</strong>
-        <span className="control-muted">{run.harness.modelLabel}</span>
+        <span className="control-muted">{run.harness.modelLabel}{run.isolation && run.isolation !== 'none' ? ` · ${run.isolation}` : ''}</span>
       </div>
     </div>
 
@@ -490,7 +651,8 @@ function RunDetailView({ run, back, stop, openTrace }: {
               <strong>{result.caseTitle}</strong>
               {run.trials > 1 && <span className="plugin-meta-tag">Trial #{result.trialIndex + 1}</span>}
             </button>
-            <div className="eval-result-meta">
+              <div className="eval-result-meta">
+              {result.humanReview && <span className="plugin-meta-tag">Human: {result.humanReview.verdict}</span>}
               <span>{formatDuration(result.durationMs)}</span>
               {result.totalTokens !== undefined && <span>{result.totalTokens.toLocaleString()} tok</span>}
               {result.sessionId && <button type="button" className="btn btn-ghost btn-xs"
@@ -521,7 +683,17 @@ function RunDetailView({ run, back, stop, openTrace }: {
               <span>Turns: {result.turns ?? '—'}</span>
               <span>Tool calls: {result.toolCalls ?? '—'}</span>
               <span>Tool errors: {result.toolErrors ?? '—'}</span>
+              <span className="eval-review-actions">
+                Human review:
+                <button type="button" className="btn btn-ghost btn-xs" disabled={reviewBusy === key}
+                  onClick={() => void submitReview(result.caseId, result.trialIndex, 'passed')}>Pass</button>
+                <button type="button" className="btn btn-ghost btn-xs" disabled={reviewBusy === key}
+                  onClick={() => void submitReview(result.caseId, result.trialIndex, 'failed')}>Fail</button>
+                {result.humanReview && <button type="button" className="btn btn-ghost btn-xs" disabled={reviewBusy === key}
+                  onClick={() => void submitReview(result.caseId, result.trialIndex, null)}>Clear</button>}
+              </span>
             </div>
+            {result.gitDiffSummary && <><p className="eval-section-label">Workspace diff</p><pre className="eval-output-pre">{result.gitDiffSummary}</pre></>}
             <p className="eval-section-label">Assistant output</p>
             <pre className="eval-output-pre">{result.output || '(Empty output)'}</pre>
           </div>}
@@ -585,8 +757,13 @@ function CaseDialog({ datasetId, initial, close, saved }: {
   const [context, setContext] = useState(initial?.context ?? '')
   const [expectedOutput, setExpectedOutput] = useState(initial?.expectedOutput ?? '')
   const [graders, setGraders] = useState<EvalGrader[]>(initial?.graders ? structuredClone(initial.graders) : [])
+  const [presets, setPresets] = useState<EvalGraderPreset[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    void controls.evalGraderPresets().then(setPresets).catch(() => {})
+  }, [])
 
   function updateGrader(index: number, next: EvalGrader) {
     setGraders(current => current.map((item, idx) => idx === index ? next : item))
@@ -649,9 +826,21 @@ function CaseDialog({ datasetId, initial, close, saved }: {
             <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => setGraders(g => [...g, newGrader('trajectory')])}>
               + Trajectory
             </button>
+            <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => setGraders(g => [...g, newGrader('outcome')])}>
+              + Outcome
+            </button>
             <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => setGraders(g => [...g, newGrader('llm_judge')])}>
               + LLM Judge
             </button>
+            {presets.length > 0 && <select className="select select-xs" defaultValue=""
+              onChange={event => {
+                const found = presets.find(p => p.id === event.target.value)
+                if (found) setGraders(g => [...g, { ...structuredClone(found.grader), id: crypto.randomUUID() }])
+                event.target.value = ''
+              }}>
+              <option value="" disabled>+ From preset…</option>
+              {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>}
           </div>
         </div>
         {graders.map((grader, index) => <GraderEditor
@@ -749,6 +938,30 @@ function GraderEditor({ grader, onChange, onRemove }: {
           onChange={event => onChange({ ...traj, zeroToolErrors: event.target.checked })} />
         <span>Require zero tool errors</span>
       </label>
+    </div>
+  }
+
+  if (grader.kind === 'outcome') {
+    const out = grader as EvalOutcomeGrader
+    return <div className="eval-grader-editor">
+      <div className="eval-grader-editor-head">
+        <strong>Workspace outcome grader</strong>
+        <button type="button" className="btn btn-ghost btn-xs destructive-trigger" onClick={onRemove}>Remove</button>
+      </div>
+      <div className="eval-inline-fields">
+        <label>Files expected to exist (comma-separated)
+          <input className="input input-sm" value={(out.filesExist ?? []).join(', ')}
+            placeholder="e.g. report.md, out/result.json"
+            onChange={event => {
+              const list = event.target.value.split(',').map(s => s.trim()).filter(Boolean)
+              onChange({ ...out, filesExist: list.length ? list : undefined })
+            }} />
+        </label>
+        <label>Verification command (exit 0 = pass)
+          <input className="input input-sm" value={out.command ?? ''} placeholder="e.g. npm test"
+            onChange={event => onChange({ ...out, command: event.target.value || undefined })} />
+        </label>
+      </div>
     </div>
   }
 
@@ -899,7 +1112,11 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
   const [selectedWorkspace, setSelectedWorkspace] = useState(workspace || workspaces[0]?.id || '')
   const [modelSettings, setModelSettings] = useState<ModelSettings>()
   const [modelKey, setModelKey] = useState('')
+  const [judgeKey, setJudgeKey] = useState('')
   const [trials, setTrials] = useState(1)
+  const [isolation, setIsolation] = useState<EvalIsolationMode>('none')
+  const [maxTotalTokens, setMaxTotalTokens] = useState('')
+  const [maxConcurrency, setMaxConcurrency] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -933,12 +1150,20 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
     try {
       const [kind, id] = targetKey.split(':')
       const chosen = availableModels.find(item => item.key === modelKey)?.choice
+      const chosenJudge = availableModels.find(item => item.key === judgeKey)?.choice
+      const budgetTokens = Number(maxTotalTokens)
       const run = await controls.startEvalRun({
         datasetId,
         workspace: selectedWorkspace,
         ...(kind === 'team' ? { team: id } : { profile: id }),
         ...(chosen ? { model: chosen } : {}),
+        ...(chosenJudge ? { judgeModel: chosenJudge } : {}),
         trials,
+        isolation,
+        budget: {
+          maxConcurrency,
+          ...(budgetTokens > 0 ? { maxTotalTokens: budgetTokens } : {}),
+        },
       })
       await started(run)
     } catch (cause) {
@@ -985,6 +1210,32 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
         <label>Trials per case (k)
           <input className="input" type="number" min={1} max={10} value={trials} disabled={busy}
             onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />
+        </label>
+      </div>
+      <div className="eval-inline-fields">
+        <label>Judge model override (optional)
+          <select className="select select-sm" value={judgeKey} disabled={busy} onChange={event => setJudgeKey(event.target.value)}>
+            <option value="">Default (Eval Settings / Decision Model)</option>
+            {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </select>
+        </label>
+        <label>Workspace isolation
+          <select className="select select-sm" value={isolation} disabled={busy}
+            onChange={event => setIsolation(event.target.value as EvalIsolationMode)}>
+            <option value="none">Direct workspace</option>
+            <option value="temp_copy">Isolated temp copy</option>
+            <option value="git_worktree">Git worktree snapshot</option>
+          </select>
+        </label>
+      </div>
+      <div className="eval-inline-fields">
+        <label>Max concurrency (1–4)
+          <input className="input input-sm" type="number" min={1} max={4} value={maxConcurrency} disabled={busy}
+            onChange={event => setMaxConcurrency(Math.max(1, Math.min(4, Number(event.target.value) || 1)))} />
+        </label>
+        <label>Token budget cap (optional)
+          <input className="input input-sm" type="number" min={1} placeholder="Unlimited" value={maxTotalTokens} disabled={busy}
+            onChange={event => setMaxTotalTokens(event.target.value)} />
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -1034,5 +1285,122 @@ function EvalTraceDialog({ runId, caseId, trialIndex, title, close }: {
         <button type="button" className="btn btn-primary btn-sm" onClick={close}>Close</button>
       </div>
     </div>
+  </Overlay>
+}
+
+function StartMatrixDialog({ datasets, workspace, workspaces, profiles, teams, close, started }: {
+  datasets: EvalDataset[]
+  workspace: string
+  workspaces: Workspace[]
+  profiles: AgentProfile[]
+  teams: AgentTeam[]
+  close: () => void
+  started: () => Promise<void>
+}) {
+  const [datasetId, setDatasetId] = useState(datasets[0]?.id ?? '')
+  const [selectedWorkspace, setSelectedWorkspace] = useState(workspace || workspaces[0]?.id || '')
+  const [selectedTargets, setSelectedTargets] = useState<string[]>(profiles[0] ? [`profile:${profiles[0].id}`] : [])
+  const [selectedModels, setSelectedModels] = useState<string[]>([])
+  const [modelSettings, setModelSettings] = useState<ModelSettings>()
+  const [trials, setTrials] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    void controls.models().then(settings => {
+      setModelSettings(settings)
+      setSelectedModels([`${settings.selected.provider}:${settings.selected.modelId}`])
+    }).catch(cause => setError(errorText(cause)))
+  }, [])
+
+  const availableModels = useMemo(() => {
+    if (!modelSettings) return []
+    return modelSettings.providers
+      .filter(p => p.enabled && p.configured)
+      .flatMap(p => p.models.map(m => ({
+        key: `${p.id}:${m.id}`,
+        label: `${p.name} · ${m.name}`,
+        choice: { provider: p.id, modelId: m.id } as ModelChoice,
+      })))
+  }, [modelSettings])
+
+  function toggleValue(list: string[], value: string, setter: (next: string[]) => void) {
+    setter(list.includes(value) ? list.filter(v => v !== value) : [...list, value])
+  }
+
+  async function submit() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const targets = selectedTargets.map(entry => {
+        const [kind, id] = entry.split(':')
+        return kind === 'team' ? { kind: 'team' as const, id } : { kind: 'profile' as const, id }
+      })
+      const models = availableModels.filter(item => selectedModels.includes(item.key)).map(item => item.choice)
+      if (!targets.length || !models.length) {
+        setError('Select at least one target and one model.')
+        setBusy(false)
+        return
+      }
+      await controls.evalStartMatrix({ datasetId, workspace: selectedWorkspace, targets, models, trials })
+      await started()
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <Overlay title="Launch matrix experiment" close={close} className="eval-case-dialog">
+    <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
+      <div className="eval-inline-fields">
+        <label>Dataset
+          <select className="select select-sm" value={datasetId} required onChange={event => setDatasetId(event.target.value)}>
+            {datasets.map(d => <option key={d.id} value={d.id}>{d.name} ({d.cases.length} cases)</option>)}
+          </select>
+        </label>
+        <label>Workspace
+          <select className="select select-sm" value={selectedWorkspace} required onChange={event => setSelectedWorkspace(event.target.value)}>
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.label}</option>)}
+          </select>
+        </label>
+        <label>Trials (k)
+          <input className="input input-sm" type="number" min={1} max={10} value={trials}
+            onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />
+        </label>
+      </div>
+      <div>
+        <span className="eval-section-label">Targets ({selectedTargets.length} selected)</span>
+        <div className="eval-chip-row">
+          {profiles.map(p => {
+            const key = `profile:${p.id}`
+            return <label key={key} className="eval-checkbox-row plugin-meta-tag">
+              <input type="checkbox" checked={selectedTargets.includes(key)} onChange={() => toggleValue(selectedTargets, key, setSelectedTargets)} />
+              <span>{p.name}</span>
+            </label>
+          })}
+          {teams.map(t => {
+            const key = `team:${t.id}`
+            return <label key={key} className="eval-checkbox-row plugin-meta-tag">
+              <input type="checkbox" checked={selectedTargets.includes(key)} onChange={() => toggleValue(selectedTargets, key, setSelectedTargets)} />
+              <span>Team: {t.name}</span>
+            </label>
+          })}
+        </div>
+      </div>
+      <div>
+        <span className="eval-section-label">Models ({selectedModels.length} selected)</span>
+        <div className="eval-chip-row">
+          {availableModels.map(m => <label key={m.key} className="eval-checkbox-row plugin-meta-tag">
+            <input type="checkbox" checked={selectedModels.includes(m.key)} onChange={() => toggleValue(selectedModels, m.key, setSelectedModels)} />
+            <span>{m.label}</span>
+          </label>)}
+        </div>
+      </div>
+      <p className="control-muted">Will launch {selectedTargets.length * selectedModels.length} linked evaluation run(s).</p>
+      {error && <p role="alert">{error}</p>}
+      <DialogActions close={close} action="Create" busy={busy} disabled={busy || !datasetId} />
+    </form>
   </Overlay>
 }

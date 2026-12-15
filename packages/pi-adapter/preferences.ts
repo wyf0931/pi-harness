@@ -36,6 +36,10 @@ export type Preferences = {
   mcpEnabled: string[]
   automations: Automation[]
   automationRuns?: AutomationRun[]
+  evalSettings?: {
+    defaultJudgeModel?: ModelChoice
+    hfToken?: string
+  }
 }
 
 export async function openPreferences(path: string) {

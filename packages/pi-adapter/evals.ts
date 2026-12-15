@@ -7,16 +7,29 @@ import { defineDoc, defineDocFamily, LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Harness, Storage } from '@earendil-works/pi-durable'
 import type {
   AgentProfile,
+  EvalBaseline,
   EvalCase,
   EvalCaseInput,
   EvalCaseResult,
+  EvalCompareCase,
+  EvalCompareOutcome,
+  EvalCompareResult,
   EvalDataset,
   EvalDatasetInput,
   EvalDeterministicGrader,
   EvalGrader,
+  EvalGraderPreset,
+  EvalGraderPresetInput,
   EvalGraderResult,
+  EvalHarnessProposal,
+  EvalHarnessReflection,
   EvalHarnessSnapshot,
+  EvalHumanReview,
+  EvalIsolationMode,
   EvalLlmJudgeGrader,
+  EvalMatrixRun,
+  EvalPairwiseInput,
+  EvalPairwiseResult,
   EvalRun,
   EvalRunBudget,
   EvalRunSummary,
@@ -24,7 +37,10 @@ import type {
   ModelChoice,
   TracePage,
 } from '../protocol/index.ts'
+import { captureWorkspaceDiff, prepareIsolatedWorkspace, runOutcomeGrader } from './eval-isolation.ts'
+import { proposeHarnessWithModel, runChatModelJudge, runPairwiseChatJudge } from './eval-judge.ts'
 import type { ModelManager } from './models.ts'
+import type { PreferenceStore } from './preferences.ts'
 import { submissionOutcome } from './runs.ts'
 import { TeamState } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
@@ -60,6 +76,46 @@ const EvalRunDoc = defineDocFamily<{ run?: EvalRun }, null>({
   initial: () => ({}),
 })
 
+const EvalBaselinesDoc = defineDoc<{ baselines: EvalBaseline[] }>({
+  kind: 'app.eval-baselines',
+  scope: 'session',
+  version: 1,
+  checkpointWhen: () => false,
+  initial: () => ({ baselines: [] }),
+})
+
+const EvalGraderPresetsDoc = defineDoc<{ presets: EvalGraderPreset[] }>({
+  kind: 'app.eval-grader-presets',
+  scope: 'session',
+  version: 1,
+  checkpointWhen: () => false,
+  initial: () => ({ presets: [] }),
+})
+
+const EvalMatricesDoc = defineDoc<{ matrices: EvalMatrixRun[] }>({
+  kind: 'app.eval-matrices',
+  scope: 'session',
+  version: 1,
+  checkpointWhen: () => false,
+  initial: () => ({ matrices: [] }),
+})
+
+const EvalProposalsDoc = defineDoc<{ proposals: EvalHarnessProposal[] }>({
+  kind: 'app.eval-proposals',
+  scope: 'session',
+  version: 1,
+  checkpointWhen: () => false,
+  initial: () => ({ proposals: [] }),
+})
+
+const EvalReflectionsDoc = defineDoc<{ reflections: EvalHarnessReflection[] }>({
+  kind: 'app.eval-reflections',
+  scope: 'session',
+  version: 1,
+  checkpointWhen: () => false,
+  initial: () => ({ reflections: [] }),
+})
+
 export type EvalWorkspace = { id: string; label: string; path: string }
 
 export type EvalRuntimeBridge = {
@@ -69,6 +125,7 @@ export type EvalRuntimeBridge = {
     model: ModelChoice,
     evalRunId: string,
     team?: TeamConfiguration,
+    options?: { cwdOverride?: string; instructionsOverride?: string },
   ): Promise<{ id: number; modelLabel: string }>
   sendInternal(sessionId: number, prompt: string, requestId: string): Promise<'accepted' | 'missing' | 'busy'>
   stopInternal(sessionId: number): Promise<void>
@@ -76,6 +133,7 @@ export type EvalRuntimeBridge = {
   readInternalOutput(sessionId: number): Promise<string>
   resolveWorkspace(id: string): EvalWorkspace | undefined
   resolveTarget(harness: EvalHarnessSnapshot): { profile: AgentProfile; team?: TeamConfiguration } | undefined
+  registerEvalCwd(cwd: string): () => void
 }
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 15_000
@@ -95,6 +153,7 @@ function graderLabel(grader: EvalGrader): string {
     return labels[grader.mode]
   }
   if (grader.kind === 'trajectory') return 'Trajectory checks'
+  if (grader.kind === 'outcome') return 'Workspace outcome'
   return `LLM Judge (${grader.judgeType})`
 }
 
@@ -254,13 +313,7 @@ export async function runDeterministicGrader(
     try {
       parsed = JSON.parse(stripJsonFence(input.output))
     } catch {
-      return {
-        ...base,
-        status: 'failed',
-        score: 0,
-        reason: 'Output is not valid JSON.',
-        durationMs: Date.now() - started,
-      }
+      return { ...base, status: 'failed', score: 0, reason: 'Output is not valid JSON.', durationMs: Date.now() - started }
     }
     const errors = validateJsonSchema(parsed, schema as Record<string, unknown>)
     const passed = errors.length === 0
@@ -273,7 +326,6 @@ export async function runDeterministicGrader(
     }
   }
 
-  // mode === 'command'
   if (!input.workspacePath) {
     return { ...base, status: 'error', reason: 'Workspace directory is unavailable for command grader.', durationMs: Date.now() - started }
   }
@@ -301,8 +353,7 @@ export async function runDeterministicGrader(
   } catch (error) {
     const err = error as { code?: number | string; killed?: boolean; stderr?: string; stdout?: string; message?: string }
     const outputSnippet = (err.stderr || err.stdout || '').trim().slice(0, 240)
-    const isAborted = signal?.aborted || err.code === 'ABORT_ERR'
-    if (isAborted) {
+    if (signal?.aborted || err.code === 'ABORT_ERR') {
       return { ...base, status: 'error', reason: 'Command grader was cancelled.', durationMs: Date.now() - started }
     }
     if (typeof err.code === 'number') {
@@ -392,18 +443,27 @@ export async function runLlmJudgeGrader(
     toolErrors: number
     turns: number
   },
-  signal?: AbortSignal,
+  options?: {
+    preferredJudgeModel?: ModelChoice
+    signal?: AbortSignal
+  },
 ): Promise<EvalGraderResult> {
   const started = Date.now()
   const name = graderLabel(grader)
   const base = { graderId: grader.id, graderKind: grader.kind, graderName: name } as const
+
+  // Priority: grader.judgeModel -> run/default Judge Model -> F34 Decision Model
+  const explicitJudge = grader.judgeModel ?? options?.preferredJudgeModel
+  if (explicitJudge) {
+    return runChatModelJudge(modelManager, explicitJudge, grader, name, input, options?.signal)
+  }
 
   const config = modelManager.auxiliary('classifier')
   if (!config?.enabled || !config.choice) {
     return {
       ...base,
       status: 'skipped',
-      reason: 'Decision model is not enabled in Settings → Models → Decision. Skipped.',
+      reason: 'No Eval Judge model or Decision model is configured. Skipped.',
       durationMs: Date.now() - started,
     }
   }
@@ -418,15 +478,10 @@ export async function runLlmJudgeGrader(
   }
   const model = modelManager.models.getModelOfType('classifier', provider, modelId)
   if (!model) {
-    return {
-      ...base,
-      status: 'skipped',
-      reason: 'Decision model is unavailable. Skipped.',
-      durationMs: Date.now() - started,
-    }
+    return { ...base, status: 'skipped', reason: 'Decision model is unavailable. Skipped.', durationMs: Date.now() - started }
   }
   const timeout = AbortSignal.timeout(JUDGE_TIMEOUT_MS)
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const combined = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   const authorized = await modelManager.models.checkAuth(provider, { signal: combined }).catch(() => undefined)
   if (!authorized) {
     return {
@@ -505,7 +560,6 @@ export async function runLlmJudgeGrader(
         usage,
       }
     }
-    // choice
     const passingChoices = grader.judgeType === 'choice' ? grader.passingChoices : []
     const passed = passingChoices.includes(answer.choice)
     return {
@@ -529,7 +583,14 @@ export async function runLlmJudgeGrader(
   }
 }
 
-export function computeSummary(results: readonly EvalCaseResult[]): EvalRunSummary {
+function percentile(values: number[], p: number): number | undefined {
+  if (!values.length) return undefined
+  const sorted = [...values].sort((a, b) => a - b)
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * p) - 1))
+  return sorted[index]
+}
+
+export function computeSummary(results: readonly EvalCaseResult[], trials = 1): EvalRunSummary {
   const total = results.length
   let completed = 0
   let passed = 0
@@ -537,24 +598,84 @@ export function computeSummary(results: readonly EvalCaseResult[]): EvalRunSumma
   let errored = 0
   let stopped = 0
   let totalTokens = 0
+  let totalCostUsd = 0
+  let hasCost = false
   let totalDurationMs = 0
+  const durations: number[] = []
+  let humanReviewed = 0
+  let humanAgreed = 0
+
+  const byCase = new Map<string, EvalCaseResult[]>()
   for (const item of results) {
+    const effectiveStatus = item.humanReview ? item.humanReview.verdict : item.status
     if (item.status !== 'pending' && item.status !== 'running') completed++
-    if (item.status === 'passed') passed++
-    else if (item.status === 'failed') failed++
+    if (effectiveStatus === 'passed') passed++
+    else if (effectiveStatus === 'failed') failed++
     else if (item.status === 'error') errored++
     else if (item.status === 'stopped') stopped++
+
     if (item.totalTokens) totalTokens += item.totalTokens
-    if (item.durationMs) totalDurationMs += item.durationMs
+    if (item.costUsd !== undefined) { totalCostUsd += item.costUsd; hasCost = true }
+    if (item.durationMs !== undefined) {
+      totalDurationMs += item.durationMs
+      durations.push(item.durationMs)
+    }
+    if (item.humanReview) {
+      humanReviewed++
+      const autoVerdict = item.status === 'passed' ? 'passed' : 'failed'
+      if (autoVerdict === item.humanReview.verdict) humanAgreed++
+    }
+    const list = byCase.get(item.caseId) ?? []
+    list.push(item)
+    byCase.set(item.caseId, list)
   }
+
   const passRate = completed > 0 ? Number((passed / completed).toFixed(4)) : 0
-  return { total, completed, passed, failed, errored, stopped, passRate, totalTokens, totalDurationMs }
+  let passAtK: number | undefined
+  let passPowK: number | undefined
+  if (trials > 1 && byCase.size > 0) {
+    let atLeastOneCount = 0
+    let allPassedCount = 0
+    let evaluatedCases = 0
+    for (const group of byCase.values()) {
+      const done = group.filter(r => r.status !== 'pending' && r.status !== 'running')
+      if (!done.length) continue
+      evaluatedCases++
+      const statuses = done.map(r => (r.humanReview ? r.humanReview.verdict : r.status))
+      if (statuses.some(s => s === 'passed')) atLeastOneCount++
+      if (done.length >= trials && statuses.every(s => s === 'passed')) allPassedCount++
+    }
+    if (evaluatedCases > 0) {
+      passAtK = Number((atLeastOneCount / evaluatedCases).toFixed(4))
+      passPowK = Number((allPassedCount / evaluatedCases).toFixed(4))
+    }
+  }
+
+  return {
+    total,
+    completed,
+    passed,
+    failed,
+    errored,
+    stopped,
+    passRate,
+    ...(passAtK !== undefined ? { passAtK, passPowK } : {}),
+    ...(durations.length ? { p50DurationMs: percentile(durations, 0.5), p95DurationMs: percentile(durations, 0.95) } : {}),
+    totalTokens,
+    ...(hasCost ? { totalCostUsd: Number(totalCostUsd.toFixed(6)) } : {}),
+    totalDurationMs,
+    ...(humanReviewed > 0 ? {
+      humanReviewed,
+      humanJudgeAgreement: Number((humanAgreed / humanReviewed).toFixed(4)),
+    } : {}),
+  }
 }
 
 export function createEvalManager(
   harness: Harness,
   storage: Storage,
   modelManager: ModelManager,
+  store: PreferenceStore,
   bridge: EvalRuntimeBridge,
 ) {
   const controllers = new Map<string, AbortController>()
@@ -599,7 +720,7 @@ export function createEvalManager(
       if (desc) target.description = desc
       else delete target.description
       target.updatedAt = Date.now()
-      return structuredClone(target)
+      return toStrictJson(target)
     }, ctx)
   }
 
@@ -639,6 +760,32 @@ export function createEvalManager(
       dataset.version += 1
       dataset.updatedAt = now
       return structuredClone(evalCase)
+    }, ctx)
+  }
+
+  async function addCasesBulk(datasetId: string, inputs: EvalCaseInput[]): Promise<EvalCase[] | undefined> {
+    if (!inputs.length) return []
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalDatasetsDoc)
+      const dataset = doc.datasets.find(item => item.id === datasetId)
+      if (!dataset) return undefined
+      const now = Date.now()
+      const created: EvalCase[] = inputs.map(input => toStrictJson({
+        id: randomUUID(),
+        title: input.title.trim(),
+        prompt: input.prompt.trim(),
+        context: input.context?.trim() || undefined,
+        expectedOutput: input.expectedOutput?.trim() || undefined,
+        graders: normalizeGraders(input.graders),
+        source: input.source ?? { kind: 'manual' },
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      }))
+      dataset.cases.push(...created)
+      dataset.version += 1
+      dataset.updatedAt = now
+      return structuredClone(created)
     }, ctx)
   }
 
@@ -684,7 +831,7 @@ export function createEvalManager(
   }
 
   async function saveRun(run: EvalRun): Promise<void> {
-    run.summary = computeSummary(run.results)
+    run.summary = computeSummary(run.results, run.trials)
     await harness.commit(async tx => {
       const doc = await tx.doc(EvalRunDoc, run.id, null)
       doc.run = toStrictJson(run)
@@ -700,8 +847,7 @@ export function createEvalManager(
     const index = await harness.snapshot(EvalRunIndexDoc, ctx)
     const ids = index?.ids ?? []
     const runs = await Promise.all(ids.map(id => getRun(id)))
-    return runs
-      .filter((run): run is EvalRun => run !== undefined && (!datasetId || run.datasetId === datasetId))
+    return runs.filter((run): run is EvalRun => run !== undefined && (!datasetId || run.datasetId === datasetId))
   }
 
   async function deleteRun(runId: string): Promise<boolean> {
@@ -757,6 +903,22 @@ export function createEvalManager(
     return { status: 'stopped' }
   }
 
+  function checkBudgetExceeded(run: EvalRun): string | undefined {
+    const budget = run.budget
+    if (!budget) return undefined
+    const summary = computeSummary(run.results, run.trials)
+    if (budget.maxTotalTokens !== undefined && summary.totalTokens >= budget.maxTotalTokens) {
+      return `Token budget reached (${summary.totalTokens.toLocaleString()} / ${budget.maxTotalTokens.toLocaleString()} tokens).`
+    }
+    if (budget.maxCostUsd !== undefined && (summary.totalCostUsd ?? 0) >= budget.maxCostUsd) {
+      return `Cost budget reached ($${(summary.totalCostUsd ?? 0).toFixed(4)} / $${budget.maxCostUsd.toFixed(4)}).`
+    }
+    if (budget.maxDurationMs !== undefined && run.startedAt !== undefined && Date.now() - run.startedAt >= budget.maxDurationMs) {
+      return `Run duration budget reached (${budget.maxDurationMs}ms).`
+    }
+    return undefined
+  }
+
   function launchRunner(runId: string, caseMap: Map<string, EvalCase>) {
     if (activeRunners.has(runId)) return
     const controller = new AbortController()
@@ -778,42 +940,75 @@ export function createEvalManager(
         run.startedAt ??= Date.now()
         await saveRun(run)
 
-        for (const item of run.results) {
-          if (item.status !== 'pending' && item.status !== 'running') continue
+        const activeRun = run
+        const activeWorkspace = workspace
+        const activeTarget = target
+        const pendingItems = activeRun.results.filter(item => item.status === 'pending' || item.status === 'running')
+        const concurrency = Math.min(Math.max(activeRun.budget?.maxConcurrency ?? 1, 1), 4)
+        const isolationMode: EvalIsolationMode = activeRun.isolation ?? 'none'
+        let nextIndex = 0
+        let budgetReason: string | undefined
+        let saveChain = Promise.resolve()
+        const persist = () => {
+          saveChain = saveChain.then(() => saveRun(activeRun))
+          return saveChain
+        }
+
+        const preferredJudge = activeRun.judgeModel ?? store.read().evalSettings?.defaultJudgeModel
+        const instructionsOverride = activeRun.harness.instructions !== activeTarget.profile.instructions && activeRun.harness.targetKind === 'profile'
+          ? activeRun.harness.instructions
+          : undefined
+
+        async function executeItem(item: EvalCaseResult) {
+          const exceeded = checkBudgetExceeded(activeRun)
+          if (exceeded) {
+            budgetReason = exceeded
+            item.status = 'stopped'
+            item.endedAt = Date.now()
+            await persist()
+            return
+          }
           if (controller.signal.aborted) {
             item.status = 'stopped'
             item.endedAt = Date.now()
-            continue
+            await persist()
+            return
           }
           const evalCase = caseMap.get(item.caseId)
           if (!evalCase) {
             item.status = 'error'
             item.error = 'Case definition is no longer available.'
             item.endedAt = Date.now()
-            await saveRun(run)
-            continue
+            await persist()
+            return
           }
 
           item.status = 'running'
           item.startedAt ??= Date.now()
-          await saveRun(run)
+          await persist()
 
+          const isolated = await prepareIsolatedWorkspace(activeWorkspace.path, isolationMode)
+          const unregisterCwd = isolated.mode !== 'none' ? bridge.registerEvalCwd(isolated.cwd) : () => {}
           try {
             let sessionId = item.sessionId
             let requestId = item.requestId
             if (!sessionId || !requestId) {
               const created = await bridge.createInternalSession(
-                workspace,
-                target.profile,
-                run.harness.modelChoice,
-                run.id,
-                target.team,
+                activeWorkspace,
+                activeTarget.profile,
+                activeRun.harness.modelChoice,
+                activeRun.id,
+                activeTarget.team,
+                {
+                  ...(isolated.mode !== 'none' ? { cwdOverride: isolated.cwd } : {}),
+                  ...(instructionsOverride ? { instructionsOverride } : {}),
+                },
               )
               sessionId = created.id
               requestId = randomUUID()
               item.sessionId = sessionId
               item.requestId = requestId
-              await saveRun(run)
+              await persist()
 
               const promptText = evalCase.context ? `${evalCase.context}\n\n${evalCase.prompt}` : evalCase.prompt
               const admitted = await bridge.sendInternal(sessionId, promptText, requestId)
@@ -821,15 +1016,15 @@ export function createEvalManager(
                 item.status = 'error'
                 item.error = `Could not start evaluation session (${admitted}).`
                 item.endedAt = Date.now()
-                await saveRun(run)
-                continue
+                await persist()
+                return
               }
             }
 
             const execResult = await waitForConversationTerminal(
               sessionId,
               requestId,
-              run.harness.targetKind === 'team',
+              run!.harness.targetKind === 'team',
               controller.signal,
             )
 
@@ -837,8 +1032,8 @@ export function createEvalManager(
               await bridge.stopInternal(sessionId).catch(() => {})
               item.status = 'stopped'
               item.endedAt = Date.now()
-              await saveRun(run)
-              continue
+              await persist()
+              return
             }
 
             const tracePage = await bridge.readInternalTrace(sessionId, requestId)
@@ -863,31 +1058,41 @@ export function createEvalManager(
             item.toolErrors = toolErrors
             item.turns = modelSteps.length
             item.endedAt = endedAt
+            item.gitDiffSummary = await captureWorkspaceDiff(isolated.cwd, isolated.mode)
 
             if (execResult.status !== 'succeeded') {
               item.status = execResult.status === 'stopped' ? 'stopped' : 'error'
               item.error = execResult.reason ? `Agent run ended with ${execResult.status} (${execResult.reason}).` : `Agent run ended with ${execResult.status}.`
               item.graderResults = []
-              await saveRun(run)
-              continue
+              await persist()
+              return
             }
 
             const graderResults: EvalGraderResult[] = []
+            let extraJudgeTokens = 0
+            let extraJudgeCost = 0
+            let hasJudgeCost = false
             for (const grader of evalCase.graders) {
               if (controller.signal.aborted) break
               if (grader.kind === 'deterministic') {
                 graderResults.push(await runDeterministicGrader(grader, {
                   output,
                   prompt: evalCase.prompt,
-                  workspacePath: workspace.path,
+                  workspacePath: isolated.cwd,
                 }, controller.signal))
               } else if (grader.kind === 'trajectory') {
                 graderResults.push(runTrajectoryGrader(grader, selected, {
                   durationMs,
                   totalTokens: selected?.totalTokens,
                 }))
+              } else if (grader.kind === 'outcome') {
+                graderResults.push(await runOutcomeGrader(grader, {
+                  cwd: isolated.cwd,
+                  output,
+                  prompt: evalCase.prompt,
+                }, controller.signal))
               } else {
-                graderResults.push(await runLlmJudgeGrader(grader, modelManager, {
+                const verdict = await runLlmJudgeGrader(grader, modelManager, {
                   prompt: evalCase.prompt,
                   context: evalCase.context,
                   expectedOutput: evalCase.expectedOutput,
@@ -895,24 +1100,50 @@ export function createEvalManager(
                   toolCalls: toolSteps.length,
                   toolErrors,
                   turns: modelSteps.length,
-                }, controller.signal))
+                }, { preferredJudgeModel: preferredJudge, signal: controller.signal })
+                if (verdict.usage?.totalTokens) extraJudgeTokens += verdict.usage.totalTokens
+                if (verdict.usage?.cost !== undefined) { extraJudgeCost += verdict.usage.cost; hasJudgeCost = true }
+                graderResults.push(verdict)
               }
             }
 
+            if (extraJudgeTokens > 0) item.totalTokens = (item.totalTokens ?? 0) + extraJudgeTokens
+            if (hasJudgeCost) item.costUsd = Number(((item.costUsd ?? 0) + extraJudgeCost).toFixed(6))
             item.graderResults = graderResults
             const hasError = graderResults.some(result => result.status === 'error')
             const hasFailed = graderResults.some(result => result.status === 'failed')
             item.status = hasError ? 'error' : hasFailed ? 'failed' : 'passed'
-            await saveRun(run)
+            await persist()
           } catch (error) {
             item.status = 'error'
             item.error = error instanceof Error ? error.message.slice(0, 300) : 'Case execution failed.'
             item.endedAt = Date.now()
-            await saveRun(run)
+            await persist()
+          } finally {
+            unregisterCwd()
+            await isolated.cleanup()
           }
         }
 
-        if (controller.signal.aborted) {
+        const workers = Array.from({ length: Math.min(concurrency, Math.max(1, pendingItems.length)) }, async () => {
+          while (nextIndex < pendingItems.length) {
+            const idx = nextIndex++
+            await executeItem(pendingItems[idx])
+          }
+        })
+        await Promise.all(workers)
+        await saveChain
+
+        if (budgetReason) {
+          run.budgetExceededReason = budgetReason
+          for (const item of run.results) {
+            if (item.status === 'pending' || item.status === 'running') {
+              item.status = 'stopped'
+              item.endedAt = Date.now()
+            }
+          }
+          run.status = 'stopped'
+        } else if (controller.signal.aborted) {
           for (const item of run.results) {
             if (item.status === 'pending' || item.status === 'running') {
               item.status = 'stopped'
@@ -925,6 +1156,18 @@ export function createEvalManager(
         }
         run.endedAt = Date.now()
         await saveRun(run)
+
+        // If this run is a Harness² probe run, mark the proposal as probed
+        if (run.proposalId) {
+          await harness.commit(async tx => {
+            const doc = await tx.doc(EvalProposalsDoc)
+            const proposal = doc.proposals.find(p => p.id === run.proposalId)
+            if (proposal && proposal.status === 'probing') {
+              proposal.status = 'probed'
+              proposal.updatedAt = Date.now()
+            }
+          }, ctx)
+        }
       } finally {
         controllers.delete(runId)
         activeRunners.delete(runId)
@@ -936,7 +1179,11 @@ export function createEvalManager(
   async function startRun(params: {
     dataset: EvalDataset
     harness: EvalHarnessSnapshot
+    judgeModel?: ModelChoice
     trials?: number
+    isolation?: EvalIsolationMode
+    matrixId?: string
+    proposalId?: string
     budget?: EvalRunBudget
   }): Promise<EvalRun> {
     const trials = Math.min(Math.max(params.trials ?? 1, 1), 10)
@@ -961,9 +1208,13 @@ export function createEvalManager(
       datasetVersion: params.dataset.version,
       status: 'running',
       trials,
+      isolation: params.isolation ?? 'none',
+      matrixId: params.matrixId,
+      proposalId: params.proposalId,
+      judgeModel: params.judgeModel,
       harness: params.harness,
       budget: params.budget,
-      summary: computeSummary(results),
+      summary: computeSummary(results, trials),
       results,
       createdAt: now,
       startedAt: now,
@@ -1031,6 +1282,362 @@ export function createEvalManager(
     return bridge.readInternalTrace(result.sessionId, result.requestId)
   }
 
+  // #97 Human Review Override & Judge Calibration
+  async function reviewCase(
+    runId: string,
+    caseId: string,
+    trialIndex: number,
+    review: { verdict: 'passed' | 'failed'; note?: string } | null,
+  ): Promise<EvalRun | undefined> {
+    const run = await getRun(runId)
+    if (!run) return undefined
+    const target = run.results.find(item => item.caseId === caseId && item.trialIndex === trialIndex)
+    if (!target) return undefined
+    if (review === null) {
+      delete target.humanReview
+    } else {
+      const nextReview: EvalHumanReview = toStrictJson({
+        verdict: review.verdict,
+        note: review.note?.trim() || undefined,
+        reviewedAt: Date.now(),
+      })
+      target.humanReview = nextReview
+    }
+    await saveRun(run)
+    return getRun(runId)
+  }
+
+  // #91 Baselines & Run Compare
+  async function listBaselines(): Promise<EvalBaseline[]> {
+    const doc = await harness.snapshot(EvalBaselinesDoc, ctx)
+    return structuredClone(doc?.baselines ?? [])
+  }
+
+  async function setBaseline(datasetId: string, runId: string | null): Promise<EvalBaseline[]> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalBaselinesDoc)
+      const idx = doc.baselines.findIndex(item => item.datasetId === datasetId)
+      if (runId === null) {
+        if (idx !== -1) doc.baselines.splice(idx, 1)
+      } else {
+        const entry: EvalBaseline = { datasetId, runId, setAt: Date.now() }
+        if (idx !== -1) doc.baselines[idx] = entry
+        else doc.baselines.push(entry)
+      }
+      return toStrictJson(doc.baselines)
+    }, ctx)
+  }
+
+  async function compareRuns(baseRunId: string, candidateRunId: string): Promise<EvalCompareResult | undefined> {
+    const [baseRun, candidateRun] = await Promise.all([getRun(baseRunId), getRun(candidateRunId)])
+    if (!baseRun || !candidateRun) return undefined
+
+    const incomparableReasons: string[] = []
+    if (baseRun.datasetId !== candidateRun.datasetId) {
+      incomparableReasons.push('Runs belong to different datasets.')
+    }
+    if (baseRun.datasetVersion !== candidateRun.datasetVersion) {
+      incomparableReasons.push(`Dataset version changed (v${baseRun.datasetVersion} → v${candidateRun.datasetVersion}).`)
+    }
+
+    const baseByCase = new Map<string, EvalCaseResult>()
+    for (const r of baseRun.results) {
+      if (r.trialIndex === 0) baseByCase.set(r.caseId, r)
+    }
+    const candByCase = new Map<string, EvalCaseResult>()
+    for (const r of candidateRun.results) {
+      if (r.trialIndex === 0) candByCase.set(r.caseId, r)
+    }
+
+    const allCaseIds = [...new Set([...baseByCase.keys(), ...candByCase.keys()])]
+    const cases: EvalCompareCase[] = []
+    let improved = 0
+    let regressed = 0
+    let unchanged = 0
+    let incomparable = 0
+
+    for (const caseId of allCaseIds) {
+      const b = baseByCase.get(caseId)
+      const c = candByCase.get(caseId)
+      const caseTitle = c?.caseTitle ?? b?.caseTitle ?? caseId
+      let outcome: EvalCompareOutcome = 'unchanged'
+      let incomparableReason: string | undefined
+
+      if (!b || !c) {
+        outcome = 'incomparable'
+        incomparableReason = !b ? 'Case missing from baseline run.' : 'Case missing from candidate run.'
+        incomparable++
+      } else if (b.caseVersion !== c.caseVersion) {
+        outcome = 'incomparable'
+        incomparableReason = `Case version changed (v${b.caseVersion} → v${c.caseVersion}).`
+        incomparable++
+      } else {
+        const bIds = b.graderResults.map(g => `${g.graderId}:${g.graderKind}`).sort().join(',')
+        const cIds = c.graderResults.map(g => `${g.graderId}:${g.graderKind}`).sort().join(',')
+        if (bIds !== cIds) {
+          outcome = 'incomparable'
+          incomparableReason = 'Grader configuration changed between runs.'
+          incomparable++
+        } else {
+          const bPass = (b.humanReview?.verdict ?? b.status) === 'passed'
+          const cPass = (c.humanReview?.verdict ?? c.status) === 'passed'
+          if (!bPass && cPass) { outcome = 'improved'; improved++ }
+          else if (bPass && !cPass) { outcome = 'regressed'; regressed++ }
+          else { outcome = 'unchanged'; unchanged++ }
+        }
+      }
+
+      cases.push({
+        caseId,
+        caseTitle,
+        outcome,
+        ...(incomparableReason ? { incomparableReason } : {}),
+        ...(b ? {
+          base: {
+            status: b.status,
+            caseVersion: b.caseVersion,
+            output: b.output,
+            durationMs: b.durationMs,
+            totalTokens: b.totalTokens,
+            graderResults: b.graderResults,
+          },
+        } : {}),
+        ...(c ? {
+          candidate: {
+            status: c.status,
+            caseVersion: c.caseVersion,
+            output: c.output,
+            durationMs: c.durationMs,
+            totalTokens: c.totalTokens,
+            graderResults: c.graderResults,
+          },
+        } : {}),
+        ...(b?.durationMs !== undefined && c?.durationMs !== undefined ? { durationDeltaMs: c.durationMs - b.durationMs } : {}),
+        ...(b?.totalTokens !== undefined && c?.totalTokens !== undefined ? { tokensDelta: c.totalTokens - b.totalTokens } : {}),
+      })
+    }
+
+    if (incomparable > 0 && !incomparableReasons.length) {
+      incomparableReasons.push(`${incomparable} case(s) have changed versions, graders, or missing results.`)
+    }
+
+    const harnessDiff: { field: string; base: string; candidate: string }[] = []
+    const compareField = (field: string, left: string | undefined, right: string | undefined) => {
+      if ((left ?? '') !== (right ?? '')) harnessDiff.push({ field, base: left ?? '—', candidate: right ?? '—' })
+    }
+    compareField('Target', `${baseRun.harness.targetKind}: ${baseRun.harness.targetName}`, `${candidateRun.harness.targetKind}: ${candidateRun.harness.targetName}`)
+    compareField('Model', baseRun.harness.modelLabel, candidateRun.harness.modelLabel)
+    compareField('Workspace', baseRun.harness.workspaceLabel, candidateRun.harness.workspaceLabel)
+    compareField('Instructions', baseRun.harness.instructions, candidateRun.harness.instructions)
+    compareField('Tools', (baseRun.harness.tools ?? []).join(', '), (candidateRun.harness.tools ?? []).join(', '))
+
+    return {
+      baseRun,
+      candidateRun,
+      comparable: incomparableReasons.length === 0 && incomparable === 0,
+      incomparableReasons,
+      summary: {
+        passRateDelta: Number((candidateRun.summary.passRate - baseRun.summary.passRate).toFixed(4)),
+        improved,
+        regressed,
+        unchanged,
+        incomparable,
+        tokensDelta: candidateRun.summary.totalTokens - baseRun.summary.totalTokens,
+        durationDeltaMs: candidateRun.summary.totalDurationMs - baseRun.summary.totalDurationMs,
+      },
+      harnessDiff,
+      cases,
+    }
+  }
+
+  async function pairwiseJudge(input: EvalPairwiseInput): Promise<EvalPairwiseResult> {
+    const [baseRun, candidateRun] = await Promise.all([getRun(input.baseRunId), getRun(input.candidateRunId)])
+    if (!baseRun || !candidateRun) throw new Error('Base or candidate run not found.')
+    const baseCase = baseRun.results.find(r => r.caseId === input.caseId)
+    const candCase = candidateRun.results.find(r => r.caseId === input.caseId)
+    if (!baseCase || !candCase) throw new Error('Case not found in both runs.')
+    const dataset = await getDataset(baseRun.datasetId)
+    const caseDef = dataset?.cases.find(c => c.id === input.caseId)
+    const choice = input.judgeModel ?? store.read().evalSettings?.defaultJudgeModel ?? await modelManager.current()
+    return runPairwiseChatJudge(modelManager, choice, {
+      prompt: caseDef?.prompt ?? baseCase.caseTitle,
+      expectedOutput: caseDef?.expectedOutput,
+      baseOutput: baseCase.output ?? '',
+      candidateOutput: candCase.output ?? '',
+      instructions: input.instructions,
+    })
+  }
+
+  // #95 Reusable Grader Library & Matrix Registry
+  async function listGraderPresets(): Promise<EvalGraderPreset[]> {
+    const doc = await harness.snapshot(EvalGraderPresetsDoc, ctx)
+    return structuredClone(doc?.presets ?? []).sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  async function createGraderPreset(input: EvalGraderPresetInput): Promise<EvalGraderPreset> {
+    const now = Date.now()
+    const preset: EvalGraderPreset = toStrictJson({
+      id: randomUUID(),
+      name: input.name.trim(),
+      description: input.description?.trim() || undefined,
+      grader: { ...input.grader, id: input.grader.id || randomUUID() },
+      createdAt: now,
+      updatedAt: now,
+    })
+    await harness.commit(async tx => {
+      const doc = await tx.doc(EvalGraderPresetsDoc)
+      doc.presets.unshift(preset)
+    }, ctx)
+    return structuredClone(preset)
+  }
+
+  async function deleteGraderPreset(id: string): Promise<boolean> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalGraderPresetsDoc)
+      const index = doc.presets.findIndex(item => item.id === id)
+      if (index === -1) return false
+      doc.presets.splice(index, 1)
+      return true
+    }, ctx)
+  }
+
+  async function recordMatrix(matrix: EvalMatrixRun): Promise<EvalMatrixRun> {
+    await harness.commit(async tx => {
+      const doc = await tx.doc(EvalMatricesDoc)
+      doc.matrices.unshift(toStrictJson(matrix))
+    }, ctx)
+    return structuredClone(matrix)
+  }
+
+  async function listMatrices(): Promise<EvalMatrixRun[]> {
+    const doc = await harness.snapshot(EvalMatricesDoc, ctx)
+    return structuredClone(doc?.matrices ?? [])
+  }
+
+  // #98 Harness² Propose-Probe-Compose
+  async function listProposals(): Promise<EvalHarnessProposal[]> {
+    const doc = await harness.snapshot(EvalProposalsDoc, ctx)
+    return structuredClone(doc?.proposals ?? []).sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  async function getProposal(id: string): Promise<EvalHarnessProposal | undefined> {
+    const doc = await harness.snapshot(EvalProposalsDoc, ctx)
+    const found = doc?.proposals.find(item => item.id === id)
+    return found ? structuredClone(found) : undefined
+  }
+
+  async function proposeHarnessOptimization(runId: string, judgeModel?: ModelChoice): Promise<EvalHarnessProposal> {
+    const run = await getRun(runId)
+    if (!run) throw new Error('Evaluation run not found.')
+    if (run.harness.targetKind !== 'profile') {
+      throw new Error('Harness² optimization currently targets Agent Profiles.')
+    }
+    const dataset = await getDataset(run.datasetId)
+    const failedResults = run.results.filter(r => (r.humanReview?.verdict ?? r.status) !== 'passed')
+    const failedCases = failedResults.map(r => {
+      const def = dataset?.cases.find(c => c.id === r.caseId)
+      const reasons = [
+        ...(r.error ? [r.error] : []),
+        ...r.graderResults.filter(g => g.status === 'failed' || g.status === 'error').map(g => `${g.graderName}: ${g.reason}`),
+        ...(r.humanReview?.verdict === 'failed' && r.humanReview.note ? [`Human review: ${r.humanReview.note}`] : []),
+      ]
+      return {
+        title: r.caseTitle,
+        prompt: def?.prompt ?? r.caseTitle,
+        output: r.output ?? '',
+        reasons,
+      }
+    })
+    if (!failedCases.length) {
+      throw new Error('All cases passed in this run; no failure trajectories to optimize.')
+    }
+    const modelChoice = judgeModel ?? store.read().evalSettings?.defaultJudgeModel ?? run.harness.modelChoice
+    const { proposedInstructions, rationale } = await proposeHarnessWithModel(modelManager, modelChoice, {
+      profileName: run.harness.targetName,
+      baseInstructions: run.harness.instructions ?? '',
+      failedCases,
+    })
+
+    const now = Date.now()
+    const proposal: EvalHarnessProposal = toStrictJson({
+      id: randomUUID(),
+      baseRunId: run.id,
+      datasetId: run.datasetId,
+      datasetName: run.datasetName,
+      targetProfileId: run.harness.targetId,
+      targetProfileName: run.harness.targetName,
+      status: 'proposed',
+      baseInstructions: run.harness.instructions ?? '',
+      proposedInstructions,
+      rationale,
+      failedCaseIds: [...new Set(failedResults.map(r => r.caseId))],
+      createdAt: now,
+      updatedAt: now,
+    })
+    await harness.commit(async tx => {
+      const doc = await tx.doc(EvalProposalsDoc)
+      doc.proposals.unshift(proposal)
+    }, ctx)
+    return structuredClone(proposal)
+  }
+
+  async function recordProbeRun(proposalId: string, probeRunId: string): Promise<EvalHarnessProposal | undefined> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalProposalsDoc)
+      const proposal = doc.proposals.find(item => item.id === proposalId)
+      if (!proposal) return undefined
+      proposal.probeRunId = probeRunId
+      proposal.status = 'probing'
+      proposal.updatedAt = Date.now()
+      return toStrictJson(proposal)
+    }, ctx)
+  }
+
+  async function markProposalComposed(
+    proposalId: string,
+    composedProfileId: string,
+    summary: string,
+    passRateDelta?: number,
+  ): Promise<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection } | undefined> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalProposalsDoc)
+      const proposal = doc.proposals.find(item => item.id === proposalId)
+      if (!proposal) return undefined
+      const now = Date.now()
+      proposal.status = 'composed'
+      proposal.composedProfileId = composedProfileId
+      proposal.updatedAt = now
+      const reflection: EvalHarnessReflection = toStrictJson({
+        id: randomUUID(),
+        proposalId: proposal.id,
+        datasetName: proposal.datasetName,
+        profileName: proposal.targetProfileName,
+        summary: summary.trim() || proposal.rationale,
+        passRateDelta,
+        createdAt: now,
+      })
+      const refDoc = await tx.doc(EvalReflectionsDoc)
+      refDoc.reflections.unshift(reflection)
+      return { proposal: toStrictJson(proposal), reflection: toStrictJson(reflection) }
+    }, ctx)
+  }
+
+  async function dismissProposal(proposalId: string): Promise<EvalHarnessProposal | undefined> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalProposalsDoc)
+      const proposal = doc.proposals.find(item => item.id === proposalId)
+      if (!proposal) return undefined
+      proposal.status = 'dismissed'
+      proposal.updatedAt = Date.now()
+      return toStrictJson(proposal)
+    }, ctx)
+  }
+
+  async function listReflections(): Promise<EvalHarnessReflection[]> {
+    const doc = await harness.snapshot(EvalReflectionsDoc, ctx)
+    return structuredClone(doc?.reflections ?? [])
+  }
+
   async function close(): Promise<void> {
     for (const controller of controllers.values()) controller.abort()
     await Promise.allSettled(activeRunners.values())
@@ -1043,6 +1650,7 @@ export function createEvalManager(
     updateDataset,
     deleteDataset,
     addCase,
+    addCasesBulk,
     updateCase,
     deleteCase,
     listRuns,
@@ -1051,6 +1659,23 @@ export function createEvalManager(
     stopRun,
     deleteRun,
     caseTrace,
+    reviewCase,
+    listBaselines,
+    setBaseline,
+    compareRuns,
+    pairwiseJudge,
+    listGraderPresets,
+    createGraderPreset,
+    deleteGraderPreset,
+    recordMatrix,
+    listMatrices,
+    listProposals,
+    getProposal,
+    proposeHarnessOptimization,
+    recordProbeRun,
+    markProposalComposed,
+    dismissProposal,
+    listReflections,
     resumePendingRuns,
     close,
     storage,
