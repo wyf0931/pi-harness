@@ -1,5 +1,16 @@
 # 项目进度
 
+## 2026-12-15 · 清理未发版前的历史兼容与迁移逻辑
+
+针对尚未正式发版的本地阶段，一次性清理 4 处历史兼容与迁移代码并同步更新协议、界面、文档与测试：
+
+- **前端插件启停简化**（`apps/web/src/plugins.tsx`）：移除已无使用方的 `defaultInstalled` 与 `ohmyagent.added-ui-plugins` 分支。
+- **Automation 旧账本兼容移除**（`apps/server/automations.ts`、`packages/protocol/index.ts`、`apps/web/src/AutomationHistory.tsx`）：移除启动期从 `lastSession` 构造 `trigger: 'legacy'` 占位记录的迁移逻辑、`AutomationRun.trigger` 的 `'legacy'` 枚举值与对应 UI 特判。
+- **Preferences 启动期迁移移除**（`packages/pi-adapter/preferences.ts`）：移除 `migratePreferences()`、`LegacyScoped`（旧 `workspace` 作用域）与 `legacyToolNames`（旧 `tool_search` / `classify` 工具名）迁移代码。
+- **Trace `reconstructed` 旧会话标记移除**（`packages/protocol/index.ts`、`packages/pi-adapter/trace.ts`、`apps/web/src/TracePanel.tsx`）：移除 `TraceRun.reconstructed` 字段及前端 `Reconstructed` 徽章。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`e6b0582`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `tests/profile-workspace.test.mjs`（3/3）与 `tests/pi-extensions.test.mjs`（3/3）。未验证条件：依赖真实 Qwen 凭据的 `tests/automation-runs.test.mjs` 与 `tests/trace.test.mjs` 真模型对话用例未在本轮运行；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #91/#94/#95/#96/#97/#98 Agent Evaluations 全生命周期能力闭环（F47）
 
 在 #92 核心闭环（F46）基础上，全面补齐对标世界顶级 Agent 评估体系与 **Harness²** 递归优化的全生命周期能力：
