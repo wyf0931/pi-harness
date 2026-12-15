@@ -28,14 +28,14 @@ export function McpPage() {
   }
 
   function localizedStatus(status: string) {
-    if (status === 'connected') return t('mcp.connected')
-    if (status === 'connecting') return t('mcp.connecting')
-    if (status === 'error') return t('mcp.errorStatus')
-    return t('mcp.disconnected')
+    if (status === 'connected') return t('mcp.status.connected')
+    if (status === 'connecting') return t('mcp.status.connecting')
+    if (status === 'error') return t('mcp.status.error')
+    return t('mcp.status.disconnected')
   }
 
   return <div className="control-list">
-    <div className="control-heading"><h2>{t('mcp.title')}</h2><CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServer')} onClick={() => setAdding(true)} /></div>
+    <div className="control-heading"><h2>{t('mcp.title')}</h2><CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServerAction')} onClick={() => setAdding(true)} /></div>
     {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
     {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
     {data?.servers.map(server => {

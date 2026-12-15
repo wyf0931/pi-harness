@@ -113,16 +113,18 @@ export function useAppearance() {
   return [settings, updateAppearance] as const
 }
 
+const darkSchemeMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : undefined
+
 function getSystemColorScheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light'
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return darkSchemeMedia?.matches ? 'dark' : 'light'
 }
 
 function subscribeSystemColorScheme(listener: () => void) {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  media.addEventListener('change', listener)
-  return () => media.removeEventListener('change', listener)
+  if (!darkSchemeMedia) return () => {}
+  darkSchemeMedia.addEventListener('change', listener)
+  return () => darkSchemeMedia.removeEventListener('change', listener)
 }
 
 export function useSystemColorScheme(): 'light' | 'dark' {

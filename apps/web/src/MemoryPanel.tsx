@@ -6,21 +6,15 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DeleteDialog, errorText, IconAction, Overlay } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
-const CATEGORY_LABELS: Record<MemoryCategory, string> = {
-  preference: 'Preference',
-  fact: 'Fact',
-  project: 'Project',
-  procedure: 'Procedure',
-  note: 'Note',
-}
-
-function formatDate(ms: number) {
-  try {
-    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-  } catch {
-    return ''
-  }
+const CATEGORY_KEYS: Record<MemoryCategory, MessageKey> = {
+  preference: 'memory.category.preference',
+  fact: 'memory.category.fact',
+  project: 'memory.category.project',
+  procedure: 'memory.category.procedure',
+  note: 'memory.category.note',
 }
 
 function parseTagsInput(raw: string): string[] {
@@ -28,6 +22,7 @@ function parseTagsInput(raw: string): string[] {
 }
 
 export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }) {
+  const { t } = useI18n()
   const headingId = useId()
   const [loaded, setLoaded] = useState<MemorySettingsResponse>()
   const [backend, setBackend] = useState<MemoryBackendId>('local')
@@ -84,8 +79,8 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
     try {
       const result = await controls.testMemory(buildPayload())
       setFeedback(result.status === 'ready'
-        ? { message: 'Connected' }
-        : { message: result.detail ?? 'Check the endpoint URL and API key, then try again.', failed: true })
+        ? { message: t('mcp.connected') }
+        : { message: result.detail ?? t('memory.checkEndpointError'), failed: true })
     } catch (cause) {
       setFeedback({ message: errorText(cause), failed: true })
     } finally {
@@ -100,7 +95,7 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
     try {
       const response = await controls.saveMemorySettings(buildPayload())
       syncFromResponse(response)
-      setFeedback({ message: 'Saved' })
+      setFeedback({ message: t('common.saved') })
       setRevision(current => current + 1)
     } catch (cause) {
       setError(errorText(cause))
@@ -117,56 +112,58 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
       onSubmit={event => { event.preventDefault(); if (!busy) void save() }}>
       <div className="memory-section-head">
         <div className="memory-section-copy">
-          <h2 id={headingId}>Memory backend</h2>
-          <p className="control-muted">Choose where agent profiles store persistent cross-session memories. Enable or disable memory per agent in Profiles.</p>
+          <h2 id={headingId}>{t('memory.backendHeading')}</h2>
+          <p className="control-muted">{t('memory.backendHint')}</p>
         </div>
         {selectedHealth && <span className="memory-status-pill" data-status={selectedHealth.status}>
-          {selectedHealth.status === 'ready' ? 'Ready' : selectedHealth.status === 'unconfigured' ? 'Needs setup' : 'Error'}
+          {selectedHealth.status === 'ready' ? t('common.ready') : selectedHealth.status === 'unconfigured' ? t('profiles.memoryNeedsSetup') : t('mcp.errorStatus')}
         </span>}
       </div>
 
-      <div className="memory-backend-cards" role="radiogroup" aria-label="Memory backend">
+      <div className="memory-backend-cards" role="radiogroup" aria-label={t('memory.backendHeading')}>
         <label className="memory-choice-card" data-selected={backend === 'local' || undefined}>
           <input type="radio" name="memoryBackend" value="local" checked={backend === 'local'}
             disabled={busy} onChange={() => { setBackend('local'); setFeedback(undefined) }} />
           <div className="memory-choice-body">
-            <span className="memory-choice-title"><Database size={15} aria-hidden="true" /> Local (Markdown + SQLite FTS5)</span>
-            <span className="memory-choice-desc">Zero-config, private Markdown files per profile with fast local BM25 search.</span>
+            <span className="memory-choice-title"><Database size={15} aria-hidden="true" /> {t('profiles.memoryBackendLocal')}</span>
+            <span className="memory-choice-desc">{t('memory.localDesc')}</span>
           </div>
         </label>
         <label className="memory-choice-card" data-selected={backend === 'mem0' || undefined}>
           <input type="radio" name="memoryBackend" value="mem0" checked={backend === 'mem0'}
             disabled={busy} onChange={() => { setBackend('mem0'); setFeedback(undefined) }} />
           <div className="memory-choice-body">
-            <span className="memory-choice-title"><Globe size={15} aria-hidden="true" /> Mem0 / OpenMemory (REST API)</span>
-            <span className="memory-choice-desc">Connect to Mem0 Platform or a self-hosted OpenMemory server with per-profile isolation.</span>
+            <span className="memory-choice-title"><Globe size={15} aria-hidden="true" /> {t('memory.mem0Title')}</span>
+            <span className="memory-choice-desc">{t('memory.mem0Desc')}</span>
           </div>
         </label>
       </div>
 
       {backend === 'local' && selectedHealth?.storagePath && (
         <p className="control-muted memory-storage-note">
-          Storage directory: <code>{selectedHealth.storagePath}</code>
+          {t('memory.storageDirectory')} <code>{selectedHealth.storagePath}</code>
         </p>
       )}
 
       {backend === 'mem0' && <div className="memory-mem0-fields">
-        <label>Endpoint URL
+        <label>{t('models.endpointUrl')}
           <input className="input" type="url" required value={baseUrl} disabled={busy}
-            placeholder="https://api.mem0.ai or http://localhost:8765"
+            placeholder={t('memory.endpointPlaceholder')}
             onChange={event => { setBaseUrl(event.target.value); setFeedback(undefined) }} />
         </label>
         <div className="memory-mem0-row">
-          <label>User ID namespace
+          <label>{t('memory.userIdNamespace')}
             <input className="input" value={userId} maxLength={128} disabled={busy} placeholder="local"
               onChange={event => { setUserId(event.target.value); setFeedback(undefined) }} />
           </label>
-          <label>Timeout (seconds)
+          <label>{t('memory.timeoutSeconds')}
             <input className="input" type="number" min={1} max={60} step={1} value={timeoutSec} disabled={busy}
               onChange={event => { setTimeoutSec(event.target.value); setFeedback(undefined) }} />
           </label>
         </div>
-        <label>API key {loaded?.settings.mem0ApiKeyConfigured ? <span className="memory-inline-note">(Configured — leave blank to keep)</span> : <span className="memory-inline-note">(Optional for local OpenMemory)</span>}
+        <label>{t('models.apiKey')} {loaded?.settings.mem0ApiKeyConfigured
+          ? <span className="memory-inline-note">{t('memory.apiKeyConfiguredNote')}</span>
+          : <span className="memory-inline-note">{t('memory.apiKeyOptionalNote')}</span>}
           <input className="input" type="password" value={apiKey} disabled={busy || clearKey} autoComplete="off"
             placeholder={loaded?.settings.mem0ApiKeyConfigured ? '••••••••••••••••' : 'm0-...'}
             onChange={event => { setApiKey(event.target.value); setFeedback(undefined) }} />
@@ -174,7 +171,7 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
         {loaded?.settings.mem0ApiKeyConfigured && <label className="check-field">
           <input className="checkbox checkbox-sm" type="checkbox" checked={clearKey} disabled={busy}
             onChange={event => { setClearKey(event.target.checked); setFeedback(undefined); if (event.target.checked) setApiKey('') }} />
-          Clear saved API key
+          {t('memory.clearSavedKey')}
         </label>}
       </div>}
 
@@ -185,10 +182,10 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
       <div className="control-actions">
         {backend === 'mem0' && <button className="btn btn-ghost" type="button" disabled={busy}
           onClick={event => { if (event.currentTarget.form?.reportValidity()) void testConnection() }}>
-          {testing ? 'Testing…' : 'Test connection'}
+          {testing ? t('memory.testing') : t('models.testConnection')}
         </button>}
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {saving ? 'Saving…' : 'Save memory'}
+          {saving ? t('common.saving') : t('memory.saveMemory')}
         </button>
       </div>
     </form>
@@ -200,7 +197,8 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
 }
 
 export function ProfileMemoryDialog({ profile, close }: { profile: AgentProfile; close: () => void }) {
-  return <Overlay title={`Memories · ${profile.name}`} close={close} className="memory-dialog">
+  const { t } = useI18n()
+  return <Overlay title={t('memory.dialogTitle', { name: profile.name })} close={close} className="memory-dialog">
     <MemoryExplorer profiles={[profile]} fixedProfileId={profile.id} />
   </Overlay>
 }
@@ -210,6 +208,7 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
   fixedProfileId?: string
   revision?: number
 }) {
+  const { t, formatDate } = useI18n()
   const headingId = useId()
   const [selectedProfileId, setSelectedProfileId] = useState(fixedProfileId ?? profiles[0]?.id ?? DEFAULT_PROFILE_ID)
   const [query, setQuery] = useState('')
@@ -249,43 +248,43 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
   return <section className="memory-explorer" aria-labelledby={headingId}>
     <div className="memory-section-head">
       <div className="memory-section-copy">
-        <h2 id={headingId}>{fixedProfileId ? 'Stored memories' : 'Manage profile memories'}</h2>
+        <h2 id={headingId}>{fixedProfileId ? t('memory.storedHeading') : t('memory.manageHeading')}</h2>
         <p className="control-muted">
           {currentProfile?.memory?.enabled
-            ? `Memory is enabled (${currentProfile.memory.mode === 'direct' ? 'direct tools' : 'on-demand via search_tools'}). Memories stay isolated to this profile.`
-            : 'Memory is currently off for this profile. Stored entries are preserved and will not be read or written until enabled.'}
+            ? (currentProfile.memory.mode === 'direct' ? t('memory.enabledDirect') : t('memory.enabledDeferred'))
+            : t('memory.disabledNotice')}
         </p>
       </div>
       <div className="memory-head-actions">
         <button className="btn btn-primary btn-sm" type="button" onClick={() => setEditing('new')}>
-          <Plus size={14} aria-hidden="true" /> Add memory
+          <Plus size={14} aria-hidden="true" /> {t('memory.addMemory')}
         </button>
         {Boolean(data?.entries.length) && <button className="btn btn-ghost btn-sm memory-clear-btn" type="button"
-          onClick={() => setClearing(true)}>Clear all</button>}
+          onClick={() => setClearing(true)}>{t('memory.clearAll')}</button>}
       </div>
     </div>
 
     <div className="memory-toolbar">
       {!fixedProfileId && <label className="memory-toolbar-profile">
-        <span className="sr-only">Agent profile</span>
-        <select className="select select-sm" aria-label="Memory profile" value={profileId}
+        <span className="sr-only">{t('chat.agentProfile')}</span>
+        <select className="select select-sm" aria-label={t('memory.profileAria')} value={profileId}
           onChange={event => { setSelectedProfileId(event.target.value); setEditing(undefined) }}>
           {profiles.map(profile => <option key={profile.id} value={profile.id}>
-            {profile.name} ({profile.memory?.enabled ? 'Memory on' : 'Memory off'})
+            {profile.name} ({profile.memory?.enabled ? t('memory.on') : t('profiles.memoryOff')})
           </option>)}
         </select>
       </label>}
       <label className="control-search memory-toolbar-search">
         <Search size={14} aria-hidden="true" />
-        <input aria-label="Search memories" placeholder="Search memories" value={query}
+        <input aria-label={t('memory.searchPlaceholder')} placeholder={t('memory.searchPlaceholder')} value={query}
           onChange={event => setQuery(event.target.value)} />
       </label>
       <label className="memory-toolbar-category">
-        <span className="sr-only">Category</span>
-        <select className="select select-sm" aria-label="Filter by category" value={category}
+        <span className="sr-only">{t('memory.category')}</span>
+        <select className="select select-sm" aria-label={t('memory.filterByCategory')} value={category}
           onChange={event => setCategory(event.target.value as '' | MemoryCategory)}>
-          <option value="">All categories</option>
-          {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>)}
+          <option value="">{t('memory.allCategories')}</option>
+          {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{t(CATEGORY_KEYS[cat])}</option>)}
         </select>
       </label>
     </div>
@@ -300,11 +299,11 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
     {data?.issue && <p role="alert">{data.issue}</p>}
     {error && <p role="alert">{error}</p>}
 
-    {loading && !data && <p className="control-muted" role="status">Loading memories…</p>}
+    {loading && !data && <p className="control-muted" role="status">{t('memory.loading')}</p>}
     {data && !data.entries.length && !editing && <div className="memory-empty">
       <Brain size={18} aria-hidden="true" />
       <p className="control-muted">
-        {query.trim() || category ? 'No matching memories found.' : 'No memories stored for this profile yet.'}
+        {query.trim() || category ? t('memory.emptyMatch') : t('memory.emptyProfile')}
       </p>
     </div>}
 
@@ -313,15 +312,17 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
         <div className="memory-entry-header">
           <div className="memory-entry-title-row">
             <h3>{entry.title}</h3>
-            <span className="plugin-meta-tag">{CATEGORY_LABELS[entry.category]}</span>
-            {entry.source && <span className="memory-entry-meta">{entry.source === 'agent' ? 'Agent' : entry.source === 'user' ? 'Manual' : 'External'}</span>}
+            <span className="plugin-meta-tag">{t(CATEGORY_KEYS[entry.category])}</span>
+            {entry.source && <span className="memory-entry-meta">
+              {entry.source === 'agent' ? t('memory.sourceAgent') : entry.source === 'user' ? t('memory.sourceManual') : t('memory.sourceExternal')}
+            </span>}
           </div>
           <div className="memory-entry-actions">
-            <IconAction label={`Edit memory: ${entry.title}`} tip="Edit" onClick={() => setEditing(entry)}>
+            <IconAction label={t('memory.editMemoryAria', { title: entry.title })} tip={t('common.edit')} onClick={() => setEditing(entry)}>
               <Pencil size={15} aria-hidden="true" />
             </IconAction>
             <button className="btn btn-ghost icon-button destructive-trigger" type="button"
-              aria-label={`Delete memory: ${entry.title}`} title="Delete"
+              aria-label={t('memory.deleteMemoryAria', { title: entry.title })} title={t('common.delete')}
               onClick={() => setDeleting(entry)}>
               <Trash2 size={15} aria-hidden="true" />
             </button>
@@ -332,14 +333,16 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
           {entry.tags.length > 0 && <span className="memory-entry-tags">
             {entry.tags.map(tag => <span className="plugin-meta-tag" key={tag}>#{tag}</span>)}
           </span>}
-          <span className="memory-entry-meta">Updated {formatDate(entry.updatedAt)} · <code>{entry.id}</code></span>
+          <span className="memory-entry-meta">
+            {t('memory.updatedAt', { date: formatDate(entry.updatedAt, { month: 'short', day: 'numeric', year: 'numeric' }) })} · <code>{entry.id}</code>
+          </span>
         </div>
       </article>)}
     </div>}
 
     {deleting && <DeleteDialog
-      title="Delete memory?"
-      description={<>Remove <strong>{deleting.title}</strong> from <strong>{currentProfile?.name ?? profileId}</strong>?</>}
+      title={t('memory.deleteTitle')}
+      description={t('memory.deleteDesc', { title: deleting.title, profile: currentProfile?.name ?? profileId })}
       close={() => setDeleting(undefined)}
       remove={async () => {
         await controls.deleteMemoryEntry(profileId, deleting.id)
@@ -349,9 +352,9 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
     />}
 
     {clearing && <DeleteDialog
-      title="Clear profile memories?"
+      title={t('memory.clearTitle')}
       action="Delete"
-      description={<>Delete all stored memories for <strong>{currentProfile?.name ?? profileId}</strong>? This cannot be undone.</>}
+      description={t('memory.clearDesc', { profile: currentProfile?.name ?? profileId })}
       close={() => setClearing(false)}
       remove={async () => {
         await controls.clearProfileMemory(profileId)
@@ -368,6 +371,7 @@ function MemoryEntryEditor({ profileId, initial, cancel, saved }: {
   cancel: () => void
   saved: () => void
 }) {
+  const { t } = useI18n()
   const [title, setTitle] = useState(initial?.title ?? '')
   const [category, setCategory] = useState<MemoryCategory>(initial?.category ?? 'preference')
   const [tags, setTags] = useState(initial?.tags.join(', ') ?? '')
@@ -377,7 +381,7 @@ function MemoryEntryEditor({ profileId, initial, cancel, saved }: {
 
   async function submit() {
     if (!title.trim() || !content.trim()) {
-      setError('Enter both a title and memory content.')
+      setError(t('memory.titleAndContentError'))
       return
     }
     setBusy(true)
@@ -400,32 +404,32 @@ function MemoryEntryEditor({ profileId, initial, cancel, saved }: {
 
   return <form className="control-form memory-entry-editor" onSubmit={event => { event.preventDefault(); void submit() }}>
     <div className="memory-editor-row">
-      <label className="grow">Title
+      <label className="grow">{t('common.title')}
         <input className="input" required maxLength={120} value={title} disabled={busy}
-          placeholder="e.g. Prefer TypeScript strict mode"
+          placeholder={t('memory.titlePlaceholder')}
           onChange={event => setTitle(event.target.value)} />
       </label>
-      <label>Category
+      <label>{t('memory.category')}
         <select className="select" value={category} disabled={busy}
           onChange={event => setCategory(event.target.value as MemoryCategory)}>
-          {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>)}
+          {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{t(CATEGORY_KEYS[cat])}</option>)}
         </select>
       </label>
     </div>
-    <label>Content
+    <label>{t('memory.content')}
       <textarea className="textarea" rows={3} required maxLength={16_000} value={content} disabled={busy}
-        placeholder="Concise, durable preference, project convention, or fact to remember across chats."
+        placeholder={t('memory.contentPlaceholder')}
         onChange={event => setContent(event.target.value)} />
     </label>
-    <label>Tags <span className="memory-inline-note">(comma-separated, optional)</span>
-      <input className="input" value={tags} disabled={busy} placeholder="typescript, conventions"
+    <label>{t('memory.tags')} <span className="memory-inline-note">{t('memory.tagsNote')}</span>
+      <input className="input" value={tags} disabled={busy} placeholder={t('memory.tagsPlaceholder')}
         onChange={event => setTags(event.target.value)} />
     </label>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <button className="btn btn-ghost" type="button" disabled={busy} onClick={cancel}>Cancel</button>
+      <button className="btn btn-ghost" type="button" disabled={busy} onClick={cancel}>{t('common.cancel')}</button>
       <button className="btn btn-primary" type="submit" disabled={busy}>
-        {busy ? 'Saving…' : initial ? 'Save memory' : 'Add memory'}
+        {busy ? t('common.saving') : initial ? t('memory.saveMemory') : t('memory.addMemory')}
       </button>
     </div>
   </form>

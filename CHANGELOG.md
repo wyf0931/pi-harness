@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Sidebar footer color-mode quick switch (Light / Dark / System) synced with Settings → Appearance (#101).
+- English and Simplified Chinese UI with a Language setting in Settings → General; English is the default and missing translations fall back to English (#102). See `docs/i18n.md`.
+
 ### Fixed
 
 - Kept Add memory compact and aligned the Memory filters with the search field.
@@ -18,8 +23,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Sidebar footer color-mode quick switch (Light / Dark / System) synced with Settings → Appearance (#101).
-- English and Simplified Chinese UI with a Language setting in Settings → General; English is the default and missing translations fall back to English (#102). See `docs/i18n.md`.
 - SemVer 2.0.0 release management system (`scripts/release.mjs`, `docs/RELEASE.md`) with pre-release channels (`-rc.N`, `-beta.N`, `-alpha.N`), `oma update --pre`, `SHA256SUMS.txt` checksums, and one-line installer (`scripts/install.sh`).
 - Decoupled CI (`.github/workflows/ci.yml`) and tag-driven Release (`.github/workflows/release.yml`) workflows enforcing `tag === v${package.json.version}`.
 - Markdown rendering for extensionless Library deliverables with YAML frontmatter preview.
