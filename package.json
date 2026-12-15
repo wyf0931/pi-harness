@@ -62,6 +62,7 @@
     "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",
     "test:evaluations-lifecycle": "npm run build && node --test tests/evaluations-lifecycle.test.mjs",
     "test:i18n": "npm run build && node --test tests/i18n.test.mjs",
+    "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {

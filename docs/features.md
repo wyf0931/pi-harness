@@ -699,6 +699,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T08:27:28.356Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F48",
+    "issue": 85,
+    "stage": "active",
+    "behavior": "提供可插拔的 OS 级 Sandbox（`SandboxBackend` / `SandboxedExecutionEnv`），首期支持 macOS Seatbelt（`macos-seatbelt`）并在 `Settings → Sandbox` 提供全局开关、文件系统模式（`workspace-write`/`workspace-strict`）、网络开关、敏感环境变量剥离、按 Workspace/Profile 覆盖策略与实时 `Test sandbox` 自检；启用后内置 `bash` 与文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`）允许活动工作区操作，内核级拒绝未授权路径写入与敏感/跨工作区/`PI_DATA_DIR` 读取，关闭网络时阻断出口与环回访问，后端不可用或启动失败时严格 fail-closed 报错且绝不静默回退到宿主执行。",
+    "verification": "npm run test:os-sandbox",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:os-sandbox",
+      "verifiedAt": "2026-12-15T14:29:46.950Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

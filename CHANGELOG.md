@@ -10,14 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Sidebar footer color-mode quick switch (Light / Dark / System) synced with Settings → Appearance (#101).
 - English and Simplified Chinese UI with a Language setting in Settings → General; English is the default and missing translations fall back to English (#102). See `docs/i18n.md`.
-
-### Fixed
-
-- Kept Add memory compact and aligned the Memory filters with the search field.
+- Pluggable OS-level Sandbox execution environment (#85, F48) with initial zero-dependency **macOS Seatbelt (`macos-seatbelt`)** backend (`packages/pi-adapter/sandbox.ts`), enforcing kernel-level write/read/network isolation for `bash` and strict canonical workspace boundaries for built-in file tools (`read`/`write`/`edit`/`ls`/`find`/`grep`), host `PI_DATA_DIR` & cross-workspace protection, secret env stripping, fail-closed error handling when unavailable, per-workspace & per-profile overrides, live self-test (`POST /api/settings/sandbox/test`), and a new **Settings → Sandbox** configuration panel. Linux/Windows and Gondolin/OpenShell backends are tracked in #104 and #105.
 
 ### Changed
 
 - Simplified Memory settings with a shorter Save memory button and inline connection feedback for Mem0 and OpenMemory.
+
+### Fixed
+
+- Kept Add memory compact and aligned the Memory filters with the search field.
 
 ## [0.3.0] - 2026-12-15
 

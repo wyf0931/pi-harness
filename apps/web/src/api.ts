@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxSettingsResponse, SandboxTestResult, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -26,6 +26,9 @@ export const api = {
   setTurnLimits: (limits: TurnLimits) => request<TurnLimits>('/settings/turn-limits', limits),
   setRetryPolicy: (policy: RetryPolicy) => request<RetryPolicy>('/settings/retry-policy', policy),
   setGuardrailPolicy: (policy: GuardrailPolicy) => request<GuardrailPolicy>('/settings/guardrail-policy', policy),
+  sandboxSettings: () => request<SandboxSettingsResponse>('/settings/sandbox'),
+  setSandboxSettings: (policy: SandboxPolicy) => request<SandboxSettingsResponse>('/settings/sandbox', policy),
+  testSandbox: (policy?: SandboxPolicy) => request<SandboxTestResult>('/settings/sandbox/test', policy ?? {}),
   setTelemetry: (telemetry: TelemetrySettingsInput) => request<TelemetrySettings>('/settings/telemetry', telemetry),
   settings: () => request<Settings>('/settings'),
   sessions: () => request<Session[]>('/sessions'),

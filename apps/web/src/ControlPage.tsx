@@ -1,8 +1,8 @@
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Brain, Cpu, MessageSquare, Palette } from 'lucide-react'
+import { ArrowLeft, BookOpen, Brain, Cpu, MessageSquare, Palette, Shield } from 'lucide-react'
 import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
@@ -19,6 +19,8 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
+const SandboxSettingsSection = lazy(() => import('./SandboxSettings.tsx')
+  .then(module => ({ default: module.SandboxSettingsSection })))
 
 const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
   profiles: 'nav.profiles',
@@ -33,9 +35,12 @@ type SettingsProps = {
   changed: () => void
   skillDiscoveryChanged: () => void
   profiles: AgentProfile[]
+  workspaces: Workspace[]
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
   guardrailPolicy: GuardrailPolicy
+  sandboxPolicy: SandboxPolicy
+  sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
@@ -104,14 +109,16 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, telemetry }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry }: SettingsProps) {
   const { t } = useI18n()
-  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills' | 'memory'>('models')
+  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'sandbox' | 'skills' | 'memory'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label={t('settings.sections')}>
       <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> {t('settings.general')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'conversation' ? 'page' : undefined}
         onClick={() => setSection('conversation')}><MessageSquare size={16} /> {t('settings.conversation')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'sandbox' ? 'page' : undefined}
+        onClick={() => setSection('sandbox')}><Shield size={16} /> {t('settings.sandbox')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> {t('settings.models')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
@@ -120,6 +127,8 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, bus
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
     </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingMemory')}</p>}>
       <MemorySettingsSection profiles={profiles} />
+    </Suspense> : section === 'sandbox' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingSandbox')}</p>}>
+      <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
     </Suspense> : section === 'conversation' ? <section className="conversation-settings" aria-label={t('settings.conversation')}>
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />
