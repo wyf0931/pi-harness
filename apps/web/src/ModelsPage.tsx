@@ -157,11 +157,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       description={t('models.deleteCustomDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.removeCustomProvider(deleting.id)); changed() }} />}
-    {unlisting && <DeleteDialog title={t('models.removeFromList')} action="Remove"
-      description={<>Remove <strong>{unlisting.name}</strong> from your provider list?
-        {data?.selected.provider === unlisting.id && ' It will no longer be selected as the default chat model.'}
-        {unlisting.stored && ' Your saved credentials will be kept unless you remove them in Edit.'}
-      </>}
+    {unlisting && <DeleteDialog title={t('models.removeProviderTitle')} action="Remove"
+      description={[
+        t('models.removeProviderDesc', { name: unlisting.name }),
+        data?.selected.provider === unlisting.id ? t('models.removeProviderDefaultNote') : '',
+        unlisting.stored ? t('models.removeProviderCredsNote') : '',
+      ].filter(Boolean).join(' ')}
       close={() => setUnlisting(undefined)}
       remove={async () => {
         setData(await controls.unlistProvider(unlisting.id))
