@@ -250,6 +250,13 @@ function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Works
   </Overlay>
 }
 
+function folderBaseName(path: string) {
+  const trimmed = path.trim().replace(/[\\/]+$/, '')
+  if (!trimmed) return ''
+  const parts = trimmed.split(/[\\/]/)
+  return parts[parts.length - 1] ?? ''
+}
+
 function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: boolean; close: () => void; saved: (id: string) => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -263,6 +270,7 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
     setCreate(false)
     nameInput.current?.focus()
   }, setError)
+  const derivedName = folder.label || folderBaseName(folder.path)
 
   return <Overlay title="Add workspace" close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
@@ -277,7 +285,7 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
     }}>
       <WorkspaceFolderField path={folder.path} placeholder="/path/to/project" picker={canChooseFolder ? picker : undefined}
         disabled={busy} autoFocus changePath={path => setFolder({ path, label: '' })} />
-      <label>Name<input className="input" placeholder="Uses the folder name" maxLength={96} value={name ?? folder.label} ref={nameInput}
+      <label>Name<input className="input" placeholder={derivedName || 'Uses the folder name'} maxLength={96} value={name ?? folder.label} ref={nameInput}
         onChange={event => setName(event.target.value)} /></label>
       <label className="check-field"><input type="checkbox" className="checkbox checkbox-sm" checked={create}
         onChange={event => setCreate(event.target.checked)} />Create a new folder</label>
