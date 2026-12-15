@@ -1,5 +1,21 @@
 # 项目进度
 
+## 2026-12-15 · #84 Agent Profile 可选 Memory 能力、可插拔后端与 `search_tools` 延迟发现（F45）
+
+对标 Claude Code（`MEMORY.md` 渐进式披露 + `tool_search` 延迟加载）、OpenClaw（Local-First Markdown + SQLite FTS5）、Hermes Agent（Per-Profile 隔离）与 Mem0/OpenMemory REST 生态，完成 Agent Profile 可配置、可管理、零冗余的持久化 Memory 体系（架构文档见 [memory-architecture.md](memory-architecture.md)）：
+
+- **可插拔 `MemoryBackend` 适配器与双运行时支持**（`packages/pi-adapter/memory.ts`、`packages/protocol/index.ts`、`packages/pi-adapter/preferences.ts`）：
+  - **`local`（默认零配置）**：以 `<PI_DATA_DIR>/memories/<profileId>/*.md`（YAML frontmatter）+ 自动维护的 `MEMORY.md` 索引为事实来源，配套 `<PI_DATA_DIR>/memory-index.sqlite` 内嵌 SQLite FTS5 BM25 + 中英文/CJK 混合检索（同时兼容 Node `node:sqlite` 与 Bun `bun:sqlite`，支持手工编辑 Markdown 增量同步与严格路径穿越防护）。
+  - **`mem0`（成熟方案集成）**：实现标准 Mem0 REST API v1 适配器，支持 Mem0 Platform（`https://api.mem0.ai`）与本地/自部署 OpenMemory 服务；以 `agent_id = "ohmyagent:<profileId>"` + `user_id` 强制隔离 Profile，API Key 仅存于 Host `preferences.json` 且绝不回传明文，网络超时与错误经脱敏后优雅降级。
+- **Per-Profile 显式控制、延迟工具发现与强隔离**（`packages/pi-adapter/index.ts`、`packages/pi-adapter/project.ts`、`apps/server/profiles.ts`）：
+  - 新增 `snake_case` 动宾工具 `search_memory`（Layer 1/2 卡片与摘要）、`read_memory`（Layer 3 按需全文）、`save_memory`、`delete_memory`；Profile 默认关闭 Memory（零工具注册、零提示词注入、零读写）；启用时默认采用 `deferred` 模式（Pi Durable `deferred: true` + 自动启用 `search_tools` 按需发现，零首轮 Schema 冗余），亦可按需切换为 `direct` 直接加载。
+  - 普通聊天、Team 成员与 Delegated 子代理均通过 Pi Durable 会话级 `ProfileScope` 强制绑定 `profileId` 与 `memoryEnabled`，杜绝跨 Profile 读写覆盖；关闭开关保留历史记忆数据不静默销毁。
+- **配置与管理界面及 REST API**（`apps/server/control.ts`、`apps/web/src/MemoryPanel.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/ControlPage.tsx`、`apps/web/src/styles.css`）：
+  - 新增 `/api/memory/{settings,test}` 与 `/api/memory/profiles/:profileId/{entries,entries/:entryId/delete,clear}` 端点。
+  - `Profiles → New/Edit profile → Memory` 标签页支持按 Agent 开关 Memory 并选择 `deferred` / `direct` 发现模式，卡片展示记忆状态并提供大脑图标一键打开该 Profile 的 **Memories** 管理弹窗；`Settings → Memory` 提供后端切换、连通性测试（`Test connection`）及跨 Profile 搜索/分类筛选/增删改清的完整记忆管理体验，完整适配 Light/Dark 与 `390px` 窄屏。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`942a2a0`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过功能验证器 `npm run verify:feature -- F45`（4/4，覆盖 Local Markdown + FTS5 中英文检索/手动同步/路径穿越与 Profile 隔离、Mem0 REST 适配器隔离与脱敏降级、Pi Durable 开关/延迟 `search_tools` 发现/跨会话与 Host 重启持久化/跨 Profile 拒绝越权、以及 Chrome Desktop/`390px` 窄屏全流程 E2E）与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行），并完成 `test:profile-tools-groups`（5/5）、`test:profile-workspace`（3/3）、`test:catalog-visibility`（2/2）与 `test:themes`（1/1）回归。未验证条件：公网 Mem0 Platform（`https://api.mem0.ai`）真实账号联调及真实外部 LLM 自主触发 `search_tools → save_memory/search_memory` 长对话体验待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #90 Agent-as-Tool 子代理动态委派（与 Team 共享 Pi Durable 子会话原语）
 
 - **统一子会话委派底层**（`packages/pi-adapter/delegation.ts`、`packages/pi-adapter/team.ts`、`packages/pi-adapter/index.ts`）：抽离共享的 `ChildConversationSetup` 与 `runChildConversation()`，将静态可视化编排（**Team**）与聊天对话式动态委派（**Agent-as-Tool**）统一到同一套 Pi Durable owned 子会话原语（`tx.createConversation({ ownership: { kind: 'task', taskId } })` + `replay: 'safe'`）。保留用户按需启用社区 `pi-subagents` 扩展的自由，同时由 ohmyagent 原生实现与 Profile、自定义模型、MCP、SQLite 崩溃恢复及 Library 深度打通的动态委派。
