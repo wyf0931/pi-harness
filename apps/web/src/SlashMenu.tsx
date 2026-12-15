@@ -3,8 +3,10 @@ import type { KeyboardEvent } from 'react'
 import type { CommandInfo } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export function useSlashMenu(workspace: string, draft: string, setDraft: (text: string) => void, visible: boolean, session?: number) {
+  const { t } = useI18n()
   const input = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   const [commands, setCommands] = useState<CommandInfo[]>([])
@@ -78,7 +80,7 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
     highlight,
     keyDown, update, setCursor, setFocused,
     menu: open && <div className="slash-menu">
-      <ul className="menu" id={id} aria-label="Slash commands" role="listbox">
+      <ul className="menu" id={id} aria-label={t('chat.slashCommands')} role="listbox">
         {options.map((item, index) => <li key={item.name} role="presentation">
           <button id={id + '-' + index} type="button" role="option" aria-selected={index === active} tabIndex={-1}
             className={index === active ? 'menu-active' : ''}
@@ -92,7 +94,7 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
           </button>
         </li>)}
       </ul>
-      {!options.length && <p role="status">{error || 'No matching commands'}</p>}
+      {!options.length && <p role="status">{error || t('chat.noMatchingCommands')}</p>}
     </div>,
   }
 }

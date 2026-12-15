@@ -1,6 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Blocks, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FlaskConical, Folder, LibraryBig, Pencil, Pin, Plus, Search, Settings2, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { ColorModeQuickSwitch } from './Appearance.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
@@ -8,28 +11,31 @@ import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 
-export const navigationItems = [
-  { page: 'profiles', label: 'Profiles', icon: UserRound },
-  { page: 'teams', label: 'Teams', icon: UsersRound },
-  { page: 'evaluations', label: 'Evaluations', icon: FlaskConical },
-  { page: 'library', label: 'Library', icon: LibraryBig },
-  { page: 'plugins', label: 'Plugins', icon: Blocks },
-  { page: 'automations', label: 'Automations', icon: CalendarClock },
+export const navigationItems: readonly { page: ControlPage; labelKey: MessageKey; icon: typeof UserRound }[] = [
+  { page: 'profiles', labelKey: 'nav.profiles', icon: UserRound },
+  { page: 'teams', labelKey: 'nav.teams', icon: UsersRound },
+  { page: 'evaluations', labelKey: 'nav.evaluations', icon: FlaskConical },
+  { page: 'library', labelKey: 'nav.library', icon: LibraryBig },
+  { page: 'plugins', labelKey: 'nav.plugins', icon: Blocks },
+  { page: 'automations', labelKey: 'nav.automations', icon: CalendarClock },
 ] as const
 
 export function PanelLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
+  const { t } = useI18n()
   const plugins = useUiPlugins()
   const available = navigationItems.filter(item => (item.page === 'plugins' || item.page === 'profiles') || plugins.some(plugin => plugin.id === item.page && plugin.installed))
-  return <nav className="sidebar-panels" aria-label="Panels">
-    {available.map(({ page: target, label, icon: Icon }) => <button className="btn btn-ghost session-item" type="button" key={target}
-      aria-current={page === target ? 'page' : undefined} onClick={() => open(target)}><Icon size={16} />{label}</button>)}
+  return <nav className="sidebar-panels" aria-label={t('nav.panels')}>
+    {available.map(({ page: target, labelKey, icon: Icon }) => <button className="btn btn-ghost session-item" type="button" key={target}
+      aria-current={page === target ? 'page' : undefined} onClick={() => open(target)}><Icon size={16} />{t(labelKey)}</button>)}
   </nav>
 }
 
 export function FooterLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
+  const { t } = useI18n()
   return <div className="sidebar-footer">
-    <button className="btn btn-ghost session-item" type="button" aria-current={page === 'settings' ? 'page' : undefined}
-      onClick={() => open('settings')}><Settings2 size={16} />Settings</button>
+    <button className="btn btn-ghost session-item sidebar-settings-link" type="button" aria-current={page === 'settings' ? 'page' : undefined}
+      onClick={() => open('settings')}><Settings2 size={16} /><span>{t('nav.settings')}</span></button>
+    <ColorModeQuickSwitch />
   </div>
 }
 
@@ -46,6 +52,7 @@ function RunningSpinner({ size = 14, className }: { size?: number; className?: s
 }
 
 export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, runningSessions, completedSessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
+  const { t } = useI18n()
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
@@ -68,14 +75,14 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
     }
   }
 
-  return <nav aria-label="Sessions" className="sessions workspaces">
+  return <nav aria-label={t('sidebar.sessions')} className="sessions workspaces">
     <div className="workspace-section">
-      <h2>Workspaces</h2>
-      <button className="btn btn-ghost icon-button" aria-label="Search workspaces and sessions" title="Search" type="button"
+      <h2>{t('sidebar.workspaces')}</h2>
+      <button className="btn btn-ghost icon-button" aria-label={t('sidebar.searchWorkspacesAndSessions')} title={t('common.search')} type="button"
         aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setQuery('') }}><Search size={15} /></button>
-      <button className="btn btn-ghost icon-button" aria-label="Add workspace" title="Add workspace" type="button" onClick={() => setAdding(true)}><Plus size={17} /></button>
+      <button className="btn btn-ghost icon-button" aria-label={t('sidebar.addWorkspace')} title={t('sidebar.addWorkspace')} type="button" onClick={() => setAdding(true)}><Plus size={17} /></button>
     </div>
-    {searchOpen && <label className="control-search workspace-search"><Search size={14} /><input aria-label="Find workspaces or sessions" placeholder="Search" autoFocus
+    {searchOpen && <label className="control-search workspace-search"><Search size={14} /><input aria-label={t('sidebar.findWorkspacesOrSessions')} placeholder={t('common.search')} autoFocus
       value={query} onChange={event => setQuery(event.target.value)} /></label>}
     {workspaces.filter(item => !search || item.label.toLowerCase().includes(search) ||
       sessions.some(session => session.workspace === item.id && session.title.toLowerCase().includes(search))).map(item => {
@@ -86,9 +93,13 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
       const expanded = Boolean(search) || (overrides[item.id] ?? item.id === workspace)
       const runningCount = workspaceSessions.reduce((count, session) => count + (runningSessions.has(session.id) ? 1 : 0), 0)
       const completedCount = workspaceSessions.reduce((count, session) => count + (!runningSessions.has(session.id) && completedSessions.has(session.id) ? 1 : 0), 0)
+      const runningLabel = t('sidebar.chatsRunning', { count: runningCount })
+      const completedLabel = t('sidebar.chatsCompleted', { count: completedCount })
       return <div key={item.id} className="workspace-group">
         <div className="workspace-row">
-          <button className="btn btn-ghost icon-button" type="button" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.label}`} aria-expanded={expanded}
+          <button className="btn btn-ghost icon-button" type="button"
+            aria-label={expanded ? t('sidebar.collapseWorkspace', { label: item.label }) : t('sidebar.expandWorkspace', { label: item.label })}
+            aria-expanded={expanded}
             onClick={() => setOverrides(current => ({ ...current, [item.id]: !expanded }))}>
             {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
@@ -97,14 +108,12 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
             setOverrides(current => ({ ...current, [item.id]: true }))
           }}><Folder size={15} /><span>{item.label}</span></button>
           {!expanded && runningCount > 0 && <span className="workspace-activity workspace-running" data-running-count={runningCount}
-            title={runningCount === 1 ? '1 chat running' : `${runningCount} chats running`}
-            aria-label={runningCount === 1 ? '1 chat running' : `${runningCount} chats running`}>
+            title={runningLabel} aria-label={runningLabel}>
             <RunningSpinner size={12} />
             {runningCount > 1 && <span className="workspace-running-count">{runningCount}</span>}
           </span>}
           {!expanded && runningCount === 0 && completedCount > 0 && <span className="workspace-activity workspace-completed"
-            title={completedCount === 1 ? '1 chat completed' : `${completedCount} chats completed`}
-            aria-label={completedCount === 1 ? '1 chat completed' : `${completedCount} chats completed`}>
+            title={completedLabel} aria-label={completedLabel}>
             <span className="session-done-dot" aria-hidden="true" />
           </span>}
           <WorkspaceActions label={item.label} removable={item.id !== defaultWorkspace}
@@ -114,17 +123,19 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
             }} />
         </div>
         {expanded && <div className="workspace-sessions">
-          {!rows.length && <p className="none">No sessions yet</p>}
+          {!rows.length && <p className="none">{t('sidebar.noSessionsYet')}</p>}
           {rows.map(session => {
             const running = runningSessions.has(session.id)
             const completed = !running && completedSessions.has(session.id)
             return <div className="session-record" key={session.id}>
               <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
                 aria-current={selected === session.id ? 'page' : undefined}
-                aria-description={running ? 'Running' : completed ? 'Completed' : undefined}
+                aria-description={running ? t('common.running') : completed ? t('common.completed') : undefined}
                 data-running={running ? 'true' : undefined}
                 data-completed={completed ? 'true' : undefined}
-                title={running ? `${session.title} — Running` : completed ? `${session.title} — Completed` : session.title}
+                title={running ? t('sidebar.sessionTitleRunning', { title: session.title })
+                  : completed ? t('sidebar.sessionTitleCompleted', { title: session.title })
+                  : session.title}
                 onClick={() => selectSession(session)}>
                 {(running || completed) && <span className="session-status-slot" aria-hidden="true">
                   {running ? <RunningSpinner size={14} /> : <span className="session-done-dot" />}
@@ -132,7 +143,8 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
                 <span>{session.title}</span>
               </button>
               <button className="btn btn-ghost icon-button session-pin" type="button"
-                aria-label={`Pin chat: ${session.title}`} title={session.pinnedAt ? 'Unpin chat' : 'Pin chat'}
+                aria-label={t('sidebar.pinChatAria', { title: session.title })}
+                title={session.pinnedAt ? t('sidebar.unpinChat') : t('sidebar.pinChat')}
                 aria-pressed={session.pinnedAt !== undefined} aria-disabled={pinning.has(session.id)}
                 onClick={() => { if (!pinning.has(session.id)) void togglePin(session) }}>
                 <Pin size={15} fill={session.pinnedAt ? 'currentColor' : 'none'} aria-hidden="true" />
@@ -147,14 +159,17 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
       </div>
     })}
     {renaming && <RenameSessionDialog session={renaming} close={() => setRenaming(undefined)} rename={renameSession} />}
-    {deleting && <DeleteDialog title="Delete chat?" description={<>Remove <strong>{deleting.title}</strong> from this workspace?</>}
+    {deleting && <DeleteDialog title={t('sidebar.deleteChatTitle')}
+      description={t('sidebar.deleteChatDesc', { title: deleting.title })}
       close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
     {adding && <WorkspaceDialog canChooseFolder={canChooseWorkspaceFolder} close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
     {editing?.action === 'rename' && <RenameWorkspaceDialog workspace={editing.item} close={() => setEditing(undefined)}
       renamed={() => workspaceChanged()} />}
-    {editing?.action === 'remove' && <DeleteDialog title="Remove workspace?" action="Remove"
-      description={<>Remove <strong>{editing.item.label}</strong> from the workspace list? The folder and chats will be kept.
-        Its chats will appear under <strong>{workspaces.find(item => item.id === defaultWorkspace)?.label ?? 'the default workspace'}</strong> and keep their original working folder.</>}
+    {editing?.action === 'remove' && <DeleteDialog title={t('sidebar.removeWorkspaceTitle')} action="Remove"
+      description={t('sidebar.removeWorkspaceDesc', {
+        label: editing.item.label,
+        fallback: workspaces.find(item => item.id === defaultWorkspace)?.label ?? t('sidebar.defaultWorkspaceFallback'),
+      })}
       close={() => setEditing(undefined)} remove={async () => {
         const { defaultWorkspace: fallback } = await controls.removeWorkspace(editing.item.id)
         await workspaceChanged(editing.item.id)
@@ -164,6 +179,7 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
 }
 
 function SessionActions({ title, choose }: { title: string; choose: (action: 'rename' | 'delete') => void }) {
+  const { t } = useI18n()
   const id = useId()
   const menu = useRef<HTMLUListElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -176,18 +192,19 @@ function SessionActions({ title, choose }: { title: string; choose: (action: 're
 
   return <>
     <button className="btn btn-ghost icon-button session-more" type="button" ref={trigger} popoverTarget={id}
-      aria-label={`Chat actions for ${title}`} title="Chat actions"><Ellipsis size={15} aria-hidden="true" /></button>
-    <ul className="dropdown menu workspace-menu session-menu" aria-label={`Chat actions for ${title}`} id={id} popover="auto" ref={menu}>
-      <li><button type="button" onClick={() => select('rename')}><Pencil size={14} aria-hidden="true" />Rename</button></li>
-      <li><button className="text-error" type="button" onClick={() => select('delete')}><Trash2 size={14} aria-hidden="true" />Delete</button></li>
+      aria-label={t('sidebar.chatActionsFor', { title })} title={t('sidebar.chatActions')}><Ellipsis size={15} aria-hidden="true" /></button>
+    <ul className="dropdown menu workspace-menu session-menu" aria-label={t('sidebar.chatActionsFor', { title })} id={id} popover="auto" ref={menu}>
+      <li><button type="button" onClick={() => select('rename')}><Pencil size={14} aria-hidden="true" />{t('common.rename')}</button></li>
+      <li><button className="text-error" type="button" onClick={() => select('delete')}><Trash2 size={14} aria-hidden="true" />{t('common.delete')}</button></li>
     </ul>
   </>
 }
 
 function RenameSessionDialog({ session, close, rename }: { session: Session; close: () => void; rename: (id: number, title: string) => Promise<void> }) {
+  const { t } = useI18n()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title="Rename chat" close={close} busy={busy}>
+  return <Overlay title={t('sidebar.renameChat')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       setBusy(true)
@@ -197,7 +214,7 @@ function RenameSessionDialog({ session, close, rename }: { session: Session; clo
         close()
       } catch (cause) { setError(errorText(cause)); setBusy(false) }
     }}>
-      <label>Title<input className="input" name="title" defaultValue={session.title} maxLength={120} required autoFocus /></label>
+      <label>{t('common.title')}<input className="input" name="title" defaultValue={session.title} maxLength={120} required autoFocus /></label>
       {error && <p role="alert">{error}</p>}
       <DialogActions action="Save" close={close} busy={busy} />
     </form>
@@ -207,6 +224,7 @@ function RenameSessionDialog({ session, close, rename }: { session: Session; clo
 function WorkspaceActions({ label, removable, newChat, edit }: {
   label: string; removable: boolean; newChat: () => void; edit: (action: 'rename' | 'remove') => void
 }) {
+  const { t } = useI18n()
   const id = useId()
   const menu = useRef<HTMLUListElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -219,21 +237,22 @@ function WorkspaceActions({ label, removable, newChat, edit }: {
 
   return <div className="workspace-actions">
     <button className="btn btn-ghost icon-button" type="button" ref={trigger} popoverTarget={id}
-      aria-label={`Workspace actions for ${label}`} title="Workspace actions"><Ellipsis size={16} aria-hidden="true" /></button>
-    <ul className="dropdown menu workspace-menu" aria-label={`Workspace actions for ${label}`} id={id} popover="auto" ref={menu}>
-      <li><button type="button" onClick={() => choose('rename')}><Pencil size={14} aria-hidden="true" />Rename</button></li>
+      aria-label={t('sidebar.workspaceActionsFor', { label })} title={t('sidebar.workspaceActions')}><Ellipsis size={16} aria-hidden="true" /></button>
+    <ul className="dropdown menu workspace-menu" aria-label={t('sidebar.workspaceActionsFor', { label })} id={id} popover="auto" ref={menu}>
+      <li><button type="button" onClick={() => choose('rename')}><Pencil size={14} aria-hidden="true" />{t('common.rename')}</button></li>
       {removable && <li><button className="text-error" type="button" onClick={() => choose('remove')}>
-        <Trash2 size={14} aria-hidden="true" />Delete workspace</button></li>}
+        <Trash2 size={14} aria-hidden="true" />{t('sidebar.deleteWorkspace')}</button></li>}
     </ul>
-    <button className="btn btn-ghost icon-button" type="button" aria-label={`New chat in ${label}`} title="New chat"
+    <button className="btn btn-ghost icon-button" type="button" aria-label={t('sidebar.newChatIn', { label })} title={t('nav.newChat')}
       onClick={newChat}><Plus size={17} aria-hidden="true" /></button>
   </div>
 }
 
 function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Workspace; close: () => void; renamed: () => Promise<void> }) {
+  const { t } = useI18n()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title="Rename workspace" close={close} busy={busy}>
+  return <Overlay title={t('sidebar.renameWorkspace')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       setBusy(true)
@@ -244,7 +263,7 @@ function RenameWorkspaceDialog({ workspace, close, renamed }: { workspace: Works
         close()
       } catch (cause) { setError(errorText(cause)); setBusy(false) }
     }}>
-      <label>Name<input className="input" name="label" defaultValue={workspace.label} maxLength={96} required autoFocus /></label>
+      <label>{t('common.name')}<input className="input" name="label" defaultValue={workspace.label} maxLength={96} required autoFocus /></label>
       {error && <p role="alert">{error}</p>}
       <DialogActions action="Save" close={close} busy={busy} />
     </form>
@@ -259,6 +278,7 @@ function folderBaseName(path: string) {
 }
 
 function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: boolean; close: () => void; saved: (id: string) => void }) {
+  const { t } = useI18n()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [folder, setFolder] = useState<WorkspaceFolderSelection>({ path: '', label: '' })
@@ -271,7 +291,7 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
   }, setError)
   const derivedName = folder.label || folderBaseName(folder.path)
 
-  return <Overlay title="Add workspace" close={close} busy={busy}>
+  return <Overlay title={t('sidebar.addWorkspace')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       event.preventDefault()
       if (picker.picking) return
@@ -282,9 +302,9 @@ function WorkspaceDialog({ canChooseFolder, close, saved }: { canChooseFolder?: 
       catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <WorkspaceFolderField path={folder.path} placeholder="/path/to/project" picker={canChooseFolder ? picker : undefined}
+      <WorkspaceFolderField path={folder.path} placeholder={t('sidebar.folderPlaceholder')} picker={canChooseFolder ? picker : undefined}
         disabled={busy} autoFocus changePath={path => setFolder({ path, label: '' })} />
-      <label>Name<input className="input" placeholder={derivedName ? `${derivedName} (default)` : 'Optional · defaults to folder name'}
+      <label>{t('common.name')}<input className="input" placeholder={derivedName ? t('sidebar.nameDefaultHint', { name: derivedName }) : t('sidebar.nameOptionalHint')}
         maxLength={96} value={name ?? folder.label} ref={nameInput}
         onChange={event => setName(event.target.value)} /></label>
       {error && <p role="alert">{error}</p>}

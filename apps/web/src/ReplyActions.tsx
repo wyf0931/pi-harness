@@ -3,13 +3,12 @@ import { Check, Copy, FlaskConical, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { AssistantMessage, ReplyVote } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
-const tokenCount = new Intl.NumberFormat()
-const compactTokens = new Intl.NumberFormat('en-US', { notation: 'compact' })
-
 export function ReplyActions({ sessionId, message }: { sessionId: number; message: AssistantMessage }) {
+  const { locale, t, formatNumber, formatDateTime } = useI18n()
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -67,44 +66,50 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     finally { setSaving(false) }
   }
 
+  const compactTokenText = usage
+    ? formatNumber(usage.totalTokens, { notation: 'compact' }).replace(/K$/, 'k')
+    : ''
+
   return <>
-    <div className="reply-actions" role="group" aria-label="Reply actions">
-      <button className="btn btn-ghost icon-button" type="button" aria-label={copied ? 'Reply copied' : 'Copy reply'}
-        title={copied ? 'Reply copied' : 'Copy reply'} onClick={() => void copy(text)}>
+    <div className="reply-actions" role="group" aria-label={t('chat.replyActionsAria')}>
+      <button className="btn btn-ghost icon-button" type="button" aria-label={copied ? t('chat.replyCopied') : t('chat.copyReply')}
+        title={copied ? t('chat.replyCopied') : t('chat.copyReply')} onClick={() => void copy(text)}>
         {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
       </button>
-      {([{ value: 'up', label: 'Like reply', Icon: ThumbsUp }, { value: 'down', label: 'Dislike reply', Icon: ThumbsDown }] as const)
+      {([{ value: 'up', label: t('chat.likeReply'), Icon: ThumbsUp }, { value: 'down', label: t('chat.dislikeReply'), Icon: ThumbsDown }] as const)
         .map(({ value, label, Icon }) => <button key={value} className={`btn btn-ghost icon-button${vote === value ? ' btn-active' : ''}`}
           type="button" aria-label={label} title={label} aria-pressed={vote === value}
           aria-disabled={loading || saving} onClick={() => void rate(value)}>
           <Icon size={15} fill={vote === value ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>)}
-      <button className="btn btn-ghost icon-button" type="button" aria-label="Save to eval dataset"
-        title="Save to eval dataset" onClick={() => setSavingEval(true)}>
+      <button className="btn btn-ghost icon-button" type="button" aria-label={t('chat.saveToEval')}
+        title={t('chat.saveToEval')} onClick={() => setSavingEval(true)}>
         <FlaskConical size={15} aria-hidden="true" />
       </button>
       {usage && <button ref={usageTrigger} className="btn btn-ghost btn-sm reply-usage-trigger" type="button"
         popoverTarget={usageId} aria-expanded={usageOpen} aria-controls={usageId} onClick={positionUsage}>
-        {compactTokens.format(usage.totalTokens).replace(/K$/, 'k')} tokens
+        {t('chat.tokensUsage', { total: compactTokenText })}
       </button>}
-      <time dateTime={new Date(createdAt).toISOString()}>{new Date(createdAt).toLocaleString()}</time>
+      <time dateTime={new Date(createdAt).toISOString()} data-locale={locale}>
+        {formatDateTime(createdAt, { dateStyle: 'medium', timeStyle: 'short' })}
+      </time>
     </div>
     {usage && <div id={usageId} ref={usagePanel} popover="auto" className="card card-border card-sm reply-usage"
-      role="region" aria-label="Reply usage" onToggle={event => {
+      role="region" aria-label={t('chat.replyUsageAria')} onToggle={event => {
         const open = event.newState === 'open'
         if (open) positionUsage()
         setUsageOpen(open)
       }}>
       <dl className="card-body">
-        <dt>Total tokens</dt><dd>{tokenCount.format(usage.totalTokens)}</dd>
-        <dt>Provider</dt><dd title={usage.provider}>{usage.provider}</dd>
-        <dt>Model</dt><dd title={usage.model}>{usage.model}</dd>
-        <dt>Uncached input</dt><dd>{tokenCount.format(usage.input)}</dd>
-        <dt>Output</dt><dd>{tokenCount.format(usage.output)}</dd>
+        <dt>{t('chat.totalTokens')}</dt><dd>{formatNumber(usage.totalTokens)}</dd>
+        <dt>{t('chat.provider')}</dt><dd title={usage.provider}>{usage.provider}</dd>
+        <dt>{t('chat.model')}</dt><dd title={usage.model}>{usage.model}</dd>
+        <dt>{t('chat.uncachedInput')}</dt><dd>{formatNumber(usage.input)}</dd>
+        <dt>{t('chat.output')}</dt><dd>{formatNumber(usage.output)}</dd>
       </dl>
     </div>}
-    <span className="sr-only" role="status">{copied ? 'Reply copied' : ''}</span>
-    {copyStatus === 'failed' && <p role="alert">Could not copy the reply.</p>}
+    <span className="sr-only" role="status">{copied ? t('chat.replyCopied') : ''}</span>
+    {copyStatus === 'failed' && <p role="alert">{t('chat.copyReplyFailed')}</p>}
     {feedbackError && <p role="alert">{feedbackError}</p>}
     {savingEval && <SaveToEvalDialog sessionId={sessionId} messageId={id} close={() => setSavingEval(false)} />}
   </>

@@ -4,13 +4,21 @@ import type { ChatFile, ChatFilePreview } from '../../../packages/protocol/index
 import { api } from './api.ts'
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 import { errorText } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
-const kindLabels: Record<ChatFile['kind'], string> = {
-  markdown: 'Markdown', text: 'Text', csv: 'CSV', code: 'Code', image: 'Image', unsupported: 'File',
+const kindLabelKeys: Record<ChatFile['kind'], MessageKey> = {
+  markdown: 'chat.fileKind.markdown',
+  text: 'chat.fileKind.text',
+  csv: 'chat.fileKind.csv',
+  code: 'chat.fileKind.code',
+  image: 'chat.fileKind.image',
+  unsupported: 'chat.fileKind.unsupported',
 }
-const fileGroups = [
-  { key: 'input', label: 'Input', empty: 'No uploaded files yet.' },
-  { key: 'output', label: 'Output', empty: 'No deliverables yet.' },
+
+const fileGroups: readonly { key: ChatFile['group']; labelKey: MessageKey; emptyKey: MessageKey }[] = [
+  { key: 'input', labelKey: 'chat.filesInput', emptyKey: 'chat.filesNoInput' },
+  { key: 'output', labelKey: 'chat.filesOutput', emptyKey: 'chat.filesNoOutput' },
 ] as const
 
 export function ChatFiles({ session, id, revision, close, showSource }: {
@@ -20,6 +28,7 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
   close: () => void
   showSource: (message: string) => Promise<void>
 }) {
+  const { t } = useI18n()
   const panel = useRef<HTMLDialogElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
   const returnTo = useRef<string>(null)
@@ -105,32 +114,32 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <header className="chat-files-header">
-      {selected && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label="Back to chat files" title="Back to chat files"
+      {selected && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label={t('chat.filesBack')} title={t('chat.filesBack')}
         onClick={() => { setSelected(undefined); setPreview(undefined); setActionError('') }}><ArrowLeft size={17} aria-hidden="true" /></button>}
-      <h2 id={id + '-title'}>{selected ? selected.title : 'Chat files'}</h2>
+      <h2 id={id + '-title'}>{selected ? selected.title : t('chat.files')}</h2>
     </header>
     {selected && current && <div className="chat-files-body">
       {actionError && <p role="alert">{actionError}</p>}
       <div className="chat-file-preview">
-        <p className="control-muted">{selected.path ? selected.path + ' · Snapshot from the write'
-          : selected.group === 'input' ? 'Uploaded copy' : 'Saved deliverable'}</p>
-        {!current.available && <p role="status">The current file is unavailable. It may have been moved or deleted.</p>}
+        <p className="control-muted">{selected.path ? t('library.snapshotFromWrite', { path: selected.path })
+          : selected.group === 'input' ? t('chat.filesUploadedCopy') : t('chat.filesSavedDeliverable')}</p>
+        {!current.available && <p role="status">{t('chat.filesUnavailableNotice')}</p>}
         {preview ? <>
-          {preview.excerpt && <p className="control-muted">Showing the first 60,000 characters.</p>}
+          {preview.excerpt && <p className="control-muted">{t('chat.filesExcerptNotice')}</p>}
           {preview.kind === 'image' && preview.image ? <img src={preview.image} alt={preview.title} />
             : preview.kind !== 'image' && preview.text !== undefined
               ? <ArtifactContents kind={preview.kind} name={preview.path ?? preview.title} text={preview.text} />
-              : <p>Preview is unavailable for this file type.</p>}
-        </> : !actionError && <p role="status">Loading preview…</p>}
+              : <p>{t('chat.filesPreviewUnavailable')}</p>}
+        </> : !actionError && <p role="status">{t('chat.filesLoadingPreview')}</p>}
         <div className="chat-file-actions">
           {current.available && <a className="btn btn-ghost btn-sm" href={download(current)} download>
-            <Download size={15} aria-hidden="true" />{selected.path ? 'Download current file' : 'Download'}</a>}
+            <Download size={15} aria-hidden="true" />{selected.path ? t('chat.filesDownloadCurrent') : t('common.download')}</a>}
           {selected.messageId && <button type="button" className="btn btn-ghost btn-sm" disabled={locating}
-            onClick={() => void locate(selected)}>Go to source</button>}
+            onClick={() => void locate(selected)}>{t('chat.filesGoToSource')}</button>}
         </div>
       </div>
     </div>}
-    <div className="app-tabs chat-files-tabs" role="tablist" aria-label="File groups" hidden={Boolean(selected)}
+    <div className="app-tabs chat-files-tabs" role="tablist" aria-label={t('chat.filesGroupsAria')} hidden={Boolean(selected)}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
@@ -143,39 +152,39 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
         aria-controls={id + '-' + group.key + '-panel'} aria-selected={activeGroup === group.key}
         tabIndex={activeGroup === group.key ? 0 : -1}
         onClick={() => chooseGroup(group.key)}>
-        {group.label}{group.items && <span className="chat-files-count">{group.items.length}</span>}
+        {t(group.labelKey)}{group.items && <span className="chat-files-count">{group.items.length}</span>}
       </button>)}
     </div>
-    {groups.map(({ key, empty, items }) => <section key={key} className="chat-files-body chat-file-group" role="tabpanel"
+    {groups.map(({ key, emptyKey, items }) => <section key={key} className="chat-files-body chat-file-group" role="tabpanel"
       id={id + '-' + key + '-panel'} aria-labelledby={id + '-' + key + '-tab'} tabIndex={0}
       hidden={Boolean(selected) || activeGroup !== key}>
       {actionError && <p role="alert">{actionError}</p>}
       {listError && <p role="alert">{listError}</p>}
-      {!items && !listError && <p role="status">Loading chat files…</p>}
+      {!items && !listError && <p role="status">{t('chat.filesLoading')}</p>}
       {items && (items.length ? <ul>{items.map(file => <li key={file.id} className="chat-file-row">
         <File className="chat-file-icon" size={17} aria-hidden="true" />
         <div className="chat-file-details">
           <span className="chat-file-name" title={file.title}>{file.title}</span>
-          <span className="chat-file-meta">{kindLabels[file.kind]}{file.size !== undefined && ' · ' + formatSize(file.size)}</span>
+          <span className="chat-file-meta">{t(kindLabelKeys[file.kind])}{file.size !== undefined && ' · ' + formatSize(file.size)}</span>
           {file.path && file.path !== file.title && <span className="chat-file-meta chat-file-path">{file.path}</span>}
-          {!file.available && <span className="chat-file-meta">Current file unavailable</span>}
-          {file.kind === 'unsupported' && <span className="chat-file-meta">Preview unavailable</span>}
+          {!file.available && <span className="chat-file-meta">{t('chat.filesCurrentUnavailable')}</span>}
+          {file.kind === 'unsupported' && <span className="chat-file-meta">{t('chat.filesPreviewUnavailableShort')}</span>}
         </div>
         <div className="chat-file-actions">
           <button type="button" className="btn btn-ghost icon-button"
-            title={file.kind === 'unsupported' ? 'File details' : 'Preview'} id={id + '-' + file.id}
-            aria-label={(file.kind === 'unsupported' ? 'File details for ' : 'Preview ') + file.title} onClick={event => {
+            title={file.kind === 'unsupported' ? t('chat.filesDetails') : t('common.preview')} id={id + '-' + file.id}
+            aria-label={file.kind === 'unsupported' ? t('chat.filesDetailsAria', { title: file.title }) : t('library.previewAria', { title: file.title })} onClick={event => {
               returnTo.current = event.currentTarget.id
               setActionError('')
               setSelected(file)
             }}><Eye size={16} aria-hidden="true" /></button>
           {file.available && <a href={download(file)} download className="btn btn-ghost icon-button"
-            aria-label={'Download ' + file.title} title={file.path ? 'Download current file' : 'Download'}><Download size={16} aria-hidden="true" /></a>}
-          {file.messageId && <button type="button" className="btn btn-ghost icon-button" title="Go to source"
-            disabled={locating} aria-label={'Go to source for ' + file.title}
+            aria-label={t('library.downloadAria', { title: file.title })} title={file.path ? t('chat.filesDownloadCurrent') : t('common.download')}><Download size={16} aria-hidden="true" /></a>}
+          {file.messageId && <button type="button" className="btn btn-ghost icon-button" title={t('chat.filesGoToSource')}
+            disabled={locating} aria-label={t('chat.filesGoToSourceAria', { title: file.title })}
             onClick={() => void locate(file)}><ArrowUpRight size={16} aria-hidden="true" /></button>}
         </div>
-      </li>)}</ul> : <p className="control-muted">{empty}</p>)}
+      </li>)}</ul> : <p className="control-muted">{t(emptyKey)}</p>)}
     </section>)}
   </dialog>
 }

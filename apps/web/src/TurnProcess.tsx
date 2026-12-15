@@ -2,15 +2,17 @@ import { Fragment, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { Message, ToolMessage } from '../../../packages/protocol/index.ts'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
-export const toolStatus: Record<ToolMessage['status'], string> = {
-  queued: 'Waiting to start',
-  running: 'Running',
-  waiting: 'Waiting',
-  done: 'Completed',
-  error: 'Failed',
-  stopped: 'Stopped',
-  unknown: 'Outcome unavailable',
+export const toolStatusKeys: Record<ToolMessage['status'], MessageKey> = {
+  queued: 'chat.toolQueued',
+  running: 'chat.toolRunning',
+  waiting: 'chat.toolWaiting',
+  done: 'chat.toolDone',
+  error: 'chat.toolError',
+  stopped: 'chat.toolStopped',
+  unknown: 'chat.toolUnknown',
 }
 
 export const isProcess = (message: Message) => message.kind === 'tool' || message.kind === 'thinking'
@@ -66,6 +68,7 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
   renderMessage: (message: Exclude<Message, { kind: 'thinking' }>) => ReactNode
   reveal?: string
 }) {
+  const { locale, t } = useI18n()
   const [open, setOpen] = useState(false)
   const process = messages.filter(isProcess)
   const tools = process.filter(message => message.kind === 'tool')
@@ -74,7 +77,8 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
   const issues = ['error', 'stopped', 'unknown'] as const
   const attention = issues.flatMap(status => {
     const count = tools.filter(tool => tool.status === status).length
-    return count ? [count + ' ' + toolStatus[status].toLowerCase()] : []
+    const label = t(toolStatusKeys[status])
+    return count ? [`${count} ${locale === 'en' ? label.toLowerCase() : label}`] : []
   })
   const hasReply = hasFinalReply(messages)
   const activeTool = tools.findLast(tool => ['running', 'waiting', 'queued'].includes(tool.status))
@@ -84,10 +88,10 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
   const endedAt = messages.findLast(message => message.kind === 'assistant')?.endedAt
   const duration = hasReply && startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt
     ? elapsedTime(endedAt - startedAt) : undefined
-  const status = failure === 'aborted' ? 'Stopped' : failure === 'turn_limit' ? 'Turn limit reached'
-    : failure ? 'Run ended' : hasReply ? 'Completed' : 'No final reply'
-  const working = activeTool ? toolStatus[activeTool.status] : 'Working…'
-  const detail = busy ? thinking ? 'Thinking…' : [working, activity].filter(Boolean).join(' · ') : status
+  const status = failure === 'aborted' ? t('common.stopped') : failure === 'turn_limit' ? t('chat.turnLimitReached')
+    : failure ? t('chat.runEndedShort') : hasReply ? t('common.completed') : t('chat.noFinalReply')
+  const working = activeTool ? t(toolStatusKeys[activeTool.status]) : t('chat.working')
+  const detail = busy ? thinking ? t('chat.thinkingEllipsis') : [working, activity].filter(Boolean).join(' · ') : status
   const issue = attention.join(' · ')
   const first = process[0]
   const chevron = open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />
@@ -121,6 +125,6 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
   return <>{rows}
     {open && thinking && <p className="turn-thought">{thinking}</p>}
     {!first && !busy && !failure && !hasReply && messages.some(message => message.kind === 'user') &&
-      <p className="run-state">No final reply</p>}
+      <p className="run-state">{t('chat.noFinalReply')}</p>}
   </>
 }

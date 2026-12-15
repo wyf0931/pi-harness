@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { EvalDataset } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DialogActions, errorText, Overlay } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export function SaveToEvalDialog({
   sessionId,
@@ -16,6 +17,7 @@ export function SaveToEvalDialog({
   defaultTitle?: string
   close: () => void
 }) {
+  const { t } = useI18n()
   const [datasets, setDatasets] = useState<EvalDataset[]>()
   const [selectedId, setSelectedId] = useState('')
   const [creatingNew, setCreatingNew] = useState(false)
@@ -47,7 +49,7 @@ export function SaveToEvalDialog({
       if (creatingNew) {
         const trimmed = newDatasetName.trim()
         if (!trimmed) {
-          setError('Enter a name for the new dataset.')
+          setError(t('evals.enterDatasetNameError'))
           setSaving(false)
           return
         }
@@ -55,7 +57,7 @@ export function SaveToEvalDialog({
         datasetId = created.id
       }
       if (!datasetId) {
-        setError('Choose or create a dataset.')
+        setError(t('evals.chooseDatasetError'))
         setSaving(false)
         return
       }
@@ -74,31 +76,31 @@ export function SaveToEvalDialog({
     }
   }
 
-  return <Overlay title="Save to eval dataset" close={close}>
+  return <Overlay title={t('evals.saveToDataset')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
-      {datasets && datasets.length > 0 && <label>Dataset
+      {datasets && datasets.length > 0 && <label>{t('evals.dataset')}
         <select className="select" value={creatingNew ? '__new__' : selectedId} disabled={saving}
           onChange={event => {
             if (event.target.value === '__new__') setCreatingNew(true)
             else { setCreatingNew(false); setSelectedId(event.target.value) }
           }}>
           {datasets.map(item => <option key={item.id} value={item.id}>
-            {item.name} ({item.cases.length} {item.cases.length === 1 ? 'case' : 'cases'})
+            {item.name} ({t('evals.casesCount', { count: item.cases.length })})
           </option>)}
-          <option value="__new__">+ New dataset…</option>
+          <option value="__new__">{t('evals.newDatasetOption')}</option>
         </select>
       </label>}
-      {creatingNew && <label>New dataset name
-        <input className="input" value={newDatasetName} placeholder="e.g. Regression suite" required autoFocus
+      {creatingNew && <label>{t('evals.newDatasetName')}
+        <input className="input" value={newDatasetName} placeholder={t('evals.newDatasetPlaceholder')} required autoFocus
           disabled={saving} onChange={event => setNewDatasetName(event.target.value)} />
       </label>}
-      <label>Case title (optional)
-        <input className="input" value={title} placeholder="Auto-filled from chat title"
+      <label>{t('evals.caseTitleOptional')}
+        <input className="input" value={title} placeholder={t('evals.caseTitlePlaceholder')}
           disabled={saving} onChange={event => setTitle(event.target.value)} />
       </label>
-      <p className="control-muted">Imports the user prompt and records source session metadata for regression testing.</p>
+      <p className="control-muted">{t('evals.saveToDatasetHint')}</p>
       {error && <p role="alert">{error}</p>}
-      {saved && <p role="status">Saved to eval dataset.</p>}
+      {saved && <p role="status">{t('evals.savedToDataset')}</p>}
       <DialogActions close={close} action="Save" busy={saving} disabled={saving || saved} />
     </form>
   </Overlay>

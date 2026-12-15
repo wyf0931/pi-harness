@@ -1,9 +1,9 @@
 import { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import { ZoomIn, ZoomOut } from 'lucide-react'
+import { useI18n } from './i18n/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 type Preview = { url: string; width: number; height: number } | { error: string }
-const renderError = 'Could not render this Mermaid diagram. View the source.'
 const zoomLevels = [1, 2, 5, 10, 15, 25, 33, 50, 67, 80, 100, 125, 150, 200, 250, 300]
 const darkMode = matchMedia('(prefers-color-scheme: dark)')
 
@@ -27,6 +27,7 @@ export function MermaidBlock({ source, streaming, interrupted }: {
   streaming: boolean
   interrupted: boolean
 }) {
+  const { t } = useI18n()
   const id = useId()
   const [showSource, setShowSource] = useState(false)
   const [zoomIndex, setZoomIndex] = useState(() => zoomLevels.indexOf(100))
@@ -58,7 +59,7 @@ export function MermaidBlock({ source, streaming, interrupted }: {
         await image.decode()
         if (!abort.signal.aborted) setPreview({ url, width: result.width, height: result.height })
       } catch {
-        if (!abort.signal.aborted) setPreview({ error: renderError })
+        if (!abort.signal.aborted) setPreview({ error: t('chat.mermaidRenderError') })
       }
     }
     void render()
@@ -66,42 +67,42 @@ export function MermaidBlock({ source, streaming, interrupted }: {
       abort.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [wantsPreview, source, dark])
+  }, [wantsPreview, source, dark, t])
 
-  return <div role="group" aria-label="Mermaid diagram" className="min-w-0 rounded-field border border-base-300">
+  return <div role="group" aria-label={t('chat.mermaidDiagram')} className="min-w-0 rounded-field border border-base-300">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 px-2 py-1">
-      <div className="join" role="group" aria-label="Diagram view">
+      <div className="join" role="group" aria-label={t('chat.mermaidViewAria')}>
         <button type="button" className={'btn btn-xs join-item ' + (!sourceVisible ? 'btn-active' : 'btn-ghost')}
-          aria-pressed={!sourceVisible} aria-controls={id} disabled={interrupted} onClick={() => setShowSource(false)}>Preview</button>
+          aria-pressed={!sourceVisible} aria-controls={id} disabled={interrupted} onClick={() => setShowSource(false)}>{t('chat.mermaidPreview')}</button>
         <button type="button" className={'btn btn-xs join-item ' + (sourceVisible ? 'btn-active' : 'btn-ghost')}
-          aria-pressed={sourceVisible} aria-controls={id} onClick={() => setShowSource(true)}>Source</button>
+          aria-pressed={sourceVisible} aria-controls={id} onClick={() => setShowSource(true)}>{t('chat.mermaidViewCode')}</button>
       </div>
       {sourceVisible && <div className="flex items-center gap-2">
-        <span role="status" className="text-xs">{status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : ''}</span>
-        <button type="button" className="btn btn-ghost btn-xs" onClick={() => void copy(source)}>Copy source</button>
+        <span role="status" className="text-xs">{status === 'copied' ? t('common.copied') : status === 'failed' ? t('chat.mermaidCopyFailed') : ''}</span>
+        <button type="button" className="btn btn-ghost btn-xs" onClick={() => void copy(source)}>{t('chat.mermaidCopyCode')}</button>
       </div>}
     </div>
     <div id={id}>
       {sourceVisible ? <pre className="max-h-96"><code className="language-mermaid">{source}</code></pre>
-        : streaming ? <p className="px-3 py-2">Preview available after generation.</p>
+        : streaming ? <p className="px-3 py-2">{t('chat.mermaidStreamingHint')}</p>
         : preview && 'url' in preview ? <>
-          <div id={id + '-preview'} role="region" aria-label="Diagram preview" tabIndex={0}
+          <div id={id + '-preview'} role="region" aria-label={t('chat.mermaidPreviewAria')} tabIndex={0}
             className="max-h-[32rem] overflow-auto p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
             <img src={preview.url} width={Math.max(1, Math.round(preview.width * zoom / 100))}
               height={Math.max(1, Math.round(preview.height * zoom / 100))}
-              alt="Mermaid diagram preview" className="max-w-none" />
+              alt={t('chat.mermaidPreviewAlt')} className="max-w-none" />
           </div>
-          <div role="group" aria-label="Diagram zoom" className="flex items-center justify-end gap-1 px-2 pb-1">
-            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label="Zoom out" title="Zoom out"
+          <div role="group" aria-label={t('chat.mermaidZoomAria')} className="flex items-center justify-end gap-1 px-2 pb-1">
+            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('chat.mermaidZoomOut')} title={t('chat.mermaidZoomOut')}
               aria-controls={id + '-preview'} disabled={zoomIndex === 0}
               onClick={() => setZoomIndex(index => Math.max(0, index - 1))}><ZoomOut size={16} aria-hidden="true" /></button>
-            <output aria-label="Zoom level" className="min-w-9 text-center text-xs tabular-nums">{zoom}%</output>
-            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label="Zoom in" title="Zoom in"
+            <output aria-label={t('chat.mermaidZoomLevelAria')} className="min-w-9 text-center text-xs tabular-nums">{zoom}%</output>
+            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('chat.mermaidZoomIn')} title={t('chat.mermaidZoomIn')}
               aria-controls={id + '-preview'} disabled={zoomIndex === zoomLevels.length - 1}
               onClick={() => setZoomIndex(index => Math.min(zoomLevels.length - 1, index + 1))}><ZoomIn size={16} aria-hidden="true" /></button>
           </div>
         </>
-        : <p role="status" className="px-3 py-2">{preview?.error ?? 'Rendering diagram…'}</p>}
+        : <p role="status" className="px-3 py-2">{preview?.error ?? t('chat.mermaidRendering')}</p>}
     </div>
   </div>
 }

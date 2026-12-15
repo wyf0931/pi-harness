@@ -3,6 +3,7 @@ import { Check, ChevronDown, Cpu } from 'lucide-react'
 import type { ModelChoice } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export type ModelPickerProps = {
   label: string
@@ -12,6 +13,7 @@ export type ModelPickerProps = {
 }
 
 export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerProps) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -36,7 +38,7 @@ export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerPr
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
     <button className="btn btn-ghost model-trigger" type="button" ref={trigger} disabled={disabled}
-      aria-label={`Select model, current model ${label}`} aria-expanded={visible} aria-controls={visible ? id : undefined}
+      aria-label={t('chat.selectModelCurrent', { label })} aria-expanded={visible} aria-controls={visible ? id : undefined}
       onClick={() => setOpen(value => !value)}>
       <Cpu size={15} /><span>{label}</span><ChevronDown size={13} />
     </button>
@@ -47,6 +49,7 @@ export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerPr
 function ModelOptions({ id, choice, select }: {
   id: string; choice?: ModelChoice; select: (choice: ModelChoice, name: string) => void
 }) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const { data, error } = useLoad(controls.models)
   const input = useRef<HTMLInputElement>(null)
@@ -57,7 +60,7 @@ function ModelOptions({ id, choice, select }: {
       : provider.models.filter(model => (model.name + ' ' + model.id).toLowerCase().includes(needle))
     return models.length ? [{ ...provider, models }] : []
   })
-  return <div id={id} className="model-options" role="region" aria-label="Available models"
+  return <div id={id} className="model-options" role="region" aria-label={t('chat.availableModels')}
     onKeyDown={event => {
       if (event.key === 'Enter' && event.target === input.current) event.preventDefault()
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -69,12 +72,12 @@ function ModelOptions({ id, choice, select }: {
       const target = next ?? input.current
       target?.focus()
     }}>
-    <input ref={input} className="input model-search" type="search" aria-label="Search models"
-      placeholder="Search models…" value={query} onChange={event => setQuery(event.target.value)} />
+    <input ref={input} className="input model-search" type="search" aria-label={t('chat.searchModels')}
+      placeholder={t('chat.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
     <div className="model-groups">
-      {!data && !error && <p role="status">Loading models…</p>}
+      {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
       {error && <p role="alert">{error}</p>}
-      {groups?.length === 0 && <p>{needle ? 'No matching models.' : 'Configure a provider in Settings to select a model.'}</p>}
+      {groups?.length === 0 && <p>{needle ? t('chat.noMatchingModels') : t('chat.configureProviderHint')}</p>}
       {groups?.map(provider => <section key={provider.id} aria-label={provider.name}>
         <h3>{provider.name}</h3>
         {provider.models.map(model => {
