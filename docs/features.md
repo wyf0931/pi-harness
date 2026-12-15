@@ -317,11 +317,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:reply-actions",
-      "verifiedAt": "2026-12-03T03:58:01.976Z",
-      "exitCode": 0,
-      "tests": 1,
-      "pass": 1,
-      "fail": 0
+      "verifiedAt": "2026-12-15T17:33:03.690Z",
+      "exitCode": 0
     }
   },
   {
