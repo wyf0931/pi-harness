@@ -6,7 +6,11 @@ import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.l
 import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
-import type { AuxiliaryModelKind, AuxiliaryModelInput, AuxiliaryModelSettings, CustomProviderInput, ModelChoice, ModelSettings, ProviderField } from '../protocol/index.ts'
+import type {
+  AuxiliaryModelKind, AuxiliaryModelInput, AuxiliaryModelSettings, CustomProviderApi, CustomProviderInput,
+  FetchCustomModelsInput, FetchCustomModelsResult, FetchedCustomModel, ModelChoice, ModelInputModality,
+  ModelSettings, ProviderField,
+} from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
 
@@ -27,13 +31,189 @@ const customAdapters = {
   'anthropic-messages': { api: anthropicMessagesApi, suffix: '/v1/messages' },
 }
 
+export type CustomModelFetchErrorCode =
+  | 'invalid_path'
+  | 'auth_failed'
+  | 'timeout'
+  | 'network_error'
+  | 'http_error'
+  | 'invalid_format'
+
+export class CustomModelFetchError extends Error {
+  readonly code: CustomModelFetchErrorCode
+  readonly status?: number
+  constructor(code: CustomModelFetchErrorCode, message: string, status?: number) {
+    super(message)
+    this.name = 'CustomModelFetchError'
+    this.code = code
+    this.status = status
+  }
+}
+
+export function normalizeModelInput(input?: readonly ModelInputModality[]): ModelInputModality[] {
+  return input?.includes('image') ? ['text', 'image'] : ['text']
+}
+
+function normalizeCustomBaseUrl(rawBaseUrl: string, api: CustomProviderApi) {
+  const url = new URL(rawBaseUrl)
+  const { suffix } = customAdapters[api]
+  const path = url.pathname.replace(/\/+$/, '')
+  return url.origin + (path.endsWith(suffix) ? path.slice(0, -suffix.length) : path)
+}
+
+export function resolveCustomModelsUrl(rawBaseUrl: string, api: CustomProviderApi, modelsPath?: string): URL {
+  const normalized = normalizeCustomBaseUrl(rawBaseUrl, api)
+  const base = new URL(normalized)
+  const trimmedPath = modelsPath?.trim()
+  if (trimmedPath) {
+    if (trimmedPath.includes('://') || trimmedPath.startsWith('//') || /[\r\n\0?#]/.test(trimmedPath)) {
+      throw new CustomModelFetchError('invalid_path', 'Models list path must be a relative path without query parameters or credentials.')
+    }
+    const resolved = trimmedPath.startsWith('/')
+      ? new URL(trimmedPath, base.origin + '/')
+      : new URL(trimmedPath, normalized.replace(/\/?$/, '/'))
+    if (resolved.origin !== base.origin) {
+      throw new CustomModelFetchError('invalid_path', 'Models list path must stay on the same origin as the endpoint URL.')
+    }
+    return resolved
+  }
+  if (api === 'anthropic-messages') {
+    const cleanPath = base.pathname.replace(/\/+$/, '')
+    return new URL(cleanPath.endsWith('/v1') ? `${normalized}/models` : `${normalized}/v1/models`)
+  }
+  return new URL(`${normalized}/models`)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function parseModalityArray(value: unknown): ModelInputModality[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const lower = value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map(entry => entry.trim().toLowerCase())
+  if (!lower.length) return undefined
+  if (lower.includes('image')) return ['text', 'image']
+  if (lower.includes('text')) return ['text']
+  return undefined
+}
+
+function parseCapabilityFlag(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value
+  if (isRecord(value) && typeof value.supported === 'boolean') return value.supported
+  return undefined
+}
+
+const visionIdPatterns = [
+  /(?:^|[-_/:.\s])(?:vision|vl)(?:[-_/:.\s\d]|$)/i,
+  /(?:^|[-_/:.\s])(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|o1(?!-mini)|o3|o4-mini)(?:[-_/:.\s]|$)/i,
+  /(?:^|[-_/:.\s])claude-(?:3|3\.5|3\.7|4|sonnet-4|opus-4|haiku-4)(?:[-_/:.\s]|$)/i,
+  /(?:^|[-_/:.\s])gemini-(?:1\.5|2|2\.5|3)(?:[-_/:.\s]|$)/i,
+  /(?:^|[-_/:.\s])(?:pixtral|llava|internvl|minicpm-v|glm-4v|glm-4\.5v|qwen\d*(?:\.\d+)?-vl|qwen-vl)(?:[-_/:.\s]|$)/i,
+]
+
+function inferModelInput(item: Record<string, unknown>, id: string, displayName?: string): {
+  inferredInput?: ModelInputModality[]
+  inferredInputSource?: 'metadata' | 'heuristic'
+} {
+  const architecture = isRecord(item.architecture) ? item.architecture : undefined
+  for (const candidate of [
+    architecture?.input_modalities,
+    item.input_modalities,
+    item.modalities,
+    item.input,
+  ]) {
+    const parsed = parseModalityArray(candidate)
+    if (parsed) return { inferredInput: parsed, inferredInputSource: 'metadata' }
+  }
+  const modalityText = nonEmptyString(architecture?.modality)?.toLowerCase()
+  if (modalityText) {
+    const inputSide = modalityText.split('->')[0] ?? modalityText
+    if (inputSide.includes('image')) return { inferredInput: ['text', 'image'], inferredInputSource: 'metadata' }
+    if (inputSide.includes('text')) return { inferredInput: ['text'], inferredInputSource: 'metadata' }
+  }
+  const capabilities = isRecord(item.capabilities) ? item.capabilities : undefined
+  for (const flag of [
+    parseCapabilityFlag(capabilities?.image_input),
+    parseCapabilityFlag(capabilities?.vision),
+    parseCapabilityFlag(item.supports_vision),
+    parseCapabilityFlag(item.vision),
+  ]) {
+    if (flag === true) return { inferredInput: ['text', 'image'], inferredInputSource: 'metadata' }
+    if (flag === false) return { inferredInput: ['text'], inferredInputSource: 'metadata' }
+  }
+  const haystack = `${id} ${displayName ?? ''}`
+  if (visionIdPatterns.some(pattern => pattern.test(haystack))) {
+    return { inferredInput: ['text', 'image'], inferredInputSource: 'heuristic' }
+  }
+  return {}
+}
+
+function parseFetchedModelEntry(raw: unknown): FetchedCustomModel | undefined {
+  if (!isRecord(raw)) return undefined
+  const id = nonEmptyString(raw.id)
+  if (!id || id.length > 240) return undefined
+  const rawName = nonEmptyString(raw.display_name) ?? nonEmptyString(raw.name)
+  const name = rawName ? rawName.slice(0, 96) : undefined
+  const topProvider = isRecord(raw.top_provider) ? raw.top_provider : undefined
+  const contextWindow = positiveInt(raw.context_window)
+    ?? positiveInt(raw.context_length)
+    ?? positiveInt(raw.max_input_tokens)
+    ?? positiveInt(raw.max_model_len)
+    ?? positiveInt(topProvider?.context_length)
+  const candidateMaxTokens = positiveInt(raw.max_output_tokens)
+    ?? positiveInt(raw.max_completion_tokens)
+    ?? positiveInt(raw.max_tokens)
+    ?? positiveInt(topProvider?.max_completion_tokens)
+  const maxTokens = candidateMaxTokens !== undefined && (contextWindow === undefined || candidateMaxTokens <= contextWindow)
+    ? candidateMaxTokens : undefined
+  const inferred = inferModelInput(raw, id, name)
+  return {
+    id,
+    ...(name ? { name } : {}),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...inferred,
+  }
+}
+
+function parseModelsPayload(payload: unknown): { items: FetchedCustomModel[]; nextCursor?: string } {
+  if (!isRecord(payload)) {
+    throw new CustomModelFetchError('invalid_format', 'Unrecognized models list format. Expected a JSON object with a "data" or "models" array.')
+  }
+  const rawList = Array.isArray(payload.data) ? payload.data
+    : Array.isArray(payload.models) ? payload.models
+    : undefined
+  if (!rawList) {
+    throw new CustomModelFetchError('invalid_format', 'Unrecognized models list format. Expected a JSON object with a "data" or "models" array.')
+  }
+  const items: FetchedCustomModel[] = []
+  for (const raw of rawList) {
+    const parsed = parseFetchedModelEntry(raw)
+    if (!parsed) {
+      throw new CustomModelFetchError('invalid_format', 'Unrecognized models list items: each model entry must include a string "id".')
+    }
+    items.push(parsed)
+  }
+  const nextCursor = payload.has_more === true ? nonEmptyString(payload.last_id) : undefined
+  return { items, nextCursor }
+}
+
 function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
   const { api, headers, name } = config
-  const url = new URL(config.baseUrl)
   const adapter = customAdapters[api]
-  const { suffix } = adapter
-  const path = url.pathname.replace(/\/+$/, '')
-  const baseUrl = url.origin + (path.endsWith(suffix) ? path.slice(0, -suffix.length) : path)
+  const baseUrl = normalizeCustomBaseUrl(config.baseUrl, api)
   const keyAuth = envApiKeyAuth('API key', [])
   return createProvider({
     id, name, baseUrl,
@@ -54,7 +234,15 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
       },
     },
     models: config.models.map(model => ({
-      ...model, provider: id, baseUrl, api, reasoning: false, input: ['text'],
+      id: model.id,
+      name: model.name,
+      contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens,
+      provider: id,
+      baseUrl,
+      api,
+      reasoning: false,
+      input: normalizeModelInput(model.input),
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     })),
   })
@@ -101,8 +289,13 @@ export async function configureModels(store: PreferenceStore) {
   const isCustom = (id: string, preferences = store.read()) => Object.hasOwn(preferences.customProviders ?? {}, id)
   function publicCustomConfig(id: string) {
     if (!isCustom(id)) return undefined
-    const { api, baseUrl, models } = store.read().customProviders![id]
-    return { api, baseUrl, models }
+    const { api, baseUrl, modelsPath, models } = store.read().customProviders![id]
+    return {
+      api,
+      baseUrl,
+      ...(modelsPath ? { modelsPath } : {}),
+      models: models.map(model => ({ ...model, input: normalizeModelInput(model.input) })),
+    }
   }
   const enabled = (id: string, preferences = store.read()) => id === preferred || managedProviders(preferences).includes(id) ||
     preferences.defaultModel?.provider === id
@@ -156,7 +349,11 @@ export async function configureModels(store: PreferenceStore) {
         custom: publicCustomConfig(provider.id),
         stored: Object.hasOwn(store.read().credentials, provider.id),
         fields: keyFields(provider.id),
-        models: models.getModels(provider.id).map(model => ({ id: model.id, name: model.name })),
+        models: models.getModels(provider.id).map(model => ({
+          id: model.id,
+          name: model.name,
+          input: normalizeModelInput(model.input),
+        })),
       })))
       const configuredProviders = new Set(providers.filter(provider => provider.configured).map(provider => provider.id))
       const hasAuth = (id: string) => configuredProviders.has(id)
@@ -182,9 +379,15 @@ export async function configureModels(store: PreferenceStore) {
     remove: credentials.delete,
     async addCustom({ key, ...config }: CustomProviderInput) {
       const id = `custom-${randomUUID()}`
-      const provider = customProvider(id, config)
+      const normalizedConfig: Omit<CustomProviderInput, 'key'> = {
+        ...config,
+        ...(config.modelsPath?.trim() ? { modelsPath: config.modelsPath.trim() } : { modelsPath: undefined }),
+        models: config.models.map(model => ({ ...model, input: normalizeModelInput(model.input) })),
+      }
+      if (!normalizedConfig.modelsPath) delete normalizedConfig.modelsPath
+      const provider = customProvider(id, normalizedConfig)
       await store.update(draft => {
-        (draft.customProviders ??= {})[id] = config
+        (draft.customProviders ??= {})[id] = normalizedConfig
         draft.managedProviders = [...managedProviders(draft), id]
         if (key) draft.credentials[id] = { type: 'api_key', key }
       })
@@ -194,7 +397,13 @@ export async function configureModels(store: PreferenceStore) {
       const provider = await store.update(draft => {
         if (!isCustom(id, draft)) return undefined
         const configs = draft.customProviders!
-        const next = { ...config, headers: headers ?? configs[id].headers }
+        const next: Omit<CustomProviderInput, 'key'> = {
+          ...config,
+          headers: headers ?? configs[id].headers,
+          models: config.models.map(model => ({ ...model, input: normalizeModelInput(model.input) })),
+        }
+        if (next.modelsPath?.trim()) next.modelsPath = next.modelsPath.trim()
+        else delete next.modelsPath
         const registered = customProvider(id, next)
         configs[id] = next
         if (key) draft.credentials[id] = { type: 'api_key', key }
@@ -206,6 +415,73 @@ export async function configureModels(store: PreferenceStore) {
       if (!provider) return false
       models.setProvider(provider)
       return true
+    },
+    async fetchCustomModels(input: FetchCustomModelsInput): Promise<FetchCustomModelsResult> {
+      const targetUrl = resolveCustomModelsUrl(input.baseUrl, input.api, input.modelsPath)
+      const endpoint = targetUrl.origin + targetUrl.pathname
+      const preferences = store.read()
+      const savedProvider = input.providerId && isCustom(input.providerId, preferences)
+        ? preferences.customProviders![input.providerId] : undefined
+      const savedCred = input.providerId && Object.hasOwn(preferences.credentials, input.providerId)
+        ? preferences.credentials[input.providerId] : undefined
+      const effectiveKey = input.key?.trim() || (savedCred?.type === 'api_key' ? savedCred.key : undefined)
+      const effectiveHeaders = input.headers !== undefined ? input.headers : savedProvider?.headers
+      const requestHeaders: Record<string, string> = { accept: 'application/json' }
+      const lowerCustomKeys = new Set(Object.keys(effectiveHeaders ?? {}).map(k => k.toLowerCase()))
+      if (input.api === 'anthropic-messages') {
+        if (!lowerCustomKeys.has('anthropic-version')) requestHeaders['anthropic-version'] = '2023-06-01'
+        if (effectiveKey && !lowerCustomKeys.has('x-api-key')) requestHeaders['x-api-key'] = effectiveKey
+      } else if (effectiveKey && !lowerCustomKeys.has('authorization')) {
+        requestHeaders.authorization = `Bearer ${effectiveKey}`
+      }
+      if (effectiveHeaders) {
+        for (const [k, v] of Object.entries(effectiveHeaders)) requestHeaders[k] = v
+      }
+
+      const collected: FetchedCustomModel[] = []
+      const seenIds = new Set<string>()
+      const seenCursors = new Set<string>()
+      let cursor: string | undefined
+      const maxPages = 5
+      for (let page = 0; page < maxPages; page++) {
+        const pageUrl = new URL(targetUrl.toString())
+        if (cursor) pageUrl.searchParams.set('after_id', cursor)
+        let response: Response
+        try {
+          response = await fetch(pageUrl, {
+            method: 'GET',
+            headers: requestHeaders,
+            signal: AbortSignal.timeout(15_000),
+          })
+        } catch (cause) {
+          if (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError')) {
+            throw new CustomModelFetchError('timeout', 'Timed out while fetching models from the provider.')
+          }
+          throw new CustomModelFetchError('network_error', 'Could not reach the provider models endpoint. Check the endpoint URL and network connectivity.')
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new CustomModelFetchError('auth_failed', `Authentication failed (HTTP ${response.status}). Check your API key or request headers.`, response.status)
+        }
+        if (!response.ok) {
+          throw new CustomModelFetchError('http_error', `Provider returned HTTP ${response.status} from ${targetUrl.pathname}. Check the endpoint URL or models list path.`, response.status)
+        }
+        let payload: unknown
+        try {
+          payload = await response.json()
+        } catch {
+          throw new CustomModelFetchError('invalid_format', 'Provider returned a non-JSON response. Check the endpoint URL or models list path.')
+        }
+        const parsed = parseModelsPayload(payload)
+        for (const item of parsed.items) {
+          if (seenIds.has(item.id)) continue
+          seenIds.add(item.id)
+          collected.push(item)
+        }
+        if (!parsed.nextCursor || seenCursors.has(parsed.nextCursor) || collected.length >= 500) break
+        seenCursors.add(parsed.nextCursor)
+        cursor = parsed.nextCursor
+      }
+      return { endpoint, models: collected }
     },
     async deleteCustom(id: string) {
       if (!isCustom(id)) return false

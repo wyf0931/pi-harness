@@ -35,7 +35,7 @@ import { createGuardrailsExtension } from './guardrails.ts'
 import { normalizeSandboxPolicy, SandboxManager } from './sandbox.ts'
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
-import { describeUpload, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
+import { describeUpload, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
 
 export type HostWorkspace = WorkspaceDetails
 
@@ -475,7 +475,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       if (info.title === 'New session') info.title = Array.from(titleSource.replace(/\s+/g, ' ')).slice(0, 64).join('')
       await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
       const modelInput: UserInput = files.length
-        ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
+        ? [{ type: 'text', text: content }, ...uploadBlocks(files)] : content
       await conversation.admit(tx, {
         type: 'input', content: modelInput, requestId, whenBusy,
         entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }

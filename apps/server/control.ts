@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, type CustomProviderInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
 import { sanitizeMemoryError } from '../../packages/pi-adapter/memory.ts'
 import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
-import type { ModelManager } from '../../packages/pi-adapter/models.ts'
+import { CustomModelFetchError, type ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
 import { defaultProfileInput, profileInput, profileToolsInput } from './profiles.ts'
 import type { manageProfiles } from './profiles.ts'
@@ -20,23 +20,40 @@ const token = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
 const name = z.string().trim().min(1).max(96)
 const values = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$/), z.string().max(8192))
 const model = z.object({ provider: token, modelId: z.string().min(1).max(240) })
+const customBaseUrl = z.url({ protocol: /^https?$/ }).max(4096).refine(value => {
+  const url = URL.parse(value)
+  return url !== null && !url.username && !url.password && !url.search && !url.hash
+}, 'Endpoint must not contain credentials, a query, or a fragment.')
+const customHeaders = z.record(z.string().regex(/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/), z.string().trim().min(1).max(8192).regex(/^[^\r\n\0]+$/))
+  .transform(headers => Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])))
+const customModelsPath = z.string().trim().max(512).refine(value =>
+  !value || (!value.includes('://') && !value.startsWith('//') && !/[\r\n\0?#]/.test(value)),
+'Models list path must be a relative path without query parameters or credentials.').optional()
+const modelInputModalities = z.array(z.enum(MODEL_INPUT_MODALITIES)).min(1).max(2)
+  .refine(list => list.includes('text') && new Set(list).size === list.length, 'Model input capabilities must include text without duplicates.')
 const customProviderInput = z.object({
   name,
-  baseUrl: z.url({ protocol: /^https?$/ }).max(4096).refine(value => {
-    const url = URL.parse(value)
-    return url !== null && !url.username && !url.password && !url.search && !url.hash
-  }, 'Endpoint must not contain credentials, a query, or a fragment.'),
+  baseUrl: customBaseUrl,
   api: z.enum(CUSTOM_PROVIDER_APIS),
+  modelsPath: customModelsPath,
   models: z.array(z.object({
     id: z.string().trim().min(1).max(240), name,
     contextWindow: z.number().int().positive(),
     maxTokens: z.number().int().positive(),
+    input: modelInputModalities.optional(),
   }).refine(model => model.maxTokens <= model.contextWindow, 'Max output tokens must fit in the context window.'))
     .min(1).max(100).refine(models => new Set(models.map(model => model.id)).size === models.length, 'Model IDs must be unique.'),
   key: z.string().trim().max(8192).optional(),
-  headers: z.record(z.string().regex(/^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$/), z.string().trim().min(1).max(8192).regex(/^[^\r\n\0]+$/))
-    .transform(headers => Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]))).optional(),
+  headers: customHeaders.optional(),
 }) satisfies z.ZodType<CustomProviderInput>
+const fetchCustomModelsInput = z.object({
+  providerId: token.optional(),
+  baseUrl: customBaseUrl,
+  api: z.enum(CUSTOM_PROVIDER_APIS),
+  modelsPath: customModelsPath,
+  key: z.string().trim().max(8192).optional(),
+  headers: customHeaders.optional(),
+}) satisfies z.ZodType<FetchCustomModelsInput>
 const workspaceInput = z.object({
   path: z.string().transform(path => path.trimStart()).pipe(z.string().min(1).max(4096)),
   label: z.string().trim().max(96), create: z.boolean(),
@@ -192,6 +209,24 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const { provider } = z.object({ provider: token }).parse(request.body)
     if (!await models.deleteCustom(provider)) return reply.code(404).send({ error: 'Custom provider not found.' })
     return models.settings()
+  })
+  server.post('/api/models/custom-provider/fetch-models', async (request, reply) => {
+    const input = fetchCustomModelsInput.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ error: 'Check the endpoint URL, protocol, models list path, and headers.' })
+    try {
+      const result = await models.fetchCustomModels(input.data)
+      return reply.header('Cache-Control', 'no-store').send(result)
+    } catch (cause) {
+      if (cause instanceof CustomModelFetchError) {
+        const status = cause.code === 'invalid_path' ? 400
+          : cause.code === 'auth_failed' ? 401
+          : cause.code === 'timeout' ? 504
+          : cause.code === 'network_error' ? 502
+          : 422
+        return reply.code(status).send({ error: cause.message, code: cause.code })
+      }
+      return reply.code(502).send({ error: 'Could not fetch models from the provider.' })
+    }
   })
   server.post('/api/models/refresh', async (request, reply) => {
     const { provider } = z.object({ provider: token }).parse(request.body)
