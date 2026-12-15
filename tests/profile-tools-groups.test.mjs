@@ -14,11 +14,12 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Discovery', 'Models'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models'])
   assert.deepEqual(groups.map(group => group.tools), [
     ['read', 'grep', 'find', 'ls'],
     ['write', 'edit'],
     ['bash', 'codemode'],
+    ['delegate_agent'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
   ])
@@ -239,6 +240,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Read', tools: ['read', 'grep', 'find', 'ls'] },
       { name: 'Write', tools: ['write', 'edit'] },
       { name: 'Script', tools: ['bash', 'codemode'] },
+      { name: 'Delegation', tools: ['delegate_agent'] },
       { name: 'Discovery', tools: ['search_tools'] },
       { name: 'Models', tools: ['generate_image', 'classify_text'] },
     ]
@@ -284,7 +286,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
 
-    const expectedAfterCreate = ['read', 'edit', 'find', 'ls', 'codemode', 'search_tools', 'generate_image', 'classify_text']
+    const expectedAfterCreate = ['read', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image', 'classify_text']
     const saved = (await json(host, '/profiles')).find(item => item.name === 'Grouped tools check')
     assert.ok(saved)
     assert.deepEqual(saved.tools, expectedAfterCreate)
@@ -305,7 +307,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await edit.getByRole('button', { name: 'Save', exact: true }).click()
     await edit.waitFor({ state: 'hidden' })
 
-    const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'codemode', 'search_tools', 'generate_image']
+    const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image']
     await page.reload()
     await page.getByRole('button', { name: 'Profiles', exact: true }).click()
     await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()

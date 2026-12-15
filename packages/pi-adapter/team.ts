@@ -1,6 +1,8 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
 import type { AgentProfile, ChatUpload, TeamMember } from '../protocol/index.ts'
+import { runChildConversation } from './delegation.ts'
+import type { ChildConversationSetup } from './delegation.ts'
 import { ChatUploadEntry } from './runs.ts'
 
 export type TeamConfiguration = {
@@ -37,8 +39,7 @@ function handoffText(artifact: Artifact) {
   return `${artifact.role} · ${artifact.label}${artifact.failed ? ' (failed)' : ''}\n${text}`
 }
 
-export function teamWorkflow(configureChild: (tx: Tx, parent: ConversationId, child: ConversationId,
-  profile: AgentProfile, model: ModelRef | undefined, role: string) => Promise<void>) {
+export function teamWorkflow(configureChild: ChildConversationSetup) {
   const task = defineTask<TeamTaskInput, TeamCheckpoint, null>({
     name: 'app.team-workflow',
     version: 1,
@@ -50,11 +51,11 @@ export function teamWorkflow(configureChild: (tx: Tx, parent: ConversationId, ch
         await runtime.commit(async tx => {
           const owner = { kind: 'task', taskId: runtime.taskId } as const
           const leader = await tx.createConversation({ ownership: owner })
-          await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader')
+          await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team')
           const members: ConversationId[] = []
           for (const member of config.members) {
             const child = await tx.createConversation({ ownership: owner })
-            await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role)
+            await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team')
             members.push(child.id)
           }
           return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members } }
@@ -71,19 +72,22 @@ export function teamWorkflow(configureChild: (tx: Tx, parent: ConversationId, ch
         ].filter(Boolean).join('\n\n')
 
         async function delegate(childId: ConversationId, index: string, content: string) {
-          try {
-            const child = await runtime.conversation(childId, context)
-            const submitted = await child?.submit({ type: 'input', content,
-              requestId: `team:${work.input.requestId}:${index}` }, context)
-            const settled = await submitted?.wait(context)
-            if (settled?.status !== 'done' || settled.type !== 'input') return undefined
-            const childContext = await runtime.context(childId, context, { at: settled.answer })
-            const answer = childContext.messages.findLast(message => message.role === 'assistant')
-            return answer?.role === 'assistant' ? answer : undefined
-          } catch (error) {
-            if (runtime.signal.aborted) throw error
-            return undefined
-          }
+          const result = await runChildConversation(
+            {
+              conversation: (id, ctx) => runtime.conversation(id, ctx),
+              readAnswer: async (id, answerId, ctx) => {
+                const childContext = await runtime.context(id, ctx, { at: answerId })
+                const answer = childContext.messages.findLast(message => message.role === 'assistant')
+                return answer?.role === 'assistant' ? answer : undefined
+              },
+              signal: runtime.signal,
+            },
+            childId,
+            `team:${work.input.requestId}:${index}`,
+            content,
+            context,
+          )
+          return result.answer
         }
 
         async function memberResult(member: TeamConfiguration['members'][number], index: number, previous: Artifact[]) {
