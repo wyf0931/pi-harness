@@ -138,3 +138,12 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 放弃 #54 中随包分发完整 Node 22 二进制与 `node_modules` 的过渡方案，改用 Bun `bun build --compile` 将 Host、Pi Durable、SQLite 适配层、CodeMode QuickJS Worker 与 Vite 前端构建产物打包为单一可执行文件 `oma`（压缩包约 26 MB，构建约 1.5s）。
 
 实现原则：开发态继续保持 Node >=22.19 原生运行与全量测试兼容；运行时差异隔离在薄适配层中——`packages/pi-adapter/sqlite.ts` 在 Bun 下以 `bun:sqlite` 实现 `chord/sqlite` 接口（与 `node:sqlite` 数据库文件双向互通），`packages/pi-adapter/pi-extension-bridge.ts` 在 Bun 下通过 `Bun.plugin` `build.module` 为外部社区扩展提供内存 shim 模块，`apps/server/host.ts` 抽离可组合的 `startHost()` 支持从嵌入式资产提供 `ETag`/`304` 静态服务。CLI 主命令对齐 DSH 体验提供 `oma webui`（并保留无子命令 `oma` 作为快捷入口与 #54 兼容），启动后输出访问地址并自动在默认浏览器打开（支持 `--no-open`、`--port`、`--host`、`--data-dir`、`--verbose` 及 `OMA_NO_OPEN=1`）。首期仅声明已实测验证的 `darwin-arm64` 平台。
+
+## 2026-12-15 · 收敛 Plugins 标签页与 WebUI Cordis 插件边界（#81）
+
+盘点原 `Plugins → Plugins` 标签页：其展示的 12 项全部是硬编码在 `apps/web/src/builtins.tsx` 的纯前端 Cordis UI 插槽模块（7 项不可操作的内置骨架 + 5 项仅写 `localStorage` 控制面板显隐的开关），不承载真实的 Agent 运行时能力，且与同页的 `Extensions`（Pi Extensions）产生严重概念混淆。对照 DeepSeek Harness：DSH 是全栈统一 Cordis Loader（Host 驱动 Client 模块同步），且即便如此也在 `HIDDEN_BUNDLES` 中刻意隐藏了 `dsh-base`/`dsh-web-app` 等内置核心与纯前端 UI 骨架包。
+
+决定：
+- **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
+- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现；旧链接 `?page=plugins&tab=plugins` 自动回落到 `tab=extensions`。
+- **Developer tools（Trace）迁入 Settings → General**：作为独立开关（默认开启，可随时关闭并经 `localStorage` 持久化），控制聊天页 `Trace` 标签与自动化历史 `View trace` 入口的显示。

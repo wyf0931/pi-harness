@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ContentPage, PluginTab } from './plugins.tsx'
 
 const contentPages: readonly ContentPage[] = ['plugins', 'profiles', 'teams', 'library', 'automations']
-const pluginTabs: readonly PluginTab[] = ['plugins', 'extensions', 'skills', 'integrations', 'commands']
+const pluginTabs: readonly PluginTab[] = ['extensions', 'skills', 'integrations', 'commands']
 const navigationParams = ['page', 'tab', 'session', 'trace'] as const
 
 type ChatRoute = { kind: 'chat'; session?: number; trace?: string }
@@ -15,7 +15,7 @@ export const draftRoute: ChatRoute = { kind: 'chat' }
 function readRoute(query: URLSearchParams): Route {
   const page = contentPages.find(value => value === query.get('page'))
   if (page === 'plugins') {
-    const tab = pluginTabs.find(value => value === query.get('tab')) ?? 'plugins'
+    const tab = pluginTabs.find(value => value === query.get('tab')) ?? 'extensions'
     return { kind: 'control', page, tab }
   }
   if (page) return { kind: 'control', page }
@@ -35,7 +35,7 @@ function routeUrl(route: Route) {
   const url = new URL(location.href)
   const values = {
     page: route.kind === 'control' ? route.page : route.kind === 'settings' ? 'settings' : undefined,
-    tab: route.kind === 'control' && route.page === 'plugins' ? route.tab ?? 'plugins' : undefined,
+    tab: route.kind === 'control' && route.page === 'plugins' ? route.tab ?? 'extensions' : undefined,
     session: route.kind === 'chat' && route.session ? String(route.session) : undefined,
     trace: route.kind === 'chat' && route.session ? route.trace : undefined,
   }

@@ -281,7 +281,7 @@ export function App() {
         </div>
       </div>
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
-      {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'plugins', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
+      {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'extensions', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
         teamAdded: team => setTeams(current => [...current, team]),
         profileAdded: profile => {
           setProfiles(current => current.some(item => item.id === profile.id)

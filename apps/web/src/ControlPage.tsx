@@ -4,12 +4,11 @@ import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
 import { ArrowLeft, BookOpen, Cpu, MessageSquare, Palette } from 'lucide-react'
 import { Appearance } from './Appearance.tsx'
-import { PluginsPage } from './LibraryPages.tsx'
 import { ModelsPage } from './ModelsPage.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
-import { Slot, useUiPlugins } from './plugins.tsx'
+import { setUiPlugin, Slot, useUiPlugins } from './plugins.tsx'
 import type { ControlProps } from './plugins.tsx'
 
 const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
@@ -50,7 +49,6 @@ export function ControlFrame(props: ControlProps) {
 }
 
 const pluginTabs = [
-  { id: 'plugins', label: 'Plugins' },
   { id: 'extensions', label: 'Extensions' },
   { id: 'skills', label: 'Skills' },
   { id: 'integrations', label: 'MCP servers' },
@@ -60,8 +58,8 @@ const pluginTabs = [
 function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab }: ControlProps) {
   const plugins = useUiPlugins()
   const id = useId()
-  const tabs = pluginTabs.filter(tab => tab.id === 'plugins' || tab.id === 'extensions' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
-  const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'plugins'
+  const tabs = pluginTabs.filter(tab => tab.id === 'extensions' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
+  const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'extensions'
 
   return <>
     <div className="app-tabs plugins-tabs" role="tablist" aria-label="Plugin sections"
@@ -80,8 +78,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
-      {tab === active && (tab === 'plugins' ? <PluginsPage />
-        : tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">Loading extensions…</p>}>
+      {tab === active && (tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">Loading extensions…</p>}>
           <ExtensionsPage workspace={workspace} />
         </Suspense>
         : tab === 'commands' ? <CommandsPage workspace={workspace} />
@@ -110,6 +107,8 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
       <Appearance />
       <div className="settings-section-divider" aria-hidden="true" />
       <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} />
+      <div className="settings-section-divider" aria-hidden="true" />
+      <DeveloperToolsSettings />
     </div>}</div>}
   </div>
 }
@@ -154,6 +153,36 @@ function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; 
       </button>
     </div>
   </form>
+}
+
+function DeveloperToolsSettings() {
+  const enabled = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const headingId = useId()
+  const hintId = useId()
+
+  async function toggle(next: boolean) {
+    setBusy(true)
+    setError('')
+    try { await setUiPlugin('developer-tools', next) }
+    catch (cause) { setError(errorText(cause)) }
+    finally { setBusy(false) }
+  }
+
+  return <section className="control-form" aria-labelledby={headingId}>
+    <h3 id={headingId}>Developer tools</h3>
+    <p className="control-muted" id={hintId}>
+      Show the Trace tab in chats and View trace links in automation history to inspect model requests, tools, and team handoffs.
+    </p>
+    <label className="aux-toggle-label settings-toggle-row">
+      <input className="toggle toggle-sm" type="checkbox" role="switch"
+        aria-describedby={hintId} checked={enabled} disabled={busy}
+        onChange={event => void toggle(event.target.checked)} />
+      <span>Show chat Trace</span>
+    </label>
+    {error && <p role="alert">{error}</p>}
+  </section>
 }
 
 function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {

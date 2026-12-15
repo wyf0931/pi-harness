@@ -868,24 +868,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   border-radius: var(--radius-selector); background: var(--surface-control); color: var(--muted);
   font-size: 11px; font-weight: 500; line-height: 1.5;
 }
-.plugin-card {
-  position: relative; display: flex; flex-direction: column; gap: 8px;
-  border: 0; border-radius: var(--radius-box); background: var(--surface);
-  transition: background-color .15s ease;
-}
-.plugin-card:hover { background: var(--surface-hover); }
-.plugin-card-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.plugin-card-body { min-width: 0; flex: 1; display: grid; gap: 4px; }
-.plugin-card:has(.plugin-uninstall) .plugin-card-body { padding-inline-end: 28px; }
-.plugin-card-body h3 { font-weight: 600; }
-.plugin-card-body p { line-height: 1.5; }
 .plugin-group { display: grid; gap: 10px; }
 .plugin-group + .plugin-group { margin-top: 8px; }
-.plugin-uninstall { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; }
-@media (hover: hover) and (pointer: fine) {
-  .plugin-card .plugin-uninstall { opacity: 0; }
-  .plugin-card:is(:hover, :focus-within) .plugin-uninstall { opacity: 1; }
-}
+.settings-toggle-row { gap: 10px; font-size: 14px; color: var(--ink); width: fit-content; }
 .visibility-toggle { gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .skill-card-wrap { position: relative; min-width: 0; display: flex; }
 .skill-card-wrap > .skill-row { width: 100%; }
@@ -915,16 +900,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   padding: 2px 7px; border: 0; border-radius: 6px; background: var(--canvas);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
 }
-.plugin-options { display: grid; gap: 8px; }
-.plugin-option-card {
-  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
-  border: 0; border-radius: var(--radius-box); background: var(--surface);
-  transition: background-color .15s ease;
-}
-.plugin-option-card:hover { background: var(--surface-hover); }
-.plugin-option-card .grow { display: grid; gap: 3px; }
-.plugin-option-card h3 { font-weight: 600; }
-.plugin-options p { overflow-wrap: anywhere; line-height: 1.45; }
 @media (max-width: 600px) {
   .settings-dialog[open] { height: calc(100dvh - 24px); width: calc(100% - 24px); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
