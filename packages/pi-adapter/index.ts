@@ -72,6 +72,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!original || !defaultWorkspace) return session
     return { ...session, workspace: defaultWorkspace(), originalWorkspace: { id: original.id, label: original.label } }
   }
+  const evalAllowedCwds = new Set<string>()
   const inspect = defineExtension({
     name: 'workspace',
     tools: [defineTool({
@@ -81,6 +82,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       execute: async (_input, api) => {
         const agent = await api.agent(ctx)
         const directory = sessionWorkspaces().find(workspace => workspace.path === agent.cwd)?.path
+          ?? (agent.cwd && evalAllowedCwds.has(agent.cwd) ? agent.cwd : undefined)
         if (!directory) throw new Error('Workspace is unavailable')
         const files = await readdir(directory, { withFileTypes: true })
         const output = files.filter(file => !file.name.startsWith('.')).map(file =>
@@ -273,7 +275,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }
     },
     env: target => {
-      if (!target.cwd || !sessionWorkspaces().some(workspace => workspace.path === target.cwd)) {
+      if (!target.cwd || (!sessionWorkspaces().some(workspace => workspace.path === target.cwd) && !evalAllowedCwds.has(target.cwd))) {
         throw new Error('Workspace is unavailable')
       }
       return new NodeExecutionEnv({ cwd: target.cwd })
@@ -480,20 +482,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     initEvals(resolveTarget: EvalRuntimeBridge['resolveTarget']): EvalManager {
       if (evalManager) return evalManager
       const bridge: EvalRuntimeBridge = {
-        async createInternalSession(workspace, profile, choice, evalRunId, team) {
+        async createInternalSession(workspace, profile, choice, evalRunId, team, options) {
           const model = modelManager.label(choice)
           const selectedProfile = { id: profile.id, name: profile.name }
           const isDefault = profile.id === DEFAULT_PROFILE_ID
+          const cwd = options?.cwdOverride ?? workspace.path
           await piExtensions.ensureForProfile(profile, workspace.path)
           const extensions = extensionsFor(profile, workspace.path)
           const teamRef = team ? { id: team.id, name: team.name } : undefined
           if (team) extensions.push(teamRunner.extension)
+          const effectiveProfile = options?.instructionsOverride !== undefined
+            ? { ...profile, instructions: options.instructionsOverride }
+            : profile
           const conversation = await harness.createConversation({
             ownership: { kind: 'ownerless' },
             agent: {
-              model: choice, cwd: workspace.path,
+              model: choice, cwd,
               extensions,
-              instructions: instructionsFor(profile),
+              instructions: instructionsFor(effectiveProfile),
             },
             init: async (tx, id) => {
               Object.assign(await tx.doc(SessionInfo, id), {
@@ -538,8 +544,12 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         },
         resolveWorkspace: id => sessionWorkspaces().find(item => item.id === id),
         resolveTarget: (snapshot: EvalHarnessSnapshot) => resolveTarget(snapshot),
+        registerEvalCwd(cwd: string) {
+          evalAllowedCwds.add(cwd)
+          return () => { evalAllowedCwds.delete(cwd) }
+        },
       }
-      evalManager = createEvalManager(harness, storage, modelManager, bridge)
+      evalManager = createEvalManager(harness, storage, modelManager, store, bridge)
       return evalManager
     },
     async feedbackCandidates(): Promise<EvalFeedbackCandidate[]> {

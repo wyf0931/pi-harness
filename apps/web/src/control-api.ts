@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalCase, EvalCaseInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalImportFromSessionInput, EvalRun, EvalRunInput, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, EvalSettingsInput, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -107,6 +107,40 @@ export const controls = {
   deleteEvalRun: (id: string) => request<{ deleted: boolean }>(`/evals/runs/${encodeURIComponent(id)}/delete`, {}),
   evalCaseTrace: (runId: string, caseId: string, trial = 0) =>
     request<TracePage>(`/evals/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/trace?trial=${trial}`),
+  evalSettings: () => request<EvalSettings>('/evals/settings'),
+  saveEvalSettings: (input: EvalSettingsInput) => request<EvalSettings>('/evals/settings', input),
+  evalTemplates: () => request<EvalBenchmarkTemplate[]>('/evals/templates'),
+  evalHfSplits: (dataset: string) => request<EvalHfSplit[]>('/evals/hf/splits', { dataset }),
+  evalHfPreview: (body: { dataset: string; config: string; split: string; offset?: number; length?: number }) =>
+    request<EvalHfPreview>('/evals/hf/preview', body),
+  evalHfImport: (body: EvalHfImportInput) => request<{ dataset: EvalDataset; importedCount: number }>('/evals/hf/import', body),
+  evalImportFile: (datasetId: string, body: EvalFileImportInput) =>
+    request<{ dataset: EvalDataset; importedCount: number }>(`/evals/datasets/${encodeURIComponent(datasetId)}/import`, body),
+  evalExportUrl: (datasetId: string, format: 'jsonl' | 'csv') =>
+    `/api/evals/datasets/${encodeURIComponent(datasetId)}/export?format=${format}`,
+  evalReviewCase: (runId: string, caseId: string, body: { trialIndex?: number; verdict: 'passed' | 'failed' | null; note?: string }) =>
+    request<EvalRun>(`/evals/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/review`, body),
+  evalBaselines: () => request<EvalBaseline[]>('/evals/baselines'),
+  evalSetBaseline: (datasetId: string, runId: string | null) =>
+    request<EvalBaseline[]>(`/evals/datasets/${encodeURIComponent(datasetId)}/baseline`, { runId }),
+  evalCompare: (base: string, candidate: string) =>
+    request<EvalCompareResult>(`/evals/compare?base=${encodeURIComponent(base)}&candidate=${encodeURIComponent(candidate)}`),
+  evalPairwise: (body: EvalPairwiseInput) => request<EvalPairwiseResult>('/evals/compare/pairwise', body),
+  evalMatrices: () => request<EvalMatrixRun[]>('/evals/matrices'),
+  evalStartMatrix: (body: EvalMatrixInput) => request<{ matrix: EvalMatrixRun; runs: EvalRun[] }>('/evals/matrix', body),
+  evalGraderPresets: () => request<EvalGraderPreset[]>('/evals/graders'),
+  evalCreateGraderPreset: (body: EvalGraderPresetInput) => request<EvalGraderPreset>('/evals/graders', body),
+  evalDeleteGraderPreset: (id: string) => request<{ deleted: boolean }>(`/evals/graders/${encodeURIComponent(id)}/delete`, {}),
+  evalProposals: () => request<EvalHarnessProposal[]>('/evals/proposals'),
+  evalReflections: () => request<EvalHarnessReflection[]>('/evals/reflections'),
+  evalProposeOptimization: (runId: string, judgeModel?: ModelChoice) =>
+    request<EvalHarnessProposal>(`/evals/runs/${encodeURIComponent(runId)}/propose`, judgeModel ? { judgeModel } : {}),
+  evalProbeProposal: (proposalId: string) =>
+    request<{ proposal: EvalHarnessProposal; probeRun: EvalRun }>(`/evals/proposals/${encodeURIComponent(proposalId)}/probe`, {}),
+  evalComposeProposal: (proposalId: string, body: EvalComposeInput) =>
+    request<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection }>(`/evals/proposals/${encodeURIComponent(proposalId)}/compose`, body),
+  evalDismissProposal: (proposalId: string) =>
+    request<EvalHarnessProposal>(`/evals/proposals/${encodeURIComponent(proposalId)}/dismiss`, {}),
 }
 
 function resourceQuery(workspace: string, includeHidden = false) {

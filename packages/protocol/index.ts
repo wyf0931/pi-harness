@@ -554,7 +554,16 @@ export type EvalLlmJudgeGrader =
     passingChoices: string[]
     judgeModel?: ModelChoice
   }
-export type EvalGrader = EvalDeterministicGrader | EvalTrajectoryGrader | EvalLlmJudgeGrader
+export type EvalOutcomeGrader = {
+  id: string
+  kind: 'outcome'
+  name?: string
+  filesExist?: string[]
+  fileContains?: { path: string; text: string }[]
+  command?: string
+  timeoutMs?: number
+}
+export type EvalGrader = EvalDeterministicGrader | EvalTrajectoryGrader | EvalLlmJudgeGrader | EvalOutcomeGrader
 
 export type EvalCaseSource =
   | { kind: 'manual' }
@@ -614,6 +623,11 @@ export type EvalGraderResult = {
   usage?: { provider: string; model: string; totalTokens?: number; cost?: number }
 }
 
+export type EvalHumanReview = {
+  verdict: 'passed' | 'failed'
+  note?: string
+  reviewedAt: number
+}
 export type EvalCaseResultStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped' | 'error'
 export type EvalCaseResult = {
   caseId: string
@@ -628,19 +642,25 @@ export type EvalCaseResult = {
   totalTokens?: number
   inputTokens?: number
   outputTokens?: number
+  costUsd?: number
   toolCalls?: number
   toolErrors?: number
   turns?: number
+  gitDiffSummary?: string
   graderResults: EvalGraderResult[]
+  humanReview?: EvalHumanReview
   error?: string
   startedAt?: number
   endedAt?: number
 }
 
+export type EvalIsolationMode = 'none' | 'temp_copy' | 'git_worktree'
 export type EvalRunStatus = 'queued' | 'running' | 'completed' | 'stopped' | 'failed'
 export type EvalRunBudget = {
   maxTotalTokens?: number
   maxDurationMs?: number
+  maxCostUsd?: number
+  maxConcurrency?: number
 }
 export type EvalRunSummary = {
   total: number
@@ -650,8 +670,15 @@ export type EvalRunSummary = {
   errored: number
   stopped: number
   passRate: number
+  passAtK?: number
+  passPowK?: number
+  p50DurationMs?: number
+  p95DurationMs?: number
   totalTokens: number
+  totalCostUsd?: number
   totalDurationMs: number
+  humanReviewed?: number
+  humanJudgeAgreement?: number
 }
 export type EvalRun = {
   id: string
@@ -660,8 +687,13 @@ export type EvalRun = {
   datasetVersion: number
   status: EvalRunStatus
   trials: number
+  isolation?: EvalIsolationMode
+  matrixId?: string
+  proposalId?: string
+  judgeModel?: ModelChoice
   harness: EvalHarnessSnapshot
   budget?: EvalRunBudget
+  budgetExceededReason?: string
   summary: EvalRunSummary
   results: EvalCaseResult[]
   createdAt: number
@@ -675,8 +707,11 @@ export type EvalRunInput = {
   profile?: string
   team?: string
   model?: ModelChoice
+  judgeModel?: ModelChoice
   trials?: number
+  isolation?: EvalIsolationMode
   budget?: EvalRunBudget
+  instructionsOverride?: string
 }
 export type EvalFeedbackCandidate = {
   sessionId: number
@@ -693,4 +728,194 @@ export type EvalImportFromSessionInput = {
   runId?: string
   title?: string
   graders?: EvalGrader[]
+}
+
+// #91 Baselines & Run Compare
+export type EvalBaseline = {
+  datasetId: string
+  runId: string
+  setAt: number
+}
+export type EvalCompareOutcome = 'improved' | 'regressed' | 'unchanged' | 'incomparable'
+export type EvalCompareCase = {
+  caseId: string
+  caseTitle: string
+  outcome: EvalCompareOutcome
+  incomparableReason?: string
+  base?: {
+    status: EvalCaseResultStatus
+    caseVersion: number
+    output?: string
+    durationMs?: number
+    totalTokens?: number
+    graderResults: EvalGraderResult[]
+  }
+  candidate?: {
+    status: EvalCaseResultStatus
+    caseVersion: number
+    output?: string
+    durationMs?: number
+    totalTokens?: number
+    graderResults: EvalGraderResult[]
+  }
+  durationDeltaMs?: number
+  tokensDelta?: number
+}
+export type EvalCompareResult = {
+  baseRun: EvalRun
+  candidateRun: EvalRun
+  comparable: boolean
+  incomparableReasons: string[]
+  summary: {
+    passRateDelta: number
+    improved: number
+    regressed: number
+    unchanged: number
+    incomparable: number
+    tokensDelta: number
+    durationDeltaMs: number
+  }
+  harnessDiff: {
+    field: string
+    base: string
+    candidate: string
+  }[]
+  cases: EvalCompareCase[]
+}
+export type EvalPairwiseInput = {
+  baseRunId: string
+  candidateRunId: string
+  caseId: string
+  instructions?: string
+  judgeModel?: ModelChoice
+}
+export type EvalPairwiseResult = {
+  winner: 'base' | 'candidate' | 'tie'
+  reason: string
+  model?: string
+  usage?: { provider: string; model: string; totalTokens?: number }
+}
+
+// #94 HuggingFace Datasets Hub & JSONL/CSV Import
+export type EvalHfSplit = {
+  dataset: string
+  config: string
+  split: string
+}
+export type EvalHfPreview = {
+  dataset: string
+  config: string
+  split: string
+  columns: string[]
+  rows: Record<string, unknown>[]
+  numRowsTotal?: number
+}
+export type EvalHfImportInput = {
+  dataset: string
+  config: string
+  split: string
+  offset?: number
+  limit?: number
+  targetDatasetId?: string
+  newDatasetName?: string
+  mapping: {
+    prompt: string
+    title?: string
+    context?: string
+    expectedOutput?: string
+  }
+  defaultGraders?: EvalGrader[]
+}
+export type EvalFileImportInput = {
+  format: 'jsonl' | 'csv'
+  content: string
+  mapping: {
+    prompt: string
+    title?: string
+    context?: string
+    expectedOutput?: string
+  }
+  defaultGraders?: EvalGrader[]
+}
+export type EvalBenchmarkTemplate = {
+  id: string
+  name: string
+  description: string
+  hfDataset: string
+  config: string
+  split: string
+  mapping: { prompt: string; expectedOutput?: string; context?: string; title?: string }
+  recommendedGrader: string
+}
+
+// #95 Matrix Experiments & Reusable Grader Library
+export type EvalMatrixInput = {
+  datasetId: string
+  workspace: string
+  targets: ({ kind: 'profile'; id: string } | { kind: 'team'; id: string })[]
+  models: ModelChoice[]
+  judgeModel?: ModelChoice
+  trials?: number
+  isolation?: EvalIsolationMode
+  budget?: EvalRunBudget
+}
+export type EvalMatrixRun = {
+  id: string
+  datasetId: string
+  datasetName: string
+  runIds: string[]
+  createdAt: number
+}
+export type EvalGraderPresetInput = {
+  name: string
+  description?: string
+  grader: EvalGrader
+}
+export type EvalGraderPreset = EvalGraderPresetInput & {
+  id: string
+  createdAt: number
+  updatedAt: number
+}
+
+// #96 Eval Settings (Judge Model & HF Token)
+export type EvalSettings = {
+  defaultJudgeModel?: ModelChoice
+  hfTokenConfigured: boolean
+}
+export type EvalSettingsInput = {
+  defaultJudgeModel?: ModelChoice | null
+  hfToken?: string | null
+}
+
+// #98 Harness² Propose-Probe-Compose Recursive Optimization
+export type EvalHarnessProposal = {
+  id: string
+  baseRunId: string
+  datasetId: string
+  datasetName: string
+  targetProfileId: string
+  targetProfileName: string
+  status: 'proposed' | 'probing' | 'probed' | 'composed' | 'dismissed'
+  baseInstructions: string
+  proposedInstructions: string
+  rationale: string
+  failedCaseIds: string[]
+  probeRunId?: string
+  composedProfileId?: string
+  createdAt: number
+  updatedAt: number
+}
+export type EvalHarnessReflection = {
+  id: string
+  proposalId: string
+  datasetName: string
+  profileName: string
+  summary: string
+  passRateDelta?: number
+  createdAt: number
+}
+export type EvalComposeInput = {
+  mode: 'apply' | 'save_new'
+  newProfileName?: string
+  reflection?: string
 }
