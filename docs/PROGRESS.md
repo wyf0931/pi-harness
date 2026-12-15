@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-15 · 对齐 Profile 记忆弹窗控件（F45）
+
+Profile 记忆弹窗的 `Add memory` 按内容定宽，分类筛选复用 daisyUI 小尺寸下拉框，与搜索框同为 32px。Settings → Memory 的共享列表采用相同布局。
+
+已合入本地 `develop`（`6436214`）。任务分支与 `develop` 均通过类型检查、Lint、构建、`git diff --check` 和 Memory 专项测试（4/4）。`develop` 的 F45 覆盖按钮尺寸、筛选和清除筛选、390px 弹窗布局。待人工 UAT，远程 Memory 验证使用模拟服务。
+
 ## 2026-12-15 · 简化 Settings → Memory 操作（F45）
 
 本地后端沿用加载时的健康状态，隐藏手动连接测试。Mem0 / OpenMemory 保留保存前测试，表单内显示 `Connected` 或失败原因，编辑配置即清除旧结果。保存按钮改为 `Save memory`。
