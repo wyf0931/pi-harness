@@ -14,7 +14,7 @@
 当前仍需补齐的 **高价值真实缺口** 集中在：
 
 1. **OS / 容器级 Sandbox 执行隔离**（`bash` 仍运行于宿主 `NodeExecutionEnv`，已立项 [#85](https://github.com/wyf0931/pi-harness/issues/85)）
-2. **Structured Outputs（`output_type` JSON Schema 强约束输出）**（目前仅决策模型 F34 支持，主对话/Team/定时任务尚未立项）
+2. **Structured Outputs（`output_type` JSON Schema 强约束输出）**（目前仅决策模型 F34 支持，已新立项 [#103](https://github.com/wyf0931/pi-harness/issues/103)）
 3. **动态会话控制权 Handoffs（`transfer_to_<agent>`）**（已有 Team 与 `delegate_agent` 子代理，缺主会话控制权移交）
 4. **运行预算熔断 & 工作区工具/MCP 隔离**（已立项 [#9](https://github.com/wyf0931/pi-harness/issues/9)、[#7](https://github.com/wyf0931/pi-harness/issues/7)）
 5. **会话检查点/分支（Fork）& Git Worktree 并行开发**（已立项 [#5](https://github.com/wyf0931/pi-harness/issues/5)、[#86](https://github.com/wyf0931/pi-harness/issues/86)）
@@ -34,7 +34,7 @@
 | Agent 定义与上下文 | Agent 静态指令、模型绑定与多 Provider 支持 | ✅ `Agent(instructions, model)`，支持 Responses/Chat/LiteLLM | ✅ 已支持（Agent Profile F05/F36、内置 + 自定义 OpenAI/Anthropic Provider F04） | Profile 跨工作区复用 |
 | Agent 定义与上下文 | 动态指令与运行时依赖注入（`RunContextWrapper` / Dynamic Instructions） | ✅ 支持回调动态生成指令并注入类型化上下文 | ⚠️ 部分支持（静态 Profile 指令 + 自动注入 Skills/Delegation/Memory 提示） | 无通用运行时上下文注入；日期/时间见 #88 |
 | Agent 定义与上下文 | 技能（Skills）、命令与社区扩展生态 | ❌ SDK 为纯代码框架，无内建 Skills/Extension 体系 | ✅ 领先（Skills 发现 + Official Index/`skills.sh` 应用内安装 #89、Slash 命令 F21/F22、Pi Extensions 桥接 F41） | 降低非代码配置门槛 |
-| Agent 定义与上下文 | 结构化输出（`output_type` / JSON Schema 强约束与失败恢复） | ✅ 原生 Pydantic/Zod `output_type` + `invalid_final_output` 恢复 | ❌ 缺失（仅辅助决策模型 F34 支持 `choice/score/bool`） | **建议补齐立项（P1）**：优先用于 Team 交接与定时任务 |
+| Agent 定义与上下文 | 结构化输出（`output_type` / JSON Schema 强约束与失败恢复） | ✅ 原生 Pydantic/Zod `output_type` + `invalid_final_output` 恢复 | 📋 已立项（#103；当前仅决策模型 F34 支持 `choice/score/bool`） | 优先用于 Profile / Team 交接与定时任务（P1） |
 | 工具与协议 | 本地文件与 Shell 编码工具 | ✅ `ShellTool` / `ApplyPatchTool` | ✅ 已支持（`read`/`write`/`edit`/`bash`/`grep`/`find`/`ls`/`list_workspace_files`，F18） | 文件工具强制校验工作区边界 |
 | 工具与协议 | 自定义函数工具与脚本编排（CodeMode） | ✅ `@function_tool` 自动生成 Schema | ✅ 已支持（Pi Extension `registerTool` + CodeMode QuickJS 64MB 沙箱编排 F17） | CodeMode 嵌套调用支持崩溃重放 |
 | 工具与协议 | MCP（Model Context Protocol）客户端与延迟发现 | ✅ `MCPServerStdio` / `StreamableHttp` / `SSE` / `HostedMCPTool` | ✅ 已支持（stdio / Streamable HTTP 管理 F37 + `search_tools` 延迟发现 F19） | 暂缺 SSE 传输与按工作区隔离（#7） |
@@ -70,11 +70,11 @@
 
 1. **P0 / P1（核心架构与安全补齐）**：
    - 推进 **[#85 OS 级 Sandbox](https://github.com/wyf0931/pi-harness/issues/85)**：补齐 `bash` 与子进程的真实 OS/容器隔离，彻底夯实「本地 + Sandbox 全自主运行」定位。
-   - **新开立项：Structured Outputs（JSON Schema 输出契约）**：允许为 Profile、Team 成员交接节点与定时任务声明 JSON Schema，利用 `onYield` 自动校验并最多自修 1 次。
+   - 推进 **[#103 Structured Outputs（JSON Schema 输出契约）](https://github.com/wyf0931/pi-harness/issues/103)**：允许为 Profile、Team 成员交接节点与定时任务声明 JSON Schema，利用 `onYield` 自动校验并最多自修 1 次。
    - 推进 **[#9 运行预算](https://github.com/wyf0931/pi-harness/issues/9)** 与 **[#7 MCP 工作区隔离](https://github.com/wyf0931/pi-harness/issues/7)**：补齐普通会话的成本/权限边界。
 2. **P1 / P2（开发流与交互完善）**：
    - 推进 **[#86 Git Worktree 并行开发](https://github.com/wyf0931/pi-harness/issues/86)**（可复用 Eval 已交付的 `git_worktree` 隔离能力）与 **[#5 会话检查点与分支](https://github.com/wyf0931/pi-harness/issues/5)**。
    - 推进 **[#68 图片附件直传模型](https://github.com/wyf0931/pi-harness/issues/68)**、**[#70 Team 附件完善](https://github.com/wyf0931/pi-harness/issues/70)** 与 **[#88 免 Bash 日期时间注入](https://github.com/wyf0931/pi-harness/issues/88)**。
-   - 重新定级 **[#4 F03 人工审批](https://github.com/wyf0931/pi-harness/issues/4)**：从 `p0` 调整为 Guardrails 极高危规则的可选升级通道（`p2`）。
+   - **[#4 F03 人工审批](https://github.com/wyf0931/pi-harness/issues/4)**（已由 `p0` 调整为 `p2`）：收敛为 Guardrails 极高危规则的可选人工升级通道。
 3. **P3（按需观望，暂不投入）**：
    - 动态控制权 Handoffs（`transfer_to_<agent>`）、`EncryptedSession` 数据库加密、Hosted Server-side Tools、Realtime / Voice 语音代理。

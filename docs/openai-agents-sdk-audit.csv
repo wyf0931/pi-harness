@@ -7,7 +7,7 @@
 Agent 定义与上下文,Agent 静态指令、模型绑定与多 Provider 支持,✅ Agent(instructions/model)，支持 Responses/Chat/LiteLLM,✅ 已支持（Agent Profile F05/F36、内置 + 自定义 OpenAI/Anthropic Provider F04）,Profile 跨工作区复用
 Agent 定义与上下文,动态指令与运行时依赖注入（RunContextWrapper / Dynamic Instructions）,✅ 支持回调动态生成指令并注入类型化上下文,⚠️ 部分支持（静态 Profile 指令 + 自动注入 Skills/Delegation/Memory 提示）,无通用运行时上下文注入；日期/时间见 #88
 Agent 定义与上下文,技能（Skills）、命令与社区扩展生态,❌ SDK 为纯代码框架，无内建 Skills/Extension 体系,✅ 领先（Skills 发现 + Official Index/skills.sh 应用内安装 #89、Slash 命令 F21/F22、Pi Extensions 桥接 F41）,降低非代码配置门槛
-Agent 定义与上下文,结构化输出（output_type / JSON Schema 强约束与失败恢复）,✅ 原生 Pydantic/Zod output_type + invalid_final_output 恢复,❌ 缺失（仅辅助决策模型 F34 支持 choice/score/bool）,建议补齐立项（P1）：优先用于 Team 交接与定时任务
+Agent 定义与上下文,结构化输出（output_type / JSON Schema 强约束与失败恢复）,✅ 原生 Pydantic/Zod output_type + invalid_final_output 恢复,📋 已立项（#103；当前仅决策模型 F34 支持 choice/score/bool）,优先用于 Profile / Team 交接与定时任务（P1）
 工具与协议,本地文件与 Shell 编码工具,✅ ShellTool / ApplyPatchTool,✅ 已支持（read/write/edit/bash/grep/find/ls/list_workspace_files，F18）,文件工具强制校验工作区边界
 工具与协议,自定义函数工具与脚本编排（CodeMode）,✅ @function_tool 自动生成 Schema,✅ 已支持（Pi Extension registerTool + CodeMode QuickJS 64MB 沙箱编排 F17）,CodeMode 嵌套调用支持崩溃重放
 工具与协议,MCP（Model Context Protocol）客户端与延迟发现,✅ MCPServerStdio / StreamableHttp / SSE / HostedMCPTool,✅ 已支持（stdio / Streamable HTTP 管理 F37 + search_tools 延迟发现 F19）,暂缺 SSE 传输与按工作区隔离（#7）
