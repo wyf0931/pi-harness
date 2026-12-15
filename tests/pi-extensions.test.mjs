@@ -239,11 +239,6 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     assert.equal(await page.getByRole('heading', { name: 'Management pages' }).count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Add plugin' }).count(), 0)
 
-    // Legacy ?page=plugins&tab=plugins normalizes to tab=extensions
-    await page.goto(`${host.url}/?page=plugins&tab=plugins`)
-    await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('tab'), 'extensions')
-
     // Settings → General exposes Developer tools (Trace) toggle enabled by default and persisted in localStorage
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' })

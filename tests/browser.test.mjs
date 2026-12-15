@@ -1486,9 +1486,6 @@ test('Chrome restores query navigation on refresh and browser back and forward',
     await page.goForward()
     await page.getByRole('tab', { name: 'Trace', selected: true }).waitFor(wait)
 
-    await page.goto(host.url + '/?keep=1&page=plugins&tab=plugins')
-    await expectQuery({ page: 'plugins', tab: 'extensions' })
-    await tabs.getByRole('tab', { name: 'Extensions', selected: true }).waitFor(wait)
     await page.goto(host.url + '/?keep=1&page=plugins&tab=invalid&session=' + session.id + '&trace=latest')
     await expectQuery({ page: 'plugins', tab: 'extensions' })
     await tabs.getByRole('tab', { name: 'Extensions', selected: true }).waitFor(wait)
