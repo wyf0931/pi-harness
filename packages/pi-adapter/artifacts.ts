@@ -109,9 +109,31 @@ export async function openArtifactFile(workspace: string, path: string) {
 }
 
 const codeExtensions = new Set('js jsx mjs cjs ts tsx mts cts py rb rs go java kt scala c h cpp hpp cc cs swift php lua sql html htm xml svg css scss less json jsonc yaml yml toml ini conf sh bash zsh fish ps1 bat dockerfile diff patch r vue svelte'.split(' '))
+const plainTextExtensions = new Set('txt text log tsv out err env'.split(' '))
 const unsupportedExtensions = new Set('zip xlsx xls xlsm doc docx ppt pptx pdf exe dll so dmg iso bin wasm png jpg jpeg gif webp ico heic avif bmp tif tiff gz tgz bz2 xz tar 7z rar mp3 mp4 mov wav woff woff2 ttf otf db sqlite'.split(' '))
 
-export function artifactFormat(name: string, text: string): { kind: ArtifactKind; mime: string } {
+export function looksLikeMarkdown(text: string): boolean {
+  const sample = text.replace(/^\uFEFF/, '').slice(0, 16_384)
+  if (!sample.trim()) return false
+  // YAML frontmatter followed by body or key/value metadata
+  if (/^---[ \t]*\r?\n[A-Za-z0-9_.-]+[ \t]*:[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.test(sample)) return true
+  // Unambiguous Markdown block or link constructs
+  if (/^\s{0,3}#{1,6}[ \t]+\S/m.test(sample)) return true
+  if (/^\s{0,3}(?:```|~~~)/m.test(sample)) return true
+  if (/^\|.+\|[ \t]*\r?\n\|[\s:|-]+\|[ \t]*$/m.test(sample)) return true
+  if (/\[[^\]\r\n]+\]\((?:https?:\/\/|\/)[^)\s]*\)/.test(sample)) return true
+
+  // Combine secondary Markdown cues (lists, blockquotes, emphasis, inline code, horizontal rules)
+  let cues = 0
+  if (/^\s{0,3}(?:[-*+]|\d+\.)[ \t]+\S/m.test(sample)) cues += 1
+  if (/^\s{0,3}>[ \t]+\S/m.test(sample)) cues += 1
+  if (/\*\*[^*\r\n]+\*\*/.test(sample)) cues += 1
+  if (/`[^`\r\n]+`/.test(sample)) cues += 1
+  if (/^\s{0,3}(?:---+|\*\*\*+|___+)[ \t]*$/m.test(sample)) cues += 1
+  return cues >= 2
+}
+
+export function artifactFormat(name: string, text: string, source?: 'team' | 'text' | 'file' | 'image'): { kind: ArtifactKind; mime: string } {
   const extension = extname(name).slice(1).toLowerCase()
   const sample = text.slice(0, 8192)
   // oxlint-disable-next-line eslint/no-control-regex -- Control bytes identify binary snapshots.
@@ -124,6 +146,8 @@ export function artifactFormat(name: string, text: string): { kind: ArtifactKind
   if (codeExtensions.has(extension) || basename(name).toLowerCase() === 'dockerfile') {
     return { kind: 'code', mime: extension === 'json' ? 'application/json' : 'text/plain' }
   }
+  if (plainTextExtensions.has(extension)) return { kind: 'text', mime: 'text/plain' }
+  if (source === 'team' || looksLikeMarkdown(text)) return { kind: 'markdown', mime: 'text/markdown' }
   return { kind: 'text', mime: 'text/plain' }
 }
 

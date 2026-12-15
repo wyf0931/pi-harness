@@ -259,7 +259,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
     await file?.file.close()
     const size = content.source === 'file' ? file?.size : record.excerpt ? undefined : Buffer.byteLength(text)
-    return { id, ...source, ...record, size, ...artifactFormat(record.path ?? record.title, text) }
+    return { id, ...source, ...record, size, ...artifactFormat(record.path ?? record.title, text, record.source) }
   }
 
   async function readArtifact(id: number) {
@@ -285,7 +285,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       if (!opened) return
       return { name: content.title, body: opened.file.createReadStream() }
     }
-    const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + '.txt'
+    const format = artifactFormat(content.title, content.text, content.source)
+    const fallbackExtension = format.kind === 'markdown' ? '.md' : '.txt'
+    const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + fallbackExtension
     return { name, body: content.text }
   }
 
