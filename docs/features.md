@@ -670,7 +670,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profile-memory",
-      "verifiedAt": "2026-12-15T06:02:37.067Z",
+      "verifiedAt": "2026-12-15T10:18:02.492Z",
       "exitCode": 0
     }
   },

@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-15 · 简化 Settings → Memory 操作（F45）
+
+本地后端沿用加载时的健康状态，隐藏手动连接测试。Mem0 / OpenMemory 保留保存前测试，表单内显示 `Connected` 或失败原因，编辑配置即清除旧结果。保存按钮改为 `Save memory`。
+
+已合入本地 `develop`（`9d9e972`）。任务分支与 `develop` 均通过类型检查、Lint、构建、`git diff --check` 与 Memory 专项测试（4/4）。`develop` 已运行 `npm run verify:feature -- F45`，覆盖 Chrome 中本地测试入口隐藏、模拟 Mem0 认证失败及重试、结果清除、保存、密钥保护和 390px 布局。待人工 UAT，未连接真实 Mem0 / OpenMemory 服务。
+
 ## 2026-12-15 · 清理未发版前的历史兼容与迁移逻辑
 
 针对尚未正式发版的本地阶段，一次性清理 4 处历史兼容与迁移代码并同步更新协议、界面、文档与测试：
