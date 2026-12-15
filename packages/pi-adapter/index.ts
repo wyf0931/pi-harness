@@ -8,7 +8,6 @@ import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, TaskId, UserInput } from '@earendil-works/pi-durable'
-import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
@@ -33,6 +32,7 @@ import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
+import { normalizeSandboxPolicy, SandboxManager } from './sandbox.ts'
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
 import { describeUpload, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
@@ -259,6 +259,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
   const telemetry = createOtlpTelemetry(() => store.read().telemetry)
+  const osSandbox = new SandboxManager(dirname(file))
   const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
     models, registry, telemetry: telemetry.context,
@@ -274,11 +275,28 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ...(retry.requestTimeoutMs ? { stream: { timeoutMs: retry.requestTimeoutMs } } : {}),
       }
     },
-    env: target => {
-      if (!target.cwd || (!sessionWorkspaces().some(workspace => workspace.path === target.cwd) && !evalAllowedCwds.has(target.cwd))) {
+    env: async (target, context) => {
+      const allowed = sessionWorkspaces()
+      if (!target.cwd || (!allowed.some(workspace => workspace.path === target.cwd) && !evalAllowedCwds.has(target.cwd))) {
         throw new Error('Workspace is unavailable')
       }
-      return new NodeExecutionEnv({ cwd: target.cwd })
+      const [info, scope] = await Promise.all([
+        target.read.snapshot(SessionInfo, target.conversationId, context),
+        target.read.snapshot(ProfileScope, target.conversationId, context),
+      ])
+      const workspaceId = info?.workspace || allowed.find(item => item.path === target.cwd)?.id
+      const profileId = scope?.profileId ?? info?.profile?.id ?? DEFAULT_PROFILE_ID
+      const policy = normalizeSandboxPolicy(store.read().sandboxPolicy)
+      const otherWorkspaces = allowed
+        .map(item => item.path)
+        .filter(path => path !== target.cwd)
+      return osSandbox.createExecutionEnv({
+        cwd: target.cwd,
+        policy,
+        workspaceId,
+        profileId,
+        otherWorkspaces,
+      })
     },
   }, ctx)
   async function visibleSkills(id: ConversationId) {
@@ -478,6 +496,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   return {
     mcp,
     memory,
+    osSandbox,
     extensions: piExtensions,
     initEvals(resolveTarget: EvalRuntimeBridge['resolveTarget']): EvalManager {
       if (evalManager) return evalManager
@@ -980,6 +999,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
       return async () => { await watch.stop() }
     },
-    async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await mcp.close(); await memory.close() },
+    async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await osSandbox.close(); await mcp.close(); await memory.close() },
   }
 }

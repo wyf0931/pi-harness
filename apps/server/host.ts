@@ -1,6 +1,7 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { ReplyFeedbackUpdate, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../packages/protocol/index.ts'
+import type { ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_NETWORK_MODES } from '../../packages/protocol/index.ts'
+import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
@@ -137,6 +138,28 @@ const guardrailPolicyInput = z.object({
 }).refine(policy => policy.doomLoopTerminateThreshold >= policy.doomLoopSteerThreshold, {
   message: 'Terminate threshold must be greater than or equal to steer threshold.',
 })
+const sandboxPath = z.string().trim().min(1).max(4096)
+  .refine(value => !/[\0\r\n]/.test(value), 'Path must not contain control characters.')
+  .refine(value => value.startsWith('/') || value === '~' || value.startsWith('~/'), 'Sandbox paths must be absolute or start with ~/.')
+const sandboxScopeOverrideInput = z.object({
+  enabled: z.boolean().optional(),
+  filesystemMode: z.enum(SANDBOX_FILESYSTEM_MODES).optional(),
+  networkMode: z.enum(SANDBOX_NETWORK_MODES).optional(),
+  extraReadPaths: z.array(sandboxPath).max(32).optional(),
+  extraWritePaths: z.array(sandboxPath).max(32).optional(),
+}) satisfies z.ZodType<SandboxScopeOverride>
+const sandboxScopeKey = z.string().trim().min(1).max(128)
+const sandboxPolicyInput = z.object({
+  enabled: z.boolean(),
+  backend: z.enum(SANDBOX_BACKENDS),
+  filesystemMode: z.enum(SANDBOX_FILESYSTEM_MODES),
+  networkMode: z.enum(SANDBOX_NETWORK_MODES),
+  extraReadPaths: z.array(sandboxPath).max(32),
+  extraWritePaths: z.array(sandboxPath).max(32),
+  sanitizeEnv: z.boolean(),
+  workspaceOverrides: z.record(sandboxScopeKey, sandboxScopeOverrideInput),
+  profileOverrides: z.record(sandboxScopeKey, sandboxScopeOverrideInput),
+}) satisfies z.ZodType<SandboxPolicy>
 const telemetryInput = z.object({
   otlpEnabled: z.boolean(),
   otlpEndpoint: z.string().trim().max(500).refine(
@@ -146,13 +169,34 @@ const telemetryInput = z.object({
   serviceName: z.string().trim().min(1).max(120),
   headers: z.record(z.string().trim().min(1).max(120), z.string().max(1_000)).nullable().optional(),
 })
-server.get('/api/settings', async () => ({
-  ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
-  turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
-  retryPolicy: { ...DEFAULT_RETRY_POLICY, ...preferences.read().retryPolicy },
-  guardrailPolicy: { ...DEFAULT_GUARDRAIL_POLICY, ...preferences.read().guardrailPolicy },
-  telemetry: publicTelemetrySettings(preferences.read().telemetry),
-}))
+server.get('/api/settings', async () => {
+  const sandboxPolicy = normalizeSandboxPolicy(preferences.read().sandboxPolicy)
+  return {
+    ...await pi.settings(), defaultWorkspace: workspaces.currentDefault().id, canChooseWorkspaceFolder, busyEnter: preferences.read().busyEnter ?? 'followUp',
+    turnLimits: preferences.read().turnLimits ?? { chat: null, team: null },
+    retryPolicy: { ...DEFAULT_RETRY_POLICY, ...preferences.read().retryPolicy },
+    guardrailPolicy: { ...DEFAULT_GUARDRAIL_POLICY, ...preferences.read().guardrailPolicy },
+    sandboxPolicy,
+    sandboxStatus: await pi.osSandbox.status(sandboxPolicy.backend),
+    telemetry: publicTelemetrySettings(preferences.read().telemetry),
+  }
+})
+server.get('/api/settings/sandbox', async (_request, reply) => {
+  reply.header('Cache-Control', 'no-store')
+  const policy = normalizeSandboxPolicy(preferences.read().sandboxPolicy)
+  return { policy, status: await pi.osSandbox.status(policy.backend) }
+})
+server.post('/api/settings/sandbox', async request => {
+  const parsed = normalizeSandboxPolicy(sandboxPolicyInput.parse(request.body))
+  await preferences.update(draft => { draft.sandboxPolicy = parsed })
+  return { policy: parsed, status: await pi.osSandbox.status(parsed.backend) }
+})
+server.post('/api/settings/sandbox/test', async request => {
+  const candidate = request.body && typeof request.body === 'object' && Object.keys(request.body).length > 0
+    ? normalizeSandboxPolicy(sandboxPolicyInput.parse(request.body))
+    : normalizeSandboxPolicy(preferences.read().sandboxPolicy)
+  return pi.osSandbox.runSelfTest(candidate)
+})
 server.post('/api/settings/busy-enter', async request => {
   const { mode } = z.object({ mode: busyInput }).parse(request.body)
   await preferences.update(draft => { draft.busyEnter = mode })

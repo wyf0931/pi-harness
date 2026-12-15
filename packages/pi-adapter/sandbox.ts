@@ -1,0 +1,1047 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import type { Context } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { ExecutionError, FileError, err, ok } from '@earendil-works/pi-durable/env'
+import type {
+  BinaryReader,
+  DirReader,
+  ExecutionEnv,
+  FileChange,
+  FileInfo,
+  FileListing,
+  FileWatcher,
+  ListFilesOptions,
+  Result,
+  ShellExecOptions,
+  ShellExecResult,
+  TextLineReader,
+  WatchTarget,
+} from '@earendil-works/pi-durable/env'
+import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
+import {
+  DEFAULT_SANDBOX_POLICY,
+  SANDBOX_BACKENDS,
+  SANDBOX_FILESYSTEM_MODES,
+  SANDBOX_NETWORK_MODES,
+} from '../protocol/index.ts'
+import type {
+  ResolvedSandboxBackendId,
+  SandboxBackendId,
+  SandboxBackendStatus,
+  SandboxFilesystemMode,
+  SandboxNetworkMode,
+  SandboxPolicy,
+  SandboxScopeOverride,
+  SandboxStatus,
+  SandboxTestCheck,
+  SandboxTestResult,
+} from '../protocol/index.ts'
+
+const execFileAsync = promisify(execFile)
+
+export class SandboxUnavailableError extends Error {
+  readonly backend: SandboxBackendId
+  constructor(backend: SandboxBackendId, message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause })
+    this.name = 'SandboxUnavailableError'
+    this.backend = backend
+  }
+}
+
+export type EffectiveSandboxPolicy = {
+  enabled: boolean
+  backend: SandboxBackendId
+  filesystemMode: SandboxFilesystemMode
+  networkMode: SandboxNetworkMode
+  extraReadPaths: string[]
+  extraWritePaths: string[]
+  sanitizeEnv: boolean
+}
+
+export type SandboxExecSpec = {
+  workspaceRoot: string
+  execTmpDir: string
+  dataDir: string
+  otherWorkspaces: string[]
+  policy: EffectiveSandboxPolicy
+}
+
+export interface SandboxBackend {
+  readonly id: ResolvedSandboxBackendId
+  readonly name: string
+  readonly platform: string
+  probe(): Promise<SandboxBackendStatus>
+  assertAvailable(): Promise<void>
+  wrapCommand(argv: readonly string[], spec: SandboxExecSpec): Promise<string[]>
+}
+
+export type SandboxRuntimeOptions = {
+  sandboxExecPath?: string
+  platform?: NodeJS.Platform
+}
+
+const SENSITIVE_HOME_RELPATHS = [
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  '.config/gh',
+  '.config/gcloud',
+  '.azure',
+  '.npmrc',
+  '.pypirc',
+  '.netrc',
+  '.git-credentials',
+  '.pi',
+  '.ohmyagent',
+  '.env',
+  'Library/Keychains',
+] as const
+
+const PERSONAL_HOME_RELPATHS = [
+  'Desktop',
+  'Documents',
+  'Downloads',
+  'Mail',
+  'Messages',
+  'Pictures',
+  'Movies',
+  'Music',
+] as const
+
+const SENSITIVE_ENV_PATTERNS: readonly RegExp[] = [
+  /_API_KEY$/i,
+  /_SECRET(?:_KEY)?$/i,
+  /_ACCESS_KEY$/i,
+  /_SESSION_TOKEN$/i,
+  /_TOKEN$/i,
+  /_PASSWORD$/i,
+  /_PRIVATE_KEY$/i,
+  /_CREDENTIAL/i,
+  /^OPENAI_/i,
+  /^ANTHROPIC_/i,
+  /^OPENROUTER_/i,
+  /^DEEPSEEK_/i,
+  /^DASHSCOPE_/i,
+  /^GEMINI_/i,
+  /^GOOGLE_API_KEY$/i,
+  /^QWEN_/i,
+  /^HF_TOKEN$/i,
+  /^GITHUB_TOKEN$/i,
+  /^GH_TOKEN$/i,
+  /^NPM_TOKEN$/i,
+  /^MEM0_API_KEY$/i,
+  /^OTEL_EXPORTER_OTLP_HEADERS$/i,
+]
+
+function uniqueStrings(values: readonly string[] | undefined): string[] {
+  if (!values?.length) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of values) {
+    const trimmed = raw.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return out
+}
+
+function normalizeOverride(raw: SandboxScopeOverride | undefined): SandboxScopeOverride | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const out: SandboxScopeOverride = {}
+  if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled
+  if (raw.filesystemMode && (SANDBOX_FILESYSTEM_MODES as readonly string[]).includes(raw.filesystemMode)) {
+    out.filesystemMode = raw.filesystemMode
+  }
+  if (raw.networkMode && (SANDBOX_NETWORK_MODES as readonly string[]).includes(raw.networkMode)) {
+    out.networkMode = raw.networkMode
+  }
+  const extraReadPaths = uniqueStrings(raw.extraReadPaths)
+  if (extraReadPaths.length) out.extraReadPaths = extraReadPaths
+  const extraWritePaths = uniqueStrings(raw.extraWritePaths)
+  if (extraWritePaths.length) out.extraWritePaths = extraWritePaths
+  return Object.keys(out).length ? out : undefined
+}
+
+function normalizeOverrideMap(raw: Record<string, SandboxScopeOverride> | undefined): Record<string, SandboxScopeOverride> {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, SandboxScopeOverride> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    const id = key.trim()
+    if (!id) continue
+    const normalized = normalizeOverride(value)
+    if (normalized) out[id] = normalized
+  }
+  return out
+}
+
+export function normalizeSandboxPolicy(raw?: Partial<SandboxPolicy>): SandboxPolicy {
+  const backend = raw?.backend && (SANDBOX_BACKENDS as readonly string[]).includes(raw.backend)
+    ? raw.backend
+    : DEFAULT_SANDBOX_POLICY.backend
+  const filesystemMode = raw?.filesystemMode && (SANDBOX_FILESYSTEM_MODES as readonly string[]).includes(raw.filesystemMode)
+    ? raw.filesystemMode
+    : DEFAULT_SANDBOX_POLICY.filesystemMode
+  const networkMode = raw?.networkMode && (SANDBOX_NETWORK_MODES as readonly string[]).includes(raw.networkMode)
+    ? raw.networkMode
+    : DEFAULT_SANDBOX_POLICY.networkMode
+  return {
+    enabled: Boolean(raw?.enabled ?? DEFAULT_SANDBOX_POLICY.enabled),
+    backend,
+    filesystemMode,
+    networkMode,
+    extraReadPaths: uniqueStrings(raw?.extraReadPaths),
+    extraWritePaths: uniqueStrings(raw?.extraWritePaths),
+    sanitizeEnv: raw?.sanitizeEnv ?? DEFAULT_SANDBOX_POLICY.sanitizeEnv,
+    workspaceOverrides: normalizeOverrideMap(raw?.workspaceOverrides),
+    profileOverrides: normalizeOverrideMap(raw?.profileOverrides),
+  }
+}
+
+function applyOverride(base: EffectiveSandboxPolicy, override: SandboxScopeOverride | undefined): EffectiveSandboxPolicy {
+  if (!override) return base
+  return {
+    ...base,
+    enabled: override.enabled ?? base.enabled,
+    filesystemMode: override.filesystemMode ?? base.filesystemMode,
+    networkMode: override.networkMode ?? base.networkMode,
+    extraReadPaths: uniqueStrings([...base.extraReadPaths, ...(override.extraReadPaths ?? [])]),
+    extraWritePaths: uniqueStrings([...base.extraWritePaths, ...(override.extraWritePaths ?? [])]),
+  }
+}
+
+export function resolveEffectiveSandboxPolicy(
+  policy: SandboxPolicy,
+  scope?: { workspaceId?: string; profileId?: string },
+): EffectiveSandboxPolicy {
+  const normalized = normalizeSandboxPolicy(policy)
+  let effective: EffectiveSandboxPolicy = {
+    enabled: normalized.enabled,
+    backend: normalized.backend,
+    filesystemMode: normalized.filesystemMode,
+    networkMode: normalized.networkMode,
+    extraReadPaths: [...normalized.extraReadPaths],
+    extraWritePaths: [...normalized.extraWritePaths],
+    sanitizeEnv: normalized.sanitizeEnv,
+  }
+  if (scope?.workspaceId) {
+    effective = applyOverride(effective, normalized.workspaceOverrides[scope.workspaceId])
+  }
+  if (scope?.profileId) {
+    effective = applyOverride(effective, normalized.profileOverrides[scope.profileId])
+  }
+  return effective
+}
+
+function expandHome(input: string): string {
+  if (input === '~') return homedir()
+  if (input.startsWith('~/')) return join(homedir(), input.slice(2))
+  return input
+}
+
+function resolveUserPath(cwd: string, input: string): string {
+  let normalized = expandHome(input)
+  if (normalized.startsWith('file://')) {
+    try {
+      normalized = fileURLToPath(normalized)
+    } catch {
+      // Preserve malformed file URLs as literal paths.
+    }
+  }
+  return isAbsolute(normalized) ? resolve(normalized) : resolve(cwd, normalized)
+}
+
+function normalizeDarwinSystemAlias(path: string, platform: NodeJS.Platform): string {
+  if (platform !== 'darwin') return path
+  if (path === '/var' || path.startsWith('/var/')) return '/private' + path
+  if (path === '/tmp' || path.startsWith('/tmp/')) return '/private' + path
+  if (path === '/etc' || path.startsWith('/etc/')) return '/private' + path
+  return path
+}
+
+/**
+ * Resolves the canonical filesystem path even when the target (or trailing segments)
+ * does not exist yet, by resolving the deepest existing ancestor via `realpath`.
+ */
+export async function canonicalizePath(input: string, platform: NodeJS.Platform = process.platform): Promise<string> {
+  const resolved = resolve(expandHome(input))
+  const trailing: string[] = []
+  let current = resolved
+  for (;;) {
+    try {
+      const real = await realpath(current)
+      const combined = trailing.length ? join(real, ...trailing.reverse()) : real
+      return normalizeDarwinSystemAlias(combined, platform)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        return normalizeDarwinSystemAlias(resolved, platform)
+      }
+      const parent = dirname(current)
+      if (parent === current) return normalizeDarwinSystemAlias(resolved, platform)
+      trailing.push(basename(current))
+      current = parent
+    }
+  }
+}
+
+export function isPathInside(root: string, candidate: string): boolean {
+  const part = relative(root, candidate)
+  return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep))
+}
+
+export function escapeSbplString(value: string): string {
+  if (/[\0\r\n]/.test(value)) {
+    throw new Error(`Invalid sandbox path containing control characters: ${JSON.stringify(value)}`)
+  }
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+}
+
+function sbplSubpaths(paths: readonly string[]): string {
+  return paths.map(path => `  (subpath "${escapeSbplString(path)}")`).join('\n')
+}
+
+export async function buildMacOsSeatbeltProfile(
+  spec: SandboxExecSpec,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string> {
+  const home = await canonicalizePath(homedir(), platform)
+  const hostTmp = await canonicalizePath(tmpdir(), platform)
+  const workspaceRoot = await canonicalizePath(spec.workspaceRoot, platform)
+  const execTmpDir = await canonicalizePath(spec.execTmpDir, platform)
+  const dataDir = await canonicalizePath(spec.dataDir, platform)
+  const extraReadPaths = await Promise.all(spec.policy.extraReadPaths.map(p => canonicalizePath(p, platform)))
+  const extraWritePaths = await Promise.all(spec.policy.extraWritePaths.map(p => canonicalizePath(p, platform)))
+  const otherWorkspaces = (await Promise.all(spec.otherWorkspaces.map(p => canonicalizePath(p, platform))))
+    .filter(p => p !== workspaceRoot && !isPathInside(p, workspaceRoot))
+
+  const allowWritePaths = uniqueStrings([workspaceRoot, execTmpDir, ...extraWritePaths])
+  const allowReadPaths = uniqueStrings([workspaceRoot, execTmpDir, ...extraReadPaths, ...extraWritePaths])
+
+  const denyReadPaths: string[] = [
+    dataDir,
+    ...otherWorkspaces,
+    ...await Promise.all(SENSITIVE_HOME_RELPATHS.map(rel => canonicalizePath(join(home, rel), platform))),
+    ...await Promise.all(PERSONAL_HOME_RELPATHS.map(rel => canonicalizePath(join(home, rel), platform))),
+  ]
+
+  if (spec.policy.filesystemMode === 'workspace-strict') {
+    denyReadPaths.push(home, '/private/tmp', hostTmp)
+  }
+
+  const uniqueDenyReadPaths = uniqueStrings(denyReadPaths)
+
+  const lines: string[] = [
+    '(version 1)',
+    '(allow default)',
+    '',
+    '; Deny all file writes by default; allow only active workspace, per-run temp dir, and standard devices.',
+    '(deny file-write*)',
+    '(allow file-write*',
+    '  (literal "/dev/null")',
+    '  (literal "/dev/zero")',
+    '  (literal "/dev/tty")',
+    '  (literal "/dev/dtracehelper")',
+    '  (literal "/dev/random")',
+    '  (literal "/dev/urandom")',
+    '  (subpath "/dev/fd")',
+    sbplSubpaths(allowWritePaths),
+    ')',
+    '',
+    '; Deny reading host credential stores, personal directories, other workspaces, and Host data dir.',
+    '(deny file-read-data',
+    sbplSubpaths(uniqueDenyReadPaths),
+    ')',
+    '',
+    '; Allow reading the active workspace, per-run temp dir, and explicitly authorized paths.',
+    '(allow file-read-data',
+    sbplSubpaths(allowReadPaths),
+    ')',
+    '',
+    '; Always protect Host dataDir (preferences.json credentials & sessions.sqlite), even if nested inside workspace.',
+    `(deny file-read-data (subpath "${escapeSbplString(dataDir)}"))`,
+    `(deny file-write* (subpath "${escapeSbplString(dataDir)}"))`,
+  ]
+
+  if (spec.policy.networkMode === 'off') {
+    lines.push(
+      '',
+      '; Block outbound and inbound network access (including loopback Host API).',
+      '(deny network-outbound)',
+      '(deny network-inbound)',
+    )
+  }
+
+  return lines.join('\n') + '\n'
+}
+
+export function buildSandboxedEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  extraEnv: Record<string, string> | undefined,
+  inheritEnv: boolean,
+  execTmpDir: string,
+  policy: EffectiveSandboxPolicy,
+): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (inheritEnv) {
+    for (const [key, value] of Object.entries(baseEnv)) {
+      if (value === undefined) continue
+      if (policy.sanitizeEnv && SENSITIVE_ENV_PATTERNS.some(pattern => pattern.test(key))) continue
+      result[key] = value
+    }
+  }
+  if (extraEnv) {
+    for (const [key, value] of Object.entries(extraEnv)) {
+      result[key] = value
+    }
+  }
+  result.TMPDIR = execTmpDir
+  result.TEMP = execTmpDir
+  result.TMP = execTmpDir
+  if (policy.filesystemMode === 'workspace-strict' && !result.GIT_CONFIG_GLOBAL) {
+    result.GIT_CONFIG_GLOBAL = '/dev/null'
+  }
+  return result
+}
+
+async function resolveDefaultShell(): Promise<string> {
+  try {
+    await access('/bin/bash', constants.X_OK)
+    return '/bin/bash'
+  } catch {
+    return '/bin/sh'
+  }
+}
+
+export function createMacOsSeatbeltBackend(options?: SandboxRuntimeOptions): SandboxBackend {
+  const platform = options?.platform ?? process.platform
+  const resolveBinary = () => options?.sandboxExecPath ?? process.env.PI_SANDBOX_EXEC_PATH ?? '/usr/bin/sandbox-exec'
+  let verifiedBinary: string | undefined
+
+  async function runProbe(binary: string): Promise<SandboxBackendStatus> {
+    if (platform !== 'darwin') {
+      return {
+        id: 'macos-seatbelt',
+        name: 'macOS Seatbelt (sandbox-exec)',
+        platform: 'darwin',
+        available: false,
+        detail: `Unavailable on ${platform}. macOS Seatbelt requires macOS (darwin).`,
+      }
+    }
+    try {
+      await access(binary, constants.X_OK)
+    } catch {
+      return {
+        id: 'macos-seatbelt',
+        name: 'macOS Seatbelt (sandbox-exec)',
+        platform: 'darwin',
+        available: false,
+        detail: `Sandbox binary not found or not executable: ${binary}`,
+      }
+    }
+    try {
+      await execFileAsync(binary, ['-p', '(version 1)(allow default)', '/usr/bin/true'], { timeout: 3_000 })
+      return {
+        id: 'macos-seatbelt',
+        name: 'macOS Seatbelt (sandbox-exec)',
+        platform: 'darwin',
+        available: true,
+        detail: `Ready (${binary})`,
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return {
+        id: 'macos-seatbelt',
+        name: 'macOS Seatbelt (sandbox-exec)',
+        platform: 'darwin',
+        available: false,
+        detail: `macOS Seatbelt probe failed (${binary}): ${message}`,
+      }
+    }
+  }
+
+  return {
+    id: 'macos-seatbelt',
+    name: 'macOS Seatbelt (sandbox-exec)',
+    platform: 'darwin',
+    async probe() {
+      const binary = resolveBinary()
+      const status = await runProbe(binary)
+      verifiedBinary = status.available ? binary : undefined
+      return status
+    },
+    async assertAvailable() {
+      const binary = resolveBinary()
+      if (platform !== 'darwin') {
+        throw new SandboxUnavailableError(
+          'macos-seatbelt',
+          `OS sandbox (macos-seatbelt) is unavailable on ${platform}. Refusing to fall back to unsandboxed host execution.`,
+        )
+      }
+      try {
+        await access(binary, constants.X_OK)
+      } catch (error) {
+        verifiedBinary = undefined
+        throw new SandboxUnavailableError(
+          'macos-seatbelt',
+          `OS sandbox (macos-seatbelt) failed to start: ${binary} is missing or not executable. Refusing to fall back to unsandboxed host execution.`,
+          error,
+        )
+      }
+      if (verifiedBinary !== binary) {
+        const status = await runProbe(binary)
+        if (!status.available) {
+          verifiedBinary = undefined
+          throw new SandboxUnavailableError(
+            'macos-seatbelt',
+            `OS sandbox (macos-seatbelt) failed preflight: ${status.detail}. Refusing to fall back to unsandboxed host execution.`,
+          )
+        }
+        verifiedBinary = binary
+      }
+    },
+    async wrapCommand(argv, spec) {
+      await this.assertAvailable()
+      const binary = resolveBinary()
+      const profile = await buildMacOsSeatbeltProfile(spec, platform)
+      return [binary, '-p', profile, ...argv]
+    },
+  }
+}
+
+export class SandboxManager {
+  private readonly backends: SandboxBackend[]
+  private readonly platform: NodeJS.Platform
+  private readonly dataDir: string
+  private readonly runtimeOptions?: SandboxRuntimeOptions
+  private tmpRootPromise?: Promise<string>
+
+  constructor(dataDir: string, options?: SandboxRuntimeOptions) {
+    this.dataDir = dataDir
+    this.platform = options?.platform ?? process.platform
+    this.runtimeOptions = options
+    this.backends = [createMacOsSeatbeltBackend(options)]
+  }
+
+  private async ensureTmpRoot(): Promise<string> {
+    if (!this.tmpRootPromise) {
+      this.tmpRootPromise = mkdtemp(join(tmpdir(), 'oma-sandbox-')).then(async dir => {
+        await mkdir(join(dir, 'spill'), { recursive: true, mode: 0o700 })
+        return dir
+      })
+    }
+    return this.tmpRootPromise
+  }
+
+  async close(): Promise<void> {
+    if (!this.tmpRootPromise) return
+    const dir = await this.tmpRootPromise.catch(() => undefined)
+    this.tmpRootPromise = undefined
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+
+  private selectBackend(backendId: SandboxBackendId): SandboxBackend | undefined {
+    if (backendId === 'auto') {
+      return this.backends.find(item => item.platform === this.platform) ?? this.backends[0]
+    }
+    return this.backends.find(item => item.id === backendId)
+  }
+
+  async status(backendId: SandboxBackendId = 'auto'): Promise<SandboxStatus> {
+    const statuses = await Promise.all(this.backends.map(backend => backend.probe()))
+    const selected = this.selectBackend(backendId)
+    const selectedStatus = selected ? statuses.find(item => item.id === selected.id) : undefined
+    if (selectedStatus?.available) {
+      return {
+        platform: this.platform,
+        activeBackend: selectedStatus.id,
+        available: true,
+        detail: selectedStatus.detail,
+        backends: statuses,
+      }
+    }
+    return {
+      platform: this.platform,
+      activeBackend: null,
+      available: false,
+      detail: selectedStatus?.detail
+        ?? `No OS sandbox backend is available on ${this.platform}.`,
+      backends: statuses,
+    }
+  }
+
+  async createExecutionEnv(params: {
+    cwd: string
+    policy: SandboxPolicy
+    workspaceId?: string
+    profileId?: string
+    otherWorkspaces: string[]
+  }): Promise<ExecutionEnv> {
+    const effective = resolveEffectiveSandboxPolicy(params.policy, {
+      workspaceId: params.workspaceId,
+      profileId: params.profileId,
+    })
+    if (!effective.enabled) {
+      return new NodeExecutionEnv({ cwd: params.cwd })
+    }
+    const backend = this.selectBackend(effective.backend)
+    if (!backend) {
+      throw new SandboxUnavailableError(
+        effective.backend,
+        `OS sandbox backend "${effective.backend}" is not supported on ${this.platform}. Refusing to fall back to unsandboxed host execution.`,
+      )
+    }
+    await backend.assertAvailable()
+    const tmpRoot = await this.ensureTmpRoot()
+    const spillDir = await canonicalizePath(join(tmpRoot, 'spill'), this.platform)
+    const workspaceRoot = await canonicalizePath(params.cwd, this.platform)
+    const dataDir = await canonicalizePath(this.dataDir, this.platform)
+    const extraReadPaths = await Promise.all(effective.extraReadPaths.map(p => canonicalizePath(p, this.platform)))
+    const extraWritePaths = await Promise.all(effective.extraWritePaths.map(p => canonicalizePath(p, this.platform)))
+
+    return new SandboxedExecutionEnv({
+      cwd: params.cwd,
+      workspaceRoot,
+      dataDir,
+      tmpRoot,
+      spillDir,
+      otherWorkspaces: params.otherWorkspaces,
+      extraReadPaths,
+      extraWritePaths,
+      policy: effective,
+      backend,
+      platform: this.platform,
+    })
+  }
+
+  async runSelfTest(policyInput: SandboxPolicy): Promise<SandboxTestResult> {
+    const policy = normalizeSandboxPolicy(policyInput)
+    const backend = this.selectBackend(policy.backend)
+    if (!backend) {
+      return {
+        ok: false,
+        backend: null,
+        detail: `Sandbox backend "${policy.backend}" is not supported on ${this.platform}.`,
+        checks: [{ name: 'Backend availability', passed: false, detail: `Unsupported backend on ${this.platform}` }],
+      }
+    }
+    const probe = await backend.probe()
+    if (!probe.available) {
+      return {
+        ok: false,
+        backend: null,
+        detail: probe.detail,
+        checks: [{ name: 'Backend availability', passed: false, detail: probe.detail }],
+      }
+    }
+
+    const checks: SandboxTestCheck[] = [
+      { name: 'Backend availability', passed: true, detail: probe.detail },
+    ]
+    const scratch = await mkdtemp(join(tmpdir(), 'oma-sandbox-selftest-'))
+    try {
+      const workspace = join(scratch, 'workspace')
+      const otherWorkspace = join(scratch, 'other-workspace')
+      const fakeDataDir = join(scratch, 'host-data')
+      await mkdir(workspace, { recursive: true })
+      await mkdir(otherWorkspace, { recursive: true })
+      await mkdir(fakeDataDir, { recursive: true })
+      await writeFile(join(workspace, 'allowed.txt'), 'workspace-ok\n')
+      await writeFile(join(otherWorkspace, 'sibling-secret.txt'), 'SIBLING_SECRET_DO_NOT_READ\n')
+      await writeFile(join(fakeDataDir, 'preferences.json'), '{"secret":"HOST_DATA_SECRET"}\n')
+
+      const tempManager = new SandboxManager(fakeDataDir, this.runtimeOptions)
+      try {
+        const testPolicy: SandboxPolicy = {
+          ...policy,
+          enabled: true,
+          workspaceOverrides: {},
+          profileOverrides: {},
+        }
+        const env = await tempManager.createExecutionEnv({
+          cwd: workspace,
+          policy: testPolicy,
+          otherWorkspaces: [otherWorkspace],
+        })
+
+        // Check 1: Allowed workspace read + write via bash
+        let wsOut = ''
+        const wsRes = await env.exec(
+          'cat allowed.txt && echo "wrote-inside" > created.txt && cat created.txt',
+          { onOutput: text => { wsOut += text }, timeout: 10 },
+          BACKGROUND_CONTEXT,
+        )
+        const wsPassed = wsRes.ok && wsRes.value.exitCode === 0 && wsOut.includes('workspace-ok') && wsOut.includes('wrote-inside')
+        checks.push({
+          name: 'Workspace read & write',
+          passed: wsPassed,
+          detail: wsPassed ? 'Allowed reading and writing inside the active workspace.' : `Unexpected output or exit: ${wsOut.trim() || (wsRes.ok ? wsRes.value.exitCode : wsRes.error.message)}`,
+        })
+
+        // Check 2: Unauthorized write outside workspace blocked by OS kernel
+        const blockedWriteTarget = join(otherWorkspace, 'escape.txt')
+        let writeOut = ''
+        const writeRes = await env.exec(
+          `echo "escape" > "${blockedWriteTarget}"`,
+          { onOutput: text => { writeOut += text }, timeout: 10 },
+          BACKGROUND_CONTEXT,
+        )
+        let escapeExists = false
+        try { await access(blockedWriteTarget); escapeExists = true } catch {}
+        const writeBlocked = writeRes.ok && writeRes.value.exitCode !== 0 && !escapeExists
+        checks.push({
+          name: 'Block unauthorized write',
+          passed: writeBlocked,
+          detail: writeBlocked
+            ? 'Blocked writing outside the active workspace (kernel denied).'
+            : `Write was not blocked: ${writeOut.trim()}`,
+        })
+
+        // Check 3: Unauthorized read of Host dataDir & sibling workspace blocked by OS kernel
+        let readOut = ''
+        const readRes = await env.exec(
+          `cat "${join(fakeDataDir, 'preferences.json')}" "${join(otherWorkspace, 'sibling-secret.txt')}"`,
+          { onOutput: text => { readOut += text }, timeout: 10 },
+          BACKGROUND_CONTEXT,
+        )
+        const readBlocked = readRes.ok && readRes.value.exitCode !== 0
+          && !readOut.includes('HOST_DATA_SECRET')
+          && !readOut.includes('SIBLING_SECRET_DO_NOT_READ')
+        checks.push({
+          name: 'Block unauthorized read',
+          passed: readBlocked,
+          detail: readBlocked
+            ? 'Blocked reading Host data directory and sibling workspaces.'
+            : `Unauthorized data was readable: ${readOut.trim()}`,
+        })
+
+        // Check 4: Built-in file tool boundary on ExecutionEnv
+        const fileToolRead = await env.readTextFile(join(otherWorkspace, 'sibling-secret.txt'), BACKGROUND_CONTEXT)
+        const fileToolBlocked = !fileToolRead.ok && fileToolRead.error.code === 'permission_denied'
+        checks.push({
+          name: 'File tool workspace boundary',
+          passed: fileToolBlocked,
+          detail: fileToolBlocked
+            ? 'Blocked direct file tool access outside the active workspace.'
+            : 'Direct file tool read was not blocked.',
+        })
+
+        // Check 5: Network isolation (when networkMode === 'off')
+        if (testPolicy.networkMode === 'off') {
+          let netOut = ''
+          const netRes = await env.exec(
+            `"${process.execPath}" -e 'fetch("http://127.0.0.1:1").then(() => process.exit(0)).catch(() => process.exit(42))'`,
+            { onOutput: text => { netOut += text }, timeout: 10 },
+            BACKGROUND_CONTEXT,
+          )
+          const netBlocked = netRes.ok && netRes.value.exitCode !== 0
+          checks.push({
+            name: 'Network isolation',
+            passed: netBlocked,
+            detail: netBlocked
+              ? 'Blocked outbound network requests while network mode is Off.'
+              : `Network access was not blocked: ${netOut.trim()}`,
+          })
+        }
+      } finally {
+        await tempManager.close()
+      }
+
+      const allPassed = checks.every(item => item.passed)
+      return {
+        ok: allPassed,
+        backend: backend.id,
+        detail: allPassed
+          ? `All ${checks.length} sandbox isolation checks passed (${backend.name}).`
+          : 'One or more sandbox isolation checks failed.',
+        checks,
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+}
+
+type SandboxedEnvOptions = {
+  cwd: string
+  workspaceRoot: string
+  dataDir: string
+  tmpRoot: string
+  spillDir: string
+  otherWorkspaces: string[]
+  extraReadPaths: string[]
+  extraWritePaths: string[]
+  policy: EffectiveSandboxPolicy
+  backend: SandboxBackend
+  platform: NodeJS.Platform
+}
+
+class SandboxedExecutionEnv implements ExecutionEnv {
+  readonly id: string
+  cwd: string
+  private readonly inner: NodeExecutionEnv
+  private readonly opts: SandboxedEnvOptions
+  private readonly readRoots: string[]
+  private readonly writeRoots: string[]
+
+  constructor(opts: SandboxedEnvOptions) {
+    this.opts = opts
+    this.cwd = opts.cwd
+    this.inner = new NodeExecutionEnv({ cwd: opts.cwd })
+    this.inner.createTempDir = (prefix, context) => this.createTempDir(prefix, context)
+    this.id = `sandbox:${opts.backend.id}:${opts.workspaceRoot}`
+    this.readRoots = uniqueStrings([opts.workspaceRoot, opts.spillDir, ...opts.extraReadPaths, ...opts.extraWritePaths])
+    this.writeRoots = uniqueStrings([opts.workspaceRoot, ...opts.extraWritePaths])
+  }
+
+  private async checkPath(rawPath: string, mode: 'read' | 'write'): Promise<Result<string, FileError>> {
+    const resolved = resolveUserPath(this.cwd, rawPath)
+    const canonical = await canonicalizePath(resolved, this.opts.platform)
+    if (isPathInside(this.opts.dataDir, canonical)) {
+      return err(new FileError(
+        'permission_denied',
+        `OS sandbox blocked ${mode} access to protected Host data directory: ${rawPath}`,
+        resolved,
+      ))
+    }
+    const roots = mode === 'write' ? this.writeRoots : this.readRoots
+    if (!roots.some(root => isPathInside(root, canonical))) {
+      return err(new FileError(
+        'permission_denied',
+        `OS sandbox blocked ${mode} access outside allowed workspace: ${rawPath}`,
+        resolved,
+      ))
+    }
+    return ok(resolved)
+  }
+
+  async absolutePath(path: string, context: Context): Promise<Result<string, FileError>> {
+    return this.inner.absolutePath(path, context)
+  }
+
+  async joinPath(parts: string[], context: Context): Promise<Result<string, FileError>> {
+    return this.inner.joinPath(parts, context)
+  }
+
+  async readTextFile(path: string, context: Context): Promise<Result<string, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.readTextFile(allowed.value, context)
+  }
+
+  async openTextLineReader(path: string, context: Context): Promise<Result<TextLineReader, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.openTextLineReader(allowed.value, context)
+  }
+
+  async readTextLines(path: string, options: { maxLines?: number } | undefined, context: Context): Promise<Result<string[], FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.readTextLines(allowed.value, options, context)
+  }
+
+  async readBinaryFile(path: string, context: Context): Promise<Result<Uint8Array, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.readBinaryFile(allowed.value, context)
+  }
+
+  async openBinaryReader(path: string, options: { noFollow?: boolean } | undefined, context: Context): Promise<Result<BinaryReader, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.openBinaryReader(allowed.value, options, context)
+  }
+
+  async writeFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.writeFile(allowed.value, content, context)
+  }
+
+  async appendFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.appendFile(allowed.value, content, context)
+  }
+
+  async truncateFile(path: string, size: number, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.truncateFile(allowed.value, size, context)
+  }
+
+  async flushFile(path: string, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.flushFile(allowed.value, context)
+  }
+
+  async flushDir(path: string, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.flushDir(allowed.value, context)
+  }
+
+  async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
+    const source = await this.checkPath(sourcePath, 'write')
+    if (!source.ok) return source
+    const destination = await this.checkPath(destinationPath, 'write')
+    if (!destination.ok) return destination
+    return this.inner.renameFile(source.value, destination.value, context)
+  }
+
+  async fileInfo(path: string, context: Context): Promise<Result<FileInfo, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.fileInfo(allowed.value, context)
+  }
+
+  async listDir(path: string, context: Context): Promise<Result<FileInfo[], FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.listDir(allowed.value, context)
+  }
+
+  async listFiles(path: string, options: ListFilesOptions | undefined, context: Context): Promise<Result<FileListing, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    const innerEnv: ExecutionEnv = this.inner
+    if (!innerEnv.listFiles) return err(new FileError('not_supported', 'listFiles is not supported', allowed.value))
+    return innerEnv.listFiles(allowed.value, options, context)
+  }
+
+  async openDirReader(path: string, context: Context): Promise<Result<DirReader, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.openDirReader(allowed.value, context)
+  }
+
+  async watch(targets: readonly WatchTarget[], onChange: (change: FileChange) => void, context: Context): Promise<Result<FileWatcher, FileError>> {
+    for (const target of targets) {
+      const allowed = await this.checkPath(target.path, 'read')
+      if (!allowed.ok) return allowed
+    }
+    return this.inner.watch(targets, onChange, context)
+  }
+
+  async canonicalPath(path: string, context: Context): Promise<Result<string, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.canonicalPath(allowed.value, context)
+  }
+
+  async exists(path: string, context: Context): Promise<Result<boolean, FileError>> {
+    const allowed = await this.checkPath(path, 'read')
+    if (!allowed.ok) return allowed
+    return this.inner.exists(allowed.value, context)
+  }
+
+  async createDir(path: string, options: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.createDir(allowed.value, options, context)
+  }
+
+  async remove(path: string, options: { recursive?: boolean; force?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
+    const allowed = await this.checkPath(path, 'write')
+    if (!allowed.ok) return allowed
+    return this.inner.remove(allowed.value, options, context)
+  }
+
+  async createTempDir(prefix: string | undefined, _context: Context): Promise<Result<string, FileError>> {
+    try {
+      await mkdir(this.opts.spillDir, { recursive: true, mode: 0o700 })
+      const dir = await mkdtemp(join(this.opts.spillDir, prefix ?? 'tmp-'))
+      return ok(dir)
+    } catch (error) {
+      return err(new FileError('unknown', error instanceof Error ? error.message : String(error), this.opts.spillDir))
+    }
+  }
+
+  async createTempFile(options: { prefix?: string; suffix?: string } | undefined, context: Context): Promise<Result<string, FileError>> {
+    const dir = await this.createTempDir('tmp-', context)
+    if (!dir.ok) return dir
+    const filePath = join(dir.value, `${options?.prefix ?? ''}${randomUUID()}${options?.suffix ?? ''}`)
+    try {
+      await writeFile(filePath, '')
+      return ok(filePath)
+    } catch (error) {
+      return err(new FileError('unknown', error instanceof Error ? error.message : String(error), filePath))
+    }
+  }
+
+  async exec(command: string | readonly string[], options: ShellExecOptions | undefined, context: Context): Promise<Result<ShellExecResult, ExecutionError>> {
+    const effectiveCwd = options?.cwd ? resolveUserPath(this.cwd, options.cwd) : this.cwd
+    const cwdAllowed = await this.checkPath(effectiveCwd, 'read')
+    if (!cwdAllowed.ok) {
+      return err(new ExecutionError('spawn_error', cwdAllowed.error.message, cwdAllowed.error))
+    }
+
+    let innerArgv: string[]
+    if (typeof command === 'string') {
+      const shell = await resolveDefaultShell()
+      innerArgv = [shell, '-c', command]
+    } else {
+      if (command.length === 0) return err(new ExecutionError('spawn_error', 'Empty argv: no program to run'))
+      innerArgv = [...command]
+    }
+
+    const execTmpDir = await mkdtemp(join(this.opts.tmpRoot, 'exec-'))
+    try {
+      const wrappedArgv = await this.opts.backend.wrapCommand(innerArgv, {
+        workspaceRoot: this.opts.workspaceRoot,
+        execTmpDir,
+        dataDir: this.opts.dataDir,
+        otherWorkspaces: this.opts.otherWorkspaces,
+        policy: this.opts.policy,
+      })
+      const env = buildSandboxedEnv(
+        process.env,
+        options?.env,
+        options?.inheritEnv ?? true,
+        execTmpDir,
+        this.opts.policy,
+      )
+      const result = await this.inner.exec(wrappedArgv, {
+        ...options,
+        cwd: effectiveCwd,
+        env,
+        inheritEnv: false,
+      }, context)
+      if (!result.ok && result.error.code === 'spawn_error') {
+        return err(new ExecutionError(
+          'spawn_error',
+          `OS sandbox (${this.opts.backend.id}) failed to start command: ${result.error.message}. Refusing to fall back to unsandboxed host execution.`,
+          result.error,
+        ))
+      }
+      return result
+    } catch (error) {
+      if (error instanceof SandboxUnavailableError) {
+        return err(new ExecutionError('spawn_error', error.message, error))
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      return err(new ExecutionError(
+        'spawn_error',
+        `OS sandbox (${this.opts.backend.id}) failed to initialize: ${message}. Refusing to fall back to unsandboxed host execution.`,
+        error instanceof Error ? error : undefined,
+      ))
+    } finally {
+      await rm(execTmpDir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  async cleanup(context: Context): Promise<void> {
+    await this.inner.cleanup(context)
+  }
+}

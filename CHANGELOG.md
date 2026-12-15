@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Pluggable OS-level Sandbox execution environment (#85, F48) with initial zero-dependency **macOS Seatbelt (`macos-seatbelt`)** backend (`packages/pi-adapter/sandbox.ts`), enforcing kernel-level write/read/network isolation for `bash` and strict canonical workspace boundaries for built-in file tools (`read`/`write`/`edit`/`ls`/`find`/`grep`), host `PI_DATA_DIR` & cross-workspace protection, secret env stripping, fail-closed error handling when unavailable, per-workspace & per-profile overrides, live self-test (`POST /api/settings/sandbox/test`), and a new **Settings → Sandbox** configuration panel. Linux/Windows and Gondolin/OpenShell backends are tracked in #104 and #105.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

@@ -309,7 +309,7 @@ export function App() {
         }} />}
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, telemetry: settings.telemetry,
+    {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>

@@ -42,6 +42,71 @@ export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicy = {
   maxOutputSelfHeals: 1,
   disabledRules: [],
 }
+export const SANDBOX_BACKENDS = ['auto', 'macos-seatbelt'] as const
+export type SandboxBackendId = typeof SANDBOX_BACKENDS[number]
+export type ResolvedSandboxBackendId = Exclude<SandboxBackendId, 'auto'>
+export const SANDBOX_FILESYSTEM_MODES = ['workspace-write', 'workspace-strict'] as const
+export type SandboxFilesystemMode = typeof SANDBOX_FILESYSTEM_MODES[number]
+export const SANDBOX_NETWORK_MODES = ['off', 'on'] as const
+export type SandboxNetworkMode = typeof SANDBOX_NETWORK_MODES[number]
+export type SandboxScopeOverride = {
+  enabled?: boolean
+  filesystemMode?: SandboxFilesystemMode
+  networkMode?: SandboxNetworkMode
+  extraReadPaths?: string[]
+  extraWritePaths?: string[]
+}
+export type SandboxPolicy = {
+  enabled: boolean
+  backend: SandboxBackendId
+  filesystemMode: SandboxFilesystemMode
+  networkMode: SandboxNetworkMode
+  extraReadPaths: string[]
+  extraWritePaths: string[]
+  sanitizeEnv: boolean
+  workspaceOverrides: Record<string, SandboxScopeOverride>
+  profileOverrides: Record<string, SandboxScopeOverride>
+}
+export const DEFAULT_SANDBOX_POLICY: SandboxPolicy = {
+  enabled: false,
+  backend: 'auto',
+  filesystemMode: 'workspace-write',
+  networkMode: 'off',
+  extraReadPaths: [],
+  extraWritePaths: [],
+  sanitizeEnv: true,
+  workspaceOverrides: {},
+  profileOverrides: {},
+}
+export type SandboxBackendStatus = {
+  id: ResolvedSandboxBackendId
+  name: string
+  platform: string
+  available: boolean
+  detail: string
+}
+export type SandboxStatus = {
+  platform: string
+  activeBackend: ResolvedSandboxBackendId | null
+  available: boolean
+  detail: string
+  backends: SandboxBackendStatus[]
+}
+export type SandboxSettingsResponse = {
+  policy: SandboxPolicy
+  status: SandboxStatus
+}
+export type SandboxTestCheck = {
+  name: string
+  passed: boolean
+  detail: string
+}
+export type SandboxTestResult = {
+  ok: boolean
+  backend: ResolvedSandboxBackendId | null
+  detail: string
+  checks: SandboxTestCheck[]
+}
 export type TelemetrySettings = {
   otlpEnabled: boolean
   otlpEndpoint: string
@@ -72,6 +137,8 @@ export type Settings = {
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
   guardrailPolicy: GuardrailPolicy
+  sandboxPolicy: SandboxPolicy
+  sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
 }
 export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number; busy?: boolean }
