@@ -812,6 +812,7 @@ export const en = {
   'models.provider': 'Provider',
   'models.chooseProvider': 'Choose a provider',
   'models.addProvider': 'Add provider',
+  'models.newCustomProvider': 'New provider',
   'models.addCustomProvider': 'Add custom provider',
   'models.deleteCustomTitle': 'Delete custom provider?',
   'models.deleteCustomDesc': 'Delete {name}, its models, and its saved credentials?',

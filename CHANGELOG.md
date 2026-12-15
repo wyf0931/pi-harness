@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Image and Decision tabs now share the custom provider editor and model import flow with Chat. Each tab lists only compatible models (#112).
+- Image and Decision tabs now share the custom provider editor and model import flow with Chat. Image and Decision show only providers with models of the corresponding type, with the add action above the provider list (#112).
 - Custom Provider model list fetching (`Fetch models`) and per-model input capability configuration (`Text only` / `Text + Image`) in Settings → Models (#106): supports OpenAI-compatible `GET /models`, Anthropic `GET /v1/models` (with cursor pagination), and custom same-origin `modelsPath` overrides; populates only API-returned fields while marking unprovided fields and inferred input capabilities for explicit user confirmation; prevents duplicate additions and preserves existing configs on auth/network/format errors; enforces declared `input` capabilities for chat image attachments across OpenAI and Anthropic protocols.
 - Sidebar footer color-mode quick switch (Light / Dark / System) synced with Settings → Appearance (#101).
 - English and Simplified Chinese UI with a Language setting in Settings → General; English is the default and missing translations fall back to English (#102). See `docs/i18n.md`.
