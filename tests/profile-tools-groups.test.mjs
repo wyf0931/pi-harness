@@ -101,10 +101,10 @@ test('Chrome Profile MCP tab groups connected vs disconnected servers, persists 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped MCP')
     await dialog.getByLabel('Agent instructions').fill('Use selected MCP servers.')
     await dialog.getByRole('tab', { name: 'MCP', exact: true }).click()
@@ -125,8 +125,8 @@ test('Chrome Profile MCP tab groups connected vs disconnected servers, persists 
 
     // Remove live_mcp and verify it appears under Unavailable so it can be unchecked cleanly.
     await json(host, '/mcp/live_mcp/remove', { body: {} })
-    await page.getByRole('button', { name: 'Edit profile: Grouped MCP' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped MCP' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped MCP' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped MCP' })
     await edit.getByRole('tab', { name: 'MCP', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'MCP' })
     assert.equal(await editPanel.getByRole('group', { name: 'Not connected', exact: true })
@@ -181,10 +181,10 @@ export default function tui(pi: ExtensionAPI) {
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped extensions')
     await dialog.getByLabel('Agent instructions').fill('Use selected extensions.')
     await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click()
@@ -205,8 +205,8 @@ export default function tui(pi: ExtensionAPI) {
     await dialog.waitFor({ state: 'hidden' })
 
     // Reopen: secondary group auto-opens because turn-timer is selected.
-    await page.getByRole('button', { name: 'Edit profile: Grouped extensions' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped extensions' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped extensions' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped extensions' })
     await edit.getByRole('tab', { name: 'Extensions', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'Extensions' })
     assert.equal(await editPanel.getByRole('checkbox', { name: 'helper-tool', exact: true }).isChecked(), true)
@@ -227,10 +227,10 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped tools check')
     await dialog.getByLabel('Agent instructions').fill('Use only the selected tools.')
     await dialog.getByRole('tab', { name: 'Tools', exact: true }).click()
@@ -292,8 +292,8 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     assert.deepEqual(saved.tools, expectedAfterCreate)
 
     // Reopen the profile and confirm every tool checkbox across all groups matches.
-    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped tools check' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped tools check' })
     await edit.getByRole('tab', { name: 'Tools', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'Tools' })
     for (const tool of PROFILE_TOOLS) {
@@ -309,9 +309,9 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image']
     await page.reload()
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
-    const reopened = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit agent: Grouped tools check' }).click()
+    const reopened = page.getByRole('dialog', { name: 'Edit agent: Grouped tools check' })
     await reopened.getByRole('tab', { name: 'Tools', exact: true }).click()
     const reopenedPanel = reopened.getByRole('tabpanel', { name: 'Tools' })
     for (const tool of PROFILE_TOOLS) {
