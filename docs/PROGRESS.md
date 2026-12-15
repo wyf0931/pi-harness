@@ -1,5 +1,20 @@
 # 项目进度
 
+## 2026-12-15 · #92 Agent Evaluations 核心闭环：评测数据集、多维度 Grader 与持久化批量运行（F46）
+
+建立产品级 Agent Evaluations 核心闭环，并为后续全生命周期演进（#91 基线对比、#94 HuggingFace/JSONL 数据集生态、#95 `pass@k`/`pass^k` 与实验矩阵、#96 独立 Judge 模型与预算护栏、#97 环境隔离与人工校准、#98 Harness² 风格动态优化）在协议与持久化模型中预留 `datasetVersion` / `caseVersion`、`trials` / `trialIndex`、`harness` 不可变快照与 `budget` 字段：
+
+- **协议与 SQLite 持久化引擎**（`packages/protocol/index.ts`、`packages/pi-adapter/evals.ts`、`packages/pi-adapter/index.ts`）：
+  - 基于 Pi Durable `sessions.sqlite` 文档原语（`EvalDatasetsDoc`、`EvalRunIndexDoc`、`EvalRunDoc`）实现原子持久化，天然兼容 Node `node:sqlite` 与 Bun `bun:sqlite`。
+  - 实现三类多维度 Grader：**确定性断言**（`contains`、`not_contains`、`regex`、`json_schema` 与受控工作区 `command` 退出码）、**轨迹与行为断言**（基于 Pi Durable Trace 检查 `requiredTools`、`forbiddenTools`、`zeroToolErrors`、`maxTurns`、`maxDurationMs`、`maxTotalTokens`）、以及 **LLM-as-a-Judge**（直接复用 F34 Decision Model 输出 `bool` / `score` / `choice` 结构化评分与理由；未配置时明确标记 `skipped`）。
+  - 批量运行在标记 `internal: true` 的隔离内部子会话中执行（零污染主聊天侧栏），支持停止、Host 重启自动恢复，并提供只读 `evalCaseTrace` 查看历史 Trace（零模型/工具调用）。
+- **REST API 与一键沉淀**（`apps/server/evals.ts`、`apps/server/host.ts`）：
+  - 新增 `/api/evals/datasets`、`/api/evals/datasets/:id/cases`、`/api/evals/datasets/:id/cases/from-session`、`/api/evals/feedback-candidates`、`/api/evals/runs`、`/api/evals/runs/:id/{stop,delete}` 与 `/api/evals/runs/:id/cases/:caseId/trace`。
+- **Evaluations 侧栏入口与前端界面**（`apps/web/src/EvaluationsPage.tsx`、`apps/web/src/SaveToEvalDialog.tsx`、`apps/web/src/SidebarPanels.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/ReplyActions.tsx`、`apps/web/src/TracePanel.tsx`、`apps/web/src/styles.css`）：
+  - 侧栏新增一级入口 **Evaluations**（Cordis 内置插件），沿用 `.app-tabs`（`Datasets` / `Runs`）与 DeepSeek Harness Tonal Minimalism 视觉规范，支持数据集与三类 Grader 可视化编辑、批量运行发起与实时进度轮询、报告汇总与只读 Trace 弹窗；同时在聊天回复操作栏（F20）与 Trace 顶栏新增一键 **Save to eval dataset** 入口。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`1c5c120`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过功能验证器 `npm run verify:feature -- F46`（2/2，覆盖确定性/轨迹/决策模型三类 Grader、未配置决策模型跳过提示、隔离内部会话零侧栏污染、Host 重启后报告与只读 Trace 零模型/工具调用、聊天反馈一键导入及 Chrome 桌面/`390px` 窄屏无横向溢出）。未验证条件：真实公网 Provider 与真实 OpenRouter Decision Model 批量评测及 Team 模式多成员 Eval 运行待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #84 Agent Profile 可选 Memory 能力、可插拔后端与 `search_tools` 延迟发现（F45）
 
 对标 Claude Code（`MEMORY.md` 渐进式披露 + `tool_search` 延迟加载）、OpenClaw（Local-First Markdown + SQLite FTS5）、Hermes Agent（Per-Profile 隔离）与 Mem0/OpenMemory REST 生态，完成 Agent Profile 可配置、可管理、零冗余的持久化 Memory 体系（架构文档见 [memory-architecture.md](memory-architecture.md)）：
