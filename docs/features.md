@@ -46,7 +46,7 @@
 - **F18 · 文件导航工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）在授权工作区搜索内容、查找文件和列目录。
 - **F19 · MCP 工具搜索**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）在 Profile 范围内按需发现和加载 MCP 工具。
 
-- **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
+- **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间、回合用量和服务商名称，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
 
 - **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
 
@@ -312,7 +312,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F20",
     "stage": "active",
     "issue": 28,
-    "behavior": "复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。",
+    "behavior": "复制最新 AI 回复，查看时间、回合用量和服务商名称，切换或取消可跨 Host 重启保留的反馈。",
     "verification": "npm run test:reply-actions",
     "state": "passing",
     "evidence": {

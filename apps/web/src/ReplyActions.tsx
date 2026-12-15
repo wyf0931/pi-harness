@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Copy, FlaskConical, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { AssistantMessage, ReplyVote } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
+import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
@@ -16,11 +17,25 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const copied = copyStatus === 'copied'
   const [feedbackError, setFeedbackError] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
+  const [providerName, setProviderName] = useState<string>()
   const [savingEval, setSavingEval] = useState(false)
   const usageId = useId()
   const usageTrigger = useRef<HTMLButtonElement>(null)
   const usagePanel = useRef<HTMLDivElement>(null)
   const { id, text, usage, createdAt } = message
+  const provider = usage?.provider
+  const providerLabel = providerName ?? t('common.loading')
+
+  useEffect(() => {
+    if (!usageOpen || !provider) return
+    let active = true
+    void controls.models().then(({ providers }) => {
+      if (active) setProviderName(providers.find(item => item.id === provider)?.name ?? provider)
+    }).catch(() => {
+      if (active) setProviderName(provider)
+    })
+    return () => { active = false }
+  }, [usageOpen, provider])
 
   useEffect(() => {
     let active = true
@@ -47,13 +62,14 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
 
   useEffect(() => {
     if (!usageOpen) return
+    positionUsage()
     window.addEventListener('resize', positionUsage)
     window.addEventListener('scroll', positionUsage, true)
     return () => {
       window.removeEventListener('resize', positionUsage)
       window.removeEventListener('scroll', positionUsage, true)
     }
-  }, [usageOpen])
+  }, [usageOpen, providerLabel])
 
   async function rate(next: ReplyVote) {
     if (loading || saving) return
@@ -98,11 +114,12 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
       role="region" aria-label={t('chat.replyUsageAria')} onToggle={event => {
         const open = event.newState === 'open'
         if (open) positionUsage()
+        else setProviderName(undefined)
         setUsageOpen(open)
       }}>
       <dl className="card-body">
         <dt>{t('chat.totalTokens')}</dt><dd>{formatNumber(usage.totalTokens)}</dd>
-        <dt>{t('chat.provider')}</dt><dd title={usage.provider}>{usage.provider}</dd>
+        <dt>{t('chat.provider')}</dt><dd title={providerName}>{providerLabel}</dd>
         <dt>{t('chat.model')}</dt><dd title={usage.model}>{usage.model}</dd>
         <dt>{t('chat.uncachedInput')}</dt><dd>{formatNumber(usage.input)}</dd>
         <dt>{t('chat.output')}</dt><dd>{formatNumber(usage.output)}</dd>

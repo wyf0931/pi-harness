@@ -650,14 +650,63 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
   } finally { await browser?.close(); await working.close() }
 })
 
+test('Chrome reply actions show the configured custom provider name in usage', { timeout: 20_000 }, async () => {
+  const working = await fixture()
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const { model } = JSON.parse(body)
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end('data: ' + JSON.stringify({
+      id: 'chatcmpl-usage', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'Usage fixture reply' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+    }) + '\n\ndata: [DONE]\n\n')
+  })
+  let browser
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+    const name = 'Usage fixture provider'
+    const catalog = await json(host, '/models/custom-provider', { body: {
+      name, api: 'openai-completions', baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+    } })
+    const provider = catalog.providers.find(item => item.name === name).id
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: {
+      workspace: workspace.id, model: { provider, modelId: 'fixture' },
+    } })
+    await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(), text: 'Hello' } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
+    const usage = page.getByRole('region', { name: 'Reply usage' })
+    await usage.getByText(name, { exact: true }).waitFor({ timeout: 3000 })
+    assert.equal(await usage.getByText(provider, { exact: true }).count(), 0)
+
+    await json(host, '/models/custom-provider/remove', { body: { provider } })
+    await page.reload()
+    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
+    await usage.getByText(provider, { exact: true }).waitFor()
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
+})
+
 test('Chrome reply actions copy text and persist feedback with Qwen usage', { timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser
   try {
     let host = await working.start()
     const [workspace] = await json(host, '/workspaces')
-    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
-    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const model = process.env.REPLY_TEST_MODEL ? JSON.parse(process.env.REPLY_TEST_MODEL) : undefined
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
+    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
     const path = `/sessions/${session.id}`
     const requestId = randomUUID()
     await json(host, path + '/messages', { status: 202, body: { requestId, text: 'Call list_workspace_files and return the filename it found.' } })
@@ -724,8 +773,11 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)
     assert.equal(await usage.evaluate(element => getComputedStyle(element).borderTopWidth), '1px')
     const format = new Intl.NumberFormat(await page.evaluate(() => navigator.language))
+    const { providers } = await json(host, '/models')
+    const providerName = providers.find(item => item.id === reply.usage.provider)?.name ?? reply.usage.provider
+    await usage.locator('dd').nth(1).getByText(providerName, { exact: true }).waitFor()
     assert.deepEqual(await usage.locator('dd').allTextContents(),
-      [format.format(trace.totalTokens), reply.usage.provider, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
+      [format.format(trace.totalTokens), providerName, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
     await page.keyboard.press('Escape')
     await usage.waitFor({ state: 'hidden' })
     assert.equal(await like.locator('svg').getAttribute('fill'), 'none')
