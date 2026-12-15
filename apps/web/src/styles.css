@@ -488,7 +488,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   background: color-mix(in srgb, var(--error) 8%, transparent);
   color: var(--error); font-size: 12px; line-height: 1.45;
 }
-.control-actions { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
+.control-actions { display: flex; align-items: center; justify-content: end; gap: 8px; flex-wrap: wrap; }
+.control-actions > [role="status"] { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.control-actions > [role="status"]:empty { display: none; }
 .control-card-actions { align-items: center; gap: 4px; margin-inline-start: auto; }
 .dialog-actions { border-top: .5px solid var(--line); padding-top: 14px; }
 .control-dialog > .dialog-actions { margin-top: 16px; }

@@ -145,7 +145,6 @@ export function SandboxSettingsSection({
     try {
       const result = await api.testSandbox(buildPayload())
       setTestResult(result)
-      setStatusNote(result.ok ? 'Sandbox verified' : result.detail)
     } catch (cause) {
       setError(errorText(cause))
     } finally {
@@ -310,7 +309,7 @@ export function SandboxSettingsSection({
 
       {testResult && (
         <div className="sandbox-test-results" role="region" aria-label="Sandbox verification results">
-          <p className="sandbox-test-summary" data-ok={String(testResult.ok)}>{testResult.detail}</p>
+          <p className="sandbox-test-summary" role="status" data-ok={String(testResult.ok)}>{testResult.detail}</p>
           <ul>
             {testResult.checks.map(check => (
               <li key={check.name} data-passed={String(check.passed)}>
