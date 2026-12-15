@@ -151,5 +151,5 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
 
 决定：
 - **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
-- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现；旧链接 `?page=plugins&tab=plugins` 自动回落到 `tab=extensions`。
+- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现。
 - **Developer tools（Trace）迁入 Settings → General**：作为独立开关（默认开启，可随时关闭并经 `localStorage` 持久化），控制聊天页 `Trace` 标签与自动化历史 `View trace` 入口的显示。
