@@ -1,5 +1,19 @@
 # 项目进度
 
+## 2026-12-15 · #85 & #109 OS Sandbox 情境配置入口升级（Workspace / Agent / Settings 稀疏覆盖）与全量中英文 i18n（F48）
+
+围绕「全局基线在 Settings、情境配置回对象、例外稀疏收敛」优化 OS Sandbox 配置交互，并完成 #109 沙箱全量中英文 i18n：
+
+- **细粒度覆盖 API（单一事实来源）**（`apps/server/host.ts`、`apps/web/src/api.ts`）：新增 `POST /api/settings/sandbox/workspace/:id` 与 `POST /api/settings/sandbox/profile/:id`（传入 `override: null` 即清除覆盖恢复继承），统一读写 `preferences.json` 的 `sandboxPolicy`，三处配置入口实时联动不分裂。
+- **三入口协同与会话状态透明**（`apps/web/src/SidebarPanels.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/SandboxSettings.tsx`、`apps/web/src/App.tsx`、`apps/web/src/styles.css`）：
+  - **Sidebar 工作区 `…` 菜单 → `Workspace settings` 弹窗**：顶部展示继承的全局基线，就地配置该工作区的沙箱开关、文件系统边界、网络访问与额外读写路径，支持一键 `Reset to default`。
+  - **Agents 新建/编辑弹窗 → `Sandbox` 标签页**：与 `Memory` 标签页对齐，支持创建/编辑任意智能体时就地配置覆盖策略；存在自定义覆盖时在卡片元信息行轻展示摘要（继承默认时不增加视觉噪音）。
+  - **`Settings → Sandbox` 稀疏例外清单**：移除全量平铺工作区与智能体列表，改为仅展示偏离全局默认的 `Overrides (N)`（无例外时单行引导 + `+ Add override` 下拉添加，有例外时带来源徽标与一键恢复继承），兼顾全局安全审计总览与界面克制。
+  - **聊天顶栏轻盾牌提示**：当前会话有效沙箱策略为开启时，在顶栏工作区旁展示轻量盾牌图标与悬停策略/不可用提示。
+- **#109 全量中英文 i18n（`en` / `zh-CN`）**（`apps/web/src/i18n/en.ts`、`apps/web/src/i18n/zh-CN.ts`、`apps/web/src/SandboxSettings.tsx`）：覆盖沙箱标题、说明、状态徽章（就绪/不可用）、后端探针错误详情、策略选项、例外覆盖、在线自检各项检查名称与结果、Workspace/Agent 弹窗及聊天顶栏提示，切换语言即时生效无需刷新。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`27326df`）并推送远端。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过 `npm run verify:feature -- F48`（4/4，覆盖稀疏例外、Sidebar `Workspace settings`、Agents `Sandbox` 标签页、中英文实时切换无刷新、中文自检清单、后端不可用中英文状态与 `390px` 零溢出）、`tests/i18n.test.mjs`（5/5）及 `npm run test:cli`（2/2）。未验证条件：待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #102 UAT 优化：评测页全量 i18n、Sidebar 术语升级（Agents / 文件库）与 Trace 布局修复
 
 - **评测页全量 i18n（含所有标签页与弹窗）**：补全 `apps/web/src/EvaluationsPage.tsx`、`EvalGradersTab.tsx`、`EvalCompareTab.tsx`、`EvalImportDialogs.tsx` 与 `apps/web/src/i18n/{en,zh-CN}.ts`，覆盖数据集、运行记录、对比（含 Pairwise Judge 与 Harness² 提案）、评分器预设，以及新建/编辑数据集、用例与 4 类评分器、反馈导入、发起运行、矩阵实验、HuggingFace Hub、JSONL/CSV、评测设置、只读追踪与删除确认等全部弹窗。
