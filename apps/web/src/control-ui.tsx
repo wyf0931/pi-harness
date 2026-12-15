@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ComponentPropsWithoutRef, FormEvent, ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)
@@ -35,11 +37,13 @@ export function useLoad<T>(load: () => Promise<T>, pollMs = 0, keepPrevious = fa
   return { data, setData, error, setError }
 }
 
-export function CollectionAction({ action = 'New', item, onClick }: {
-  action?: 'New' | 'Add'; item: string; onClick: () => void
+export function CollectionAction({ action = 'New', item, ariaLabel, onClick }: {
+  action?: 'New' | 'Add'; item: string; ariaLabel?: string; onClick: () => void
 }) {
-  return <button className="btn btn-primary" type="button" aria-label={`${action} ${item}`} onClick={onClick}>
-    <Plus size={16} aria-hidden="true" />{action}
+  const { t } = useI18n()
+  const label = action === 'Add' ? t('common.add') : t('common.new')
+  return <button className="btn btn-primary" type="button" aria-label={ariaLabel ?? `${label} ${item}`} onClick={onClick}>
+    <Plus size={16} aria-hidden="true" />{label}
   </button>
 }
 
@@ -59,20 +63,34 @@ export function IconAction({ label, tip = label, children, ...props }: Pick<Comp
   </span>
 }
 
-const pendingAction = { Add: 'Adding…', Create: 'Creating…', Save: 'Saving…' }
+const actionLabelKey: Record<'Add' | 'Create' | 'Save', MessageKey> = {
+  Add: 'common.add',
+  Create: 'common.create',
+  Save: 'common.save',
+}
+
+const pendingActionKey: Record<'Add' | 'Create' | 'Save', MessageKey> = {
+  Add: 'common.adding',
+  Create: 'common.creating',
+  Save: 'common.saving',
+}
 
 export function DialogActions({ action, close, busy, disabled, form }: {
-  action: keyof typeof pendingAction; close: () => void; busy?: boolean; disabled?: boolean; form?: string
+  action: keyof typeof pendingActionKey; close: () => void; busy?: boolean; disabled?: boolean; form?: string
 }) {
+  const { t } = useI18n()
   return <div className="control-actions dialog-actions">
-    <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>Cancel</button>
-    <button className="btn btn-primary" type="submit" form={form} disabled={busy || disabled}>{busy ? pendingAction[action] : action}</button>
+    <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
+    <button className="btn btn-primary" type="submit" form={form} disabled={busy || disabled}>
+      {busy ? t(pendingActionKey[action]) : t(actionLabelKey[action])}
+    </button>
   </div>
 }
 
 export function Overlay({ title, close, children, className = '', busy = false }: {
   title: string; close: () => void; children: ReactNode; className?: string; busy?: boolean
 }) {
+  const { t } = useI18n()
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -87,7 +105,7 @@ export function Overlay({ title, close, children, className = '', busy = false }
   }, [])
   return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) close() }}>
-    <header><h2>{title}</h2><button className="btn btn-ghost icon-button" type="button" aria-label="Close dialog" disabled={busy}
+    <header><h2>{title}</h2><button className="btn btn-ghost icon-button" type="button" aria-label={t('common.closeDialog')} disabled={busy}
       onClick={close}><X size={18} aria-hidden="true" /></button></header>
     {children}
   </dialog>
@@ -96,19 +114,22 @@ export function Overlay({ title, close, children, className = '', busy = false }
 export function DeleteDialog({ title, description, action = 'Delete', close, remove }: {
   title: string; description: ReactNode; action?: 'Delete' | 'Remove'; close: () => void; remove: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const confirmLabel = action === 'Delete' ? t('common.delete') : t('common.remove')
+  const busyLabel = action === 'Delete' ? t('common.deleting') : t('common.removing')
   return <Overlay title={title} close={close} busy={busy}>
     <p className="control-muted delete-dialog-summary">{description}</p>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions dialog-actions">
-      <button className="btn btn-ghost" autoFocus type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button className="btn btn-ghost" autoFocus type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
       <button className="btn btn-primary delete-dialog-confirm" type="button" disabled={busy} onClick={async () => {
         setBusy(true)
         setError('')
         try { await remove(); close() }
         catch (cause) { setError(errorText(cause)); setBusy(false) }
-      }}>{busy ? (action === 'Delete' ? 'Deleting…' : 'Removing…') : action}</button>
+      }}>{busy ? busyLabel : confirmLabel}</button>
     </div>
   </Overlay>
 }

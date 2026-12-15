@@ -18,8 +18,10 @@ import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
+import { useI18n } from './i18n/index.ts'
 
 export function App() {
+  const { t } = useI18n()
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activityRunning, setActivityRunning] = useState<ReadonlySet<number> | null>(null)
@@ -68,9 +70,9 @@ export function App() {
   )
   const sidebarActivity = backgroundRunningCount > 0 ? 'running' : backgroundCompletedCount > 0 ? 'completed' : undefined
   const sidebarActivityNote = backgroundRunningCount > 0
-    ? `${backgroundRunningCount} ${backgroundRunningCount === 1 ? 'chat' : 'chats'} running`
+    ? t('sidebar.chatsRunning', { count: backgroundRunningCount })
     : backgroundCompletedCount > 0
-      ? `${backgroundCompletedCount} ${backgroundCompletedCount === 1 ? 'chat' : 'chats'} completed`
+      ? t('sidebar.chatsCompleted', { count: backgroundCompletedCount })
       : undefined
 
   function load() {
@@ -237,14 +239,14 @@ export function App() {
   }
 
   return <div className="app-shell" data-sidebar-collapsed={collapsed}>
-    {drawer && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
+    {drawer && <button className="mobile-backdrop" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)} />}
     <aside id="navigation" className={drawer ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><PiMark /> <span>ohmyagent</span>
-        <button className="btn btn-ghost icon-button collapse-sidebar" type="button" aria-label="Collapse sidebar"
-          title="Collapse sidebar" aria-controls="navigation" aria-expanded={true} onClick={() => setCollapsed(true)}><PanelLeftClose size={18} /></button>
-        <button className="btn btn-ghost icon-button mobile-only" aria-label="Close navigation" onClick={() => setDrawer(false)}><X size={19} /></button>
+        <button className="btn btn-ghost icon-button collapse-sidebar" type="button" aria-label={t('nav.collapseSidebar')}
+          title={t('nav.collapseSidebar')} aria-controls="navigation" aria-expanded={true} onClick={() => setCollapsed(true)}><PanelLeftClose size={18} /></button>
+        <button className="btn btn-ghost icon-button mobile-only" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)}><X size={19} /></button>
       </div>
-      <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> New chat</button>
+      <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> {t('nav.newChat')}</button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, runningSessions, completedSessions, workspace, selected,
@@ -261,26 +263,26 @@ export function App() {
 
     <main className="main-pane">
       <div className="shell-actions">
-        <button className="btn btn-ghost icon-button mobile-only sidebar-activity-anchor" aria-label="Open navigation"
-          title={sidebarActivityNote ? `Open navigation · ${sidebarActivityNote}` : 'Open navigation'}
+        <button className="btn btn-ghost icon-button mobile-only sidebar-activity-anchor" aria-label={t('nav.openSidebar')}
+          title={sidebarActivityNote ? t('nav.openNavigationWithActivity', { activity: sidebarActivityNote }) : t('nav.openSidebar')}
           aria-description={sidebarActivityNote} data-sidebar-activity={sidebarActivity}
           aria-controls="navigation" aria-expanded={drawer} onClick={() => setDrawer(true)}>
           <Menu size={20} />
           {sidebarActivity && <span className="sidebar-activity-pip" data-state={sidebarActivity} aria-hidden="true" />}
         </button>
         <div className="collapsed-actions">
-          <button className="btn btn-ghost icon-button sidebar-activity-anchor" type="button" aria-label="Expand sidebar"
-            title={sidebarActivityNote ? `Expand sidebar · ${sidebarActivityNote}` : 'Expand sidebar'}
+          <button className="btn btn-ghost icon-button sidebar-activity-anchor" type="button" aria-label={t('nav.expandSidebar')}
+            title={sidebarActivityNote ? t('nav.expandSidebarWithActivity', { activity: sidebarActivityNote }) : t('nav.expandSidebar')}
             aria-description={sidebarActivityNote} data-sidebar-activity={sidebarActivity}
             aria-controls="navigation" aria-expanded={false} onClick={() => setCollapsed(false)}>
             <PanelLeftOpen size={18} />
             {sidebarActivity && <span className="sidebar-activity-pip" data-state={sidebarActivity} aria-hidden="true" />}
           </button>
-          <button className="btn btn-ghost icon-button" type="button" aria-label="New chat" title="New chat"
+          <button className="btn btn-ghost icon-button" type="button" aria-label={t('nav.newChat')} title={t('nav.newChat')}
             onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /></button>
         </div>
       </div>
-      {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>Retry</button>}</div>}
+      {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>{t('common.retry')}</button>}</div>}
       {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'extensions', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
         teamAdded: team => setTeams(current => [...current, team]),
         profileAdded: profile => {
@@ -298,7 +300,7 @@ export function App() {
         useSkill: content => startDraft(content, workspace),
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? 'Unavailable workspace'} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles}
         teams={teams}
@@ -320,16 +322,19 @@ function PiMark({ large = false }: { large?: boolean }) {
 }
 
 function RetryNotice({ retry }: { retry: LiveRetry }) {
+  const { t } = useI18n()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(timer)
   }, [retry.at, retry.attempt])
   const remaining = Math.max(0, Math.ceil((retry.at - now) / 1000))
-  const timing = remaining > 0 ? ` in ${remaining}s` : ''
+  const text = remaining > 0
+    ? t('chat.retrying', { attempt: retry.attempt, max: retry.maxRetries, seconds: remaining })
+    : t('chat.retryingNow', { attempt: retry.attempt, max: retry.maxRetries })
   return <p role="status" className="run-state">
     <span className="loading loading-dots loading-xs" />
-    {` Retrying (${retry.attempt}/${retry.maxRetries})${timing}…${retry.error ? ' · ' + retry.error : ''}`}
+    {` ${text}${retry.error ? ' · ' + retry.error : ''}`}
   </p>
 }
 
@@ -340,6 +345,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
+  const { t } = useI18n()
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(initialDraft)
@@ -409,8 +415,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const busy = Boolean(snapshot?.busy)
   const busyPreference = session?.team ? undefined : settings.busyEnter
   const whenBusy = busy ? busyPreference : undefined
-  const deliveryLabel = whenBusy === 'steer' ? 'Steer' : 'Queue'
-  const deliveryHint = whenBusy === 'steer' ? 'Steer the current run…' : 'Queue a message for the next run…'
+  const deliveryLabel = whenBusy === 'steer' ? t('chat.steer') : t('chat.queue')
+  const deliveryHint = whenBusy === 'steer' ? t('chat.composerSteerHint') : t('chat.composerQueueHint')
   const active = messages.length > 0 || busy || Boolean(snapshot?.failure || (!snapshot && session && session.title !== 'New session'))
 
   useEffect(() => {
@@ -461,7 +467,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         setOlder(current => ({ anchor, before, messages: [...earlier, ...(current.anchor === anchor ? current.messages : [])] }))
       }
     }
-    if (!found) throw new Error('The source message is unavailable.')
+    if (!found) throw new Error(t('chat.sourceUnavailable'))
     follow.current = false
     setFilesOpen(false)
     setSource(target)
@@ -470,7 +476,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   function addFiles(selected: File[]) {
     if (attachments.length + selected.length > MAX_CHAT_FILES ||
       [...attachments, ...selected].reduce((size, file) => size + file.size, 0) > MAX_CHAT_FILE_BYTES) {
-      setError('Attach up to 4 files with a combined size of 512 KiB.')
+      setError(t('chat.attachFilesLimitError'))
       return
     }
     setError('')
@@ -494,9 +500,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     event?.preventDefault()
     const draftText = draft.trim()
     if (!hasMessage || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
-    const text = draftText || 'Review the attached files.'
+    const text = draftText || t('chat.reviewAttachedFiles')
     const execution = slash.execution
-    if (execution && attachments.length) { setError('Remove the attachments to run this slash command.'); return }
+    if (execution && attachments.length) { setError(t('chat.slashAttachmentError')); return }
     const requestId = retry.current?.text === text && retry.current.files === attachments ? retry.current.id : crypto.randomUUID()
     retry.current = { text, files: attachments, id: requestId }
     setPosting(true)
@@ -567,28 +573,28 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     }
   }
 
-  const profileName = session?.team?.name ?? session?.profile?.name ?? (session ? 'Default' : undefined)
+  const profileName = session?.team?.name ?? session?.profile?.name ?? (session ? t('chat.defaultProfile') : undefined)
   const slashHint = slash.execution?.command.argumentHint &&
     !(slash.execution.command.source === 'skill' && slash.execution.command.argumentHint === 'Task')
     ? slash.execution.command.argumentHint : undefined
 
-  return <section className={active ? 'conversation' : 'conversation blank'} aria-label="Conversation">
+  return <section className={active ? 'conversation' : 'conversation blank'} aria-label={t('chat.conversationAria')}>
     <header className={session ? 'topbar' : 'topbar topbar-blank'}>
       {session && <><div className="topbar-title-group">
         {editingTitle ? <form className="topbar-title-form" onSubmit={event => void saveTitle(event)}>
-          <input className="input topbar-title-input" aria-label="Chat title" maxLength={120} autoFocus
+          <input className="input topbar-title-input" aria-label={t('chat.chatTitleAria')} maxLength={120} autoFocus
             value={titleDraft} disabled={savingTitle}
             onChange={event => setTitleDraft(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditingTitle(false) } }}
             onBlur={() => { if (!savingTitle) setEditingTitle(false) }} />
-          <button className="btn btn-ghost icon-button topbar-title-confirm" type="submit" aria-label="Save chat title"
-            title="Save" disabled={savingTitle} onMouseDown={event => event.preventDefault()}>
+          <button className="btn btn-ghost icon-button topbar-title-confirm" type="submit" aria-label={t('chat.saveChatTitleAria')}
+            title={t('common.save')} disabled={savingTitle} onMouseDown={event => event.preventDefault()}>
             <Check size={15} aria-hidden="true" />
           </button>
         </form> : <>
           <div className="topbar-title" title={session.title}>{session.title}</div>
-          <button className="btn btn-ghost icon-button topbar-title-edit" type="button" aria-label="Edit chat title"
-            title="Rename chat" onClick={() => { setTitleDraft(session.title); setEditingTitle(true) }}>
+          <button className="btn btn-ghost icon-button topbar-title-edit" type="button" aria-label={t('chat.editChatTitleAria')}
+            title={t('chat.renameTitle')} onClick={() => { setTitleDraft(session.title); setEditingTitle(true) }}>
             <Pencil size={14} aria-hidden="true" />
           </button>
         </>}
@@ -599,7 +605,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
-        {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label="Conversation views"
+        {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label={t('chat.conversationViews')}
           onKeyDown={event => {
             const key = event.key
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
@@ -610,13 +616,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           }}>
           <button type="button" role="tab" id={tabsId + '-chat'} aria-controls={tabsId + '-chat-content'}
             aria-selected={!tracing} tabIndex={tracing ? -1 : 0}
-            onClick={() => chooseTrace()}>Chat</button>
+            onClick={() => chooseTrace()}>{t('chat.chatMode')}</button>
           <button type="button" role="tab" id={tabsId + '-trace'} aria-controls={tabsId + '-trace-content'}
             aria-selected={tracing} tabIndex={tracing ? 0 : -1}
-            onClick={() => chooseTrace(trace ?? 'latest')}>Trace</button>
+            onClick={() => chooseTrace(trace ?? 'latest')}>{t('chat.trace')}</button>
         </div>}
         {!tracing && <button ref={filesToggle} className="btn btn-ghost icon-button chat-files-toggle" type="button"
-          aria-label="Chat files" title="Chat files" aria-expanded={filesOpen} aria-controls={filesOpen ? tabsId + '-files' : undefined}
+          aria-label={t('chat.files')} title={t('chat.files')} aria-expanded={filesOpen} aria-controls={filesOpen ? tabsId + '-files' : undefined}
           onClick={() => filesOpen ? closeFiles() : setFilesOpen(true)}><PanelRight size={18} aria-hidden="true" /></button>}
       </>}
     </header>
@@ -628,7 +634,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100
     }}>
       {active && <div ref={transcript} className="transcript">
-        {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? 'Loading…' : 'Load earlier messages'}</button>}
+        {previous && <button className="btn btn-ghost earlier" onClick={() => void loadEarlier()} disabled={paging}>{paging ? t('common.loading') : t('chat.loadEarlier')}</button>}
         {turns.map((turn, index) => {
           const current = index === turns.length - 1
           const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
@@ -640,27 +646,29 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
         {busy && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
-          {session?.team ? ` ${session.team.name} is working` : ' Pi is working'}</p>}
-        {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted' ? 'Generation stopped.' : `Run ended (${snapshot.failure.reason.replaceAll('_', ' ')}).${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
+          {' '}{session?.team ? t('chat.teamWorking', { name: session.team.name }) : t('chat.piWorking')}</p>}
+        {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted'
+          ? t('chat.generationStopped')
+          : `${t('chat.runEnded', { reason: snapshot.failure.reason.replaceAll('_', ' ') })}${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
         {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
       </div>}
     </div>
     <div className="composer-area">
       {!active && <>
-        <h1 className="welcome"><PiMark large />New chat</h1>
+        <h1 className="welcome"><PiMark large />{t('nav.newChat')}</h1>
         <div className="hero-workspace">
-          <SelectMenu className="profile-picker" ariaLabel="Agent profile" icon={<UserRound size={16} aria-hidden="true" />}
+          <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')} icon={<UserRound size={16} aria-hidden="true" />}
             value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
             disabled={Boolean(session || createdSession.current || posting)}
             groups={[
-              { label: 'Profiles', options: profiles.map(profile => ({ value: profile.id, label: profile.name })) },
-              ...(teams.length > 0 ? [{ label: 'Teams', options: teams.map(team => ({ value: 'team:' + team.id, label: team.name })) }] : []),
+              { label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) },
+              ...(teams.length > 0 ? [{ label: t('nav.teams'), options: teams.map(team => ({ value: 'team:' + team.id, label: team.name })) }] : []),
             ]}
             onSelect={setProfileId} />
           {workspacePicker}
         </div>
       </>}
-      {session && !connected && <div role="status" className="composer-status">Connecting to session…</div>}
+      {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
@@ -679,7 +687,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
           onBlur={() => slash.setFocused(false)}
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
-          aria-label="Message" aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : "Message Pi…"} rows={2} maxLength={64000}
+          aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -689,14 +697,14 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           }} />
         </div>
         {slashHint && <small id={tabsId + '-command-hint'} className="slash-hint">
-          <span className="slash-hint-label">Arguments</span>
+          <span className="slash-hint-label">{t('chat.arguments')}</span>
           <span>{slashHint}</span>
         </small>}
-        {attachments.length > 0 && <div className="composer-attachments" aria-label="Message attachments">
+        {attachments.length > 0 && <div className="composer-attachments" aria-label={t('chat.messageAttachments')}>
           {attachments.map((file, index) => <div className="composer-attachment" key={index}>
             <Paperclip size={13} aria-hidden="true" /><span>{file.name}</span>
-            <button className="btn btn-ghost icon-button" type="button" title="Remove attachment"
-              aria-label={'Remove attachment ' + file.name} disabled={posting}
+            <button className="btn btn-ghost icon-button" type="button" title={t('chat.removeAttachmentTitle')}
+              aria-label={t('chat.removeAttachmentAria', { name: file.name })} disabled={posting}
               onClick={() => setAttachments(current => current.filter((_, item) => index !== item))}>
               <X size={14} aria-hidden="true" />
             </button>
@@ -707,8 +715,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           event.currentTarget.value = ''
         }} />
         <div className="composer-toolbar">
-          <button className="btn btn-ghost icon-button composer-attach" type="button" aria-label="Attach files"
-            title="Attach up to 4 files (512 KiB total). Pi can read text excerpts."
+          <button className="btn btn-ghost icon-button composer-attach" type="button" aria-label={t('chat.attachFiles')}
+            title={t('chat.attachFilesTitle')}
             disabled={posting} onClick={() => picker.current?.click()}><Paperclip size={17} aria-hidden="true" /></button>
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? settings.model,
@@ -717,15 +725,15 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             onSelect: chooseModel,
           }} />
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
-            title={showStop ? 'Stop' : whenBusy ? deliveryHint : 'Send'}
-            aria-label={showStop ? 'Stop generation' : 'Send message'}
+            title={showStop ? t('chat.stop') : whenBusy ? deliveryHint : t('chat.send')}
+            aria-label={showStop ? t('chat.stopGenerationAria') : t('chat.sendMessageAria')}
             disabled={posting || (!showStop && (!hasMessage || !canSend || (Boolean(session) && !connected)))}
             onClick={showStop ? () => void stop() : undefined}>
             {showStop ? <Square size={15} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={19} aria-hidden="true" />}
           </button>
         </div>
       </form>
-      <span id="composer-keys" className="sr-only">Enter to {whenBusy ? deliveryLabel.toLowerCase() : 'send'}. Shift + Enter for a new line.</span>
+      <span id="composer-keys" className="sr-only">{t('chat.composerKeysHint', { action: whenBusy ? deliveryLabel.toLowerCase() : t('chat.send').toLowerCase() })}</span>
     </div>
     </div>
     {session && visible && !tracing && filesOpen && <ChatFiles id={tabsId + '-files'} session={session.id}
@@ -750,28 +758,29 @@ function readAttachment(file: File) {
 }
 
 function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thinking' }> }) {
+  const { t } = useI18n()
   if (message.kind === 'generated-image') {
     const url = '/api/artifacts/' + message.artifactId
     return <figure>
       <img className="max-h-96 max-w-full rounded-box object-contain" src={url + '/image'} alt={message.title} loading="lazy" />
-      <figcaption><a className="btn btn-ghost btn-sm" href={url + '/download'} download>Download {message.title}</a></figcaption>
+      <figcaption><a className="btn btn-ghost btn-sm" href={url + '/download'} download>{t('chat.downloadArtifact', { title: message.title })}</a></figcaption>
     </figure>
   }
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
-    <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ' · Failed' : ''}</span></summary>
-    {Boolean(message.upstream?.length) && <p className="control-muted">Handoff from {message.upstream?.join(', ')}</p>}
+    <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ` · ${t('common.failed')}` : ''}</span></summary>
+    {Boolean(message.upstream?.length) && <p className="control-muted">{t('chat.handoffFrom', { names: message.upstream?.join(', ') ?? '' })}</p>}
     <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
   if (message.kind === 'command') return <p className="control-muted slash-record">
-    /{message.name}{message.args ? ' ' + message.args : ''} · Accepted
+    /{message.name}{message.args ? ' ' + message.args : ''} · {t('chat.commandAccepted')}
   </p>
   if (message.kind === 'user') {
     const commandMatch = message.command
       ? [`/${message.command.name}`, message.command.args ? ' ' + message.command.args : '']
       : /^(\/skill:[a-z0-9_:-]+)([\s\S]*)$/i.exec(message.text)?.slice(1)
     return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
-      {message.delivery === 'steer' ? 'Steer' : 'Follow-up'}
+      {message.delivery === 'steer' ? t('chat.steerBadge') : t('chat.followUp')}
     </span>}{commandMatch ? <><span className="slash-token" data-source={message.command?.name.startsWith('skill:') || !message.command ? 'skill' : 'prompt'}>{commandMatch[0]}</span>{commandMatch[1]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
   }
   return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />

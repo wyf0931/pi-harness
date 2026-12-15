@@ -3,6 +3,7 @@ import { Download, Eye, MessageSquare, Search } from 'lucide-react'
 import type { ArtifactPreview } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
@@ -22,6 +23,7 @@ function pageNumbers(current: number, total: number): Array<number | 'ellipsis'>
 }
 
 export function ArtifactsPage({ openSession }: { openSession: (id: number) => void }) {
+  const { t, formatDateTime } = useI18n()
   const { data, error, setError } = useLoad(controls.artifacts)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -55,52 +57,52 @@ export function ArtifactsPage({ openSession }: { openSession: (id: number) => vo
 
   return <div ref={topRef} className="control-list">
     <div className="control-heading">
-      <h2>Chat deliverables</h2>
-      <label className="control-search"><Search size={15} /><input aria-label="Search deliverables" placeholder="Search deliverables"
+      <h2>{t('library.heading')}</h2>
+      <label className="control-search"><Search size={15} /><input aria-label={t('library.searchPlaceholder')} placeholder={t('library.searchPlaceholder')}
         value={query} onChange={event => { setQuery(event.target.value); setPage(1) }} /></label>
     </div>
     {error && <p role="alert">{error}</p>}
-    {total === 0 && data && <p className="control-empty">{needle ? 'No matching deliverables.' : 'No chat deliverables yet.'}</p>}
+    {total === 0 && data && <p className="control-empty">{needle ? t('library.emptySearch') : t('library.empty')}</p>}
     {!!paged?.length && <>
-      <div ref={scrollRef} className="collection-table-scroll" role="region" aria-label="Scroll chat deliverables" tabIndex={0}>
-        <table className="table collection-table" aria-label="Chat deliverables">
+      <div ref={scrollRef} className="collection-table-scroll" role="region" aria-label={t('library.scrollAria')} tabIndex={0}>
+        <table className="table collection-table" aria-label={t('library.heading')}>
           <thead><tr>
-            <th scope="col">Name</th><th scope="col">Workspace</th><th scope="col">Created</th>
-            <th scope="col">Size</th><th scope="col">Actions</th>
+            <th scope="col">{t('common.name')}</th><th scope="col">{t('sidebar.workspaceLabel')}</th><th scope="col">{t('library.colCreated')}</th>
+            <th scope="col">{t('library.colSize')}</th><th scope="col">{t('common.actions')}</th>
           </tr></thead>
           <tbody>{paged.map(item => <tr key={item.id}>
             <th scope="row"><span>{item.title}</span>{item.path && item.path !== item.title &&
               <p className="control-muted">{item.path}</p>}</th>
-            <td>{item.workspaceLabel ?? 'Unavailable workspace'}</td>
+            <td>{item.workspaceLabel ?? t('sidebar.unavailableWorkspace')}</td>
             <td>{item.createdAt === undefined ? '—' : <time dateTime={new Date(item.createdAt).toISOString()}>
-              {new Date(item.createdAt).toLocaleString()}</time>}</td>
+              {formatDateTime(item.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</time>}</td>
             <td>{formatSize(item.size)}</td>
             <td><div className="control-actions collection-actions">
-              <button className="btn btn-ghost icon-button" type="button" aria-label={'Preview ' + item.title}
-                title="Preview" disabled={loading} onClick={() => void view(item.id)}><Eye size={15} aria-hidden="true" /></button>
+              <button className="btn btn-ghost icon-button" type="button" aria-label={t('library.previewAria', { title: item.title })}
+                title={t('common.preview')} disabled={loading} onClick={() => void view(item.id)}><Eye size={15} aria-hidden="true" /></button>
               <a className="btn btn-ghost icon-button" href={downloadUrl(item.id)} download
-                aria-label={'Download ' + item.title} title="Download"><Download size={15} aria-hidden="true" /></a>
-              <button className="btn btn-ghost icon-button" type="button" aria-label={'Open source chat for ' + item.title}
-                title="Open source chat" onClick={() => openSession(item.sessionId)}><MessageSquare size={15} aria-hidden="true" /></button>
+                aria-label={t('library.downloadAria', { title: item.title })} title={t('common.download')}><Download size={15} aria-hidden="true" /></a>
+              <button className="btn btn-ghost icon-button" type="button" aria-label={t('library.openSourceChatAria', { title: item.title })}
+                title={t('library.openSourceChat')} onClick={() => openSession(item.sessionId)}><MessageSquare size={15} aria-hidden="true" /></button>
             </div></td>
           </tr>)}</tbody>
         </table>
       </div>
-      {total > PAGE_SIZE && <nav className="deliverables-pagination" aria-label="Chat deliverables pagination">
+      {total > PAGE_SIZE && <nav className="deliverables-pagination" aria-label={t('library.paginationAria')}>
         <span className="control-muted deliverables-page-summary">
-          Showing {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, total)} of {total}
+          {t('library.showingRange', { start: startIndex + 1, end: Math.min(startIndex + PAGE_SIZE, total), total })}
         </span>
         <div className="join">
-          <button type="button" className="join-item btn btn-sm" aria-label="Previous page"
-            disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>Previous</button>
+          <button type="button" className="join-item btn btn-sm" aria-label={t('library.previousPageAria')}
+            disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>{t('library.previous')}</button>
           {pageNumbers(currentPage, totalPages).map((item, index) => item === 'ellipsis'
             ? <span key={`ellipsis-${index}`} className="join-item btn btn-sm btn-disabled" aria-hidden="true">…</span>
             : <button key={item} type="button"
               className={`join-item btn btn-sm${item === currentPage ? ' btn-active' : ''}`}
               aria-current={item === currentPage ? 'page' : undefined}
               onClick={() => goToPage(item)}>{item}</button>)}
-          <button type="button" className="join-item btn btn-sm" aria-label="Next page"
-            disabled={currentPage >= totalPages} onClick={() => goToPage(currentPage + 1)}>Next</button>
+          <button type="button" className="join-item btn btn-sm" aria-label={t('library.nextPageAria')}
+            disabled={currentPage >= totalPages} onClick={() => goToPage(currentPage + 1)}>{t('library.next')}</button>
         </div>
       </nav>}
     </>}
@@ -111,24 +113,25 @@ export function ArtifactsPage({ openSession }: { openSession: (id: number) => vo
 export function ArtifactDialog({ preview, close, openSession }: {
   preview: ArtifactPreview; close: () => void; openSession?: (id: number) => void
 }) {
+  const { t } = useI18n()
   const { copy, status } = useClipboardFeedback()
   const { text } = preview
 
   return <Overlay title={preview.title} close={close} className="artifact-dialog">
-    {preview.path && <p className="control-muted artifact-path">{preview.path} · Snapshot from the write</p>}
+    {preview.path && <p className="control-muted artifact-path">{t('library.snapshotFromWrite', { path: preview.path })}</p>}
     {preview.kind === 'image' ? <img className="max-w-full" src={'/api/artifacts/' + preview.id + '/image'} alt={preview.title} />
-      : text === undefined ? <p>Preview is unavailable for this file type. Download the file to open it locally.</p> :
+      : text === undefined ? <p>{t('library.previewUnavailable')}</p> :
       <>
-        {preview.excerpt && <p className="control-muted">Showing a preview of up to 60,000 characters.</p>}
+        {preview.excerpt && <p className="control-muted">{t('library.previewExcerpt')}</p>}
         <ArtifactContents kind={preview.kind} name={preview.path ?? preview.title} text={text} />
       </>}
     <div className="control-actions dialog-actions">
-      <span role="status">{status === 'copied' ? 'Copied' : ''}</span>
-      {status === 'failed' && <span role="alert">Could not copy the preview.</span>}
-      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy(text)}>Copy</button>}
-      <a className="btn btn-ghost" href={downloadUrl(preview.id)} download>Download</a>
+      <span role="status">{status === 'copied' ? t('common.copied') : ''}</span>
+      {status === 'failed' && <span role="alert">{t('library.copyPreviewFailed')}</span>}
+      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy(text)}>{t('common.copy')}</button>}
+      <a className="btn btn-ghost" href={downloadUrl(preview.id)} download>{t('common.download')}</a>
       {openSession && <button className="btn btn-primary" type="button"
-        onClick={() => { close(); openSession(preview.sessionId) }}>Open chat</button>}
+        onClick={() => { close(); openSession(preview.sessionId) }}>{t('library.openChat')}</button>}
     </div>
   </Overlay>
 }

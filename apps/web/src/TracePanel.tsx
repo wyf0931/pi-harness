@@ -8,11 +8,29 @@ import { controls } from './control-api.ts'
 import { ArtifactDialog } from './ArtifactsPage.tsx'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { errorText, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
 
-const sourceLabels = { chat: 'Chat', automation: 'Automation', team: 'Team' }
-const stepLabels = { model: 'Model', tool: 'Tool', member: 'Member', handoff: 'Handoff', guardrail: 'Guardrail' }
-const kinds = { model: 'Model', tool: 'Tool', member: 'Context', handoff: 'Context', guardrail: 'Guardrail' }
+const sourceLabelKeys: Record<'chat' | 'automation' | 'team', MessageKey> = {
+  chat: 'trace.sourceChat',
+  automation: 'trace.sourceAutomation',
+  team: 'trace.sourceTeam',
+}
+const stepLabelKeys: Record<TraceStep['kind'], MessageKey> = {
+  model: 'trace.laneModel',
+  tool: 'trace.laneTool',
+  member: 'trace.laneMember',
+  handoff: 'trace.laneHandoff',
+  guardrail: 'trace.laneGuardrail',
+}
+const kindLabelKeys: Record<TraceStep['kind'], MessageKey> = {
+  model: 'trace.laneModel',
+  tool: 'trace.laneTool',
+  member: 'trace.laneContext',
+  handoff: 'trace.laneContext',
+  guardrail: 'trace.laneGuardrail',
+}
 type StepFilter = 'all' | 'model' | 'tool' | 'guardrail' | 'failed'
 
 function stepLabel(name: string, kind: string) {
@@ -73,36 +91,10 @@ function modelPreview(step: TraceStep) {
   return rest
 }
 
-function stepPreview(step: TraceStep) {
-  if (step.kind === 'tool') return toolPreview(step)
-  if (step.kind === 'model') return modelPreview(step)
-  if (step.kind === 'guardrail') {
-    const parts = [
-      step.guardrailAction,
-      step.guardrailStage,
-      step.output ? compactText(step.output, 96) : undefined,
-    ].filter(Boolean)
-    return parts.length ? parts.join(' · ') : undefined
-  }
-  const parts = [
-    kinds[step.kind] === 'Context' ? stepLabels[step.kind] : undefined,
-    step.seat,
-    step.upstream?.length ? `from ${step.upstream.join(', ')}` : undefined,
-  ].filter(Boolean)
-  return parts.length ? parts.join(' · ') : undefined
-}
-
-function tokenTitle(step: TraceStep) {
-  if (step.totalTokens === undefined) return undefined
-  if (step.inputTokens !== undefined || step.outputTokens !== undefined) {
-    return `${step.totalTokens.toLocaleString()} total (${(step.inputTokens ?? 0).toLocaleString()} in · ${(step.outputTokens ?? 0).toLocaleString()} out)`
-  }
-  return `${step.totalTokens.toLocaleString()} tokens`
-}
-
 export function TracePanel({ sessionId, target, choose }: {
   sessionId: number; target?: string; choose: (id: string) => void
 }) {
+  const { t, formatDateTime } = useI18n()
   const [pages, setPages] = useState<string[]>([])
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [artifactError, setArtifactError] = useState('')
@@ -122,38 +114,38 @@ export function TracePanel({ sessionId, target, choose }: {
 
   return <div className="trace-panel" aria-busy={!data && !error}>
     {error && <p role="alert">{error}</p>}
-    {!data && !error && <p className="control-muted">Loading trace…</p>}
+    {!data && !error && <p className="control-muted">{t('plugins.loadingTrace')}</p>}
     {data && <>
-      <section className="trace-runs" aria-label="Runs">
+      <section className="trace-runs" aria-label={t('trace.runs')}>
         <div className="trace-runs-left">
-          <label className="trace-run-picker">Runs
-            <select className="select select-sm" aria-label="Select run" value={onPage ? selected?.run.id : ''}
+          <label className="trace-run-picker">{t('trace.runs')}
+            <select className="select select-sm" aria-label={t('trace.selectRun')} value={onPage ? selected?.run.id : ''}
               onChange={event => choose(event.target.value)} disabled={!data.runs.length}>
-              {!onPage && <option value="">{selected ? 'Selected run from another page' : 'No runs on this page'}</option>}
+              {!onPage && <option value="">{selected ? t('trace.selectedFromOtherPage') : t('trace.noRunsOnPage')}</option>}
               {data.runs.toReversed().map(run => <option value={run.id} key={run.id}>
-                #{run.number} · {sourceLabels[run.source]} · {run.status} · {run.startedAt === undefined && run.acceptedAt === undefined
-                  ? 'Time unavailable' : new Date((run.startedAt ?? run.acceptedAt)!).toLocaleString()}
+                #{run.number} · {t(sourceLabelKeys[run.source])} · {t(`run.status.${run.status}` as MessageKey)} · {run.startedAt === undefined && run.acceptedAt === undefined
+                  ? t('trace.timeUnavailable') : formatDateTime((run.startedAt ?? run.acceptedAt)!, { dateStyle: 'medium', timeStyle: 'short' })}
               </option>)}
             </select>
           </label>
           <div className="run-history-footer">
-            {before && <button className="btn btn-ghost btn-sm" onClick={() => { setPages(current => current.slice(0, -1)); choose('latest') }}>Newer runs</button>}
+            {before && <button className="btn btn-ghost btn-sm" onClick={() => { setPages(current => current.slice(0, -1)); choose('latest') }}>{t('automations.newerRuns')}</button>}
             {data.next && <button className="btn btn-ghost btn-sm" onClick={() => {
               setPages(current => [...current, data.next!])
               choose('latest')
-            }}>Older runs</button>}
+            }}>{t('automations.olderRuns')}</button>}
           </div>
         </div>
         {selected && <div className="trace-runs-right">
           <a className="btn btn-ghost btn-xs" href={api.traceExportUrl(sessionId, selected.run.id, 'jsonl')}
-            download title="Download redacted trace (JSONL)">
-            <Download size={12} aria-hidden="true" /> Export
+            download title={t('trace.downloadJsonl')}>
+            <Download size={12} aria-hidden="true" /> {t('common.export')}
           </a>
-          <button type="button" className="btn btn-ghost btn-xs" title="Save run to eval dataset"
+          <button type="button" className="btn btn-ghost btn-xs" title={t('trace.saveToEvalTitle')}
             onClick={() => setSavingEval(true)}>
-            <FlaskConical size={12} aria-hidden="true" /> Save to eval
+            <FlaskConical size={12} aria-hidden="true" /> {t('trace.saveToEvalShort')}
           </button>
-          <button type="button" className="btn btn-ghost btn-xs trace-run-id-btn" title={`Copy run ID: ${selected.run.id}`}
+          <button type="button" className="btn btn-ghost btn-xs trace-run-id-btn" title={t('trace.copyRunId', { id: selected.run.id })}
             onClick={() => void copyRunId(selected.run.id)}>
             <code>{selected.run.id.length > 14 ? selected.run.id.slice(0, 8) : selected.run.id}</code>
             {runIdCopyStatus === 'copied' ? <Check size={12} /> : <Copy size={12} />}
@@ -163,7 +155,7 @@ export function TracePanel({ sessionId, target, choose }: {
       {artifactError && <p role="alert">{artifactError}</p>}
       {selected ? <TraceTimeline key={selected.run.id} selected={selected} turn={selected.run.number}
         openArtifact={id => void viewArtifact(id)} />
-        : target && <p className="control-muted">This run could not be found in the current chat.</p>}
+        : target && <p className="control-muted">{t('trace.runNotFound')}</p>}
     </>}
     {preview && <ArtifactDialog preview={preview} close={() => setPreview(undefined)} />}
     {savingEval && selected && <SaveToEvalDialog sessionId={sessionId} runId={selected.run.id} close={() => setSavingEval(false)} />}
@@ -173,6 +165,7 @@ export function TracePanel({ sessionId, target, choose }: {
 function TraceTimeline({ selected, turn, openArtifact }: {
   selected: NonNullable<TracePage['selected']>; turn?: number; openArtifact: (id: number) => void
 }) {
+  const { t, formatNumber } = useI18n()
   const { run, steps, truncated, totalTokens, inputTokens, outputTokens } = selected
   const [stepId, setStepId] = useState<string>()
   const [filter, setFilter] = useState<StepFilter>('all')
@@ -180,6 +173,37 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const [drawerTop, setDrawerTop] = useState<number>()
   const detailRef = useRef<HTMLElement>(null)
   const timeline = useRef<HTMLTableElement>(null)
+
+  function stepPreview(item: TraceStep) {
+    if (item.kind === 'tool') return toolPreview(item)
+    if (item.kind === 'model') return modelPreview(item)
+    if (item.kind === 'guardrail') {
+      const parts = [
+        item.guardrailAction,
+        item.guardrailStage,
+        item.output ? compactText(item.output, 96) : undefined,
+      ].filter(Boolean)
+      return parts.length ? parts.join(' · ') : undefined
+    }
+    const parts = [
+      kindLabelKeys[item.kind] === 'trace.laneContext' ? t(stepLabelKeys[item.kind]) : undefined,
+      item.seat,
+      item.upstream?.length ? t('trace.fromUpstream', { names: item.upstream.join(', ') }) : undefined,
+    ].filter(Boolean)
+    return parts.length ? parts.join(' · ') : undefined
+  }
+
+  function tokenTitle(item: TraceStep) {
+    if (item.totalTokens === undefined) return undefined
+    if (item.inputTokens !== undefined || item.outputTokens !== undefined) {
+      return t('trace.tokensTotalDetail', {
+        total: formatNumber(item.totalTokens),
+        in: formatNumber(item.inputTokens ?? 0),
+        out: formatNumber(item.outputTokens ?? 0),
+      })
+    }
+    return t('chat.tokensUsage', { total: formatNumber(item.totalTokens) })
+  }
 
   useEffect(() => {
     const table = timeline.current
@@ -241,40 +265,41 @@ function TraceTimeline({ selected, turn, openArtifact }: {
 
   const duration = runDuration(run.startedAt, run.endedAt)
   const note = run.reason === 'turn-limit' ? undefined : runNote(run)
-  const inputSummary = run.inputs ? `${run.inputs} shared inputs` : `${sourceLabels[run.source]} input`
+  const sourceLabel = t(sourceLabelKeys[run.source])
+  const inputSummary = run.inputs ? t('trace.sharedInputs', { count: run.inputs }) : t('trace.sourceInput', { source: sourceLabel })
   const { start, span } = traceBounds(selected)
   const percent = (ms: number) => span ? Math.min(100, Math.max(0, 100 * ms / span)) : 0
 
-  return <section ref={detailRef} className="trace-detail" aria-label="Run details">
+  return <section ref={detailRef} className="trace-detail" aria-label={t('trace.runDetailsAria')}>
     <div className="trace-summary-card">
       <header className="trace-heading">
         <div className="trace-heading-meta">
-          <h2>{sourceLabels[run.source]} run</h2>
+          <h2>{t('trace.runHeading', { source: sourceLabel })}</h2>
           <RunStatus outcome={run} />
           {failedSteps.length > 0 && <button type="button" className="trace-error-jump"
             onClick={() => jump(failedSteps[0].item.id)}>
             <AlertCircle size={13} />
-            <span>{failedSteps.length} failed</span>
+            <span>{t('trace.failedCount', { count: failedSteps.length })}</span>
           </button>}
         </div>
-        <div className="trace-metrics" role="group" aria-label="Timeline summary">
+        <div className="trace-metrics" role="group" aria-label={t('trace.timelineSummaryAria')}>
           <div className="trace-stat">
-            <span className="trace-stat-value">{steps.length}</span>
+            <span className="trace-stat-value">{formatNumber(steps.length)}</span>
             <span className="trace-stat-label">
-              steps{modelCount || toolCount ? ` · ${modelCount}M / ${toolCount}T` : ''}
+              {t('trace.stepsLabel')}{modelCount || toolCount ? ` · ${modelCount}M / ${toolCount}T` : ''}
             </span>
           </div>
           <div className="trace-stat">
             <span className="trace-stat-value">{duration ?? '—'}</span>
-            <span className="trace-stat-label">duration</span>
+            <span className="trace-stat-label">{t('trace.durationLabel')}</span>
           </div>
           <div className="trace-stat" title={inputTokens !== undefined || outputTokens !== undefined
-            ? `Input: ${(inputTokens ?? 0).toLocaleString()} · Output: ${(outputTokens ?? 0).toLocaleString()}` : undefined}>
-            <span className="trace-stat-value">{totalTokens === undefined ? '—' : totalTokens.toLocaleString()}</span>
+            ? t('chat.tokensDetail', { input: formatNumber(inputTokens ?? 0), output: formatNumber(outputTokens ?? 0) }) : undefined}>
+            <span className="trace-stat-value">{totalTokens === undefined ? '—' : formatNumber(totalTokens)}</span>
             <span className="trace-stat-label">
               {inputTokens !== undefined && outputTokens !== undefined
-                ? `tokens · ${formatCompactTokens(inputTokens)} in / ${formatCompactTokens(outputTokens)} out`
-                : 'tokens'}
+                ? `${t('trace.tokensLabel')} · ${t('trace.tokensInOut', { in: formatCompactTokens(inputTokens), out: formatCompactTokens(outputTokens) })}`
+                : t('trace.tokensLabel')}
             </span>
           </div>
         </div>
@@ -284,14 +309,14 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     </div>
 
     <div className="trace-table-bar">
-      <h3 className="trace-timeline-heading">Timeline</h3>
-      <div className="trace-filter-group" role="group" aria-label="Step filter">
+      <h3 className="trace-timeline-heading">{t('trace.timelineHeading')}</h3>
+      <div className="trace-filter-group" role="group" aria-label={t('trace.stepFilterAria')}>
         {([
-          ['all', `All (${steps.length})`],
-          ['model', `Model (${modelCount})`],
-          ['tool', `Tool (${toolCount})`],
-          ...(guardrailCount > 0 ? [['guardrail', `Guardrails (${guardrailCount})`] as const] : []),
-          ...(failedSteps.length > 0 ? [['failed', `Failed (${failedSteps.length})`] as const] : []),
+          ['all', t('trace.filterAll', { count: steps.length })],
+          ['model', t('trace.filterModel', { count: modelCount })],
+          ['tool', t('trace.filterTool', { count: toolCount })],
+          ...(guardrailCount > 0 ? [['guardrail', t('trace.filterGuardrails', { count: guardrailCount })] as const] : []),
+          ...(failedSteps.length > 0 ? [['failed', t('trace.filterFailed', { count: failedSteps.length })] as const] : []),
         ] as const).map(([key, label]) => (
           <button key={key} type="button" className="trace-filter-btn"
             data-active={filter === key} data-danger={key === 'failed'}
@@ -303,28 +328,28 @@ function TraceTimeline({ selected, turn, openArtifact }: {
     </div>
 
     <div className="trace-inspector" data-selected={Boolean(step)}>
-      <div className="trace-table-scroll" role="region" aria-label="Scroll timeline" tabIndex={0}>
-        <table ref={timeline} className="table table-sm trace-table" aria-label="Timeline">
+      <div className="trace-table-scroll" role="region" aria-label={t('trace.scrollTimelineAria')} tabIndex={0}>
+        <table ref={timeline} className="table table-sm trace-table" aria-label={t('trace.timelineHeading')}>
           <thead>
             <tr>
               <th scope="col">#</th>
-              <th scope="col">Kind</th>
-              <th scope="col">Summary</th>
-              <th scope="col" className="trace-col-num">Tokens</th>
-              <th scope="col" className="trace-col-timing">Timing</th>
-              <th scope="col">Status</th>
-              <th scope="col" className="trace-col-num">Duration</th>
+              <th scope="col">{t('trace.colKind')}</th>
+              <th scope="col">{t('trace.colSummary')}</th>
+              <th scope="col" className="trace-col-num">{t('trace.tokens')}</th>
+              <th scope="col" className="trace-col-timing">{t('trace.colTiming')}</th>
+              <th scope="col">{t('common.status')}</th>
+              <th scope="col" className="trace-col-num">{t('trace.duration')}</th>
             </tr>
           </thead>
           <tbody>
             <tr className="trace-turn" data-step-id="input" data-selected={stepId === 'input'}>
               <th scope="rowgroup" colSpan={3}>
                 <span className="trace-turn-dot" aria-hidden="true" />
-                {turn === undefined ? 'Turn' : `Turn ${turn}`}
+                {turn === undefined ? t('trace.turn') : t('trace.turnNumber', { number: turn })}
                 <span className="control-muted"> · {inputSummary}</span>
               </th>
               <td className="trace-col-num trace-muted-num">
-                {totalTokens === undefined ? '—' : totalTokens.toLocaleString()}
+                {totalTokens === undefined ? '—' : formatNumber(totalTokens)}
               </td>
               <td className="trace-col-timing">
                 {span > 0 && <div className="trace-mini-track" aria-hidden="true">
@@ -346,7 +371,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
                 <td>
                   <span className="trace-kind-cell" data-kind={item.kind}>
                     <span className="trace-kind-dot" aria-hidden="true" />
-                    {kinds[item.kind]}
+                    {t(kindLabelKeys[item.kind])}
                   </span>
                 </td>
                 <th scope="row" className="trace-summary-cell">
@@ -365,7 +390,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
                   </div>
                 </th>
                 <td className="trace-col-num trace-muted-num" title={tokenTitle(item)}>
-                  {item.totalTokens === undefined ? '—' : item.totalTokens.toLocaleString()}
+                  {item.totalTokens === undefined ? '—' : formatNumber(item.totalTokens)}
                 </td>
                 <td className="trace-col-timing">
                   {hasTiming && <div className="trace-mini-track" aria-hidden="true">
@@ -383,34 +408,34 @@ function TraceTimeline({ selected, turn, openArtifact }: {
               </tr>
             })}
             {!visibleSteps.length && <tr><td colSpan={7} className="control-muted">
-              {steps.length ? 'No steps match the current filter.' : 'No recorded steps yet.'}
+              {steps.length ? t('trace.noMatchingSteps') : t('trace.noRecordedSteps')}
             </td></tr>}
           </tbody>
         </table>
       </div>
 
-      {step && <aside className="trace-step-detail" style={drawerTop === undefined ? undefined : { top: drawerTop }} aria-label="Step details">
+      {step && <aside className="trace-step-detail" style={drawerTop === undefined ? undefined : { top: drawerTop }} aria-label={t('trace.stepDetailsAria')}>
         <header className="trace-drawer-header">
           <div className="trace-drawer-title">
             <div className="trace-drawer-kicker">
               <span className="trace-kind-dot" data-kind={step.kind} aria-hidden="true" />
-              <span>Step #{activeEntry.number} · {stepLabels[step.kind]}</span>
+              <span>{t('trace.stepKicker', { number: activeEntry.number, kind: t(stepLabelKeys[step.kind]) })}</span>
               <RunStatus outcome={step} />
             </div>
             <h4>{step.name}</h4>
           </div>
           <div className="trace-drawer-actions">
-            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label="Previous step"
+            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label={t('trace.previousStep')}
               disabled={selectedIndex <= 0}
               onClick={() => selectedIndex > 0 && jump(visibleSteps[selectedIndex - 1].item.id)}>
               <ChevronUp size={15} />
             </button>
-            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label="Next step"
+            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label={t('trace.nextStep')}
               disabled={selectedIndex < 0 || selectedIndex >= visibleSteps.length - 1}
               onClick={() => selectedIndex >= 0 && selectedIndex < visibleSteps.length - 1 && jump(visibleSteps[selectedIndex + 1].item.id)}>
               <ChevronDown size={15} />
             </button>
-            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label="Close step details"
+            <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label={t('trace.closeStepDetails')}
               onClick={() => setStepId(undefined)}>
               <X size={15} />
             </button>
@@ -419,48 +444,50 @@ function TraceTimeline({ selected, turn, openArtifact }: {
 
         <div className="trace-drawer-body">
           <dl className="trace-drawer-metrics">
-            <div><dt>Duration</dt><dd>{runDuration(0, step.durationMs) ?? 'Unavailable'}</dd></div>
-            <div><dt>Started</dt><dd><RunTime at={step.at} /></dd></div>
+            <div><dt>{t('trace.duration')}</dt><dd>{runDuration(0, step.durationMs) ?? t('common.unavailable')}</dd></div>
+            <div><dt>{t('automations.started')}</dt><dd><RunTime at={step.at} /></dd></div>
             {step.totalTokens !== undefined && <div>
-              <dt>Tokens</dt>
+              <dt>{t('trace.tokens')}</dt>
               <dd>
-                {step.totalTokens.toLocaleString()}
+                {formatNumber(step.totalTokens)}
                 {(step.inputTokens !== undefined || step.outputTokens !== undefined) && <span className="control-muted">
-                  {' '}({formatCompactTokens(step.inputTokens ?? 0)} in / {formatCompactTokens(step.outputTokens ?? 0)} out)
+                  {' '}({t('trace.tokensInOut', { in: formatCompactTokens(step.inputTokens ?? 0), out: formatCompactTokens(step.outputTokens ?? 0) })})
                 </span>}
               </dd>
             </div>}
-            {step.provider && <div><dt>Provider</dt><dd className="trace-mono-value">{step.provider}</dd></div>}
-            {step.seat && <div><dt>Seat</dt><dd>{step.seat}</dd></div>}
-            {step.attempt && <div><dt>Attempt</dt><dd>{step.attempt}</dd></div>}
+            {step.provider && <div><dt>{t('chat.provider')}</dt><dd className="trace-mono-value">{step.provider}</dd></div>}
+            {step.seat && <div><dt>{t('trace.seat')}</dt><dd>{step.seat}</dd></div>}
+            {step.attempt && <div><dt>{t('trace.attempt')}</dt><dd>{step.attempt}</dd></div>}
           </dl>
 
-          {step.params !== undefined && <StepPayload key={step.id + '-params'} label="Parameters" text={step.params} />}
-          {step.input !== undefined && <StepPayload key={step.id + '-input'} label="Input" text={step.input} />}
-          {step.output !== undefined && <StepPayload key={step.id + '-output'} label="Output" text={step.output} />}
-          {Boolean(step.upstream?.length) && <p className="control-muted">From {step.upstream?.join(', ')}</p>}
+          {step.params !== undefined && <StepPayload key={step.id + '-params'} label={t('chat.parameters')} text={step.params} />}
+          {step.input !== undefined && <StepPayload key={step.id + '-input'} label={t('chat.filesInput')} text={step.input} />}
+          {step.output !== undefined && <StepPayload key={step.id + '-output'} label={t('chat.output')} text={step.output} />}
+          {Boolean(step.upstream?.length) && <p className="control-muted">{t('trace.fromUpstream', { names: step.upstream?.join(', ') ?? '' })}</p>}
           {step.artifactId !== undefined && <button type="button" className="btn btn-ghost btn-sm trace-artifact-btn"
             onClick={() => openArtifact(step.artifactId!)}>
-            <FileText size={14} /> View artifact<span className="sr-only"> for {step.name}</span>
+            <FileText size={14} /> {t('trace.viewArtifact')}<span className="sr-only"> {t('trace.forStepSr', { name: step.name })}</span>
           </button>}
         </div>
       </aside>}
     </div>
-    {truncated && <p className="control-muted">Showing the first recorded steps from this run.</p>}
+    {truncated && <p className="control-muted">{t('trace.truncatedNotice')}</p>}
   </section>
 }
 
 function StepPayload({ label, text, defaultOpen = true }: { label: string; text: string; defaultOpen?: boolean }) {
+  const { locale, t } = useI18n()
   const { copy, status } = useClipboardFeedback()
+  const ariaLabel = t('trace.copyPayloadAria', { label: locale === 'en' ? label.toLowerCase() : label })
   return <details className="trace-payload" open={defaultOpen}>
     <summary>
       <span className="trace-payload-label">{label}</span>
       <span className="trace-payload-meta">
-        {status === 'copied' && <span role="status" className="trace-copy-status">Copied</span>}
-        {status === 'failed' && <span role="alert" className="trace-copy-status">Failed</span>}
-        <button type="button" className="btn btn-ghost btn-xs" aria-label={'Copy ' + label.toLowerCase()}
+        {status === 'copied' && <span role="status" className="trace-copy-status">{t('common.copied')}</span>}
+        {status === 'failed' && <span role="alert" className="trace-copy-status">{t('common.failed')}</span>}
+        <button type="button" className="btn btn-ghost btn-xs" aria-label={ariaLabel}
           onClick={event => { event.preventDefault(); event.stopPropagation(); void copy(text) }}>
-          {status === 'copied' ? <Check size={12} /> : <Copy size={12} />} Copy
+          {status === 'copied' ? <Check size={12} /> : <Copy size={12} />} {t('common.copy')}
         </button>
       </span>
     </summary>

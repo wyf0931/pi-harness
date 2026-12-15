@@ -3,8 +3,10 @@ import { Check, ChevronDown, Pencil, Plug, Trash2, Unplug } from 'lucide-react'
 import type { McpServerDetails } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export function McpPage() {
+  const { t } = useI18n()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServerDetails>()
   const [deleting, setDeleting] = useState<string>()
@@ -18,20 +20,27 @@ export function McpPage() {
     finally { setBusy(undefined) }
   }
   async function openEdit(name: string) {
-    setBusy({ name, text: 'Loading…' })
+    setBusy({ name, text: t('common.loading') })
     setError('')
     try { setEditing(await controls.mcpServer(name)) }
     catch (cause) { setError(errorText(cause)) }
     finally { setBusy(undefined) }
   }
 
+  function localizedStatus(status: string) {
+    if (status === 'connected') return t('mcp.status.connected')
+    if (status === 'connecting') return t('mcp.status.connecting')
+    if (status === 'error') return t('mcp.status.error')
+    return t('mcp.status.disconnected')
+  }
+
   return <div className="control-list">
-    <div className="control-heading"><h2>MCP servers</h2><CollectionAction action="Add" item="server" onClick={() => setAdding(true)} /></div>
+    <div className="control-heading"><h2>{t('mcp.title')}</h2><CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServerAction')} onClick={() => setAdding(true)} /></div>
     {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
-    {data?.servers.length === 0 && <p className="control-empty">No MCP servers configured</p>}
+    {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
     {data?.servers.map(server => {
       const isBusy = busy?.name === server.name
-      const statusText = isBusy ? busy.text : server.status
+      const statusText = isBusy ? busy.text : localizedStatus(server.status)
       const showStatus = isBusy || server.status !== 'disconnected'
       return <article key={server.name} className="control-card mcp-card" data-status={server.status}>
         <div className="mcp-card-main">
@@ -49,32 +58,32 @@ export function McpPage() {
             <p className="control-muted mcp-card-meta">
               <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
               <span aria-hidden="true">·</span>
-              <span>{server.source === 'pi' ? 'Pi configuration' : 'ohmyagent'}</span>
+              <span>{server.source === 'pi' ? t('mcp.piConfig') : 'ohmyagent'}</span>
             </p>
           </div>
           <div className="control-actions control-card-actions mcp-card-actions">
             {server.status === 'connected'
               ? <button className="btn btn-ghost icon-button mcp-action-btn" data-variant="disconnect" type="button"
-                aria-label="Disconnect" title="Disconnect" disabled={Boolean(busy)}
-                onClick={() => void changeConnection(server.name, false, 'Disconnecting…')}>
+                aria-label={t('mcp.disconnect')} title={t('mcp.disconnect')} disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, false, t('mcp.disconnecting'))}>
                 <Unplug size={15} aria-hidden="true" />
               </button>
               : <button className="btn btn-ghost icon-button mcp-action-btn" data-variant="connect" type="button"
-                aria-label="Connect" title="Connect" disabled={Boolean(busy)}
-                onClick={() => void changeConnection(server.name, true, 'Connecting…')}>
+                aria-label={t('mcp.connect')} title={t('mcp.connect')} disabled={Boolean(busy)}
+                onClick={() => void changeConnection(server.name, true, t('mcp.connecting'))}>
                 <Plug size={15} aria-hidden="true" />
               </button>}
             {server.enabled && server.status !== 'connected' && <button className="btn btn-ghost icon-button" type="button"
-              aria-label="Disable" title="Disable" disabled={Boolean(busy)}
-              onClick={() => void changeConnection(server.name, false, 'Disabling…')}>
+              aria-label={t('common.disable')} title={t('common.disable')} disabled={Boolean(busy)}
+              onClick={() => void changeConnection(server.name, false, t('mcp.disabling'))}>
               <Unplug size={15} aria-hidden="true" />
             </button>}
             {server.source === 'harness' && <>
-              <button className="btn btn-ghost icon-button" type="button" aria-label={`Edit ${server.name}`} title="Edit"
+              <button className="btn btn-ghost icon-button" type="button" aria-label={t('mcp.editServerNamed', { name: server.name })} title={t('common.edit')}
                 disabled={Boolean(busy)} onClick={() => void openEdit(server.name)}>
                 <Pencil size={15} aria-hidden="true" />
               </button>
-              <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={`Delete ${server.name}`} title="Delete"
+              <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('mcp.deleteServerTitle', { name: server.name })} title={t('common.delete')}
                 disabled={Boolean(busy)} onClick={() => setDeleting(server.name)}>
                 <Trash2 size={15} aria-hidden="true" />
               </button>
@@ -84,7 +93,7 @@ export function McpPage() {
         {server.issue && <p className="mcp-card-issue" role="status">{server.issue}</p>}
         {server.tools.length > 0 && <details className="mcp-tools">
           <summary>
-            <span>{server.tools.length} {server.tools.length === 1 ? 'tool' : 'tools'}</span>
+            <span>{t('extensions.toolsCount', { count: server.tools.length })}</span>
             <ChevronDown size={13} className="mcp-tools-chevron" aria-hidden="true" />
           </summary>
           <ul className="mcp-tool-list">{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul>
@@ -93,8 +102,8 @@ export function McpPage() {
     })}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
     {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined) }} />}
-    {deleting && <DeleteDialog title={`Delete ${deleting}`}
-      description="This MCP server configuration will be removed and any active connection will be closed."
+    {deleting && <DeleteDialog title={t('mcp.deleteServerTitle', { name: deleting })}
+      description={t('mcp.deleteServerDesc', { name: deleting })}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.removeMcp(deleting)) }} />}
   </div>
@@ -155,6 +164,7 @@ function parseServer(text: string) {
 function McpDialog({ initial, close, saved }: {
   initial?: McpServerDetails; close: () => void; saved: (data: Awaited<ReturnType<typeof controls.mcp>>) => void
 }) {
+  const { t } = useI18n()
   const id = useId()
   const isEdit = Boolean(initial)
   const [mode, setMode] = useState<'json' | 'manual'>(isEdit ? 'manual' : 'json')
@@ -193,8 +203,8 @@ function McpDialog({ initial, close, saved }: {
     finally { setBusy(false) }
   }
 
-  return <Overlay title={initial ? `Edit ${initial.name}` : 'Add MCP server'} close={close} busy={busy}>
-    {!isEdit && <div className="app-tabs mcp-modes" role="tablist" aria-label="Configuration method"
+  return <Overlay title={initial ? t('mcp.editServerNamed', { name: initial.name }) : t('mcp.addServer')} close={close} busy={busy}>
+    {!isEdit && <div className="app-tabs mcp-modes" role="tablist" aria-label={t('mcp.configMethodAria')}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || busy) return
         event.preventDefault()
@@ -205,7 +215,7 @@ function McpDialog({ initial, close, saved }: {
       {(['json', 'manual'] as const).map(value => <button key={value} id={`${id}-${value}-tab`}
         type="button" role="tab" aria-controls={`${id}-${value}-panel`}
         aria-selected={mode === value} tabIndex={mode === value ? 0 : -1} disabled={busy} onClick={() => { setMode(value); setError('') }}>
-        {value === 'json' ? 'Paste JSON' : 'Manual setup'}
+        {value === 'json' ? t('mcp.pasteJson') : t('mcp.manualSetup')}
       </button>)}
     </div>}
 
@@ -215,23 +225,23 @@ function McpDialog({ initial, close, saved }: {
         if (server && (server.name || name.trim())) void save({ ...server, name: server.name || name.trim() })
       }}>
         <textarea className="textarea mcp-json" rows={7} spellCheck={false} autoCapitalize="off" autoComplete="off"
-          aria-label="MCP configuration JSON" aria-invalid={Boolean(parseError)} aria-describedby={parseError ? `${id}-parse-error` : undefined}
+          aria-label={t('mcp.jsonAria')} aria-invalid={Boolean(parseError)} aria-describedby={parseError ? `${id}-parse-error` : undefined}
           placeholder={'{\n  "mcpServers": { … }\n}'} value={json}
           onChange={event => { setJson(event.target.value); setError('') }} />
         {parseError && <p id={`${id}-parse-error`} role="alert">{parseError}</p>}
-        {server && !server.name && <label>Server name<input className="input" value={name} onChange={event => setName(event.target.value)} required /></label>}
+        {server && !server.name && <label>{t('mcp.serverName')}<input className="input" value={name} onChange={event => setName(event.target.value)} required /></label>}
         {server && <details className="mcp-preview">
           <summary>
             <Check size={16} className="mcp-preview-check" aria-hidden="true" />
-            <strong>{server.name || name.trim() || 'Unnamed server'}</strong>
+            <strong>{server.name || name.trim() || t('mcp.unnamedServer')}</strong>
             <span>{server.transport === 'http' ? 'Streamable HTTP' : 'stdio'}</span>
             <ChevronDown size={15} className="mcp-preview-chevron" aria-hidden="true" />
           </summary>
           <dl>
-            <dt>{server.transport === 'http' ? 'URL' : 'Command'}</dt>
+            <dt>{server.transport === 'http' ? t('mcp.url') : t('mcp.command')}</dt>
             <dd><code>{server.transport === 'http' ? server.url : server.command}</code></dd>
-            {server.transport === 'http' ? <><dt>Headers</dt><dd>{Object.keys(server.headers).length}</dd></>
-              : <><dt>Arguments</dt><dd>{server.args.length}</dd><dt>Environment variables</dt><dd>{Object.keys(server.env).length}</dd></>}
+            {server.transport === 'http' ? <><dt>{t('mcp.headers')}</dt><dd>{Object.keys(server.headers).length}</dd></>
+              : <><dt>{t('mcp.args')}</dt><dd>{server.args.length}</dd><dt>{t('mcp.env')}</dt><dd>{Object.keys(server.env).length}</dd></>}
           </dl>
         </details>}
       </form>
@@ -270,35 +280,35 @@ function McpDialog({ initial, close, saved }: {
         } catch (cause) { setError(errorText(cause)) }
       }}>
         <div className="mcp-manual-grid">
-          <label>Name<input className="input" name="name" required defaultValue={initial?.name} disabled={isEdit} /></label>
-          <label>Transport<select className="select" aria-label="Transport" value={transport}
+          <label>{t('common.name')}<input className="input" name="name" required defaultValue={initial?.name} disabled={isEdit} /></label>
+          <label>{t('mcp.transport')}<select className="select" aria-label={t('mcp.transport')} value={transport}
             onChange={event => { setTransport(event.target.value === 'http' ? 'http' : 'stdio'); setClearSecret(false) }}>
             <option value="stdio">stdio</option><option value="http">Streamable HTTP</option>
           </select></label>
         </div>
         {transport === 'stdio' ? <>
-          <label>Command<input className="input" name="command" placeholder="Executable or absolute path" required
+          <label>{t('mcp.command')}<input className="input" name="command" placeholder={t('mcp.commandPlaceholder')} required
             defaultValue={initial?.transport === 'stdio' ? initial.command : ''} /></label>
-          <label>Arguments<textarea className="textarea" name="args" rows={2} placeholder="One argument per line"
+          <label>{t('mcp.args')}<textarea className="textarea" name="args" rows={2} placeholder={t('mcp.argsPlaceholder')}
             defaultValue={initial?.transport === 'stdio' ? initial.args.join('\n') : ''} /></label>
-          <label>Environment variables
+          <label>{t('mcp.env')}
             <textarea className="textarea" name="env" rows={2}
-              placeholder={secretKeys.length ? `Configured: ${secretKeys.join(', ')}. Leave blank to keep existing.` : '{"TOKEN":"${MY_TOKEN}"}'} />
+              placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"TOKEN":"${MY_TOKEN}"}'} />
           </label>
           {secretKeys.length > 0 && <label className="check-field">
             <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
-            Clear existing environment variables
+            {t('mcp.clearEnv')}
           </label>}
         </> : <>
-          <label>URL<input className="input" name="url" type="url" required
+          <label>{t('mcp.url')}<input className="input" name="url" type="url" required
             defaultValue={initial?.transport === 'http' ? initial.url : ''} /></label>
-          <label>Headers
+          <label>{t('mcp.headers')}
             <textarea className="textarea" name="headers" rows={2}
-              placeholder={secretKeys.length ? `Configured: ${secretKeys.join(', ')}. Leave blank to keep existing.` : '{"Authorization":"Bearer ${MY_TOKEN}"}'} />
+              placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"Authorization":"Bearer ${MY_TOKEN}"}'} />
           </label>
           {secretKeys.length > 0 && <label className="check-field">
             <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
-            Clear existing headers
+            {t('mcp.clearHeaders')}
           </label>}
         </>}
       </form>

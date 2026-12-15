@@ -3,9 +3,11 @@ import { BookOpen, Check, Download, Eye, EyeOff, History, Pause, Play, PlayCircl
 import type { Automation, Skill, SkillCatalogEntry, SkillRegistryCatalog, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
+  const { t } = useI18n()
   const load = useCallback(() => controls.skills(workspace, true), [workspace, revision])
   const { data, setData, error, setError } = useLoad(load)
   const [view, setView] = useState<'installed' | 'discover'>('installed')
@@ -115,28 +117,28 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
-        <h2>{view === 'discover' ? 'Discover skills' : 'Available skills'}</h2>
-        <div className="app-tabs" role="tablist" aria-label="Skills views">
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>Installed</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>Discover</button>
+        <h2>{view === 'discover' ? t('skills.discoverHeading') : t('skills.availableHeading')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('skills.viewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
       <div className="control-actions">
-        <label className="control-search"><Search size={15} /><input aria-label="Search skills" placeholder="Search skills" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label className="control-search"><Search size={15} /><input aria-label={t('skills.searchPlaceholder')} placeholder={t('skills.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <button className="btn btn-ghost btn-sm" type="button" disabled={reloading || catalogLoading} onClick={() => void reload()}>
-          <RefreshCw size={14} aria-hidden="true" /> {reloading || catalogLoading ? 'Reloading…' : 'Reload'}
+          <RefreshCw size={14} aria-hidden="true" /> {reloading || catalogLoading ? t('common.reloading') : t('common.reload')}
         </button>
         {view === 'installed' && <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
-            aria-label="Show hidden skills"
+            aria-label={t('skills.showHiddenAria')}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
-          <span>Show hidden{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
+          <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>}
       </div>
     </div>
     {view === 'installed' ? <>
       {error && <p role="alert">{error}</p>}
-      {items?.length === 0 && <p className="control-empty">No matching skills</p>}
+      {items?.length === 0 && <p className="control-empty">{t('skills.empty')}</p>}
       {items && items.length > 0 && <div className="control-grid">
         {items.map(skill => <SkillCard key={skill.id} skill={skill} busy={pendingId === skill.id}
           toggleHidden={() => void toggleHidden(skill.id, !skill.hidden)}
@@ -145,11 +147,11 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
           }} />)}
       </div>}
     </> : <>
-      {catalog && <p className="control-muted">Install target: <code>{catalog.installDirectory}</code></p>}
+      {catalog && <p className="control-muted">{t('skills.installTarget')} <code>{catalog.installDirectory}</code></p>}
       {catalogError && <p role="alert">{catalogError}</p>}
-      {catalog?.warnings.map(warning => <p key={warning} role="status" className="control-muted">Registry warning: {warning}</p>)}
-      {catalogLoading && !catalog && <p className="control-muted" role="status">Loading skill registries…</p>}
-      {catalog && catalog.entries.length === 0 && <p className="control-empty">No matching skills in enabled registries</p>}
+      {catalog?.warnings.map(warning => <p key={warning} role="status" className="control-muted">{t('skills.registryWarning', { warning })}</p>)}
+      {catalogLoading && !catalog && <p className="control-muted" role="status">{t('skills.loadingRegistries')}</p>}
+      {catalog && catalog.entries.length === 0 && <p className="control-empty">{t('skills.emptyRegistries')}</p>}
       {catalog && catalog.entries.length > 0 && <div className="control-grid">
         {catalog.entries.map(entry => <article key={entry.id} className="control-card skill-discover-card">
           <div className="control-card-head">
@@ -159,16 +161,16 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
           </div>
           {entry.description && <p className="control-card-desc">{entry.description}</p>}
           <div className="skill-discover-footer">
-            <span className="control-muted">{entry.maintainer ? `by ${entry.maintainer}` : entry.installRef}</span>
+            <span className="control-muted">{entry.maintainer ? t('skills.byMaintainer', { name: entry.maintainer }) : entry.installRef}</span>
             {entry.installed ? <div className="skill-discover-actions">
-              <span className="skill-installed-tag"><Check size={13} aria-hidden="true" />Installed</span>
+              <span className="skill-installed-tag"><Check size={13} aria-hidden="true" />{t('common.installed')}</span>
               <button className="btn btn-ghost btn-xs destructive-trigger" type="button"
                 disabled={installingId === entry.id} onClick={() => void uninstallEntry(entry)}>
-                {installingId === entry.id ? 'Removing…' : 'Uninstall'}
+                {installingId === entry.id ? t('common.removing') : t('common.uninstall')}
               </button>
             </div> : <button className="btn btn-primary btn-xs" type="button"
               disabled={installingId === entry.id} onClick={() => void installEntry(entry)}>
-              <Download size={13} aria-hidden="true" />{installingId === entry.id ? 'Installing…' : 'Install'}
+              <Download size={13} aria-hidden="true" />{installingId === entry.id ? t('skills.installing') : t('common.install')}
             </button>}
           </div>
         </article>)}
@@ -177,12 +179,13 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
       <div className="control-actions dialog-actions"><button className="btn btn-primary" type="button"
-        onClick={() => useSkill(opened.content)}>Use in new chat</button></div>
+        onClick={() => useSkill(opened.content)}>{t('skills.useInNewChat')}</button></div>
     </Overlay>}
   </div>
 }
 
 function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: boolean; toggleHidden: () => void; open: () => void }) {
+  const { t } = useI18n()
   const id = useId()
   const [show, setShow] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -235,14 +238,14 @@ function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: bo
       <div className="skill-card-body">
         <div className="skill-card-title">
           <h3 id={`${id}-name`}>{skill.name}</h3>
-          <span className="plugin-meta-tag">{skill.source}{skill.hidden ? ' · Hidden' : ''}</span>
+          <span className="plugin-meta-tag">{skill.source}{skill.hidden ? ` · ${t('common.hidden')}` : ''}</span>
         </div>
         {skill.description && <p className="control-muted" id={`${id}-description`} ref={description}>{skill.description}</p>}
       </div>
     </button>
     <button className="btn btn-ghost icon-button skill-visibility-toggle" type="button" disabled={busy}
-      aria-label={skill.hidden ? `Show ${skill.name}` : `Hide ${skill.name}`}
-      title={skill.hidden ? `Show ${skill.name}` : `Hide ${skill.name}`}
+      aria-label={skill.hidden ? t('extensions.showItem', { name: skill.name }) : t('extensions.hideItem', { name: skill.name })}
+      title={skill.hidden ? t('extensions.showItem', { name: skill.name }) : t('extensions.hideItem', { name: skill.name })}
       onClick={() => { setShow(false); toggleHidden() }}>
       {skill.hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
     </button>
@@ -254,53 +257,55 @@ function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: bo
 export function AutomationsPage({ workspace, workspaces, openSession, changed }: {
   workspace: string; workspaces: Workspace[]; openSession: (id: number, trace?: string) => void; changed: () => void
 }) {
+  const { t, formatDateTime } = useI18n()
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState('')
   const [deleting, setDeleting] = useState<Automation>()
   const [history, setHistory] = useState<Automation>()
   const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
   return <div className="control-list">
-    <div className="control-heading"><h2>Scheduled tasks</h2><CollectionAction item="automation" onClick={() => setAdding(true)} /></div>
+    <div className="control-heading"><h2>{t('automations.title')}</h2><CollectionAction item="automation" ariaLabel={t('automations.newTask')} onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
-    {data?.length === 0 && <p className="control-empty">No automations yet</p>}
-    {Boolean(data?.length) && <div className="collection-table-scroll" role="region" aria-label="Scroll scheduled tasks" tabIndex={0}>
-      <table className="table collection-table" aria-label="Scheduled tasks">
+    {data?.length === 0 && <p className="control-empty">{t('automations.empty')}</p>}
+    {Boolean(data?.length) && <div className="collection-table-scroll" role="region" aria-label={t('automations.scrollAria')} tabIndex={0}>
+      <table className="table collection-table" aria-label={t('automations.title')}>
         <thead><tr>
-          <th scope="col">Name</th><th scope="col">Workspace</th><th scope="col">Schedule</th>
-          <th scope="col">Status</th><th scope="col">Next run</th><th scope="col">Actions</th>
+          <th scope="col">{t('common.name')}</th><th scope="col">{t('sidebar.workspaceLabel')}</th><th scope="col">{t('automations.colSchedule')}</th>
+          <th scope="col">{t('common.status')}</th><th scope="col">{t('automations.colNextRun')}</th><th scope="col">{t('common.actions')}</th>
         </tr></thead>
         <tbody>{data?.map(item => <tr key={item.id}>
           <th scope="row"><span>{item.name}</span>{item.lastError && <p className="automation-error" role="alert">{item.lastError}</p>}</th>
-          <td>{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? 'Unavailable workspace'}</td>
-          <td>Every {item.intervalMinutes} min</td>
+          <td>{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? t('sidebar.unavailableWorkspace')}</td>
+          <td>{t('automations.everyMinutes', { minutes: item.intervalMinutes })}</td>
           <td><span className="status-label" data-status={item.enabled ? 'active' : 'paused'}>
-            <span className="status status-dot" aria-hidden="true" />{item.enabled ? 'Active' : 'Paused'}
+            <span className="status status-dot" aria-hidden="true" />{item.enabled ? t('automations.active') : t('automations.paused')}
           </span></td>
-          <td>{item.enabled ? <time dateTime={new Date(item.nextAt).toISOString()}>{new Date(item.nextAt).toLocaleString()}</time> : '—'}</td>
+          <td>{item.enabled ? <time dateTime={new Date(item.nextAt).toISOString()}>{formatDateTime(item.nextAt, { dateStyle: 'medium', timeStyle: 'short' })}</time> : '—'}</td>
           <td><div className="control-actions collection-actions">
             <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
-              aria-label={`Run now: ${item.name}`} title="Run now" onClick={() => void update(item.id, { action: 'run' })}>
+              aria-label={t('automations.runNowAria', { name: item.name })} title={t('automations.runNow')} onClick={() => void update(item.id, { action: 'run' })}>
               <Play size={15} aria-hidden="true" /></button>
             <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
-              aria-label={`${item.enabled ? 'Pause' : 'Resume'}: ${item.name}`} title={item.enabled ? 'Pause' : 'Resume'}
+              aria-label={item.enabled ? t('automations.pauseAria', { name: item.name }) : t('automations.resumeAria', { name: item.name })}
+              title={item.enabled ? t('automations.pause') : t('automations.resume')}
               onClick={() => void update(item.id, { action: 'enable', enabled: !item.enabled })}>
               {item.enabled ? <Pause size={15} aria-hidden="true" /> : <PlayCircle size={15} aria-hidden="true" />}</button>
-            <button className="btn btn-ghost icon-button" type="button" aria-label={`Run history for ${item.name}`}
-              title="Run history" onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /></button>
+            <button className="btn btn-ghost icon-button" type="button" aria-label={t('automations.historyAria', { name: item.name })}
+              title={t('automations.history')} onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /></button>
             {!item.enabled && <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={Boolean(busy)}
-              aria-label={`Delete task: ${item.name}`} title="Delete task" onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
+              aria-label={t('automations.deleteTaskAria', { name: item.name })} title={t('automations.deleteTask')} onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
           </div></td>
         </tr>)}</tbody>
       </table>
     </div>}
-    {deleting && <DeleteDialog title="Delete scheduled task?"
-      description={<>Delete <strong>{deleting.name}</strong> from Scheduled tasks?</>}
+    {deleting && <DeleteDialog title={t('automations.deleteTaskTitle')}
+      description={t('automations.deleteTaskDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
     {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} close={() => setAdding(false)}
       saved={item => { setData(current => [...(current ?? []), item]); setAdding(false) }} />}
-    {history && <Suspense fallback={<Overlay title="Run history" close={() => setHistory(undefined)}>
-      <p className="control-muted">Loading runs…</p>
+    {history && <Suspense fallback={<Overlay title={t('automations.history')} close={() => setHistory(undefined)}>
+      <p className="control-muted">{t('automations.loadingRuns')}</p>
     </Overlay>}>
       <AutomationHistory item={history} openSession={openSession} close={() => setHistory(undefined)} />
     </Suspense>}
@@ -317,9 +322,10 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
 function AutomationDialog({ workspace, workspaces, close, saved }: {
   workspace: string; workspaces: Workspace[]; close: () => void; saved: (item: Awaited<ReturnType<typeof controls.addAutomation>>) => void
 }) {
+  const { t } = useI18n()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title="New automation" close={close} busy={busy}>
+  return <Overlay title={t('automations.newTask')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       setBusy(true); setError('')
@@ -329,12 +335,12 @@ function AutomationDialog({ workspace, workspaces, close, saved }: {
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <label>Name<input className="input" name="name" required /></label>
-      <label>Workspace<select className="select" name="workspace" defaultValue={workspace} required>
+      <label>{t('common.name')}<input className="input" name="name" required /></label>
+      <label>{t('sidebar.workspaceLabel')}<select className="select" name="workspace" defaultValue={workspace} required>
         {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <label>Repeat every (minutes)<input className="input" type="number" name="interval" min="1" max="43200" defaultValue="60" required /></label>
-      <label>Prompt<textarea className="textarea" name="prompt" rows={4} required /></label>
-      <p className="control-muted">Runs while the local Host is open. Each run starts a new session.</p>
+      <label>{t('automations.repeatEvery')}<input className="input" type="number" name="interval" min="1" max="43200" defaultValue="60" required /></label>
+      <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} required /></label>
+      <p className="control-muted">{t('automations.localHostHint')}</p>
       {error && <p role="alert">{error}</p>}
       <DialogActions action="Create" close={close} busy={busy} />
     </form>

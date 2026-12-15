@@ -4,8 +4,10 @@ import { Pencil, Trash2 } from 'lucide-react'
 import type { CommandCatalog, CustomCommand } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
 
 export function CommandsPage({ workspace }: { workspace: string }) {
+  const { t } = useI18n()
   const load = useCallback(() => api.commandCatalog(workspace), [workspace])
   const { data, setData, error, setError } = useLoad(load)
   const [editing, setEditing] = useState<CustomCommand | 'new'>()
@@ -17,15 +19,15 @@ export function CommandsPage({ workspace }: { workspace: string }) {
 
   return <div className="control-list">
     <div className="control-heading">
-      <h2>Commands</h2>
-      {data && <CollectionAction item="command" onClick={() => setEditing('new')} />}
+      <h2>{t('commands.title')}</h2>
+      {data && <CollectionAction item="command" ariaLabel={t('commands.newCommand')} onClick={() => setEditing('new')} />}
     </div>
     {error && <p role="alert" className="control-message">{error}</p>}
-    {!data && !error && <p role="status">Loading commands…</p>}
+    {!data && !error && <p role="status">{t('commands.loading')}</p>}
     {data && [
-      { label: 'Built-in', items: data.commands.filter(command => command.source === 'built-in') },
-      { label: 'Custom', items: data.custom },
-    ].map(group => <section className="plugin-group" key={group.label} aria-label={group.label}>
+      { key: 'built-in', label: t('commands.builtInGroup'), items: data.commands.filter(command => command.source === 'built-in') },
+      { key: 'custom', label: t('commands.customGroup'), items: data.custom },
+    ].map(group => <section className="plugin-group" key={group.key} aria-label={group.label}>
       <h2>{group.label}</h2>
       <div className="control-grid">
         {group.items.map(item => {
@@ -35,22 +37,22 @@ export function CommandsPage({ workspace }: { workspace: string }) {
               <h3 className="command-card-name">/{item.name}</h3>
               <span className="plugin-meta-tag">{item.source}</span>
               {custom && <div className="command-card-actions">
-                <button className="btn btn-ghost icon-button" type="button" aria-label={'Edit /' + item.name}
+                <button className="btn btn-ghost icon-button" type="button" aria-label={t('commands.editCommandAria', { name: item.name })}
                   onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
-                <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={'Delete /' + item.name}
+                <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('commands.deleteCommandAria', { name: item.name })}
                   onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
               </div>}
             </div>
             <p className="control-muted">{item.description}</p>
-            {item.argumentHint && <p className="control-muted command-card-args">Arguments · <code>{item.argumentHint}</code></p>}
+            {item.argumentHint && <p className="control-muted command-card-args">{t('chat.arguments')} · <code>{item.argumentHint}</code></p>}
           </article>
         })}
       </div>
-      {group.items.length === 0 && <p className="control-empty">No commands</p>}
+      {group.items.length === 0 && <p className="control-empty">{t('commands.empty')}</p>}
     </section>)}
     {editing && data && <CommandForm workspace={workspace} catalog={data}
       command={editing === 'new' ? undefined : editing} close={() => setEditing(undefined)} saved={refresh} />}
-    {deleting && <DeleteDialog title={'Delete /' + deleting} description="This command will be removed from the chat menu."
+    {deleting && <DeleteDialog title={t('commands.deleteCommandTitle', { name: deleting })} description={t('commands.deleteCommandDesc', { name: deleting })}
       close={() => setDeleting(undefined)} remove={async () => { await api.deleteCommand(deleting); refresh() }} />}
   </div>
 }
@@ -58,6 +60,7 @@ export function CommandsPage({ workspace }: { workspace: string }) {
 function CommandForm({ workspace, catalog, command, close, saved }: {
   workspace: string; catalog: CommandCatalog; command?: CustomCommand; close: () => void; saved: () => void
 }) {
+  const { t } = useI18n()
   const [source, setSource] = useState<CustomCommand['source']>(command?.source ?? 'prompt')
   const [prompt, setPrompt] = useState(command?.source === 'prompt' ? command.body : '')
   const [skillId, setSkillId] = useState(command?.source === 'skill' ? command.skillId : '')
@@ -79,23 +82,23 @@ function CommandForm({ workspace, catalog, command, close, saved }: {
     finally { setBusy(false) }
   }
 
-  return <Overlay title={command ? 'Edit command' : 'New command'} close={close} busy={busy}>
+  return <Overlay title={command ? t('commands.editCommand') : t('commands.newCommand')} close={close} busy={busy}>
     <form className="control-form" onSubmit={event => void submit(event)}>
       <div className="command-form-grid">
-        <label>Name<input name="name" className="input" required maxLength={64}
+        <label>{t('common.name')}<input name="name" className="input" required maxLength={64}
           pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}" defaultValue={command?.name} placeholder="research" /></label>
-        <label>Type<select aria-label="Type" className="select" value={source} onChange={event => setSource(event.target.value === 'skill' ? 'skill' : 'prompt')}>
-          <option value="prompt">Prompt template</option><option value="skill">Skill</option>
+        <label>{t('commands.type')}<select aria-label={t('commands.type')} className="select" value={source} onChange={event => setSource(event.target.value === 'skill' ? 'skill' : 'prompt')}>
+          <option value="prompt">{t('commands.promptTemplate')}</option><option value="skill">{t('commands.skill')}</option>
         </select></label>
       </div>
-      <label>Description<input name="description" className="input" required maxLength={240} defaultValue={command?.description} placeholder="Short summary shown in the slash menu" /></label>
-      <label>Argument hint<input name="argumentHint" className="input" maxLength={120} defaultValue={command?.argumentHint} placeholder="Optional, e.g. <topic>" /></label>
-      {source === 'prompt' ? <label>Prompt template<textarea aria-label="Prompt template" className="textarea" rows={5} maxLength={50_000} required
-        value={prompt} onChange={event => setPrompt(event.target.value)} aria-describedby="command-template-help" placeholder="Write the prompt sent when this command runs…" />
-        <small id="command-template-help" className="control-muted">Use {'{{args}}'} to place the arguments in the prompt. Otherwise they are appended.</small>
-      </label> : <label>Skill<select aria-label="Skill" className="select" required value={skillId} onChange={event => setSkillId(event.target.value)}>
-        <option value="" disabled>Select a skill</option>
-        {skillId && !catalog.skills.some(item => item.id === skillId) && <option value={skillId}>Unavailable in this workspace</option>}
+      <label>{t('common.description')}<input name="description" className="input" required maxLength={240} defaultValue={command?.description} placeholder={t('commands.descriptionPlaceholder')} /></label>
+      <label>{t('commands.argumentHint')}<input name="argumentHint" className="input" maxLength={120} defaultValue={command?.argumentHint} placeholder={t('commands.argumentHintPlaceholder')} /></label>
+      {source === 'prompt' ? <label>{t('commands.promptTemplate')}<textarea aria-label={t('commands.promptTemplate')} className="textarea" rows={5} maxLength={50_000} required
+        value={prompt} onChange={event => setPrompt(event.target.value)} aria-describedby="command-template-help" placeholder={t('commands.promptPlaceholder')} />
+        <small id="command-template-help" className="control-muted">{t('commands.promptHelp')}</small>
+      </label> : <label>{t('commands.skill')}<select aria-label={t('commands.skill')} className="select" required value={skillId} onChange={event => setSkillId(event.target.value)}>
+        <option value="" disabled>{t('commands.selectSkill')}</option>
+        {skillId && !catalog.skills.some(item => item.id === skillId) && <option value={skillId}>{t('commands.unavailableSkill')}</option>}
         {catalog.skills.map(skill => <option key={skill.id} value={skill.id}>{skill.name} ({skill.source})</option>)}
       </select></label>}
       {error && <p className="control-message" role="alert">{error}</p>}
