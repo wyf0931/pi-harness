@@ -299,7 +299,7 @@ export async function configureModels(store: PreferenceStore) {
   if (localQwen) models.setProvider(localQwen)
   for (const [id, config] of Object.entries(store.read().customProviders ?? {})) models.setProvider(customProvider(id, config))
   const preferred = process.env.PI_PROVIDER || (localQwen ? qwenLocalId : 'qwen-token-plan-cn')
-  const defaults = new Map([['deepseek', 'deepseek-flash'], ['openai', 'gpt-5.4-mini']])
+  const defaults = new Map([['openai', 'gpt-5.4-mini']])
   const initial = {
     provider: preferred,
     modelId: process.env.PI_MODEL ?? defaults.get(preferred) ??
@@ -318,8 +318,9 @@ export async function configureModels(store: PreferenceStore) {
       models: models.map(model => ({ ...model, input: normalizeModelInput(model.input) })),
     }
   }
-  const enabled = (id: string, preferences = store.read()) => id === preferred || managedProviders(preferences).includes(id) ||
-    preferences.defaultModel?.provider === id
+  const removed = (id: string, preferences = store.read()) => preferences.removedProviders?.includes(id) ?? false
+  const enabled = (id: string, preferences = store.read()) => !removed(id, preferences) &&
+    (id === preferred || managedProviders(preferences).includes(id) || preferences.defaultModel?.provider === id)
 
   const keyFields = (id: string): ProviderField[] => {
     const auth = models.getProvider(id)?.auth.apiKey
@@ -331,14 +332,15 @@ export async function configureModels(store: PreferenceStore) {
     return Boolean(await models.checkAuth(id).catch(() => undefined))
   }
   async function available(choice: ModelChoice) {
-    return Boolean(models.getModel(choice.provider, choice.modelId)) && await configured(choice.provider)
+    return !removed(choice.provider) && Boolean(models.getModel(choice.provider, choice.modelId)) && await configured(choice.provider)
   }
   async function current(): Promise<ModelChoice> {
-    return store.read().defaultModel ?? initial
+    const choice = store.read().defaultModel ?? initial
+    return removed(choice.provider) ? { provider: '', modelId: '' } : choice
   }
   function auxiliaryCatalog(kind: AuxiliaryModelKind) {
     return models.getModelsOfType(kind).filter(model =>
-      model.input.includes('text') && !/^openrouter\/auto(?:-|$)/.test(model.id))
+      model.input.includes('text') && !removed(model.provider) && !/^openrouter\/auto(?:-|$)/.test(model.id))
   }
   function auxiliaryChoice(kind: AuxiliaryModelKind, choice?: ModelChoice) {
     return auxiliaryCatalog(kind).find(model => model.provider === choice?.provider && model.id === choice.modelId)
@@ -393,7 +395,10 @@ export async function configureModels(store: PreferenceStore) {
           const { key, ...env } = fields
           draft.credentials[id] = { type: 'api_key', key: key || previous?.key, env: { ...previous?.env, ...env } }
         }
-        if (add || Object.keys(fields).length) draft.managedProviders = [...new Set([...managedProviders(draft), id])]
+        if (add || Object.keys(fields).length) {
+          draft.managedProviders = [...new Set([...managedProviders(draft), id])]
+          if (draft.removedProviders) draft.removedProviders = draft.removedProviders.filter(provider => provider !== id)
+        }
         return true
       })
     },
@@ -508,24 +513,28 @@ export async function configureModels(store: PreferenceStore) {
       }
       return { endpoint, models: collected }
     },
-    async deleteCustom(id: string) {
-      if (!isCustom(id)) return false
-      await store.update(draft => {
-        reconcileSelections(draft, id, [])
-        delete draft.customProviders?.[id]
-        delete draft.credentials[id]
-        draft.managedProviders = managedProviders(draft).filter(item => item !== id)
-        if (draft.defaultModel?.provider === id) delete draft.defaultModel
-      })
-      models.deleteProvider(id)
-      return true
-    },
     async unlist(id: string) {
       if (isCustom(id)) return
       await store.update(draft => {
-        draft.managedProviders = managedProviders(draft).filter(item => item !== id)
+        draft.managedProviders = managedProviders(draft).filter(provider => provider !== id)
         if (draft.defaultModel?.provider === id) delete draft.defaultModel
       })
+    },
+    async removeProvider(id: string, customOnly = false) {
+      if (!models.getProvider(id)) return false
+      const result = await store.update(draft => {
+        const custom = isCustom(id, draft)
+        if (customOnly && !custom) return undefined
+        reconcileSelections(draft, id, [])
+        delete draft.customProviders?.[id]
+        delete draft.credentials[id]
+        draft.managedProviders = managedProviders(draft).filter(provider => provider !== id)
+        if (!custom && !removed(id, draft)) (draft.removedProviders ??= []).push(id)
+        return { custom }
+      })
+      if (!result) return false
+      if (result.custom) models.deleteProvider(id)
+      return true
     },
     async refresh(id: string) {
       if (!models.getProvider(id) || !await configured(id)) return false

@@ -609,3 +609,27 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
     assert.equal(await panel.getByRole('combobox', { name: 'Model', exact: true }).inputValue(), 'text-only-llm')
   }
 })
+
+test('removing a startup provider clears its local credentials and survives restart', async t => {
+  const working = await fixture()
+  t.after(() => working.close())
+  const start = () => working.start({ providerEnv: { PI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: '' } })
+  let host = await start()
+  const added = await json(host, '/models/provider', { body: {
+    provider: 'deepseek', fields: { key: 'fixture-deepseek-key' }, add: true,
+  } })
+  assert.equal(added.selected.provider, 'deepseek')
+  assert.equal(added.providers.find(provider => provider.id === 'deepseek').stored, true)
+  const removed = await json(host, '/models/provider/remove', { body: { provider: 'deepseek' } })
+  assert.notEqual(removed.selected.provider, 'deepseek')
+  await host.stop()
+  host = await start()
+  const restored = await json(host, '/models')
+  assert.notEqual(restored.selected.provider, 'deepseek')
+  assert.ok(!restored.managedProviders.includes('deepseek'))
+  const deepseek = restored.providers.find(provider => provider.id === 'deepseek')
+  assert.equal(deepseek.enabled, false)
+  assert.equal(deepseek.stored, false)
+  const readded = await json(host, '/models/provider', { body: { provider: 'deepseek', fields: {}, add: true } })
+  assert.equal(readded.providers.find(provider => provider.id === 'deepseek').enabled, true)
+})

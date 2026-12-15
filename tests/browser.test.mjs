@@ -229,7 +229,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
       const response = await saved
       assert.equal(response.status(), 200)
       assert.doesNotMatch(await response.text(), /fixture-secret/)
-      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor()
+      await settings.getByRole('button', { name: 'Remove provider ' + provider.name }).waitFor()
     }
 
     await settings.getByRole('button', { name: 'Edit Local Anthropic', exact: true }).click()
@@ -283,20 +283,23 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
 
     const custom = data.providers.find(item => item.name === cases[1].name)
     await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })
+    await json(host, '/models/provider', { body: { provider: 'deepseek', fields: { key: 'fixture-secret-deepseek' }, add: true } })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    for (const provider of cases) {
-      const trash = settings.getByRole('button', { name: 'Delete provider ' + provider.name })
+    for (const provider of [...cases, { name: 'DeepSeek' }]) {
+      const trash = settings.getByRole('button', { name: 'Remove provider ' + provider.name })
       await trash.locator('svg.lucide-trash-2').waitFor()
       await trash.click()
-      const dialog = page.getByRole('dialog', { name: 'Delete custom provider?' })
-      await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Remove provider?' })
+      await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
-      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor({ state: 'hidden' })
+      await settings.getByRole('button', { name: 'Remove provider ' + provider.name }).waitFor({ state: 'hidden' })
     }
     await host.stop()
     host = await working.start()
     const after = await json(host, '/models')
     assert.ok(!after.providers.some(item => item.custom))
+    assert.equal(after.providers.find(item => item.id === 'deepseek').stored, false)
+    assert.ok(!after.managedProviders.includes('deepseek'))
     assert.notEqual(after.selected.provider, custom.id)
     assert.ok(!after.managedProviders.includes(custom.id))
     assert.doesNotMatch(await readFile(join(working.data, 'preferences.json'), 'utf8'), /fixture-secret/)

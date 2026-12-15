@@ -24,7 +24,6 @@ export function ModelsPage({ changed }: { changed: () => void }) {
   const [tab, setTab] = useState<ModelTab>('chat')
   const { data, setData, error, setError } = useLoad(controls.models)
   const [removing, setRemoving] = useState<ProviderSummary>()
-  const [unlisting, setUnlisting] = useState<ProviderSummary>()
   const [deleting, setDeleting] = useState<ProviderSummary>()
   const [editing, setEditing] = useState<string>()
   const [adding, setAdding] = useState<'builtin' | 'custom'>()
@@ -117,15 +116,9 @@ export function ModelsPage({ changed }: { changed: () => void }) {
               onClick={() => { setAdding(undefined); setEditing(isEditing ? undefined : provider.id) }}>
               {isEditing ? <X size={16} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
             </button>
-            {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
-              aria-label={t('models.deleteProviderAria', { name: provider.name })} title={t('models.deleteProvider')}
-              onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
-            {!provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
-              aria-label={`${t('models.removeFromList')} ${provider.name}`} title={t('models.removeFromList')}
-              onClick={() => {
-                if (isDefault || provider.stored) setUnlisting(provider)
-                else void save(() => controls.unlistProvider(provider.id))
-              }}><Trash2 size={15} aria-hidden="true" /></button>}
+            <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+              aria-label={t('models.removeProviderAria', { name: provider.name })} title={t('common.remove')}
+              onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>
           </div>
         </div>
         {isEditing && <div className="provider-entry-body">
@@ -186,20 +179,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
         {tab === kind && cards}
       </div>
     })}
-    {deleting && <DeleteDialog title={t('models.deleteCustomTitle')} action="Delete"
-      description={t('models.deleteCustomDesc', { name: deleting.name })}
+    {deleting && <DeleteDialog title={t('models.removeProviderTitle')} action="Remove"
+      description={t('models.removeProviderDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
-      remove={async () => { setData(await controls.removeCustomProvider(deleting.id)); changed() }} />}
-    {unlisting && <DeleteDialog title={t('models.removeProviderTitle')} action="Remove"
-      description={[
-        t('models.removeProviderDesc', { name: unlisting.name }),
-        data?.selected.provider === unlisting.id ? t('models.removeProviderDefaultNote') : '',
-        unlisting.stored ? t('models.removeProviderCredsNote') : '',
-      ].filter(Boolean).join(' ')}
-      close={() => setUnlisting(undefined)}
       remove={async () => {
-        setData(await controls.unlistProvider(unlisting.id))
-        if (editing === unlisting.id) setEditing(undefined)
+        setData(await controls.removeModelProvider(deleting.id))
+        if (editing === deleting.id) setEditing(undefined)
         changed()
       }} />}
     {removing && <DeleteDialog title={t('models.removeCredsTitle')} action="Remove"

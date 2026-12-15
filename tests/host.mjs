@@ -73,6 +73,9 @@ export async function fixture() {
       if (coding !== undefined) env.PI_ENABLE_CODING = coding ? '1' : '0'
       delete env.PI_MODEL
       delete env.PI_PROVIDER
+      for (const key of ['PI_MODEL', 'PI_PROVIDER']) {
+        if (providerEnv?.[key] !== undefined) env[key] = providerEnv[key]
+      }
       const processHandle = spawn(process.execPath, args, {
         env,
         stdio: ['ignore', 'pipe', 'pipe'],

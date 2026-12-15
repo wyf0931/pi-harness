@@ -192,6 +192,11 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     else if (!fields || !await models.configure(provider, fields, add)) return reply.code(400).send({ error: 'This provider does not accept those credential fields.' })
     return models.settings()
   })
+  server.post('/api/models/provider/remove', async (request, reply) => {
+    const { provider } = z.object({ provider: token }).parse(request.body)
+    if (!await models.removeProvider(provider)) return reply.code(404).send({ error: 'Provider not found.' })
+    return models.settings()
+  })
   server.post('/api/models/custom-provider', async (request, reply) => {
     const input = customProviderInput.safeParse(request.body)
     if (!input.success) return reply.code(400).send({ error: 'Check the endpoint, protocol, model details, and headers.' })
@@ -207,7 +212,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   })
   server.post('/api/models/custom-provider/remove', async (request, reply) => {
     const { provider } = z.object({ provider: token }).parse(request.body)
-    if (!await models.deleteCustom(provider)) return reply.code(404).send({ error: 'Custom provider not found.' })
+    if (!await models.removeProvider(provider, true)) return reply.code(404).send({ error: 'Custom provider not found.' })
     return models.settings()
   })
   server.post('/api/models/custom-provider/fetch-models', async (request, reply) => {
