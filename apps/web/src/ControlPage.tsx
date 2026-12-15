@@ -17,7 +17,7 @@ const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
 const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
 
-const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
+const names = { profiles: 'Profiles', teams: 'Teams', evaluations: 'Evaluations', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
 type SettingsProps = {
   changed: () => void

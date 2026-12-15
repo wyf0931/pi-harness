@@ -317,3 +317,196 @@ export type CommandExecution = { name: string; args: string; requestId: string; 
 
 export type CommandCatalog = { commands: CommandInfo[]; custom: CustomCommand[]; skills: Skill[] }
 export type CommandSave = { workspace: string; previous?: string; command: CustomCommand }
+
+// Agent Evaluations (#92, forward-compatible with #91/#94/#95/#96/#97/#98)
+export type EvalDeterministicMode = 'contains' | 'not_contains' | 'regex' | 'json_schema' | 'command'
+export type EvalDeterministicGrader = {
+  id: string
+  kind: 'deterministic'
+  name?: string
+  mode: EvalDeterministicMode
+  value: string
+  caseSensitive?: boolean
+  timeoutMs?: number
+}
+export type EvalTrajectoryGrader = {
+  id: string
+  kind: 'trajectory'
+  name?: string
+  requiredTools?: string[]
+  forbiddenTools?: string[]
+  zeroToolErrors?: boolean
+  maxTurns?: number
+  maxDurationMs?: number
+  maxTotalTokens?: number
+}
+export type EvalLlmJudgeGrader =
+  | {
+    id: string
+    kind: 'llm_judge'
+    name?: string
+    instructions: string
+    judgeType: 'bool'
+    criteria: { true: string; false: string }
+    judgeModel?: ModelChoice
+  }
+  | {
+    id: string
+    kind: 'llm_judge'
+    name?: string
+    instructions: string
+    judgeType: 'score'
+    criteria: string[]
+    minScore?: number
+    judgeModel?: ModelChoice
+  }
+  | {
+    id: string
+    kind: 'llm_judge'
+    name?: string
+    instructions: string
+    judgeType: 'choice'
+    criteria: Record<string, string>
+    passingChoices: string[]
+    judgeModel?: ModelChoice
+  }
+export type EvalGrader = EvalDeterministicGrader | EvalTrajectoryGrader | EvalLlmJudgeGrader
+
+export type EvalCaseSource =
+  | { kind: 'manual' }
+  | { kind: 'trace'; sessionId: number; runId?: string; messageId?: string; vote?: ReplyVote }
+  | { kind: 'import'; origin: string }
+
+export type EvalCaseInput = {
+  title: string
+  prompt: string
+  context?: string
+  expectedOutput?: string
+  graders: EvalGrader[]
+  source?: EvalCaseSource
+}
+export type EvalCase = EvalCaseInput & {
+  id: string
+  version: number
+  createdAt: number
+  updatedAt: number
+}
+export type EvalDatasetInput = {
+  name: string
+  description?: string
+}
+export type EvalDataset = EvalDatasetInput & {
+  id: string
+  version: number
+  cases: EvalCase[]
+  createdAt: number
+  updatedAt: number
+}
+
+export type EvalHarnessSnapshot = {
+  targetKind: 'profile' | 'team'
+  targetId: string
+  targetName: string
+  modelChoice: ModelChoice
+  modelLabel: string
+  workspaceId: string
+  workspaceLabel: string
+  instructions?: string
+  tools?: string[]
+  skillIds?: string[]
+  extensionIds?: string[]
+  mcpServers?: string[]
+}
+
+export type EvalGraderResult = {
+  graderId: string
+  graderKind: EvalGrader['kind']
+  graderName: string
+  status: 'passed' | 'failed' | 'skipped' | 'error'
+  score?: number
+  choice?: string
+  reason: string
+  durationMs?: number
+  usage?: { provider: string; model: string; totalTokens?: number; cost?: number }
+}
+
+export type EvalCaseResultStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped' | 'error'
+export type EvalCaseResult = {
+  caseId: string
+  caseTitle: string
+  caseVersion: number
+  trialIndex: number
+  status: EvalCaseResultStatus
+  sessionId?: number
+  requestId?: string
+  output?: string
+  durationMs?: number
+  totalTokens?: number
+  inputTokens?: number
+  outputTokens?: number
+  toolCalls?: number
+  toolErrors?: number
+  turns?: number
+  graderResults: EvalGraderResult[]
+  error?: string
+  startedAt?: number
+  endedAt?: number
+}
+
+export type EvalRunStatus = 'queued' | 'running' | 'completed' | 'stopped' | 'failed'
+export type EvalRunBudget = {
+  maxTotalTokens?: number
+  maxDurationMs?: number
+}
+export type EvalRunSummary = {
+  total: number
+  completed: number
+  passed: number
+  failed: number
+  errored: number
+  stopped: number
+  passRate: number
+  totalTokens: number
+  totalDurationMs: number
+}
+export type EvalRun = {
+  id: string
+  datasetId: string
+  datasetName: string
+  datasetVersion: number
+  status: EvalRunStatus
+  trials: number
+  harness: EvalHarnessSnapshot
+  budget?: EvalRunBudget
+  summary: EvalRunSummary
+  results: EvalCaseResult[]
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  error?: string
+}
+export type EvalRunInput = {
+  datasetId: string
+  workspace: string
+  profile?: string
+  team?: string
+  model?: ModelChoice
+  trials?: number
+  budget?: EvalRunBudget
+}
+export type EvalFeedbackCandidate = {
+  sessionId: number
+  sessionTitle: string
+  messageId: string
+  vote: ReplyVote
+  prompt: string
+  replyPreview: string
+  timestamp: number
+}
+export type EvalImportFromSessionInput = {
+  sessionId: number
+  messageId?: string
+  runId?: string
+  title?: string
+  graders?: EvalGrader[]
+}

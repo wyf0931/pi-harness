@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, FileText, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, FileText, FlaskConical, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 import { TraceOverview, traceBounds } from './TraceOverview.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ArtifactDialog } from './ArtifactsPage.tsx'
+import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { errorText, useLoad } from './control-ui.tsx'
 import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
 
@@ -97,6 +98,7 @@ export function TracePanel({ sessionId, target, choose }: {
   const [pages, setPages] = useState<string[]>([])
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [artifactError, setArtifactError] = useState('')
+  const [savingEval, setSavingEval] = useState(false)
   const before = pages.at(-1)
   const load = useCallback(() => api.trace(sessionId, target, before), [sessionId, target, before])
   const { data, error } = useLoad(load, 2500, true)
@@ -136,6 +138,10 @@ export function TracePanel({ sessionId, target, choose }: {
         </div>
         {selected && <div className="trace-runs-right">
           {selected.run.reconstructed && <span className="trace-subtle-tag">Reconstructed</span>}
+          <button type="button" className="btn btn-ghost btn-xs" title="Save run to eval dataset"
+            onClick={() => setSavingEval(true)}>
+            <FlaskConical size={12} aria-hidden="true" /> Save to eval
+          </button>
           <button type="button" className="btn btn-ghost btn-xs trace-run-id-btn" title={`Copy run ID: ${selected.run.id}`}
             onClick={() => void copyRunId(selected.run.id)}>
             <code>{selected.run.id.length > 14 ? selected.run.id.slice(0, 8) : selected.run.id}</code>
@@ -149,6 +155,7 @@ export function TracePanel({ sessionId, target, choose }: {
         : target && <p className="control-muted">This run could not be found in the current chat.</p>}
     </>}
     {preview && <ArtifactDialog preview={preview} close={() => setPreview(undefined)} />}
+    {savingEval && selected && <SaveToEvalDialog sessionId={sessionId} runId={selected.run.id} close={() => setSavingEval(false)} />}
   </div>
 }
 

@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
 import type { AgentProfile, AgentTeam, AssistantMessage, Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
-export type ControlPage = 'library' | 'teams' | 'profiles' | 'settings' | 'plugins' | 'automations'
+export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
 export type PluginTab = 'plugins' | 'extensions' | 'skills' | 'integrations' | 'commands'
 export type ContentPage = Exclude<ControlPage, 'settings'>
 export type ControlProps = {

@@ -15,7 +15,9 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, EvalFeedbackCandidate, EvalHarnessSnapshot, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import { createEvalManager } from './evals.ts'
+import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
@@ -44,7 +46,7 @@ const ProfileScope = defineDoc<{ skillIds?: string[] }>({
   fork: 'current', checkpointWhen: () => false, initial: () => ({}),
 })
 
-const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId }>({
+const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId; evalRunId?: string }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
@@ -339,9 +341,236 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return visible.filter((id): id is ConversationId => id !== undefined)
   }
 
+  let evalManager: EvalManager | undefined
+
+  async function sendOnConversation(
+    conversation: NonNullable<Awaited<ReturnType<typeof harness.conversation>>>,
+    content: string,
+    requestId: string,
+    source: 'chat' | 'automation' = 'chat',
+    command?: CommandRun,
+    whenBusy?: BusyInputMode,
+    files: ChatUpload[] = [],
+  ) {
+    const agent = await conversation.agent(ctx)
+    const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
+    return conversation.commit(async tx => {
+      const info = await tx.doc(SessionInfo, conversation.id)
+      if (info.deleted) return 'missing' as const
+      const receipt = command && await tx.doc(CommandReceipt, conversation.id, requestId, null)
+      if (receipt && receipt.accepted) return 'accepted' as const
+      const record = async () => {
+        if (!receipt || !command) return
+        await tx.appendEntry(CommandEntry, conversation.id, { data: command })
+        receipt.accepted = true
+      }
+      if (info.team) {
+        const state = await teamState(tx, conversation.id)
+        if (state.requests.includes(requestId)) return 'accepted' as const
+        if (state.active) return 'busy' as const
+        const recentEntries = await tx.scanEntries({ conversationId: conversation.id, order: 'descending' }, 30)
+        const recent = projectEntries([...recentEntries.items].reverse()).flatMap(message =>
+          message.kind === 'user' || message.kind === 'assistant' ? [`${message.kind}: ${message.text.slice(0, 2_000)}`] : []
+        ).slice(-8).join('\n')
+        if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
+        await record()
+        const prompt = [content, ...uploadContext(files)].join('\n\n')
+        return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files)
+      }
+      if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
+      const live = await tx.doc(LiveDoc, conversation.id)
+      const mode = live.run ? whenBusy ?? 'followUp' : undefined
+      const agentConfig = await tx.doc(AgentDoc, conversation.id)
+      const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
+      const required = [artifacts.name, runLimits.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
+      if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
+      if (replacement) await configure(tx, conversation.id, { model: replacement })
+      if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
+      const titleSource = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : content
+      if (info.title === 'New session') info.title = Array.from(titleSource.replace(/\s+/g, ' ')).slice(0, 64).join('')
+      await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
+      const modelInput: UserInput = files.length
+        ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
+      await conversation.admit(tx, {
+        type: 'input', content: modelInput, requestId, whenBusy,
+        entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
+          : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
+      })
+      await record()
+      return 'accepted' as const
+    }, ctx)
+  }
+
+  async function collectEntriesAscending(conversationId: ConversationId): Promise<EntryRecord[]> {
+    const items: EntryRecord[] = []
+    await scanEntries(conversationId, entry => { items.push(entry) })
+    items.reverse()
+    return items
+  }
+
   return {
     mcp,
     extensions: piExtensions,
+    initEvals(resolveTarget: EvalRuntimeBridge['resolveTarget']): EvalManager {
+      if (evalManager) return evalManager
+      const bridge: EvalRuntimeBridge = {
+        async createInternalSession(workspace, profile, choice, evalRunId, team) {
+          const model = modelManager.label(choice)
+          const selectedProfile = { id: profile.id, name: profile.name }
+          const isDefault = profile.id === DEFAULT_PROFILE_ID
+          await piExtensions.ensureForProfile(profile, workspace.path)
+          const extensions = extensionsFor(profile, workspace.path)
+          const teamRef = team ? { id: team.id, name: team.name } : undefined
+          if (team) extensions.push(teamRunner.extension)
+          const conversation = await harness.createConversation({
+            ownership: { kind: 'ownerless' },
+            agent: {
+              model: choice, cwd: workspace.path,
+              extensions,
+              instructions: instructionsFor(profile),
+            },
+            init: async (tx, id) => {
+              Object.assign(await tx.doc(SessionInfo, id), {
+                workspace: workspace.id, model, modelChoice: choice, profile: selectedProfile,
+                internal: true, evalRunId, title: `Eval · ${evalRunId.slice(0, 8)}`,
+              })
+              if (team && teamRef) {
+                (await tx.doc(SessionInfo, id)).team = teamRef
+                const state = await teamState(tx, id)
+                state.team = team
+              }
+              if (!isDefault || profile.inheritSkills === false) (await tx.doc(ProfileScope, id)).skillIds = [...profile.skillIds]
+            },
+          }, ctx)
+          return { id: conversation.id, modelLabel: model }
+        },
+        async sendInternal(sessionId, prompt, requestId) {
+          const conversation = await harness.conversation(sessionId as ConversationId, ctx)
+          if (!conversation) return 'missing'
+          return sendOnConversation(conversation, prompt, requestId, 'automation')
+        },
+        async stopInternal(sessionId) {
+          const conversation = await harness.conversation(sessionId as ConversationId, ctx)
+          if (conversation) await conversation.abort(ctx)
+        },
+        async readInternalTrace(sessionId, requestId) {
+          const conversationId = sessionId as ConversationId
+          const info = await harness.snapshot(SessionInfo, conversationId, ctx)
+          if (!info?.workspace || !info.evalRunId) return undefined
+          return info.team
+            ? teamTrace(harness, conversationId, requestId)
+            : conversationTrace(harness, storage, conversationId, requestId)
+        },
+        async readInternalOutput(sessionId) {
+          const entries = await collectEntriesAscending(sessionId as ConversationId)
+          const messages = projectEntries(entries)
+          for (let i = messages.length - 1; i >= 0; i--) {
+            const msg = messages[i]
+            if (msg.kind === 'assistant' && msg.text.trim()) return msg.text
+          }
+          return ''
+        },
+        resolveWorkspace: id => sessionWorkspaces().find(item => item.id === id),
+        resolveTarget: (snapshot: EvalHarnessSnapshot) => resolveTarget(snapshot),
+      }
+      evalManager = createEvalManager(harness, storage, modelManager, bridge)
+      return evalManager
+    },
+    async feedbackCandidates(): Promise<EvalFeedbackCandidate[]> {
+      const candidates: EvalFeedbackCandidate[] = []
+      let cursor: Cursor | undefined
+      do {
+        const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+        for (const record of page.items) {
+          const info = await harness.snapshot(SessionInfo, record.id, ctx)
+          if (!info?.workspace || info.deleted || info.internal) continue
+          const entries = await collectEntriesAscending(record.id)
+          const messages = projectEntries(entries)
+          let lastUser = ''
+          for (const msg of messages) {
+            if (msg.kind === 'user') {
+              lastUser = msg.text
+              continue
+            }
+            if (msg.kind !== 'assistant') continue
+            const doc = await harness.snapshot(MessageFeedback, record.id, msg.id, ctx)
+            if (!doc?.record || !lastUser.trim()) continue
+            candidates.push({
+              sessionId: record.id,
+              sessionTitle: info.title,
+              messageId: msg.id,
+              vote: doc.record.vote,
+              prompt: lastUser,
+              replyPreview: msg.text.slice(0, 300),
+              timestamp: doc.record.timestamp,
+            })
+          }
+        }
+        cursor = page.next
+      } while (cursor)
+      return candidates.sort((a, b) => b.timestamp - a.timestamp)
+    },
+    async extractCaseFromSession(sessionId: number, options?: { messageId?: string; runId?: string }) {
+      const conversationId = sessionId as ConversationId
+      const info = await harness.snapshot(SessionInfo, conversationId, ctx)
+      if (!info?.workspace || info.deleted || info.internal) return undefined
+      const entries = await collectEntriesAscending(conversationId)
+      const messages = projectEntries(entries)
+      let prompt = ''
+      let output = ''
+      let vote: ReplyVote | undefined
+      let matchedMessageId = options?.messageId
+
+      if (options?.messageId) {
+        const idx = messages.findIndex(msg => msg.kind === 'assistant' && msg.id === options.messageId)
+        if (idx === -1) return undefined
+        const assistant = messages[idx]
+        if (assistant.kind === 'assistant') output = assistant.text
+        for (let i = idx - 1; i >= 0; i--) {
+          if (messages[i].kind === 'user') {
+            prompt = (messages[i] as Extract<typeof messages[number], { kind: 'user' }>).text
+            break
+          }
+        }
+        const doc = await harness.snapshot(MessageFeedback, conversationId, options.messageId, ctx)
+        vote = doc?.record?.vote
+      } else {
+        // Pick the target run or the latest user/assistant pair
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const msg = messages[i]
+          if (!output && msg.kind === 'assistant') {
+            output = msg.text
+            matchedMessageId = msg.id
+          } else if (msg.kind === 'user' && (output || !prompt)) {
+            prompt = msg.text
+            break
+          }
+        }
+        if (matchedMessageId) {
+          const doc = await harness.snapshot(MessageFeedback, conversationId, matchedMessageId, ctx)
+          vote = doc?.record?.vote
+        }
+      }
+      if (!prompt.trim()) return undefined
+
+      const tracePage = info.team
+        ? await teamTrace(harness, conversationId, options?.runId)
+        : await conversationTrace(harness, storage, conversationId, options?.runId)
+      const toolsUsed = [...new Set(
+        (tracePage.selected?.steps ?? [])
+          .filter(step => step.kind === 'tool')
+          .map(step => step.name),
+      )]
+      return {
+        sessionTitle: info.title,
+        prompt,
+        output,
+        vote,
+        messageId: matchedMessageId,
+        runId: options?.runId ?? tracePage.selected?.run.id,
+        toolsUsed,
+      }
+    },
     async settings() {
       const choice = await modelManager.current()
       return { configured: await modelManager.available(choice), modelChoice: choice, model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
@@ -581,54 +810,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
       return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace) : undefined
     },
-    async send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode, files: ChatUpload[] = []) {
-      const agent = await conversation.agent(ctx)
-      const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
-      return conversation.commit(async tx => {
-        const info = await tx.doc(SessionInfo, conversation.id)
-        if (info.deleted) return 'missing'
-        const receipt = command && await tx.doc(CommandReceipt, conversation.id, requestId, null)
-        if (receipt && receipt.accepted) return 'accepted'
-        const record = async () => {
-          if (!receipt || !command) return
-          await tx.appendEntry(CommandEntry, conversation.id, { data: command })
-          receipt.accepted = true
-        }
-        if (info.team) {
-          const state = await teamState(tx, conversation.id)
-          if (state.requests.includes(requestId)) return 'accepted'
-          if (state.active) return 'busy'
-          const recentEntries = await tx.scanEntries({ conversationId: conversation.id, order: 'descending' }, 30)
-          const recent = projectEntries([...recentEntries.items].reverse()).flatMap(message =>
-            message.kind === 'user' || message.kind === 'assistant' ? [`${message.kind}: ${message.text.slice(0, 2_000)}`] : []
-          ).slice(-8).join('\n')
-          if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
-          await record()
-          const prompt = [content, ...uploadContext(files)].join('\n\n')
-          return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files)
-        }
-        if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted'
-        const live = await tx.doc(LiveDoc, conversation.id)
-        const mode = live.run ? whenBusy ?? 'followUp' : undefined
-        const agentConfig = await tx.doc(AgentDoc, conversation.id)
-        const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-        const required = [artifacts.name, runLimits.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
-        if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
-        if (replacement) await configure(tx, conversation.id, { model: replacement })
-        if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
-        const titleSource = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : content
-        if (info.title === 'New session') info.title = Array.from(titleSource.replace(/\s+/g, ' ')).slice(0, 64).join('')
-        await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
-        const modelInput: UserInput = files.length
-          ? [content, ...uploadContext(files)].map(text => ({ type: 'text', text })) : content
-        await conversation.admit(tx, {
-          type: 'input', content: modelInput, requestId, whenBusy,
-          entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(mode ? { mode } : {}) } }
-            : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
-        })
-        await record()
-        return 'accepted'
-      }, ctx)
+    send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode, files: ChatUpload[] = []) {
+      return sendOnConversation(conversation, content, requestId, source, command, whenBusy, files)
     },
     async queue(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       return projectInbox(await harness.snapshot(InboxDoc, conversation.id, ctx))
@@ -700,6 +883,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
       return async () => { await watch.stop() }
     },
-    async close() { await harness.close(ctx); await sandbox?.close(); await mcp.close() },
+    async close() { await evalManager?.close(); await harness.close(ctx); await sandbox?.close(); await mcp.close() },
   }
 }

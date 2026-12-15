@@ -44,6 +44,7 @@ const checks = new Map([
   ['F41', ['run', 'test:pi-extensions']],
   ['F42', ['run', 'test:catalog-visibility']],
   ['F43', ['run', 'test:cli']],
+  ['F44', ['run', 'test:evaluations']],
 ])
 
 const [, , id, ...extra] = process.argv

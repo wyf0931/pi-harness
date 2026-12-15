@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Check, Copy, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Copy, FlaskConical, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { AssistantMessage, ReplyVote } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 const tokenCount = new Intl.NumberFormat()
@@ -16,6 +17,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const copied = copyStatus === 'copied'
   const [feedbackError, setFeedbackError] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
+  const [savingEval, setSavingEval] = useState(false)
   const usageId = useId()
   const usageTrigger = useRef<HTMLButtonElement>(null)
   const usagePanel = useRef<HTMLDivElement>(null)
@@ -77,6 +79,10 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
           aria-disabled={loading || saving} onClick={() => void rate(value)}>
           <Icon size={15} fill={vote === value ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>)}
+      <button className="btn btn-ghost icon-button" type="button" aria-label="Save to eval dataset"
+        title="Save to eval dataset" onClick={() => setSavingEval(true)}>
+        <FlaskConical size={15} aria-hidden="true" />
+      </button>
       {usage && <button ref={usageTrigger} className="btn btn-ghost btn-sm reply-usage-trigger" type="button"
         popoverTarget={usageId} aria-expanded={usageOpen} aria-controls={usageId} onClick={positionUsage}>
         {compactTokens.format(usage.totalTokens).replace(/K$/, 'k')} tokens
@@ -100,5 +106,6 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     <span className="sr-only" role="status">{copied ? 'Reply copied' : ''}</span>
     {copyStatus === 'failed' && <p role="alert">Could not copy the reply.</p>}
     {feedbackError && <p role="alert">{feedbackError}</p>}
+    {savingEval && <SaveToEvalDialog sessionId={sessionId} messageId={id} close={() => setSavingEval(false)} />}
   </>
 }
