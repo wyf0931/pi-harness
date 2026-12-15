@@ -18,7 +18,7 @@ SSE 连接先发送 watch 的当前快照，随后发送新的快照。连接断
 | 存储 | 内容 |
 | --- | --- |
 | `sessions.sqlite` | Pi Durable 会话、提交、任务和条目；应用保存的会话配置、自动化运行关联及产物信息 |
-| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill 发现策略、Memory 后端配置、MCP 配置与启用状态、定时任务和运行历史账本 |
+| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill/Extension 发现策略、Memory 后端配置、MCP 配置与启用状态、重试策略、Guardrails 护栏策略、OTLP 遥测配置、定时任务和运行历史账本 |
 | `memories/` 与 `memory-index.sqlite` | Local Memory 后端按 Profile 隔离的 Markdown 记忆源文档、`MEMORY.md` 索引与 SQLite FTS5 检索索引 [Memory 架构](memory-architecture.md) |
 | 浏览器 `localStorage` | 外观、内置 UI 插件选择和侧栏状态 |
 
@@ -50,11 +50,11 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 控制面卡片与表单操作共用尺寸和样式。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
 
-Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、模型正文、工具调用摘要和已记录的请求选项。模型工具调用的参数在对应工具步骤查看。详情按 F11 的字段规则脱敏，单字段最多显示 8,000 个字符，复制使用屏幕上的同一份内容。
+Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、模型正文、工具调用摘要、子代理（Team 与 `delegate_agent`）展开步骤、Guardrail 事件与已记录的请求选项。模型工具调用的参数在对应工具步骤查看。详情按统一敏感字段与独立密钥前缀规则脱敏（`packages/pi-adapter/redaction.ts`），单字段最多显示 8,000 个字符，复制与 JSONL/JSON 导出使用同一份脱敏投影；可选通过 `@earendil-works/pi-telemetry` 适配器以 OTLP/HTTP 非阻塞上报 Span。
 
 Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。代码、预格式化文本、工具输出与预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
 
-Settings → General 的 Appearance 管理显示偏好。Settings → Conversation 分为 Message delivery 和 Tool round limits，聊天和 Team 轮次字段在宽屏并排、窄屏堆叠。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
+Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
 Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
 

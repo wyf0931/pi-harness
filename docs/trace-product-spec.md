@@ -65,5 +65,6 @@ Trace 是 Cordis 的可选开发者视图。入口放在聊天标题区，打开
 
 - **Automations → Run history** 随时可用。手动运行可用于已暂停的计划，不会更改下一次定时时间。历史每页 25 条。
 - **Settings → General → Developer tools**（默认开启）可控制 Chat Trace 和运行记录的 View trace 入口。会话切换标签时保留输入草稿。产物按 Library ID 打开原有预览。
-- 运行列表分页，所选运行展示实际记录的 Token 合计。模型和工具步骤使用保存的 Pi 消息及其耗时。旧数据可能只有部分步骤。模型重试在 Pi 提供实时尝试号时可见，历史逐次重试、对比、脱敏导出留待后续。
+- 运行列表分页，所选运行展示实际记录的 Token 合计（含 Team 与 `delegate_agent` 子代理展开步骤的汇总）。模型和工具步骤使用保存的 Pi 消息及其耗时；Guardrail 触发记录投影为 `guardrail` 步骤并支持按类型筛选。
+- 支持通过 Trace 面板 `Export` 按钮或只读端点 `GET /api/sessions/:id/trace/export?run=<id>&format=jsonl|json` 下载脱敏轨迹（零模型/工具调用），并支持通过 `Settings → General → OpenTelemetry (OTLP) export` 或 `OTEL_EXPORTER_OTLP_*` 环境变量异步上报 OTLP/HTTP Span。操作指南见 [使用手册](guardrails-and-observability-guide.md)。
 - 历史终态由已保存的提交和任务结果支撑。早期仅有 `lastSession` 的记录使用 Unknown。未接纳的恢复记录使用 Interrupted，避免重新派发可能已经产生副作用的任务。
