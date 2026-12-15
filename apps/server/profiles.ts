@@ -29,7 +29,7 @@ export const profileInput = z.object({
 export const defaultProfileInput = profileInput.omit({ name: true }).extend({
   inheritSkills: z.boolean(),
   inheritExtensions: z.boolean().optional(),
-  inheritMcp: z.boolean(),
+  inheritMcp: z.boolean().optional(),
 })
 
 const defaultProfile: AgentProfile = DEFAULT_AGENT_PROFILE
@@ -54,7 +54,7 @@ function customProfile(input: ProfileInput, id: string): AgentProfile {
 
 export function manageProfiles(store: PreferenceStore) {
   const list = () => [
-    { ...defaultProfile, ...store.read().defaultProfile, memory: normalizeMemory(store.read().defaultProfile?.memory) },
+    { ...defaultProfile, ...store.read().defaultProfile, inheritMcp: false, memory: normalizeMemory(store.read().defaultProfile?.memory) },
     ...(store.read().profiles ?? []).map(profile => ({
       ...profile,
       extensionIds: profile.extensionIds ?? [],
@@ -69,9 +69,10 @@ export function manageProfiles(store: PreferenceStore) {
       draft.defaultProfile = {
         ...input,
         inheritExtensions,
+        inheritMcp: false,
         skillIds: input.inheritSkills ? [] : [...new Set(input.skillIds)],
         extensionIds: inheritExtensions ? [] : [...new Set(input.extensionIds ?? [])],
-        mcpServers: input.inheritMcp ? [] : [...new Set(input.mcpServers)],
+        mcpServers: [...new Set(input.mcpServers)],
         memory: normalizeMemory(input.memory ?? draft.defaultProfile?.memory),
       }
       return { ...defaultProfile, ...draft.defaultProfile }

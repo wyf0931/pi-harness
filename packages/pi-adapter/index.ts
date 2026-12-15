@@ -224,7 +224,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     (fn, context) => harness.commit(fn, context),
   )
   registry.install(guardrails)
-  const delegation = delegationExtension(listProfiles, configureChild)
+  const delegation = delegationExtension(listProfiles, configureChild, async profile => {
+    await mcp.ensureForServers(profile.mcpServers)
+  })
   registry.install(delegation)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
@@ -239,8 +241,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
       ...(needsToolSearch ? [toolSearch] : []),
       ...(memoryEnabled ? [memoryDeferred ? memory.deferredExtension : memory.directExtension] : []),
-      ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false
-        ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred)),
+      ...mcp.forServers(profile.mcpServers, deferred),
       ...piExtensions.forProfile(profile, workspacePath)]
   }
   const instructionsFor = (profile: AgentProfile) => {
@@ -467,7 +468,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const mode = live.run ? whenBusy ?? 'followUp' : undefined
       const agentConfig = await tx.doc(AgentDoc, conversation.id)
       const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-      const required = [artifacts.name, runLimits.name, ...(!info.profile ? [mcp.allServers(false).name] : [])]
+      const required = [artifacts.name, runLimits.name]
       if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
       if (replacement) await configure(tx, conversation.id, { model: replacement })
       if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
@@ -507,6 +508,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           const isDefault = profile.id === DEFAULT_PROFILE_ID
           const cwd = options?.cwdOverride ?? workspace.path
           await piExtensions.ensureForProfile(profile, workspace.path)
+          await mcp.ensureForServers([
+            ...profile.mcpServers,
+            ...(team ? [...team.leader.mcpServers, ...team.members.flatMap(member => member.profile.mcpServers)] : []),
+          ])
           const extensions = extensionsFor(profile, workspace.path)
           const teamRef = team ? { id: team.id, name: team.name } : undefined
           if (team) extensions.push(teamRunner.extension)
@@ -817,6 +822,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
       await piExtensions.ensureForProfile(profile, workspace.path)
+      await mcp.ensureForServers([
+        ...profile.mcpServers,
+        ...(team ? [...team.leader.mcpServers, ...team.members.flatMap(member => member.profile.mcpServers)] : []),
+      ])
       const extensions = extensionsFor(profile, workspace.path)
       const teamRef = team ? { id: team.id, name: team.name } : undefined
       if (team) extensions.push(teamRunner.extension)

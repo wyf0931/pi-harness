@@ -544,32 +544,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .mcp-card-info { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .mcp-card-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .mcp-card-title-row h3 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
-.mcp-status-pill {
-  padding: 2px 8px; border: 0; border-radius: var(--radius-selector); font-size: 11px; font-weight: 500;
-  background: var(--surface-control);
-}
-.mcp-status-pill[data-status="connected"] {
-  background: color-mix(in srgb, var(--success) 11%, transparent);
-}
-.mcp-status-pill[data-status="error"] {
-  background: color-mix(in srgb, var(--error) 11%, transparent);
-}
-.mcp-status-pill[data-status="connecting"] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
-}
 .mcp-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .mcp-card-actions { flex: none; gap: 4px; }
-.mcp-action-btn[data-variant="connect"] { color: var(--ink); }
-.mcp-action-btn[data-variant="disconnect"] { color: var(--muted); }
-.mcp-action-btn[data-variant="disconnect"]:hover:not(:disabled) {
-  color: var(--error); background: color-mix(in srgb, var(--error) 9%, transparent);
-}
-.mcp-card-issue {
-  margin: 0 16px 12px 64px; padding: 6px 10px; border-radius: var(--radius-field);
-  font-size: 12px; color: var(--error);
-  background: color-mix(in srgb, var(--error) 8%, transparent);
-}
 .mcp-tools { font-size: 12px; }
 .mcp-tools summary {
   display: inline-flex; align-items: center; gap: 5px; padding: 2px 16px 12px 64px;
@@ -924,14 +900,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px;
   border: 0; border-radius: 10px; background: var(--surface-control); color: var(--muted);
 }
-.mcp-icon-box[data-status="connected"] {
-  color: var(--success);
-  background: color-mix(in srgb, var(--success) 12%, transparent);
-}
-.mcp-icon-box[data-status="error"] {
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 12%, transparent);
-}
 .plugin-meta-tag {
   display: inline-flex; align-items: center; flex: none; padding: 1px 8px; border: 0;
   border-radius: var(--radius-selector); background: var(--surface-control); color: var(--muted);
@@ -979,7 +947,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   .provider-entry .grow { flex-basis: 100%; }
   .control-row, .control-heading, .mcp-card-main { flex-wrap: wrap; }
   .control-card-actions { flex-basis: 100%; }
-  .mcp-card-issue { margin-inline: 16px; }
   .mcp-tools summary, .mcp-tool-list { padding-inline: 16px; }
 }
 
@@ -1003,10 +970,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .profile-resource-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 .profile-item-name { min-width: 0; overflow-wrap: anywhere; }
 .profile-item-meta { margin-inline-start: auto; flex: none; font-size: 11px; font-weight: 450; color: var(--muted); white-space: nowrap; }
-.profile-mcp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); opacity: .55; }
-.profile-mcp-dot[data-status="connected"] { background: var(--success); opacity: 1; }
-.profile-mcp-dot[data-status="connecting"] { background: var(--accent); opacity: 1; }
-.profile-mcp-dot[data-status="error"] { background: var(--error); opacity: 1; }
 .profile-tool-group-summary {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
   cursor: pointer; list-style: none; border-radius: 6px;

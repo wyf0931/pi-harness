@@ -52,7 +52,6 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
 
     await pi.mcp.add({ name: 'allowed_fixture', command: process.execPath,
       args: [temporary.mcpScript, join(ws1.path, 'example.txt')] })
-    await pi.mcp.setEnabled('allowed_fixture', true)
 
     const userSkills = await listSkills(undefined, policy)
     const userHelper = userSkills.find(item => item.name === 'user-helper')

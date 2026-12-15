@@ -60,8 +60,6 @@ export const controls = {
     request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/update`, configuration),
   removeMcp: (name: string) =>
     request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/remove`, {}),
-  connectMcp: (name: string, enabled: boolean) =>
-    request<{ servers: McpServer[]; issue?: string }>('/mcp/connection', { name, enabled }),
   automations: () => request<Automation[]>('/automations'),
   automationRuns: (automation: string, before?: string) => {
     const query = new URLSearchParams({ automation })

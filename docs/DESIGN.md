@@ -18,7 +18,7 @@ SSE 连接先发送 watch 的当前快照，随后发送新的快照。连接断
 | 存储 | 内容 |
 | --- | --- |
 | `sessions.sqlite` | Pi Durable 会话、提交、任务和条目；应用保存的会话配置、自动化运行关联及产物信息 |
-| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill/Extension 发现策略、Memory 后端配置、MCP 配置与启用状态、重试策略、Guardrails 护栏策略、OS Sandbox 隔离策略、OTLP 遥测配置、定时任务和运行历史账本 |
+| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill/Extension 发现策略、Memory 后端配置、MCP 服务配置、重试策略、Guardrails 护栏策略、OS Sandbox 隔离策略、OTLP 遥测配置、定时任务和运行历史账本 |
 | `memories/` 与 `memory-index.sqlite` | Local Memory 后端按 Profile 隔离的 Markdown 记忆源文档、`MEMORY.md` 索引与 SQLite FTS5 检索索引 [Memory 架构](memory-architecture.md) |
 | 浏览器 `localStorage` | 外观、内置 UI 插件选择和侧栏状态 |
 
@@ -45,7 +45,7 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 视觉语言以 **DeepSeek Harness 色板 + 色调分层（Tonal Surfaces）** 为核心，通过 `@plugin "daisyui/theme"`（`pi` 主题，`--depth: 0`、`--noise: 0`、`--radius-box: 12px`、`--radius-field: 8px`、`--radius-selector: 9999px`）统一落实到组件与明暗主题：
 
 - **去框化（Surface over Border）**：列表与网格卡片优先采用无边框柔和底块（`--surface` = `var(--rail)`，悬停切换 `--surface-hover`），靠背景色差、留白与字重建立层级，避免卡片内多层套框。
-- **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、状态胶囊（`.mcp-status-pill`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
+- **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
 - **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · ohmyagent`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
 
 控制面卡片与表单操作共用尺寸和样式。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
@@ -62,7 +62,7 @@ Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显
 
 - Pi AI 的内置 Provider 目录和凭据解析由 SDK 提供。本机指定的千问 profile 作为额外 Provider 保留 Pi 配置的请求协议。应用保存的凭据优先，在 Host 解析，接口仅返回状态。
 - 新会话使用全局默认或草稿中显式选择的模型。已有会话可在空闲时切换模型，选择随会话保存。
-- 用户级 Pi MCP 配置在未启用时以断开状态列出。连接后工具可用于相应会话，已启用服务在重启时重连。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
+- **Plugins → MCP servers** 只管理配置，重载只重新读取目录。全局配置不授予工具权限；在 **Agents → MCP** 中明确勾选后，新会话才挂载对应工具，默认智能体也不继承旧的全局启用列表。工具清单来自已发现的服务，挂载错误在智能体中显示。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
 - Host 面向单用户环回访问，以工作区目录作为工具工作目录，执行权限取决于运行环境。工具审批、工作区工具策略及预算的产品范围见 [Issue 审查](issue-review.md)。
 - Profile 与 Team 独立于工作区配置，可在任意已允许的工作区复用；运行始终使用会话所选工作区。技能 ID 绑定规范化文件路径：用户级技能跨工作区可见（不静默加载工作区同名覆盖），工作区技能仅在对应工作区会话中加载。
 - 内置工具命名约定：核心编码与文件动词保留行业通用短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`）；应用层扩展工具统一采用 `snake_case` 动宾短语 `verb_noun`（`list_workspace_files`、`search_tools`、`list_skills`、`load_skill`、`list_agents`、`delegate_agent`、`publish_artifact`、`generate_image`、`classify_text`、`search_memory`、`read_memory`、`save_memory`、`delete_memory`）。

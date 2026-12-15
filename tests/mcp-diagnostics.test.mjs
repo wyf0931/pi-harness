@@ -49,12 +49,12 @@ test('MCP connection diagnostics distinguish timeout, ENOENT, and stderr exit wi
       },
     }))
 
-    assert.equal(await pi.mcp.setEnabled('slow_server', true), false)
+    assert.deepEqual(await pi.mcp.ensureForServers(['slow_server']), { slow_server: false })
     const slowIssue = pi.mcp.issue('slow_server')
     assert.ok(slowIssue)
     assert.match(slowIssue, /timed out after 150ms/i)
 
-    assert.equal(await pi.mcp.setEnabled('long_timeout_ok', true), true)
+    assert.deepEqual(await pi.mcp.ensureForServers(['long_timeout_ok']), { long_timeout_ok: true })
 
     assert.equal(await pi.mcp.add({
       name: 'missing_cmd',
@@ -62,7 +62,7 @@ test('MCP connection diagnostics distinguish timeout, ENOENT, and stderr exit wi
       args: [],
       env: {},
     }), true)
-    assert.equal(await pi.mcp.setEnabled('missing_cmd', true), false)
+    assert.deepEqual(await pi.mcp.ensureForServers(['missing_cmd']), { missing_cmd: false })
     assert.equal(pi.mcp.issue('missing_cmd'), 'Command not found: definitely-missing-mcp-binary-xyz')
 
     assert.equal(await pi.mcp.add({
@@ -71,7 +71,7 @@ test('MCP connection diagnostics distinguish timeout, ENOENT, and stderr exit wi
       args: ['-e', `process.stderr.write('Boot error token=' + process.env.API_TOKEN + ' ' + 'z'.repeat(400)); process.exit(2)`],
       env: { API_TOKEN: 'super-secret-value-123' },
     }), true)
-    assert.equal(await pi.mcp.setEnabled('crash_stderr', true), false)
+    assert.deepEqual(await pi.mcp.ensureForServers(['crash_stderr']), { crash_stderr: false })
     const crashIssue = pi.mcp.issue('crash_stderr')
     assert.ok(crashIssue)
     assert.match(crashIssue, /closed before completing initialization/i)
@@ -89,7 +89,7 @@ test('MCP connection diagnostics distinguish timeout, ENOENT, and stderr exit wi
   }
 })
 
-test('Chrome Plugins -> MCP servers displays specific connection failure diagnostics', { timeout: 60_000 }, async () => {
+test('Chrome shows mount diagnostics on the selected agent, not in the MCP catalog', { timeout: 60_000 }, async () => {
   const temporary = await fixture()
   let browser
   try {
@@ -98,6 +98,12 @@ test('Chrome Plugins -> MCP servers displays specific connection failure diagnos
       body: { transport: 'stdio', name: 'missing_bin', command: 'definitely-missing-mcp-binary-xyz', args: [], env: {} },
       status: 201,
     })
+    const profile = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Broken MCP tester', description: '', instructions: 'Test', skillIds: [], mcpServers: ['missing_bin'] },
+    })
+    const [workspace] = await json(host, '/workspaces')
+    await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
@@ -105,10 +111,12 @@ test('Chrome Plugins -> MCP servers displays specific connection failure diagnos
     await page.getByRole('tab', { name: 'MCP servers', exact: true }).click()
 
     const card = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'missing_bin', exact: true }) })
-    await card.getByRole('button', { name: 'Connect', exact: true }).click()
-    await card.locator('.mcp-card-issue').waitFor({ state: 'visible' })
-    assert.equal(await card.locator('.mcp-card-issue').textContent(), 'Command not found: definitely-missing-mcp-binary-xyz')
-    assert.equal(await page.getByRole('alert').textContent(), 'Command not found: definitely-missing-mcp-binary-xyz')
+    assert.doesNotMatch(await card.innerText(), /Command not found/)
+    assert.equal(await card.getByRole('button', { name: /^(Connect|Disconnect)$/i }).count(), 0)
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit agent: Broken MCP tester', exact: true }).click()
+    await page.getByRole('tab', { name: 'MCP', exact: true }).click()
+    await page.getByText('missing_bin: Command not found: definitely-missing-mcp-binary-xyz', { exact: true }).waitFor()
   } finally {
     await browser?.close()
     await temporary.close()

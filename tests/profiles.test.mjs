@@ -28,12 +28,14 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     for (const name of ['allowed_fixture', 'unlisted_fixture']) {
       assert.equal(await pi.mcp.add({ name, command: process.execPath,
         args: [temporary.mcpScript, join(workspace.path, 'example.txt')] }), true)
-      assert.equal(await pi.mcp.setEnabled(name, true), true)
     }
-    const profile = { id: 'specialist', name: 'Specialist', instructions: 'Use a concise checklist.',
-      description: '', skillIds: [], mcpServers: ['allowed_fixture'], tools: ['read', 'grep'] }
-    const custom = await pi.create(workspace, profile)
     const profiles = manageProfiles(store)
+    await store.update(draft => { draft.mcpEnabled = ['unlisted_fixture'] })
+    await pi.mcp.start()
+    assert.deepEqual((await pi.mcp.list()).servers.find(server => server.name === 'unlisted_fixture').tools, [])
+    const profile = await profiles.add({ name: 'Specialist', instructions: 'Use a concise checklist.',
+      description: '', skillIds: [], mcpServers: ['allowed_fixture'], tools: ['read', 'grep'] })
+    const custom = await pi.create(workspace, profile)
     const general = await pi.create(workspace, profiles.list()[0])
     async function agent(session) {
       const found = await pi.find(session.id)
@@ -42,8 +44,11 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     }
     const toolNames = agent => agent.tools.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name)
     assert.deepEqual(toolNames(await agent(custom)), ['mcp__allowed_fixture__read_fixture'])
-    assert.deepEqual(toolNames(await agent(general)).sort(),
-      ['mcp__allowed_fixture__read_fixture', 'mcp__unlisted_fixture__read_fixture'])
+    assert.deepEqual(toolNames(await agent(general)), [])
+    const deferred = await agent(await pi.create(workspace, { ...profile, tools: ['search_tools'] }))
+    assert.deepEqual(toolNames(deferred), [])
+    assert.deepEqual(deferred.deferred.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
+      ['mcp__allowed_fixture__read_fixture'])
     const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'search_tools'])
     const codingNames = agent => agent.tools.map(tool => tool.name).filter(name => coding.has(name)).sort()
     assert.deepEqual(codingNames(await agent(custom)), ['grep', 'read'])
@@ -55,7 +60,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     assert.deepEqual(toolNames(await agent(later)), ['mcp__allowed_fixture__read_fixture'])
     assert.match((await agent(later)).instructions, /^Use the updated default\./)
     assert.match((await agent(general)).instructions, /^You are a coding assistant\./)
-    assert.equal(toolNames(await agent(general)).length, 2)
+    assert.equal(toolNames(await agent(general)).length, 0)
     await pi.close()
     pi = await open()
     await pi.mcp.start()
@@ -92,6 +97,8 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await page.mouse.move(10, 10)
     await newProfile.focus()
     await page.keyboard.press('Tab')
+    assert.equal(await page.getByRole('button', { name: 'Manage memories: Default' }).evaluate(button => button === document.activeElement), true)
+    await page.keyboard.press('Tab')
     assert.equal(await editDefault.evaluate(button => button === document.activeElement && button.matches(':focus-visible')), true)
     await showTip()
     await page.keyboard.press('Escape')
@@ -104,7 +111,6 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     await defaultDialog.getByRole('tab', { name: 'Basic' }).click()
     await defaultDialog.getByLabel('Agent instructions').fill('Draft a short, actionable checklist.')
     await defaultDialog.getByRole('tab', { name: 'MCP', exact: true }).click()
-    await defaultDialog.getByRole('checkbox', { name: 'Use all connected MCP servers' }).uncheck()
     await defaultDialog.getByRole('checkbox', { name: 'installed_files', exact: true }).check()
     await defaultDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await defaultDialog.waitFor({ state: 'hidden' })

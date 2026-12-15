@@ -156,3 +156,11 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
   - 插件页命令标签与页内标题简化为 **`命令`**；运行与步骤状态徽章简化为简洁结果词（**`成功`** / **`失败`**，不再冗长写「已成功」）；工具栏短标签（如 Trace `.trace-run-picker`）须显式加 `white-space: nowrap` 防止中文字串被下拉框挤压折行。
 - **系统原生 CJK 字体栈（对齐 DeepSeek Harness）**：在 `apps/web/src/styles.css` 通过 Tailwind v4 `@theme` 与 `:root` 统一 `--font-sans`（`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Helvetica, Arial, sans-serif`）与 `--font-mono`（`"SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei"`），并启用 `-webkit-font-smoothing: antialiased` 与 `text-rendering: optimizeLegibility`。**关键经验**：等宽字体栈刻意省略末尾裸 `monospace`，避免 Windows 下代码块中的中文回退到宋体（SimSun）；在 Tailwind v4 项目中必须通过 `@theme` 覆盖 `--font-sans` / `--font-mono`，否则 Tailwind `@layer base` 的默认 `ui-sans-serif` 会导致中文渲染发粗或字体回退不一致。
 - **侧栏外观快捷切换视觉约定（#101）**：侧栏底部 `Light` / `Dark` / `System` 快捷切换共享响应式存储（`useSyncExternalStore` + 单例 `matchMedia`），容器与图标按钮均不叠多层边框，仅通过 `--selected` 色阶底色与 hover 过渡表达选中态，保持轻量克制。
+
+## 2026-12-16 · MCP 目录与智能体授权分离（#107）
+
+MCP 页面负责配置目录，展示来源、范围和已发现的工具，保留编辑、删除与重新加载。刷新目录不代表授权，也不触发全量连接。仅智能体明确选中的服务可向其会话提供工具，空选择和旧全局开关均不授予权限。直接调用、延迟搜索和嵌套调用遵循同一边界。工作区级隔离另由 #7 跟踪。
+
+## 2026-12-16 · 通用端到端测试不绑定 Qwen
+
+验证通用模型行为时，使用真实 Provider，但不把单一供应商的凭据作为前置条件。可显式选择已配置的 SenseNova `sensenova-6.9-flash` 或 `sensenova-6.8-flash-lite`，仅在临时 Host 中设置，不改变产品默认模型或用户偏好。测试不静默切换模型；报告实际使用的模型。涉及特定 Provider、协议或模态时，必须验证目标能力，缺少条件时标记未验证。见 [真实模型测试](BOOTSTRAP.md#真实模型测试)。

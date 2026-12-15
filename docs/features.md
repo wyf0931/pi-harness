@@ -15,7 +15,7 @@
 
 - **F01 · 在授权工作区开始编程**：作为开发者，我选择工作区提交问题，看到流式回答与工具结果；可停止、去重，Host 异常重启后恢复。
 - **F02 · 浏览器工作台**：作为开发者，我在 Chrome 中发消息、展开工具结果、刷新恢复会话，窄屏下切换会话与工作区；Plugins/Skills 卡片网格，控制面按钮与弹窗一致。
-- **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
+- **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、配置 MCP、创建自动化。
 - **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills、MCP 范围与工具组合由会话持久保存。
 - **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。新建弹窗以串行管线或并行树显示成员，可插入、编辑和移除节点，切换形态保留成员与顺序。
 - **F07 · Library 交付物**：作为开发者，我在 Library 表格中搜索聊天交付、团队交接与文件快照，查看工作区、生成日期和大小，预览文本、下载文件并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。
@@ -113,7 +113,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F04",
     "stage": "delivered",
-    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
+    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并通过智能体选择已有或新增的 MCP 服务。",
     "verification": "npm run test:control",
     "state": "failing",
     "evidence": {
@@ -565,7 +565,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F37",
     "issue": 64,
     "stage": "active",
-    "behavior": "Plugins → MCP servers 卡片支持编辑与删除 ohmyagent（harness）配置的 stdio/http 服务，编辑不回传明文凭据并自动重连，删除关闭连接并清理工具，外部 Pi 配置保持只读。",
+    "behavior": "Plugins → MCP servers 仅展示配置目录与已发现工具，重载只重新发现配置，不显示连接状态或提供连接操作。默认和自定义智能体均仅挂载 MCP 标签页明确选中的服务。支持编辑与删除 ohmyagent 配置的 stdio/http 服务，编辑不回传明文凭据并刷新已有挂载，删除清理工具，外部 Pi 配置保持只读（#107）。",
     "verification": "npm run test:mcp-edit-delete",
     "state": "passing",
     "evidence": {

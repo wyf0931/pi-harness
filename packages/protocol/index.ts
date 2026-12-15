@@ -263,9 +263,8 @@ export type McpServerDetails =
 export type McpServer = {
   name: string
   source: 'harness' | 'pi'
+  scope: 'global'
   transport: 'stdio' | 'http'
-  status: 'disconnected' | 'connecting' | 'connected' | 'error'
-  enabled: boolean
   tools: string[]
   issue?: string
 }
@@ -430,20 +429,20 @@ export type ProfileInput = {
   tools?: ProfileTool[]
   memory?: ProfileMemoryConfig
 }
-export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp: boolean }
+export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
 export const DEFAULT_PROFILE_ID = 'default'
 export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   id: DEFAULT_PROFILE_ID,
   name: 'Default',
-  description: 'General coding assistant with workspace skills and connected integrations.',
+  description: 'General coding assistant with workspace skills and selected MCP servers.',
   instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
   skillIds: [],
   extensionIds: [],
   mcpServers: [],
   inheritSkills: true,
   inheritExtensions: true,
-  inheritMcp: true,
+  inheritMcp: false,
   memory: { ...DEFAULT_PROFILE_MEMORY },
 }
 
