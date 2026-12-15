@@ -179,13 +179,44 @@ export type Snapshot = {
 
 export type ModelChoice = { provider: string; modelId: string }
 export const CUSTOM_PROVIDER_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
+export type CustomProviderApi = typeof CUSTOM_PROVIDER_APIS[number]
+export const MODEL_INPUT_MODALITIES = ['text', 'image'] as const
+export type ModelInputModality = typeof MODEL_INPUT_MODALITIES[number]
+export type CustomProviderModel = {
+  id: string
+  name: string
+  contextWindow: number
+  maxTokens: number
+  input?: ModelInputModality[]
+}
 export type CustomProviderInput = {
   name: string
   baseUrl: string
-  api: typeof CUSTOM_PROVIDER_APIS[number]
-  models: { id: string; name: string; contextWindow: number; maxTokens: number }[]
+  api: CustomProviderApi
+  modelsPath?: string
+  models: CustomProviderModel[]
   key?: string
   headers?: Record<string, string>
+}
+export type FetchCustomModelsInput = {
+  providerId?: string
+  baseUrl: string
+  api: CustomProviderApi
+  modelsPath?: string
+  key?: string
+  headers?: Record<string, string>
+}
+export type FetchedCustomModel = {
+  id: string
+  name?: string
+  contextWindow?: number
+  maxTokens?: number
+  inferredInput?: ModelInputModality[]
+  inferredInputSource?: 'metadata' | 'heuristic'
+}
+export type FetchCustomModelsResult = {
+  endpoint: string
+  models: FetchedCustomModel[]
 }
 export type ProviderField = { id: string; label: string; secret?: boolean }
 export type ProviderSummary = {
@@ -196,7 +227,7 @@ export type ProviderSummary = {
   custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
-  models: { id: string; name: string }[]
+  models: { id: string; name: string; input?: ModelInputModality[] }[]
 }
 export const AUXILIARY_MODEL_KINDS = ['image', 'classifier'] as const
 export type AuxiliaryModelKind = typeof AUXILIARY_MODEL_KINDS[number]

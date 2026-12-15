@@ -242,7 +242,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
     await addedModel.getByLabel('Context window').fill('8192')
     await addedModel.getByLabel('Max output tokens').fill('1024')
     await settings.getByRole('button', { name: 'Save provider' }).click()
-    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    await settings.getByRole('button', { name: 'Save provider' }).waitFor({ state: 'hidden' })
 
     await host.stop()
     host = await working.start()
@@ -276,7 +276,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
     assert.equal(await settings.getByLabel('Protocol').inputValue(), 'openai-responses')
     await settings.getByLabel('Endpoint URL').fill(base + '/responses/v1')
     await settings.getByRole('button', { name: 'Save provider' }).click()
-    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    await settings.getByRole('button', { name: 'Save provider' }).waitFor({ state: 'hidden' })
     assert.equal((await json(host, '/models')).providers.find(item => item.name === 'Local Responses').custom.baseUrl,
       base + '/responses/v1')
     await page.keyboard.press('Escape')

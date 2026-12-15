@@ -159,3 +159,12 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
 - **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
 - **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现。
 - **Developer tools（Trace）迁入 Settings → General**：作为独立开关（默认开启，可随时关闭并经 `localStorage` 持久化），控制聊天页 `Trace` 标签与自动化历史 `View trace` 入口的显示。
+
+## 2026-12-15 · 自定义 Provider 拉取模型列表与模型输入能力（text / image）（#106）
+
+为 `Settings → Models` 的自定义 Provider 增加服务端模型列表拉取（`POST /api/models/custom-provider/fetch-models`）与模型级输入类型配置（`input: ["text"]` 或 `["text", "image"]`）：
+
+- **接口协议与路径**：默认按协议拼接同源路径（`openai-completions` / `openai-responses` 请求 `<baseUrl>/models`，`anthropic-messages` 请求 `<baseUrl>/v1/models` 且自动携带 `anthropic-version` 并支持 `has_more`/`last_id` 分页）；同时支持在 `Advanced settings` 手工指定同源相对 `modelsPath`（拒绝跨源 URL、查询串与凭据，防止 SSRF 与密钥泄漏）。编辑已有自定义 Provider 时由 Host 直接复用已保存凭据与请求头，前端不接触明文密钥。
+- **严禁写入猜测值**：仅自动填充接口真实返回的字段（`id`、显式 `display_name`/`name`、显式上下文窗口与输出上限）；未提供的字段（上下文窗口、最大输出 Token、成本、推理支持等）保持空白并明确标注 `Needs confirmation / 待确认`。根据接口元数据或模型 ID 推断出的输入能力仅作为建议提示展示，必须经用户显式选择或点击确认后才可保存。
+- **多模态附件按声明生效**：更新 `packages/pi-adapter/chat-uploads.ts` 与 `packages/pi-adapter/index.ts`，将聊天图片附件以 Pi 原生 `{ type: "image", data, mimeType }` 块写入用户消息，由 Pi AI 的 `transformMessages` / `downgradeUnsupportedImages` 按当前活动模型的 `model.input` 统一决定透传图片或降级为不支持占位文本；`read` 工具读取图片亦直接复用 Pi Durable 原生 `model.input` 检查。
+- **`inputLimits.images.resize` 取舍（本期不暴露）**：经核查，当前聊天附件体积上限为 `MAX_CHAT_FILE_BYTES = 512 KiB`，远低于 Pi Durable `DEFAULT_IMAGE_LIMITS`（`2000×2000`、`4.5 MiB`）；且 `packages/pi-adapter/index.ts` 使用的 `CodingTools` 尚未接入 `@earendil-works/pi-images` 图像缩放处理器，此时在自定义模型表单暴露 `maxWidth`/`maxHeight`/`maxBytes`/`jpegQuality` 会产生无实际消费方的伪配置（尤其是 `jpegQuality` 完全不会生效）。因此本期不暴露 `inputLimits.images.resize`，沿用 Pi Durable 默认图像限制；待后续引入图片缩放管线并接入 `createCodingTools({ images })` 与聊天上传预处理时，再为支持图片的模型按需增加高级图片限制选项。
