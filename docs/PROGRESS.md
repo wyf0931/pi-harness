@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-15 · #90 Agent-as-Tool 子代理动态委派（与 Team 共享 Pi Durable 子会话原语）
+
+- **统一子会话委派底层**（`packages/pi-adapter/delegation.ts`、`packages/pi-adapter/team.ts`、`packages/pi-adapter/index.ts`）：抽离共享的 `ChildConversationSetup` 与 `runChildConversation()`，将静态可视化编排（**Team**）与聊天对话式动态委派（**Agent-as-Tool**）统一到同一套 Pi Durable owned 子会话原语（`tx.createConversation({ ownership: { kind: 'task', taskId } })` + `replay: 'safe'`）。保留用户按需启用社区 `pi-subagents` 扩展的自由，同时由 ohmyagent 原生实现与 Profile、自定义模型、MCP、SQLite 崩溃恢复及 Library 深度打通的动态委派。
+- **新增内置 `snake_case` 动宾工具与防递归机制**：提供 `list_agents`（发现可用 Agent Profile 及其描述与能力概要）与 `delegate_agent`（按 Profile 名称或 ID 委派自包含子任务；单轮多调用天然并行；子会话自动剥离委派工具防止无限递归；父会话 Stop 级联中止子会话；Host 重启通过 `ownerTaskId` 复用原已建子会话而不重复执行）。在 `packages/protocol/index.ts` 抽离 `DEFAULT_AGENT_PROFILE` 作为单一事实来源，并将 `delegate_agent` 加入 `DEFAULT_PROFILE_TOOLS` / `PROFILE_TOOLS`。
+- **Trace、聊天投影、文件归因与 Profile UI 集成**（`packages/pi-adapter/trace.ts`、`packages/pi-adapter/project.ts`、`apps/web/src/profile-tools.ts`、`docs/DESIGN.md`）：普通聊天 Trace 自动展开被委派子会话的 `member` 与内部模型/工具步骤并汇总 Token 用量；聊天过程展示 `List agents` 与 `Delegate to · <agent>` 摘要；子会话写入的工作区文件自动归因到父会话的 **Chat files → Output** 与 **Library**；Profile 编辑器 `Tools` 标签页新增 **Delegation** 分组支持按 Profile 开关。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`bfa45ed`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，以及 `node --test tests/agent-delegation.test.mjs tests/profile-tools-groups.test.mjs tests/turn-limits.test.mjs tests/profile-workspace.test.mjs`（11/11，覆盖 `list_agents`、并行 `delegate_agent`、递归防护、Profile 权限边界、未知 Profile 错误处理、Host 重启幂等恢复、Trace 展开与 Token 汇总、Chat files/Library 归因、Team 共享原语回归及 Chrome Profile Tools 分组 E2E）。未验证条件：依赖真实外部 LLM 自主决定多 Profile 委派的对话场景待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #89 Skills 注册中心配置、官方 Index、skills.sh 与应用内安装/卸载
 
 - **协议与持久化**（`packages/protocol/index.ts`、`apps/server/skills.ts`）：为 `SkillDiscoveryPolicy` 扩展 `installTarget`（默认 `agents-user` 即 `~/.agents/skills`，可选 `agents-workspace`）与 `registries`（默认内置 `Official Index` 与 `skills.sh`，支持自定义 HTTP(S) JSON 注册中心 URL）。
