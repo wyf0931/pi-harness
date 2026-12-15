@@ -153,7 +153,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
 
     {actionError && <p role="alert">{actionError}</p>}
 
-    {tab === 'datasets' && <div role="tabpanel" id={`${tabId}-datasets-panel`} aria-labelledby={`${tabId}-datasets-tab`}>
+    {tab === 'datasets' && <div className="eval-tabpanel" role="tabpanel" id={`${tabId}-datasets-panel`} aria-labelledby={`${tabId}-datasets-tab`}>
       {selectedDataset ? <DatasetDetailView
         dataset={selectedDataset}
         back={() => setSelectedDatasetId(undefined)}
@@ -165,18 +165,18 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
       /> : <>
         <div className="eval-toolbar">
           <p className="control-muted">Create evaluation datasets with deterministic, trajectory, and Decision Model graders.</p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingDataset(true)}>
+          {datasets.length > 0 && <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingDataset(true)}>
             <Plus size={15} aria-hidden="true" /> New dataset
-          </button>
+          </button>}
         </div>
         {datasetsState.error && <p role="alert">{datasetsState.error}</p>}
         {!datasetsState.data && !datasetsState.error && <p className="control-muted" role="status">Loading datasets…</p>}
-        {datasetsState.data && datasets.length === 0 && <div className="control-card eval-empty">
-          <FlaskConical size={22} aria-hidden="true" />
+        {datasetsState.data && datasets.length === 0 && <div className="eval-empty">
+          <span className="eval-empty-icon" aria-hidden="true"><FlaskConical size={20} /></span>
           <h3>No evaluation datasets yet</h3>
           <p className="control-muted">Create a dataset or save a reply from any chat or Trace to start testing your agent profiles.</p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingDataset(true)}>
-            <Plus size={15} aria-hidden="true" /> Create dataset
+          <button type="button" className="btn btn-primary btn-sm eval-empty-cta" onClick={() => setCreatingDataset(true)}>
+            <Plus size={15} aria-hidden="true" /> New dataset
           </button>
         </div>}
         <div className="eval-grid">
@@ -216,7 +216,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
       </>}
     </div>}
 
-    {tab === 'runs' && <div role="tabpanel" id={`${tabId}-runs-panel`} aria-labelledby={`${tabId}-runs-tab`}>
+    {tab === 'runs' && <div className="eval-tabpanel" role="tabpanel" id={`${tabId}-runs-panel`} aria-labelledby={`${tabId}-runs-tab`}>
       {selectedRun ? <RunDetailView
         run={selectedRun}
         back={() => setSelectedRunId(undefined)}
@@ -232,8 +232,8 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
         </div>
         {runsError && <p role="alert">{runsError}</p>}
         {runsLoading && <p className="control-muted" role="status">Loading runs…</p>}
-        {!runsLoading && runs.length === 0 && <div className="control-card eval-empty">
-          <Activity size={22} aria-hidden="true" />
+        {!runsLoading && runs.length === 0 && <div className="eval-empty">
+          <span className="eval-empty-icon" aria-hidden="true"><Activity size={20} /></span>
           <h3>No evaluation runs yet</h3>
           <p className="control-muted">Select a dataset and target profile or team to execute your first batch evaluation.</p>
         </div>}

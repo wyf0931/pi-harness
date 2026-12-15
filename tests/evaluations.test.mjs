@@ -340,6 +340,14 @@ test('one-click import from chat feedback & trace, plus Chrome Evaluations UI', 
   await page.getByRole('heading', { name: 'Evaluations' }).waitFor()
   await page.getByRole('button', { name: 'Feedback Regression', exact: true }).waitFor()
 
+  // Verify toolbar and dataset grid have clean vertical separation (zero overlap)
+  const datasetGap = await page.evaluate(() => {
+    const toolbar = document.querySelector('.eval-toolbar')?.getBoundingClientRect()
+    const grid = document.querySelector('.eval-grid')?.getBoundingClientRect()
+    return toolbar && grid ? grid.top - toolbar.bottom : -1
+  })
+  assert.ok(datasetGap >= 12, `Expected >= 12px gap between toolbar and grid, got ${datasetGap}px`)
+
   // Switch to Runs tab and open report + read-only Trace modal
   await page.getByRole('tab', { name: /Runs/ }).click()
   await page.getByRole('button', { name: 'Report', exact: true }).click()
