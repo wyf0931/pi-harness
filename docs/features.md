@@ -648,6 +648,13 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-14T17:03:48.753Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F44",
+    "stage": "active",
+    "behavior": "建立 SemVer 2.0.0 单一事实来源版本与发布体系：支持稳定版与预发布版（`-rc.N`/`-beta.N`/`-alpha.N`）精确比较与升版、`scripts/release.mjs` 自动同步 `package.json`/`package-lock.json`/`CHANGELOG.md` 并生成 annotated tag 与 Release Notes、`scripts/install.sh` 一键安装（含稳定/预发布/指定版本与 SHA-256 校验）、以及 `oma update --pre` 预发布更新与 CI/Tag 发布工作流解耦。",
+    "verification": "npm run test:release-system",
+    "state": "pending"
   }
 ]
 ```

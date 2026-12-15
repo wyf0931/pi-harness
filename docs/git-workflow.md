@@ -28,3 +28,4 @@
 1. 用户默认直接在本地 `develop` 分支进行人工 UAT。需要让候选版本保持固定时，可从候选 SHA 创建独立验收 worktree，并使用独立端口与 `PI_DATA_DIR`。
 2. UAT 发现问题时，从 `develop` 切 `fix-*` 分支修复，完成自测后同样自动合入 `develop`，由用户在新 SHA 上复验。UAT 期间可以继续集成其他任务，后续提交留待下一轮确认。
 3. 人工确认具体 SHA（或明确表示 `uat ok`）后，在干净的 `main` worktree 获取远端状态，先以 `git merge --ff-only origin/main` 对齐，再用 `git merge --ff-only <已确认SHA>` 推进本地 `main`。推送前核对 `git rev-parse HEAD` 等于已确认 SHA，并检查 `git log --oneline origin/main..HEAD` 为本轮发布范围后推送 `main`（参见 [项目参考](MEMORY.md) 的协作约定）；若快进失败或远端已有推进，先复核候选与发布基线。
+4. **正式发版与回合并**：按 [版本管理与发布规范](RELEASE.md) 在 `main` 执行 `npm run release -- <target> --push`（或队列拥堵时 `--local-publish`）完成 SemVer 升版、`CHANGELOG.md` 冻结与 Tag 驱动发布（推送 `main` 本身不再自动发版）；发版后立即将 `chore(release): vX.Y.Z` 合回 `develop` 并推送，保持双分支版本一致。

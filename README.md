@@ -4,13 +4,20 @@
 
 ## 快速开始
 
-1. **下载并安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，可从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 获取最新版单文件独立 CLI（Bun 编译，内置服务端、前端资源与运行时，无需 Node.js 或源码仓库）：
+1. **一键安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，通过官方安装脚本自动获取 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 最新稳定版单文件 CLI（Bun 编译，内置服务端、前端资源与运行时，无需 Node.js 或源码仓库）：
 
    ```sh
-   curl -fLO https://github.com/wyf0931/pi-harness/releases/download/v0.2.0/ohmyagent-0.2.0-darwin-arm64.tar.gz
-   tar -xzf ohmyagent-0.2.0-darwin-arm64.tar.gz
-   ./ohmyagent/oma install
+   curl -fsSL https://raw.githubusercontent.com/wyf0931/pi-harness/main/scripts/install.sh | sh
    ```
+
+   如需安装指定版本或预发布版本（如 `rc` / `beta`）：
+
+   ```sh
+   OMA_VERSION=0.2.0 curl -fsSL https://raw.githubusercontent.com/wyf0931/pi-harness/main/scripts/install.sh | sh
+   OMA_PRERELEASE=1 curl -fsSL https://raw.githubusercontent.com/wyf0931/pi-harness/main/scripts/install.sh | sh
+   ```
+
+   也可以直接从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 手动下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`，解压后运行 `./ohmyagent/oma install`。
 
 2. **启动 WebUI** · 安装后在任意目录运行：
 
@@ -60,10 +67,11 @@
 | 操作 | 命令 |
 | --- | --- |
 | 查看版本 | `oma --version` |
-| 更新 | `oma update` |
+| 更新到最新稳定版 | `oma update` |
+| 更新到最新预发布版 | `oma update --pre` |
 | 卸载 | `oma uninstall` |
 
-更新和卸载会保留数据库、Provider 配置和工作区。macOS 默认数据目录为 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 或 `--data-dir` 指定安装目录以外的位置。
+更新和卸载会保留数据库、Provider 配置和工作区。版本变更记录见 [CHANGELOG.md](CHANGELOG.md)，发版流程见 [版本管理与发布规范](docs/RELEASE.md)。macOS 默认数据目录为 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 或 `--data-dir` 指定安装目录以外的位置。
 
 ## 从源码启动
 
