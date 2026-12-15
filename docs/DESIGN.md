@@ -18,7 +18,8 @@ SSE 连接先发送 watch 的当前快照，随后发送新的快照。连接断
 | 存储 | 内容 |
 | --- | --- |
 | `sessions.sqlite` | Pi Durable 会话、提交、任务和条目；应用保存的会话配置、自动化运行关联及产物信息 |
-| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile、Team、Skill 发现策略、MCP 配置与启用状态、定时任务和运行历史账本 |
+| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill 发现策略、Memory 后端配置、MCP 配置与启用状态、定时任务和运行历史账本 |
+| `memories/` 与 `memory-index.sqlite` | Local Memory 后端按 Profile 隔离的 Markdown 记忆源文档、`MEMORY.md` 索引与 SQLite FTS5 检索索引 [Memory 架构](memory-architecture.md) |
 | 浏览器 `localStorage` | 外观、内置 UI 插件选择和侧栏状态 |
 
 Host 原子记录已领取的定时任务和下一次到期时间。每次执行独占一个来源会话，使用同一 UUID 关联账本、SQLite 会话绑定和 Pi 提交。重启后按持久证据判断运行状态。Trace 从可归因的提交、任务和条目生成只读投影。聊天通过 SSE 更新，当前 Trace 视图按间隔刷新。 [Trace 与运行历史设计](trace-product-spec.md)
@@ -64,4 +65,4 @@ Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显
 - 用户级 Pi MCP 配置在未启用时以断开状态列出。连接后工具可用于相应会话，已启用服务在重启时重连。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
 - Host 面向单用户环回访问，以工作区目录作为工具工作目录，执行权限取决于运行环境。工具审批、工作区工具策略及预算的产品范围见 [Issue 审查](issue-review.md)。
 - Profile 与 Team 独立于工作区配置，可在任意已允许的工作区复用；运行始终使用会话所选工作区。技能 ID 绑定规范化文件路径：用户级技能跨工作区可见（不静默加载工作区同名覆盖），工作区技能仅在对应工作区会话中加载。旧版带 `workspace` 作用域的 Profile/Team 在加载偏好时幂等迁移移除作用域并保留其余配置与历史会话工作区。
-- 内置工具命名约定：核心编码与文件动词保留行业通用短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`）；应用层扩展工具统一采用 `snake_case` 动宾短语 `verb_noun`（`list_workspace_files`、`search_tools`、`list_skills`、`load_skill`、`publish_artifact`、`generate_image`、`classify_text`）。旧版偏好文件中的 `tool_search` / `classify` 在加载时幂等迁移为 `search_tools` / `classify_text`。
+- 内置工具命名约定：核心编码与文件动词保留行业通用短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`）；应用层扩展工具统一采用 `snake_case` 动宾短语 `verb_noun`（`list_workspace_files`、`search_tools`、`list_skills`、`load_skill`、`publish_artifact`、`generate_image`、`classify_text`、`search_memory`、`read_memory`、`save_memory`、`delete_memory`）。旧版偏好文件中的 `tool_search` / `classify` 在加载时幂等迁移为 `search_tools` / `classify_text`。

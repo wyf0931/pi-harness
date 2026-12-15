@@ -20,6 +20,8 @@ const toolActions: Record<string, readonly [string, string?]> = {
   grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
   search_tools: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
   list_workspace_files: ['List workspace files'], list_skills: ['List skills'],
+  search_memory: ['Search memory', 'query'], read_memory: ['Read memory', 'id'],
+  save_memory: ['Save memory', 'title'], delete_memory: ['Delete memory', 'id'],
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {

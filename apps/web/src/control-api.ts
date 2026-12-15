@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -69,6 +69,23 @@ export const controls = {
   addAutomation: (input: AutomationInput) => request<Automation>('/automations', input),
   automation: (id: string, command: { action: 'run' | 'delete' } | { action: 'enable'; enabled: boolean }) =>
     request<Automation[]>(`/automations/${id}`, command),
+  memorySettings: () => request<MemorySettingsResponse>('/memory/settings'),
+  saveMemorySettings: (input: MemoryBackendSettingsInput) => request<MemorySettingsResponse>('/memory/settings', input),
+  testMemory: (input?: MemoryBackendSettingsInput) => request<MemoryHealth>('/memory/test', input ?? {}),
+  memoryEntries: (profileId: string, query?: { q?: string; category?: MemoryCategory; limit?: number }) => {
+    const params = new URLSearchParams()
+    if (query?.q) params.set('q', query.q)
+    if (query?.category) params.set('category', query.category)
+    if (query?.limit) params.set('limit', String(query.limit))
+    const suffix = params.toString()
+    return request<MemoryListResponse>(`/memory/profiles/${encodeURIComponent(profileId)}/entries${suffix ? '?' + suffix : ''}`)
+  },
+  saveMemoryEntry: (profileId: string, input: MemoryEntryInput) =>
+    request<MemoryEntry>(`/memory/profiles/${encodeURIComponent(profileId)}/entries`, input),
+  deleteMemoryEntry: (profileId: string, entryId: string) =>
+    request<{ deleted: boolean }>(`/memory/profiles/${encodeURIComponent(profileId)}/entries/${encodeURIComponent(entryId)}/delete`, {}),
+  clearProfileMemory: (profileId: string) =>
+    request<{ removed: number }>(`/memory/profiles/${encodeURIComponent(profileId)}/clear`, {}),
 }
 
 function resourceQuery(workspace: string, includeHidden = false) {

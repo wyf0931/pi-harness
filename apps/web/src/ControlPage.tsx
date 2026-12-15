@@ -1,8 +1,8 @@
-import type { BusyInputMode, RetryPolicy, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, RetryPolicy, TurnLimits } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Cpu, MessageSquare, Palette } from 'lucide-react'
+import { ArrowLeft, BookOpen, Brain, Cpu, MessageSquare, Palette } from 'lucide-react'
 import { Appearance } from './Appearance.tsx'
 import { PluginsPage } from './LibraryPages.tsx'
 import { ModelsPage } from './ModelsPage.tsx'
@@ -16,12 +16,15 @@ const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
   .then(module => ({ default: module.SkillDiscoverySettings })))
 const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
+const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
+  .then(module => ({ default: module.MemorySettingsSection })))
 
 const names = { profiles: 'Profiles', teams: 'Teams', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
 
 type SettingsProps = {
   changed: () => void
   skillDiscoveryChanged: () => void
+  profiles: AgentProfile[]
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
   busyEnter: BusyInputMode
@@ -90,8 +93,8 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy }: SettingsProps) {
-  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills'>('models')
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy }: SettingsProps) {
+  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills' | 'memory'>('models')
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings sections">
       <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> General</button>
@@ -99,9 +102,12 @@ function SettingsPage({ changed, skillDiscoveryChanged, busyEnter, busyEnterChan
         onClick={() => setSection('conversation')}><MessageSquare size={16} /> Conversation</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> Models</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> Skills</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> Memory</button>
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
+    </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">Loading memory settings…</p>}>
+      <MemorySettingsSection profiles={profiles} />
     </Suspense> : section === 'conversation' ? <section className="conversation-settings" aria-label="Conversation">
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />

@@ -2,7 +2,7 @@ import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
@@ -19,6 +19,7 @@ import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFile
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
 import { manageMcp } from './mcp.ts'
+import { manageMemory } from './memory.ts'
 import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
@@ -39,7 +40,7 @@ export type PiRuntimeOptions = {
   }
 }
 
-const ProfileScope = defineDoc<{ skillIds?: string[] }>({
+const ProfileScope = defineDoc<{ skillIds?: string[]; profileId?: string; memoryEnabled?: boolean }>({
   kind: 'app.profile', scope: 'conversation', version: 1, history: 'latest',
   fork: 'current', checkpointWhen: () => false, initial: () => ({}),
 })
@@ -94,10 +95,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     tools: [{
       ...baseToolSearch,
       name: 'search_tools',
-      description: baseToolSearch.description.replaceAll(TOOL_SEARCH_TOOL_NAME, 'search_tools'),
+      description: baseToolSearch.description
+        .replaceAll(TOOL_SEARCH_TOOL_NAME, 'search_tools')
+        .replace('such as tools of MCP servers', 'such as MCP server tools or persistent memory tools'),
     }],
   })
   registry.install(toolSearch)
+  const memory = manageMemory(dirname(file), store, async (conversationId, context) => {
+    const [scope, info] = await Promise.all([
+      harness.snapshot(ProfileScope, conversationId, context),
+      harness.snapshot(SessionInfo, conversationId, context),
+    ])
+    return {
+      enabled: Boolean(scope?.memoryEnabled) && !info?.deleted,
+      profileId: scope?.profileId ?? info?.profile?.id ?? DEFAULT_PROFILE_ID,
+    }
+  })
+  registry.install(memory.directExtension)
+  registry.install(memory.deferredExtension)
   if (coding) {
     registry.install(CodingTools)
     for (const extension of toolExtensions) registry.install(extension)
@@ -165,29 +180,42 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const extensionsFor = (profile: AgentProfile, workspacePath?: string) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const deferred = selection.has('search_tools')
+    const memoryEnabled = Boolean(profile.memory?.enabled)
+    const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
+    const needsToolSearch = deferred || memoryDeferred
     return [artifacts, runLimits, inspect, skills,
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
-      ...(deferred ? [toolSearch] : []),
+      ...(needsToolSearch ? [toolSearch] : []),
+      ...(memoryEnabled ? [memoryDeferred ? memory.deferredExtension : memory.directExtension] : []),
       ...(profile.id === DEFAULT_PROFILE_ID && profile.inheritMcp !== false
         ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred)),
       ...piExtensions.forProfile(profile, workspacePath)]
   }
+  const memoryHintFor = (profile: AgentProfile) => {
+    if (!profile.memory?.enabled) return ''
+    return profile.memory.mode === 'direct'
+      ? '\n\nPersistent memory is enabled and isolated to this agent profile. Use search_memory and read_memory to recall past context, and save_memory or delete_memory to maintain durable preferences, facts, or decisions across chats.'
+      : '\n\nPersistent memory is enabled and isolated to this agent profile. Use search_tools with query "memory" to load memory tools (search_memory, read_memory, save_memory, delete_memory) on demand when recalling past context or saving durable preferences, facts, or decisions across chats.'
+  }
   const instructionsFor = (profile: AgentProfile) =>
-    profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.'
+    profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.' + memoryHintFor(profile)
   const teamRunner = teamWorkflow(async (tx, parent, child, profile, model, role) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
     const workspacePath = sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
+    const scope = await tx.doc(ProfileScope, child)
+    scope.profileId = profile.id
+    scope.memoryEnabled = Boolean(profile.memory?.enabled)
     if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
-      (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
+      scope.skillIds = [...profile.skillIds]
     }
     await configure(tx, child, { model, extensions: extensionsFor(profile, workspacePath).map(extension =>
       extension.name === artifacts.name ? teamFiles : extension),
       instructions: profile.instructions + '\n\nTeam role: ' + role +
-        '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' })
+        '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' + memoryHintFor(profile) })
   })
   registry.install(teamRunner.extension)
 
@@ -343,6 +371,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   return {
     mcp,
+    memory,
     extensions: piExtensions,
     async settings() {
       const choice = await modelManager.current()
@@ -508,7 +537,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             const state = await teamState(tx, id)
             state.team = team
           }
-          if (!isDefault || profile.inheritSkills === false) (await tx.doc(ProfileScope, id)).skillIds = [...profile.skillIds]
+          const scope = await tx.doc(ProfileScope, id)
+          scope.profileId = profile.id
+          scope.memoryEnabled = Boolean(profile.memory?.enabled)
+          if (!isDefault || profile.inheritSkills === false) scope.skillIds = [...profile.skillIds]
         },
       }, ctx)
       return { id: conversation.id, title: 'New session', workspace: workspace.id, model, modelChoice: ref, profile: selectedProfile, team: teamRef }
@@ -702,6 +734,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
       return async () => { await watch.stop() }
     },
-    async close() { await harness.close(ctx); await sandbox?.close(); await mcp.close() },
+    async close() { await harness.close(ctx); await sandbox?.close(); await mcp.close(); await memory.close() },
   }
 }
