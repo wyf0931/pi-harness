@@ -3,6 +3,8 @@ import { envApiKeyAuth } from '@earendil-works/pi-ai'
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
+import { openrouterChatImagesApi } from '@earendil-works/pi-ai/api/openrouter-chat-images.lazy'
+import { typesafeSystemOneApi } from '@earendil-works/pi-ai/api/typesafe-system-one.lazy'
 import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
@@ -11,7 +13,7 @@ import type {
   FetchCustomModelsInput, FetchCustomModelsResult, FetchedCustomModel, ModelChoice, ModelInputModality,
   ModelSettings, ProviderField,
 } from '../protocol/index.ts'
-import type { PreferenceStore } from './preferences.ts'
+import type { Preferences, PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
 
 const secondaryFields: Record<string, ProviderField[]> = {
@@ -210,6 +212,20 @@ function parseModelsPayload(payload: unknown): { items: FetchedCustomModel[]; ne
   return { items, nextCursor }
 }
 
+function reconcileSelections(draft: Preferences, id: string, models: CustomProviderInput['models']) {
+  if (draft.defaultModel?.provider === id) {
+    const chats = models.filter(model => (model.type ?? 'chat') === 'chat')
+    if (!chats.length) delete draft.defaultModel
+    else if (!chats.some(model => model.id === draft.defaultModel?.modelId)) draft.defaultModel = { provider: id, modelId: chats[0].id }
+  }
+  for (const kind of ['image', 'classifier'] as const) {
+    const choice = draft.auxiliaryModels?.[kind]?.choice
+    if (choice?.provider === id && !models.some(model => model.type === kind && model.id === choice.modelId)) {
+      delete draft.auxiliaryModels?.[kind]
+    }
+  }
+}
+
 function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
   const { api, headers, name } = config
   const adapter = customAdapters[api]
@@ -218,6 +234,8 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
   return createProvider({
     id, name, baseUrl,
     api: adapter.api(),
+    images: { 'openrouter-chat-images': openrouterChatImagesApi() },
+    classifiers: { 'typesafe-system-one': typesafeSystemOneApi() },
     auth: {
       apiKey: {
         ...keyAuth,
@@ -240,8 +258,11 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
       maxTokens: model.maxTokens,
       provider: id,
       baseUrl,
-      api,
-      reasoning: false,
+      ...(model.type === 'image'
+        ? { type: 'image' as const, api: 'openrouter-chat-images', output: ['image' as const] }
+        : model.type === 'classifier'
+          ? { type: 'classifier' as const, api: 'typesafe-system-one' }
+          : { api, reasoning: false }),
       input: normalizeModelInput(model.input),
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     })),
@@ -317,7 +338,7 @@ export async function configureModels(store: PreferenceStore) {
   }
   function auxiliaryCatalog(kind: AuxiliaryModelKind) {
     return models.getModelsOfType(kind).filter(model =>
-      model.input.includes('text') && !isCustom(model.provider) && !/^openrouter\/auto(?:-|$)/.test(model.id))
+      model.input.includes('text') && !/^openrouter\/auto(?:-|$)/.test(model.id))
   }
   function auxiliaryChoice(kind: AuxiliaryModelKind, choice?: ModelChoice) {
     return auxiliaryCatalog(kind).find(model => model.provider === choice?.provider && model.id === choice.modelId)
@@ -386,12 +407,18 @@ export async function configureModels(store: PreferenceStore) {
       }
       if (!normalizedConfig.modelsPath) delete normalizedConfig.modelsPath
       const provider = customProvider(id, normalizedConfig)
-      await store.update(draft => {
-        (draft.customProviders ??= {})[id] = normalizedConfig
+      const added = await store.update(draft => {
+        const duplicate = Object.values(draft.customProviders ?? {}).some(existing =>
+          existing.name === config.name && normalizeCustomBaseUrl(existing.baseUrl, existing.api) === provider.baseUrl)
+        if (duplicate) return false
+        draft.customProviders ??= {}
+        draft.customProviders[id] = normalizedConfig
         draft.managedProviders = [...managedProviders(draft), id]
         if (key) draft.credentials[id] = { type: 'api_key', key }
+        return true
       })
-      models.setProvider(provider)
+      if (added) models.setProvider(provider)
+      return added
     },
     async updateCustom(id: string, { key, headers, ...config }: CustomProviderInput) {
       const provider = await store.update(draft => {
@@ -407,9 +434,7 @@ export async function configureModels(store: PreferenceStore) {
         const registered = customProvider(id, next)
         configs[id] = next
         if (key) draft.credentials[id] = { type: 'api_key', key }
-        if (draft.defaultModel?.provider === id && !next.models.some(model => model.id === draft.defaultModel?.modelId)) {
-          draft.defaultModel = { provider: id, modelId: next.models[0].id }
-        }
+        reconcileSelections(draft, id, next.models)
         return registered
       })
       if (!provider) return false
@@ -486,6 +511,7 @@ export async function configureModels(store: PreferenceStore) {
     async deleteCustom(id: string) {
       if (!isCustom(id)) return false
       await store.update(draft => {
+        reconcileSelections(draft, id, [])
         delete draft.customProviders?.[id]
         delete draft.credentials[id]
         draft.managedProviders = managedProviders(draft).filter(item => item !== id)

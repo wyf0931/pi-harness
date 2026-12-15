@@ -52,9 +52,83 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     setCandidate(exists ? '' : provider)
     setAdding(exists ? undefined : 'builtin')
     setEditing(exists ? provider : undefined)
-    setTab('chat')
+    if (!data?.providers.find(item => item.id === provider)?.custom) setTab('chat')
     requestAnimationFrame(() => document.getElementById(providerTarget(provider))?.focus())
   }
+
+  function switchTab(next: ModelTab) {
+    if (tab === next) return
+    setEditing(undefined)
+    setAdding(undefined)
+    setTab(next)
+  }
+
+  const cards = data && <div className="provider-cards">
+    {managed.filter(provider => tab === 'chat' || provider.custom).map(provider => {
+      const isEditing = editing === provider.id
+      const isDefault = tab === 'chat' && data.selected.provider === provider.id
+      const activeModel = isDefault ? provider.models.find(item => item.id === data.selected.modelId)?.name : undefined
+      return <article className="provider-entry" data-expanded={isEditing} key={provider.id} id={providerTarget(provider.id)} tabIndex={-1}>
+        <div className="provider-entry-head">
+          <div className="grow provider-title">
+            <span className="provider-indicator" data-ready={provider.configured}
+              title={provider.configured ? t('models.configured') : t('models.needsCredentials')}>
+              <span className="sr-only">{provider.configured ? t('models.configured') : t('models.needsCredentials')}</span>
+            </span>
+            <strong>{provider.name}</strong>
+            {isDefault && <span className="provider-default-tag" title={activeModel ? t('models.defaultModelTitle', { model: activeModel }) : t('models.defaultProviderTitle')}>
+              {t('common.default')}{activeModel ? ` · ${activeModel}` : ''}
+            </span>}
+          </div>
+          <div className="provider-head-actions">
+            <button className="settings-action settings-icon-action" type="button"
+              aria-label={isEditing ? t('models.closeEditorFor', { name: provider.name }) : t('models.editProviderAria', { name: provider.name })}
+              title={isEditing ? t('models.closeEditor') : t('common.edit')} aria-expanded={isEditing} disabled={busy}
+              onClick={() => { setAdding(undefined); setEditing(isEditing ? undefined : provider.id) }}>
+              {isEditing ? <X size={16} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
+            </button>
+            {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+              aria-label={t('models.deleteProviderAria', { name: provider.name })} title={t('models.deleteProvider')}
+              onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
+            {!provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
+              aria-label={`${t('models.removeFromList')} ${provider.name}`} title={t('models.removeFromList')}
+              onClick={() => {
+                if (isDefault || provider.stored) setUnlisting(provider)
+                else void save(() => controls.unlistProvider(provider.id))
+              }}><Trash2 size={15} aria-hidden="true" /></button>}
+          </div>
+        </div>
+        {isEditing && <div className="provider-entry-body">
+          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+            busy={busy} close={() => setEditing(undefined)} submit={async input => {
+              if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
+            }} />}
+          {tab === 'chat' && <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />}
+        </div>}
+      </article>
+    })}
+    {adding === 'builtin' && <div className="provider-editor" id={providerTarget(candidate)} tabIndex={-1}>
+      <h4>{t('models.thirdPartyProvider')}</h4>
+      <label className="control-form">{t('models.provider')}<select className="select" aria-label={t('models.provider')} value={candidate} onChange={event => setCandidate(event.target.value)}>
+        <option value="">{t('models.chooseProvider')}</option>
+        {available.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+      </select></label>
+      <Credentials key={candidate} provider={chosen} busy={busy} submitLabel={t('common.add')} cancel={() => setAdding(undefined)}
+        submit={async fields => {
+          if (chosen && await save(() => controls.addProvider(chosen.id, fields))) { setAdding(undefined); setEditing(chosen.id); setCandidate('') }
+        }} />
+    </div>}
+    {adding === 'custom' && <CustomProviderForm kind={tab} busy={busy} close={() => setAdding(undefined)}
+      submit={async input => {
+        if (await save(() => controls.addCustomProvider(input))) setAdding(undefined)
+      }} />}
+    {!adding && <div className="provider-add-row">
+      {tab === 'chat' && <button className="settings-action provider-add" type="button" disabled={!available.length}
+        onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={15} aria-hidden="true" /> {t('models.addProvider')}</button>}
+      <button className="settings-action provider-add" type="button"
+        onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> {t('models.addCustomProvider')}</button>
+    </div>}
+  </div>
 
   return <section className="settings-body model-settings">
     <h3>{t('models.title')}</h3>
@@ -65,12 +139,12 @@ export function ModelsPage({ changed }: { changed: () => void }) {
         : (modelTabs.indexOf(tab) + step + modelTabs.length) % modelTabs.length
       const next = modelTabs[index]
       event.preventDefault()
-      setTab(next)
+      switchTab(next)
       document.getElementById(tabId(next))?.focus()
     }}>
       {modelTabs.map(key => <button key={key} id={tabId(key)} role="tab" type="button"
         tabIndex={tab === key ? 0 : -1}
-        aria-selected={tab === key} aria-controls={panelId(key)} onClick={() => setTab(key)}>
+        aria-selected={tab === key} aria-controls={panelId(key)} onClick={() => switchTab(key)}>
         {t(modelTabLabelKeys[key])}
       </button>)}
     </div>
@@ -78,72 +152,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     {!data && !error && <p role="status" className="control-empty">{t('chat.loadingModels')}</p>}
     <div role="tabpanel" id={panelId('chat')} aria-labelledby={tabId('chat')} tabIndex={0} hidden={tab !== 'chat'}>
       <p className="control-muted">{t('models.chatHint')}</p>
-      {data && <div className="provider-cards">
-        {managed.map(provider => {
-          const isEditing = editing === provider.id
-          const isDefault = data.selected.provider === provider.id
-          const activeModel = isDefault ? provider.models.find(item => item.id === data.selected.modelId)?.name : undefined
-          return <article className="provider-entry" data-expanded={isEditing} key={provider.id} id={providerTarget(provider.id)} tabIndex={-1}>
-            <div className="provider-entry-head">
-              <div className="grow provider-title">
-                <span className="provider-indicator" data-ready={provider.configured}
-                  title={provider.configured ? t('models.configured') : t('models.needsCredentials')}>
-                  <span className="sr-only">{provider.configured ? t('models.configured') : t('models.needsCredentials')}</span>
-                </span>
-                <strong>{provider.name}</strong>
-                {isDefault && <span className="provider-default-tag" title={activeModel ? t('models.defaultModelTitle', { model: activeModel }) : t('models.defaultProviderTitle')}>
-                  {t('common.default')}{activeModel ? ` · ${activeModel}` : ''}
-                </span>}
-              </div>
-              <div className="provider-head-actions">
-                <button className="settings-action settings-icon-action" type="button"
-                  aria-label={isEditing ? t('models.closeEditorFor', { name: provider.name }) : t('models.editProviderAria', { name: provider.name })}
-                  title={isEditing ? t('models.closeEditor') : t('common.edit')} aria-expanded={isEditing} disabled={busy}
-                  onClick={() => { setAdding(undefined); setEditing(isEditing ? undefined : provider.id) }}>
-                  {isEditing ? <X size={16} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
-                </button>
-                {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
-                  aria-label={t('models.deleteProviderAria', { name: provider.name })} title={t('models.deleteProvider')}
-                  onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
-                {!provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
-                  aria-label={`${t('models.removeFromList')} ${provider.name}`} title={t('models.removeFromList')}
-                  onClick={() => {
-                    if (isDefault || provider.stored) setUnlisting(provider)
-                    else void save(() => controls.unlistProvider(provider.id))
-                  }}><Trash2 size={15} aria-hidden="true" /></button>}
-              </div>
-            </div>
-            {isEditing && <div className="provider-entry-body">
-              {provider.custom && <CustomProviderForm embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
-                busy={busy} close={() => setEditing(undefined)} submit={async input => {
-                  if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
-                }} />}
-              <ProviderEditor provider={provider} active={data.selected} busy={busy} save={save} confirmRemove={() => setRemoving(provider)} />
-            </div>}
-          </article>
-        })}
-        {adding === 'builtin' && <div className="provider-editor" id={providerTarget(candidate)} tabIndex={-1}>
-          <h4>{t('models.thirdPartyProvider')}</h4>
-          <label className="control-form">{t('models.provider')}<select className="select" aria-label={t('models.provider')} value={candidate} onChange={event => setCandidate(event.target.value)}>
-            <option value="">{t('models.chooseProvider')}</option>
-            {available.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-          </select></label>
-          <Credentials key={candidate} provider={chosen} busy={busy} submitLabel={t('common.add')} cancel={() => setAdding(undefined)}
-            submit={async fields => {
-              if (chosen && await save(() => controls.addProvider(chosen.id, fields))) { setAdding(undefined); setEditing(chosen.id); setCandidate('') }
-            }} />
-        </div>}
-        {adding === 'custom' && <CustomProviderForm busy={busy} close={() => setAdding(undefined)}
-          submit={async input => {
-            if (await save(() => controls.addCustomProvider(input))) setAdding(undefined)
-          }} />}
-        {!adding && <div className="provider-add-row">
-          <button className="settings-action provider-add" type="button" disabled={!available.length}
-            onClick={() => { setEditing(undefined); setAdding('builtin') }}><Plus size={15} aria-hidden="true" /> {t('models.addProvider')}</button>
-          <button className="settings-action provider-add" type="button"
-            onClick={() => { setEditing(undefined); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> {t('models.addCustomProvider')}</button>
-        </div>}
-      </div>}
+      {tab === 'chat' && cards}
     </div>
     {AUXILIARY_MODEL_KINDS.map(kind => {
       const settings = data?.auxiliary[kind]
@@ -152,6 +161,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
         {settings && data && <AuxiliaryModelForm key={JSON.stringify([settings.enabled, settings.choice])}
           kind={kind} settings={settings} providers={data.providers} busy={busy} editCredentials={editCredentials}
           submit={input => save(() => controls.auxiliary(kind, input))} />}
+        {tab === kind && cards}
       </div>
     })}
     {deleting && <DeleteDialog title={t('models.deleteCustomTitle')} action="Delete"
@@ -272,8 +282,8 @@ function rowNeedsConfirm(row: ModelDraft) {
   return Boolean(row.fromFetch && (!row.contextWindow.trim() || !row.maxTokens.trim() || !row.input))
 }
 
-function CustomProviderForm({ providerId, initial, stored, busy, close, submit, embedded = false }: {
-  providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
+function CustomProviderForm({ kind, providerId, initial, stored, busy, close, submit, embedded = false }: {
+  kind: ModelTab; providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
   const { t } = useI18n()
@@ -283,8 +293,10 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
   const [key, setKey] = useState('')
   const [headersText, setHeadersText] = useState('')
   const [modelsPath, setModelsPath] = useState(initial?.modelsPath ?? '')
+  const otherModels = initial?.models.filter(model => (model.type ?? 'chat') !== kind) ?? []
+  const currentModels = initial?.models.filter(model => (model.type ?? 'chat') === kind)
   const [rows, setRows] = useState<ModelDraft[]>(() =>
-    initial?.models.map(modelDraftFromSaved) ?? [{ rowId: 'first', id: '', name: '', contextWindow: '', maxTokens: '', input: 'text' }])
+    currentModels?.length ? currentModels.map(modelDraftFromSaved) : [{ rowId: 'first', id: '', name: '', contextWindow: '', maxTokens: '', input: 'text' }])
   const [error, setError] = useState('')
   const [fetching, setFetching] = useState(false)
   const [fetchError, setFetchError] = useState('')
@@ -294,7 +306,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
   const [selectedFetchIds, setSelectedFetchIds] = useState<Set<string>>(() => new Set())
 
   const defaultModelsPath = api === 'anthropic-messages' ? '/v1/models' : '/models'
-  const existingIds = new Set(rows.map(row => row.id.trim()).filter(Boolean))
+  const existingIds = new Set([...otherModels.map(model => model.id), ...rows.map(row => row.id.trim()).filter(Boolean)])
 
   function updateRow(rowId: string, patch: Partial<ModelDraft>) {
     setRows(current => current.map(item => item.rowId === rowId ? { ...item, ...patch } : item))
@@ -359,7 +371,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
     if (!fetched) return
     const chosen = fetched.models.filter(item => selectedFetchIds.has(item.id))
     if (!chosen.length) return
-    const liveIds = new Set(rows.map(row => row.id.trim()).filter(Boolean))
+    const liveIds = new Set([...otherModels.map(model => model.id), ...rows.map(row => row.id.trim()).filter(Boolean)])
     const toAdd: ModelDraft[] = []
     let skipped = 0
     for (const item of chosen) {
@@ -387,7 +399,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
     }
     const replaceBlank = rows.length === 1 && isBlankManualRow(rows[0])
     const baseRows = replaceBlank ? [] : rows
-    const allowedCount = Math.max(0, 100 - baseRows.length)
+    const allowedCount = Math.max(0, 100 - otherModels.length - baseRows.length)
     const addedRows = toAdd.slice(0, allowedCount)
     setRows([...baseRows, ...addedRows])
     setFetchStatus(skipped > 0
@@ -412,8 +424,8 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
       setError(t('models.headersJsonError'))
       return
     }
-    const seenIds = new Set<string>()
-    const models: CustomProviderInput['models'] = []
+    const seenIds = new Set(otherModels.map(model => model.id))
+    const models: CustomProviderInput['models'] = [...otherModels]
     for (const row of rows) {
       const modelId = row.id.trim()
       const modelName = row.name.trim()
@@ -434,6 +446,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
       }
       seenIds.add(modelId)
       models.push({
+        type: kind,
         id: modelId,
         name: modelName,
         contextWindow,
@@ -456,12 +469,13 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
     <div className="provider-field-grid">
       <label>{t('models.providerName')}<input className="input" name="name" required maxLength={96} value={name}
         onChange={event => setName(event.target.value)} /></label>
-      <label>{t('models.protocol')}<select className="select" name="api" value={api}
+      {kind === 'chat' ? <label>{t('models.protocol')}<select className="select" name="api" value={api}
         onChange={event => setApi(event.target.value as CustomProviderApi)}>
         <option value="openai-completions">OpenAI Chat Completions</option>
         <option value="openai-responses">OpenAI Responses</option>
         <option value="anthropic-messages">Anthropic Messages</option>
-      </select></label>
+      </select></label> : <label>{t('models.protocol')}<input className="input" readOnly
+        value={kind === 'image' ? 'OpenRouter Chat Images' : 'TypeSafe System One'} /></label>}
     </div>
     <label>{t('models.endpointUrl')}<input className="input" name="baseUrl" type="url" required value={baseUrl}
       onChange={event => setBaseUrl(event.target.value)} placeholder="https://example.com/v1" /></label>
@@ -536,6 +550,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
         </div>
       </>}
     </section>}
+    <p className="control-muted">{t('models.sharedProvider', { type: t(modelTabLabelKeys[kind]) })}</p>
     <div className="provider-models-list">
       {rows.map((row, index) => {
         const needsConfirm = rowNeedsConfirm(row)
@@ -544,7 +559,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
           <div className="provider-model-head">
             <legend>{t('models.modelNumber', { index: index + 1 })}</legend>
             {needsConfirm && <span className="model-confirm-badge">{t('models.needsConfirmation')}</span>}
-            {rows.length > 1 && <button className="settings-action settings-icon-action destructive-trigger provider-model-remove" type="button" disabled={busy}
+            {rows.length + otherModels.length > 1 && <button className="settings-action settings-icon-action destructive-trigger provider-model-remove" type="button" disabled={busy}
               aria-label={t('models.removeModelNumber', { index: index + 1 })} title={t('models.removeModelNumber', { index: index + 1 })}
               onClick={() => setRows(current => current.filter(item => item.rowId !== row.rowId))}><Trash2 size={14} aria-hidden="true" /></button>}
           </div>
@@ -584,7 +599,7 @@ function CustomProviderForm({ providerId, initial, stored, busy, close, submit, 
     </div>
     {error && <p className="control-message" role="alert">{error}</p>}
     <div className="provider-action-bar">
-      <button className="settings-action settings-action-tonal" type="button" disabled={busy || rows.length >= 100}
+      <button className="settings-action settings-action-tonal" type="button" disabled={busy || rows.length + otherModels.length >= 100}
         onClick={() => {
           const rowId = crypto.randomUUID()
           setRows(current => [...current, { rowId, id: '', name: '', contextWindow: '', maxTokens: '', input: 'text' }])

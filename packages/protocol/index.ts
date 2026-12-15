@@ -183,6 +183,7 @@ export type CustomProviderApi = typeof CUSTOM_PROVIDER_APIS[number]
 export const MODEL_INPUT_MODALITIES = ['text', 'image'] as const
 export type ModelInputModality = typeof MODEL_INPUT_MODALITIES[number]
 export type CustomProviderModel = {
+  type?: 'chat' | AuxiliaryModelKind
   id: string
   name: string
   contextWindow: number

@@ -845,6 +845,7 @@ export const en = {
   'models.saveAux': 'Save {title}',
   'models.customProvider': 'Custom provider',
   'models.providerName': 'Provider name',
+  'models.sharedProvider': 'This tab edits {type} models only. The endpoint and credentials are shared across tabs. Deleting the provider removes all its models.',
   'models.protocol': 'Protocol',
   'models.endpointUrl': 'Endpoint URL',
   'models.apiKeyOptional': 'API key (optional)',

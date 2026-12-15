@@ -37,6 +37,7 @@ const customProviderInput = z.object({
   api: z.enum(CUSTOM_PROVIDER_APIS),
   modelsPath: customModelsPath,
   models: z.array(z.object({
+    type: z.enum(['chat', ...AUXILIARY_MODEL_KINDS]).optional(),
     id: z.string().trim().min(1).max(240), name,
     contextWindow: z.number().int().positive(),
     maxTokens: z.number().int().positive(),
@@ -195,7 +196,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.post('/api/models/custom-provider', async (request, reply) => {
     const input = customProviderInput.safeParse(request.body)
     if (!input.success) return reply.code(400).send({ error: 'Check the endpoint, protocol, model details, and headers.' })
-    await models.addCustom(input.data)
+    if (!await models.addCustom(input.data)) return reply.code(409).send({ error: 'This provider already exists. Edit it to add models.' })
     return models.settings()
   })
   server.post('/api/models/custom-provider/:provider/update', async (request, reply) => {
