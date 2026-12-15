@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Simplified Memory settings with a shorter Save memory button and inline connection feedback for Mem0 and OpenMemory.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

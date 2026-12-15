@@ -1537,6 +1537,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .memory-mem0-fields { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-box); background: var(--surface); }
 .memory-mem0-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
 .memory-inline-note { font-size: 12px; font-weight: 400; color: var(--muted); }
+.memory-settings-group > [role="status"]:empty { position: absolute; }
 .memory-detail-error { font-size: 12px; color: var(--error); margin: 0; }
 
 .profile-memory-panel { display: flex; flex-direction: column; gap: 10px; }
