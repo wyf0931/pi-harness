@@ -1,7 +1,7 @@
 import { HelpCircle, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
-import { DEFAULT_SKILL_DISCOVERY } from '../../../packages/protocol/index.ts'
-import type { SkillDiscoveryPolicy } from '../../../packages/protocol/index.ts'
+import { DEFAULT_SKILL_DISCOVERY, DEFAULT_SKILL_REGISTRIES } from '../../../packages/protocol/index.ts'
+import type { SkillDiscoveryPolicy, SkillInstallTarget, SkillRegistrySource } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 
@@ -69,6 +69,8 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
   const [saving, setSaving] = useState(false)
   const [editor, setEditor] = useState<Directory | 'new'>()
   const [editorError, setEditorError] = useState('')
+  const [registryEditor, setRegistryEditor] = useState<SkillRegistrySource | 'new'>()
+  const [registryError, setRegistryError] = useState('')
   const heading = useId()
 
   async function save(policy: SkillDiscoveryPolicy) {
@@ -105,6 +107,16 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
   }
   const customUser = policy.userPaths.filter(path => userKey(path) !== agentsKey)
   const customWorkspace = policy.workspacePaths.filter(path => !DEFAULT_SKILL_DISCOVERY.workspacePaths.includes(pathKey(path)))
+  const registries = policy.registries ?? DEFAULT_SKILL_REGISTRIES
+  const installTarget: SkillInstallTarget = policy.installTarget === 'agents-workspace' ? 'agents-workspace' : 'agents-user'
+
+  function toggleRegistry(id: string, enabled: boolean) {
+    update({ ...policy, registries: registries.map(item => item.id === id ? { ...item, enabled } : item) })
+  }
+
+  function removeRegistry(id: string) {
+    update({ ...policy, registries: registries.filter(item => item.id !== id) })
+  }
 
   function toggleDirectory(scope: Scope, standard: string, checked: boolean) {
     const user = scope === 'userPaths'
@@ -165,6 +177,68 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
         {customRows('workspacePaths', customWorkspace)}
       </fieldset>
     </section>
+    <section className="skill-directory-group">
+      <div className="skill-registry-heading">
+        <h3 id={heading + '-registries'}>Skill registries</h3>
+        <button className="btn btn-ghost btn-xs" type="button" disabled={saving}
+          onClick={() => { setRegistryError(''); setRegistryEditor('new') }}>
+          <Plus size={14} aria-hidden="true" />Add registry
+        </button>
+      </div>
+      <fieldset className="control-card" aria-labelledby={heading + '-registries'} disabled={saving}>
+        <div className="skill-directory-row">
+          <div className="skill-directory-label">
+            <label htmlFor={heading + '-install-target'}>Default install directory</label>
+          </div>
+          <select id={heading + '-install-target'} className="select select-sm skill-install-target"
+            aria-label="Default install directory" value={installTarget}
+            onChange={event => update({ ...policy, installTarget: event.target.value === 'agents-workspace' ? 'agents-workspace' : 'agents-user' })}>
+            <option value="agents-user">~/.agents/skills (Global)</option>
+            <option value="agents-workspace">.agents/skills (Workspace)</option>
+          </select>
+        </div>
+        {registries.map(reg => (
+          <div className="skill-directory-row" key={reg.id}>
+            <div className="skill-directory-label">
+              <label htmlFor={`${heading}-reg-${reg.id}`}>{reg.name}</label>
+              {reg.url && <code className="skill-registry-url">{reg.url}</code>}
+            </div>
+            <div className="skill-directory-actions">
+              {reg.kind === 'custom' && <>
+                <IconAction label={`Edit ${reg.name}`} tip="Edit registry" disabled={saving}
+                  onClick={() => { setRegistryError(''); setRegistryEditor(reg) }}>
+                  <Pencil size={15} aria-hidden="true" />
+                </IconAction>
+                <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={saving}
+                  aria-label={`Remove ${reg.name}`} title="Remove registry" onClick={() => removeRegistry(reg.id)}>
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </>}
+              <input id={`${heading}-reg-${reg.id}`} className="toggle toggle-sm" type="checkbox" role="switch"
+                checked={reg.enabled} aria-label={reg.name} onChange={event => toggleRegistry(reg.id, event.target.checked)} />
+            </div>
+          </div>
+        ))}
+      </fieldset>
+    </section>
+    {registryEditor && <CustomRegistryDialog registry={registryEditor === 'new' ? undefined : registryEditor} busy={saving} error={registryError}
+      close={() => setRegistryEditor(undefined)} submit={async ({ name, url }) => {
+        setRegistryError('')
+        const id = registryEditor === 'new'
+          ? `custom-${Date.now().toString(36)}`
+          : registryEditor.id
+        const next: SkillRegistrySource = {
+          id, name, kind: 'custom', url,
+          enabled: registryEditor === 'new' ? true : registryEditor.enabled,
+        }
+        const list = registryEditor === 'new'
+          ? [...registries, next]
+          : registries.map(item => item.id === id ? next : item)
+        try {
+          await save({ ...policy, registries: list })
+          setRegistryEditor(undefined)
+        } catch (cause) { setRegistryError(errorText(cause)) }
+      }} />}
     {editor && <CustomDirectoryDialog directory={editor === 'new' ? undefined : editor} busy={saving} error={editorError}
       close={() => setEditor(undefined)} submit={async ({ scope, path }) => {
         setEditorError('')
@@ -205,6 +279,28 @@ function CustomDirectoryDialog({ directory, busy, error, close, submit }: {
         'Enter a path relative to the workspace.'}</p>
       {error && <p role="alert">{error}</p>}
       <DialogActions action={directory ? 'Save' : 'Add'} close={close} busy={busy} />
+    </form>
+  </Overlay>
+}
+
+function CustomRegistryDialog({ registry, busy, error, close, submit }: {
+  registry?: SkillRegistrySource; busy: boolean; error: string; close: () => void
+  submit: (input: { name: string; url: string }) => Promise<void>
+}) {
+  return <Overlay title={registry ? 'Edit skill registry' : 'Add skill registry'} busy={busy} close={close}>
+    <form className="control-form" onSubmit={event => {
+      const form = capture(event)
+      const name = fieldValue(form, 'name').trim()
+      const url = fieldValue(form, 'url').trim()
+      if (name && url) void submit({ name, url })
+    }}>
+      <label>Registry name<input className="input" name="name" required maxLength={120} disabled={busy}
+        defaultValue={registry?.name} placeholder="Team skills index" /></label>
+      <label>Index URL<input className="input" name="url" type="url" required spellCheck={false} disabled={busy}
+        defaultValue={registry?.url} placeholder="https://example.com/skills-index.json" /></label>
+      <p className="control-muted">Provide an HTTP(S) JSON endpoint returning a list of skills.</p>
+      {error && <p role="alert">{error}</p>}
+      <DialogActions action={registry ? 'Save' : 'Add'} close={close} busy={busy} />
     </form>
   </Overlay>
 }

@@ -254,20 +254,64 @@ export type ChatFile = {
 }
 export type ChatFilePreview = ChatFile & { text?: string; excerpt?: boolean; image?: string }
 
+export type SkillInstallTarget = 'agents-user' | 'agents-workspace'
+export type SkillRegistrySourceKind = 'official' | 'skills-sh' | 'custom'
+export type SkillRegistrySource = {
+  id: string
+  name: string
+  kind: SkillRegistrySourceKind
+  url?: string
+  enabled: boolean
+}
+export type SkillCatalogEntry = {
+  id: string
+  name: string
+  description: string
+  source: string
+  sourceKind: SkillRegistrySourceKind
+  installRef: string
+  maintainer?: string
+  homepage?: string
+  content?: string
+  installed?: boolean
+  installedPath?: string
+}
+export type SkillRegistryCatalog = {
+  entries: SkillCatalogEntry[]
+  warnings: string[]
+  installTarget: SkillInstallTarget
+  installDirectory: string
+}
+export type SkillInstallRequest = {
+  name: string
+  sourceKind: SkillRegistrySourceKind
+  installRef: string
+  content?: string
+  workspace?: string
+  overwrite?: boolean
+}
 export type SkillDiscoveryPolicy = {
   includePiHome: boolean
   userPaths: string[]
   workspacePaths: string[]
+  installTarget?: SkillInstallTarget
+  registries?: SkillRegistrySource[]
 }
 export type SkillDiscoveryDirectories = {
   piHome: string
   agentsUser: string
   separator: '/' | '\\'
 }
+export const DEFAULT_SKILL_REGISTRIES: SkillRegistrySource[] = [
+  { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+  { id: 'skills-sh', name: 'skills.sh', kind: 'skills-sh', url: 'https://skills.sh', enabled: true },
+]
 export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
   includePiHome: true,
   userPaths: [],
   workspacePaths: ['.pi/skills', '.agents/skills'],
+  installTarget: 'agents-user',
+  registries: DEFAULT_SKILL_REGISTRIES,
 }
 
 export type PiExtensionSource = 'Pi' | 'Pi package' | 'User' | 'Workspace'

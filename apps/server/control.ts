@@ -10,6 +10,7 @@ import type { manageProfiles } from './profiles.ts'
 import { teamInput } from './teams.ts'
 import type { manageTeams } from './teams.ts'
 import type { manageSkillDiscovery } from './skills.ts'
+import { ensureAgentsUserPath, fetchSkillRegistryCatalog, installRegistrySkill, SkillConflictError, uninstallRegistrySkill } from './skill-registry.ts'
 import { workspaceFolderName, type manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder, chooseWorkspaceFolder } from './folder-picker.ts'
 
@@ -228,9 +229,60 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.get('/api/skills/discovery/directories', async () => skillDiscovery.directories())
   server.post('/api/skills/discovery', async (request, reply) => {
     const directories = z.array(z.string().trim().min(1).max(4096)).max(12)
-    const policy = z.object({ includePiHome: z.boolean(), userPaths: directories, workspacePaths: directories }).parse(request.body)
+    const registry = z.object({
+      id: z.string().trim().min(1).max(64),
+      name: z.string().trim().min(1).max(120),
+      kind: z.enum(['official', 'skills-sh', 'custom']),
+      url: z.string().trim().max(2048).optional(),
+      enabled: z.boolean(),
+    })
+    const policy = z.object({
+      includePiHome: z.boolean(),
+      userPaths: directories,
+      workspacePaths: directories,
+      installTarget: z.enum(['agents-user', 'agents-workspace']).optional(),
+      registries: z.array(registry).max(16).optional(),
+    }).parse(request.body)
     try { return await skillDiscovery.save(policy) }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : 'Invalid skill directories' }) }
+  })
+  server.get('/api/skills/registry', async request => {
+    const { q, workspace } = z.object({ q: z.string().max(200).optional(), workspace: token.optional() }).parse(request.query)
+    const workspacePath = workspaces.list().find(item => item.id === workspace)?.path
+    const installed = await skillDiscovery.list(workspacePath)
+    return fetchSkillRegistryCatalog(skillDiscovery.settings(), new Set(installed.map(item => item.name)), q ?? '', workspacePath)
+  })
+  server.post('/api/skills/registry/install', async (request, reply) => {
+    const body = z.object({
+      name: z.string().trim().min(1).max(120),
+      sourceKind: z.enum(['official', 'skills-sh', 'custom']),
+      installRef: z.string().trim().min(1).max(512),
+      content: z.string().max(50_000).optional(),
+      workspace: token.optional(),
+      overwrite: z.boolean().optional(),
+    }).parse(request.body)
+    const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
+    const policy = skillDiscovery.settings()
+    try {
+      const result = await installRegistrySkill(body, policy, workspacePath)
+      if ((policy.installTarget ?? 'agents-user') === 'agents-user') {
+        const nextPolicy = ensureAgentsUserPath(policy)
+        if (nextPolicy !== policy) await skillDiscovery.save(nextPolicy)
+      }
+      return result
+    } catch (error) {
+      if (error instanceof SkillConflictError) return reply.code(409).send({ error: error.message })
+      return reply.code(400).send({ error: error instanceof Error ? error.message : 'Failed to install skill' })
+    }
+  })
+  server.post('/api/skills/registry/uninstall', async (request, reply) => {
+    const body = z.object({
+      name: z.string().trim().min(1).max(120),
+      workspace: token.optional(),
+    }).parse(request.body)
+    const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
+    try { return await uninstallRegistrySkill(body.name, skillDiscovery.settings(), workspacePath) }
+    catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : 'Failed to uninstall skill' }) }
   })
   const resourceId = z.string().regex(/^[0-9a-f]{24}$/)
   const includeHiddenQuery = z.enum(['0', '1', 'true', 'false']).optional().transform(v => v === '1' || v === 'true')
