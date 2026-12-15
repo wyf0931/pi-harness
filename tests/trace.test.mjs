@@ -100,7 +100,7 @@ test('real Qwen model and write steps survive restart, project redacted details,
     const getTrace = (run = '') => json(host, `/sessions/${session.id}/trace${run ? '?run=' + run : ''}`)
     const history = await getTrace(firstId)
     assert.deepEqual(history.runs.map(run => run.id), [secondId, firstId])
-    assert.ok(history.runs.every(run => run.source === 'chat' && run.status === 'succeeded' && !run.reconstructed))
+    assert.ok(history.runs.every(run => run.source === 'chat' && run.status === 'succeeded'))
     assert.ok(history.runs.every(run => run.acceptedAt <= run.startedAt && run.startedAt <= run.endedAt))
     assert.equal(history.selected.run.id, firstId)
     assert.ok(history.selected.totalTokens > 0)

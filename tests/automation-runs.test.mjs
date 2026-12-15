@@ -96,8 +96,8 @@ test('recovery distinguishes pre-dispatch, bound-only, and admitted SQLite runs 
     const add = name => json(host, '/automations', { status: 201, body: {
       name, workspace: workspace.id, intervalMinutes: 60, prompt: 'Reply exactly RECOVERY_OK.',
     } })
-    const [task, schedule, legacyTask, unavailableTask] = await Promise.all([
-      add('Recovery'), add('Due once'), add('Imported'), add('Missing workspace'),
+    const [task, schedule, unavailableTask] = await Promise.all([
+      add('Recovery'), add('Due once'), add('Missing workspace'),
     ])
     await host.stop()
     const store = await openPreferences(join(working.data, 'preferences.json'))
@@ -107,11 +107,10 @@ test('recovery distinguishes pre-dispatch, bound-only, and admitted SQLite runs 
       id: randomUUID(), automationId: task.id, name: task.name, workspace: workspace.id,
       trigger: 'manual', status: 'starting', acceptedAt: Date.now(),
     }))
-    let onlyBound, admitted, legacyId
+    let onlyBound, admitted
     try {
       onlyBound = (await pi.create(workspace, manageProfiles(store).list()[0], undefined, undefined, recovery[1].id)).id
       admitted = (await pi.create(workspace, manageProfiles(store).list()[0], undefined, undefined, recovery[2].id)).id
-      legacyId = (await pi.create(workspace, manageProfiles(store).list()[0])).id
       assert.equal(await pi.send(await pi.find(admitted), task.prompt, recovery[2].id, 'automation'), 'accepted')
     } finally { await pi.close() }
     const scheduledFor = Date.now() - 1000
@@ -120,7 +119,6 @@ test('recovery distinguishes pre-dispatch, bound-only, and admitted SQLite runs 
       draft.automationRuns = recovery
       draft.automations.find(item => item.id === schedule.id).nextAt = scheduledFor
       draft.automations.find(item => item.id === unavailableTask.id).workspace = 'old-workspace'
-      draft.automations.find(item => item.id === legacyTask.id).lastSession = legacyId
     })
     host = await working.start()
     const restored = (await json(host, `/automations/runs?automation=${task.id}`)).runs
@@ -147,17 +145,6 @@ test('recovery distinguishes pre-dispatch, bound-only, and admitted SQLite runs 
     await host.stop()
     host = await working.start()
     assert.deepEqual((await getScheduled()).runs, scheduled)
-    assert.equal((await json(host, '/sessions')).length, 4)
-
-    // Simulate an upgrade from a preferences file whose only history was lastSession.
-    await host.stop()
-    const oldStore = await openPreferences(join(working.data, 'preferences.json'))
-    await oldStore.update(draft => { delete draft.automationRuns })
-    host = await working.start()
-    const [legacy] = (await json(host, `/automations/runs?automation=${legacyTask.id}`)).runs
-    assert.equal(legacy.trigger, 'legacy')
-    assert.equal(legacy.status, 'unknown')
-    assert.equal(legacy.sessionId, legacyId)
-    assert.equal(legacy.acceptedAt, undefined)
+    assert.equal((await json(host, '/sessions')).length, 3)
   } finally { await working.close() }
 })

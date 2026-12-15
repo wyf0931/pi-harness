@@ -103,11 +103,10 @@ export const browserContext = new Context()
 browserContext.provide('uiSlots', new UiSlots())
 
 export type UiPluginDefinition = {
-  id: string; name: string; description: string; optional?: boolean; defaultInstalled?: boolean; apply: (context: Context) => void
+  id: string; name: string; description: string; optional?: boolean; apply: (context: Context) => void
 }
 type PluginCard = Omit<UiPluginDefinition, 'apply'> & { installed: boolean }
 const storageKey = 'ohmyagent.removed-ui-plugins'
-const installedKey = 'ohmyagent.added-ui-plugins'
 const definitions = new Map<string, UiPluginDefinition>()
 const fibers = new Map<string, ReturnType<Context['plugin']>>()
 const listeners = new Set<() => void>()
@@ -130,16 +129,14 @@ function mountPlugin(definition: UiPluginDefinition) {
 }
 export function startUiPlugins(plugins: UiPluginDefinition[]) {
   let removed: string[] = []
-  let added: string[] = []
   try {
     removed = localStorage.getItem(storageKey)?.split(',') ?? []
-    added = localStorage.getItem(installedKey)?.split(',') ?? []
   } catch {
     // Storage can be blocked by the browser. Start with the default plugin set.
   }
   for (const plugin of plugins) {
     definitions.set(plugin.id, plugin)
-    if (!plugin.optional || (plugin.defaultInstalled === false ? added.includes(plugin.id) : !removed.includes(plugin.id))) mountPlugin(plugin)
+    if (!plugin.optional || !removed.includes(plugin.id)) mountPlugin(plugin)
   }
   refreshCatalog()
   return () => {
@@ -161,8 +158,7 @@ export async function setUiPlugin(id: string, installed: boolean) {
     fibers.delete(id)
   }
   refreshCatalog()
-  localStorage.setItem(storageKey, catalog.filter(item => item.optional && item.defaultInstalled !== false && !item.installed).map(item => item.id).join(','))
-  localStorage.setItem(installedKey, catalog.filter(item => item.defaultInstalled === false && item.installed).map(item => item.id).join(','))
+  localStorage.setItem(storageKey, catalog.filter(item => item.optional && !item.installed).map(item => item.id).join(','))
 }
 
 export function Slot<K extends SlotName>({ name, props }: { name: K; props: Slots[K] }) {
