@@ -7,6 +7,7 @@ import { hasAuxiliaryModels } from './auxiliary-models.ts'
 import { artifactFrom } from './artifacts.ts'
 import { delegationDetailsOf } from './delegation.ts'
 import type { DelegationDetails } from './delegation.ts'
+import { GuardrailEventEntry } from './guardrails.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
 
@@ -103,6 +104,29 @@ async function entrySteps(
     steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, childSeat, seen))
   }
   for (const entry of entries) {
+    if (GuardrailEventEntry.is(entry) && entry.data) {
+      const event = entry.data
+      steps.push({
+        id: `${id}-${entry.id}-guardrail`,
+        kind: 'guardrail',
+        name: publicLabel(event.ruleId),
+        status: event.action === 'block' || event.action === 'tripwire' ? 'failed' : 'succeeded',
+        at: event.at,
+        seat,
+        ruleId: publicLabel(event.ruleId),
+        guardrailStage: event.stage,
+        guardrailAction: event.action,
+        guardrailSeverity: event.severity,
+        params: structuredDetail({
+          ruleId: event.ruleId,
+          stage: event.stage,
+          action: event.action,
+          severity: event.severity,
+          ...(event.toolName ? { toolName: event.toolName } : {}),
+        }),
+        output: limitDetail(event.detail ? `${event.summary}\n\n${event.detail}` : event.summary),
+      })
+    }
     if (AuxiliaryModelEntry.is(entry) && entry.data) {
       const { kind, provider, model, at, durationMs, status, totalTokens, cost, billed } = entry.data
       steps.push({ id: `${id}-${entry.id}-auxiliary`, kind: 'model', name: publicLabel(model), provider: publicLabel(provider),
@@ -335,4 +359,38 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
 
 function teamMarker(entry: EntryRecord) {
   return TeamRunEntry.is(entry) ? entry.data : undefined
+}
+
+export function exportTrace(sessionId: number, selected: NonNullable<TracePage['selected']>, format: 'json' | 'jsonl'): string {
+  const exportedAt = new Date().toISOString()
+  const header = {
+    schemaVersion: 1,
+    type: 'trace.run',
+    exportedAt,
+    sessionId,
+    run: selected.run,
+    summary: {
+      steps: selected.steps.length,
+      guardrailEvents: selected.steps.filter(step => step.kind === 'guardrail').length,
+      totalTokens: selected.totalTokens,
+      inputTokens: selected.inputTokens,
+      outputTokens: selected.outputTokens,
+      truncated: selected.truncated ?? false,
+    },
+  }
+  if (format === 'json') {
+    return JSON.stringify({ ...header, steps: selected.steps }, null, 2) + '\n'
+  }
+  const lines = [
+    JSON.stringify(header),
+    ...selected.steps.map((step, index) => JSON.stringify({
+      schemaVersion: 1,
+      type: 'trace.step',
+      sessionId,
+      runId: selected.run.id,
+      index: index + 1,
+      step,
+    })),
+  ]
+  return lines.join('\n') + '\n'
 }

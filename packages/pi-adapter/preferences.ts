@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, ProfileTool, RetryPolicy, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, GuardrailPolicy, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, ProfileTool, RetryPolicy, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+
+export type StoredTelemetrySettings = {
+  otlpEnabled: boolean
+  otlpEndpoint: string
+  serviceName: string
+  headers?: Record<string, string>
+}
 
 export type StoredMemorySettings = {
   backend: MemoryBackendId
@@ -31,6 +38,8 @@ export type Preferences = {
   busyEnter?: BusyInputMode
   turnLimits?: TurnLimits
   retryPolicy?: RetryPolicy
+  guardrailPolicy?: GuardrailPolicy
+  telemetry?: StoredTelemetrySettings
   memory?: StoredMemorySettings
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]

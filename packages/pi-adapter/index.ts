@@ -14,7 +14,7 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
 import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, EvalFeedbackCandidate, EvalHarnessSnapshot, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -32,7 +32,9 @@ import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
-import { conversationTrace, teamTrace } from './trace.ts'
+import { createGuardrailsExtension } from './guardrails.ts'
+import { createOtlpTelemetry } from './telemetry.ts'
+import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
 import { describeUpload, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
 
 export type HostWorkspace = WorkspaceDetails
@@ -215,6 +217,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       instructions: [profile.instructions, roleGuidance, memoryHintFor(profile)].filter(Boolean).join('\n\n'),
     })
   }
+  const guardrails = createGuardrailsExtension(
+    () => ({ ...DEFAULT_GUARDRAIL_POLICY, ...store.read().guardrailPolicy }),
+    (fn, context) => harness.commit(fn, context),
+  )
+  registry.install(guardrails)
   const delegation = delegationExtension(listProfiles, configureChild)
   registry.install(delegation)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
@@ -223,7 +230,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const memoryEnabled = Boolean(profile.memory?.enabled)
     const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
     const needsToolSearch = deferred || memoryDeferred
-    return [artifacts, runLimits, inspect, skills,
+    return [artifacts, runLimits, guardrails, inspect, skills,
       ...(options?.allowDelegation !== false && selection.has('delegate_agent') ? [delegation] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
@@ -249,9 +256,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
+  const telemetry = createOtlpTelemetry(() => store.read().telemetry)
   const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
-    models, registry,
+    models, registry, telemetry: telemetry.context,
     settings: () => {
       const retry = retryPolicy()
       return {
@@ -813,6 +821,19 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return info.team ? teamTrace(harness, conversation.id, run, before)
         : conversationTrace(harness, storage, conversation.id, run, before)
     },
+    async traceExport(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, run?: string, format: 'json' | 'jsonl' = 'jsonl') {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!info?.workspace || info.deleted || info.internal) return
+      const page = info.team ? await teamTrace(harness, conversation.id, run)
+        : await conversationTrace(harness, storage, conversation.id, run)
+      if (!page.selected) return
+      const safeRun = page.selected.run.id.replace(/[^a-zA-Z0-9_-]/g, '_')
+      return {
+        name: `trace-session-${conversation.id}-${safeRun}.${format}`,
+        mime: format === 'json' ? 'application/json; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+        body: exportTrace(conversation.id, page.selected, format),
+      }
+    },
     async remove(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       await conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
@@ -949,6 +970,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
       return async () => { await watch.stop() }
     },
-    async close() { await evalManager?.close(); await harness.close(ctx); await sandbox?.close(); await mcp.close(); await memory.close() },
+    async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await mcp.close(); await memory.close() },
   }
 }

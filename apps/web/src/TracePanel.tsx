@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, FileText, FlaskConical, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 import { TraceOverview, traceBounds } from './TraceOverview.tsx'
@@ -11,9 +11,9 @@ import { errorText, useLoad } from './control-ui.tsx'
 import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
 
 const sourceLabels = { chat: 'Chat', automation: 'Automation', team: 'Team' }
-const stepLabels = { model: 'Model', tool: 'Tool', member: 'Member', handoff: 'Handoff' }
-const kinds = { model: 'Model', tool: 'Tool', member: 'Context', handoff: 'Context' }
-type StepFilter = 'all' | 'model' | 'tool' | 'failed'
+const stepLabels = { model: 'Model', tool: 'Tool', member: 'Member', handoff: 'Handoff', guardrail: 'Guardrail' }
+const kinds = { model: 'Model', tool: 'Tool', member: 'Context', handoff: 'Context', guardrail: 'Guardrail' }
+type StepFilter = 'all' | 'model' | 'tool' | 'guardrail' | 'failed'
 
 function stepLabel(name: string, kind: string) {
   return kind === 'tool' ? name.replace(/^mcp__.+?__(?=.+)/, '') : name
@@ -76,6 +76,14 @@ function modelPreview(step: TraceStep) {
 function stepPreview(step: TraceStep) {
   if (step.kind === 'tool') return toolPreview(step)
   if (step.kind === 'model') return modelPreview(step)
+  if (step.kind === 'guardrail') {
+    const parts = [
+      step.guardrailAction,
+      step.guardrailStage,
+      step.output ? compactText(step.output, 96) : undefined,
+    ].filter(Boolean)
+    return parts.length ? parts.join(' · ') : undefined
+  }
   const parts = [
     kinds[step.kind] === 'Context' ? stepLabels[step.kind] : undefined,
     step.seat,
@@ -138,6 +146,10 @@ export function TracePanel({ sessionId, target, choose }: {
         </div>
         {selected && <div className="trace-runs-right">
           {selected.run.reconstructed && <span className="trace-subtle-tag">Reconstructed</span>}
+          <a className="btn btn-ghost btn-xs" href={api.traceExportUrl(sessionId, selected.run.id, 'jsonl')}
+            download title="Download redacted trace (JSONL)">
+            <Download size={12} aria-hidden="true" /> Export
+          </a>
           <button type="button" className="btn btn-ghost btn-xs" title="Save run to eval dataset"
             onClick={() => setSavingEval(true)}>
             <FlaskConical size={12} aria-hidden="true" /> Save to eval
@@ -213,11 +225,13 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const indexedSteps = steps.map((item, index) => ({ item, number: index + 1 }))
   const modelCount = steps.filter(item => item.kind === 'model').length
   const toolCount = steps.filter(item => item.kind === 'tool').length
+  const guardrailCount = steps.filter(item => item.kind === 'guardrail').length
   const failedSteps = indexedSteps.filter(({ item }) => item.status === 'failed')
 
   const visibleSteps = indexedSteps.filter(({ item }) => {
     if (filter === 'model') return item.kind === 'model'
     if (filter === 'tool') return item.kind === 'tool'
+    if (filter === 'guardrail') return item.kind === 'guardrail'
     if (filter === 'failed') return item.status === 'failed'
     return true
   })
@@ -277,6 +291,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
           ['all', `All (${steps.length})`],
           ['model', `Model (${modelCount})`],
           ['tool', `Tool (${toolCount})`],
+          ...(guardrailCount > 0 ? [['guardrail', `Guardrails (${guardrailCount})`] as const] : []),
           ...(failedSteps.length > 0 ? [['failed', `Failed (${failedSteps.length})`] as const] : []),
         ] as const).map(([key, label]) => (
           <button key={key} type="button" className="trace-filter-btn"
