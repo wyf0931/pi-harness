@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - SemVer 2.0.0 release management system (`scripts/release.mjs`, `docs/RELEASE.md`) with pre-release channels (`-rc.N`, `-beta.N`, `-alpha.N`), `oma update --pre`, `SHA256SUMS.txt` checksums, and one-line installer (`scripts/install.sh`).
@@ -64,7 +66,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.30...v0.3.0
 [0.2.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.12...v0.2.0
 [0.1.12]: https://github.com/wyf0931/pi-harness/compare/v0.1.8...v0.1.12
 [0.1.8]: https://github.com/wyf0931/pi-harness/compare/v0.1.6...v0.1.8
