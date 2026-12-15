@@ -24,6 +24,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
   const [tab, setTab] = useState<ModelTab>('chat')
   const { data, setData, error, setError } = useLoad(controls.models)
   const [removing, setRemoving] = useState<ProviderSummary>()
+  const [unlisting, setUnlisting] = useState<ProviderSummary>()
   const [deleting, setDeleting] = useState<ProviderSummary>()
   const [editing, setEditing] = useState<string>()
   const [adding, setAdding] = useState<'builtin' | 'custom'>()
@@ -38,7 +39,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     finally { setBusy(false) }
   }
 
-  const managedIds = data?.managedProviders ?? ['deepseek']
+  const managedIds = data?.managedProviders ?? []
   const managed = data ? managedIds.flatMap(id => data.providers.find(provider => provider.id === id) ?? []) : []
   const available = data?.providers.filter(provider => !managedIds.includes(provider.id)) ?? []
   const chosen = available.find(provider => provider.id === candidate)
@@ -103,8 +104,11 @@ export function ModelsPage({ changed }: { changed: () => void }) {
                 {provider.custom && <button className="settings-action settings-icon-action destructive-trigger" type="button" disabled={busy}
                   aria-label={t('models.deleteProviderAria', { name: provider.name })} title={t('models.deleteProvider')}
                   onClick={() => setDeleting(provider)}><Trash2 size={15} aria-hidden="true" /></button>}
-                {!provider.custom && provider.id !== 'deepseek' && <button className="settings-action settings-action-small destructive-trigger" type="button" disabled={busy}
-                  onClick={() => void save(() => controls.unlistProvider(provider.id))}>{t('models.removeFromList')}<span className="sr-only"> {provider.name}</span></button>}
+                {!provider.custom && <button className="settings-action settings-action-small destructive-trigger" type="button" disabled={busy}
+                  onClick={() => {
+                    if (isDefault || provider.stored) setUnlisting(provider)
+                    else void save(() => controls.unlistProvider(provider.id))
+                  }}>{t('models.removeFromList')}<span className="sr-only"> {provider.name}</span></button>}
               </div>
             </div>
             {isEditing && <div className="provider-entry-body">
@@ -152,6 +156,17 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       description={t('models.deleteCustomDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.removeCustomProvider(deleting.id)); changed() }} />}
+    {unlisting && <DeleteDialog title={t('models.removeFromList')} action="Remove"
+      description={<>Remove <strong>{unlisting.name}</strong> from your provider list?
+        {data?.selected.provider === unlisting.id && ' It will no longer be selected as the default chat model.'}
+        {unlisting.stored && ' Your saved credentials will be kept unless you remove them in Edit.'}
+      </>}
+      close={() => setUnlisting(undefined)}
+      remove={async () => {
+        setData(await controls.unlistProvider(unlisting.id))
+        if (editing === unlisting.id) setEditing(undefined)
+        changed()
+      }} />}
     {removing && <DeleteDialog title={t('models.removeCredsTitle')} action="Remove"
       description={t('models.removeCredsDesc', { name: removing.name })}
       close={() => setRemoving(undefined)}

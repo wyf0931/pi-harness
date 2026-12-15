@@ -133,6 +133,52 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     await page.reload()
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'meta')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'light')
+
+    // Verify sidebar footer color mode quick-switch (narrow drawer + desktop, sync, tooltips, persistence)
+    await settings.getByRole('button', { name: 'Close dialog' }).click()
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+    const footer = page.locator('.sidebar-footer')
+    const footerSwitch = footer.getByRole('group', { name: 'Color mode' })
+    const footerSettings = footer.getByRole('button', { name: 'Settings', exact: true })
+    const [settingsBox, switchBox] = await Promise.all([footerSettings.boundingBox(), footerSwitch.boundingBox()])
+    assert.ok(settingsBox && switchBox, 'sidebar footer Settings and Color mode switch should be visible')
+    assert.ok(settingsBox.width >= 90, `Settings button should not be squeezed (got ${settingsBox.width}px)`)
+    assert.ok(settingsBox.x + settingsBox.width <= switchBox.x + 1, 'Settings and Color mode switch should not overlap')
+
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const [lightBtn, darkBtn, systemBtn] = [
+      footerSwitch.locator('button').nth(0),
+      footerSwitch.locator('button').nth(1),
+      footerSwitch.locator('button').nth(2),
+    ]
+    assert.equal(await lightBtn.getAttribute('aria-pressed'), 'true')
+    await page.waitForFunction(() =>
+      document.querySelector('.sidebar-color-mode button:nth-child(3)')?.getAttribute('title')?.includes('System (Dark)'))
+
+    await darkBtn.click()
+    assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
+    assert.equal(await darkBtn.getAttribute('aria-pressed'), 'true')
+
+    await systemBtn.click()
+    assert.equal(await page.locator('html').getAttribute('data-appearance'), 'system')
+    assert.equal(await systemBtn.getAttribute('aria-pressed'), 'true')
+    assert.equal(await systemBtn.getAttribute('title'), 'Color mode: System (Dark)')
+
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.waitForFunction(() =>
+      document.querySelector('.sidebar-color-mode button:nth-child(3)')?.getAttribute('title') === 'Color mode: System (Light)')
+
+    await page.reload()
+    assert.equal(await page.locator('html').getAttribute('data-appearance'), 'system')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    assert.equal(await footerSwitch.locator('button').nth(2).getAttribute('aria-pressed'), 'true')
+
+    // Bidirectional sync with Settings -> Appearance
+    await footerSettings.click()
+    await settings.getByRole('button', { name: 'General', exact: true }).click()
+    assert.equal(await settings.getByRole('button', { name: 'System', exact: true }).getAttribute('aria-pressed'), 'true')
+    await settings.getByRole('button', { name: 'Dark', exact: true }).click()
+    assert.equal(await footerSwitch.locator('button').nth(1).getAttribute('aria-pressed'), 'true')
   } finally {
     await browser?.close()
     await temporary.close()
