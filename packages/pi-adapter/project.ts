@@ -72,7 +72,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
         const upload = ChatUploadEntry.is(entry)
         const rawText = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
-        const command = pendingCommand?.command
+        const command = (upload && index === 0 ? entry.data?.command : undefined) ?? pendingCommand?.command
         pendingCommand = undefined
         const text = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : rawText
         if (text || files.length) messages.push({

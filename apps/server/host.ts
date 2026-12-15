@@ -304,7 +304,7 @@ const upload = z.object({
   name: z.string().min(1).max(255).refine(name => !/[\\/\p{Cc}]/u.test(name) && name !== '.' && name !== '..', 'Invalid attachment name'),
   data: z.base64().max(Math.ceil(MAX_CHAT_FILE_BYTES / 3) * 4),
 })
-const messageInput = input.extend({ files: z.array(upload).max(MAX_CHAT_FILES).optional() }).superRefine(({ files }, ctx) => {
+const attachments = z.object({ files: z.array(upload).max(MAX_CHAT_FILES).optional() }).superRefine(({ files }, ctx) => {
   if (files?.some(file => Buffer.from(file.data, 'base64').toString('base64') !== file.data)) {
     ctx.addIssue({ code: 'custom', message: 'Invalid attachment data' })
   }
@@ -312,6 +312,7 @@ const messageInput = input.extend({ files: z.array(upload).max(MAX_CHAT_FILES).o
     ctx.addIssue({ code: 'custom', message: 'Attachments can be up to 512 KiB total.' })
   }
 })
+const messageInput = attachments.safeExtend(input.shape)
 const fileParams = params.extend({ file: z.string().regex(/^(?:input-[1-9]\d{0,15}-\d{1,6}|output-[1-9]\d{0,15})$/) })
 
 function sendFileDownload(reply: FastifyReply, file: { name: string; body: unknown }) {
@@ -450,8 +451,8 @@ server.post('/api/commands/delete', async (request, reply) => {
   if (!await commands.remove(name)) return reply.code(404).send({ error: 'Custom command not found' })
   return { deleted: true }
 })
-server.post('/api/commands/run', async (request, reply) => {
-  const { name, args, requestId, sessionId, whenBusy } = z.object({
+server.post('/api/commands/run', { bodyLimit: 1_200_000 }, async (request, reply) => {
+  const { name, args, requestId, sessionId, whenBusy, files } = attachments.safeExtend({
     name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
     requestId: z.uuid(), sessionId: z.number().int().positive(), whenBusy: busyInput.optional(),
   }).parse(request.body)
@@ -465,7 +466,7 @@ server.post('/api/commands/run', async (request, reply) => {
   try { prompt = (await command.expand(args)).trim() }
   catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }
   if (!prompt || prompt.length > 64_000) return reply.code(400).send({ error: 'The expanded prompt must contain 1–64,000 characters.' })
-  const result = await pi.send(conversation, prompt, requestId, 'chat', run, whenBusy)
+  const result = await pi.send(conversation, prompt, requestId, 'chat', run, whenBusy, files)
   if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })

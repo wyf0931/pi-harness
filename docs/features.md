@@ -329,7 +329,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   },
   {
     "id": "F21",
-    "behavior": "在聊天中搜索并执行 Slash 命令，会话保留命令记录。",
+    "behavior": "在聊天中搜索并执行 Slash 命令，提示词和技能命令可携带附件，重启后保留命令记录和输入文件。",
     "stage": "active",
     "state": "passing",
     "verification": "npm run test:slash",

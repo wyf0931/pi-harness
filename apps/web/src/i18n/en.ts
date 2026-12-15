@@ -274,7 +274,6 @@ export const en = {
   'chat.attachFilesTitle': 'Attach up to 4 files (512 KiB total). Pi can read text excerpts.',
   'chat.attachFilesLimitError': 'Attach up to 4 files with a combined size of 512 KiB.',
   'chat.reviewAttachedFiles': 'Review the attached files.',
-  'chat.slashAttachmentError': 'Remove the attachments to run this slash command.',
   'chat.sourceUnavailable': 'The source message is unavailable.',
   'chat.couldNotReadFile': 'Could not read {name}.',
   'chat.send': 'Send',
