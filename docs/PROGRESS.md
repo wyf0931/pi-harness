@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-15 · Library Markdown 交付物渲染修复与 YAML Frontmatter 结构化展示
+
+修复 Library 预览无 `.md` 后缀的 Markdown 交付物（如通过 `publish_artifact` 发布的 `OmniData 前端设计审查与改进报告（frontend-design）` 或 Team 交付物）时直接显示原文的问题：`packages/pi-adapter/artifacts.ts` 新增 `looksLikeMarkdown()`，对无显式纯文本/代码后缀的产物按内容结构（Frontmatter、标题、围栏代码块、GFM 表格、链接、列表/引用/强调组合）以及 `team` 来源识别为 `markdown`；`packages/pi-adapter/index.ts` 下载无扩展名的 Markdown 产物时自动使用 `.md` 后缀（纯文本仍保留 `.txt`）。
+
+预览渲染（`apps/web/src/markdown-frontmatter.ts`、`ArtifactContents.tsx`、`styles.css`）新增文档头部 YAML Frontmatter 解析：有效映射字段以独立结构化元数据表（数组值渲染为标签胶囊）展示在正文上方，非标准 YAML 降级为独立 YAML 块，避免与正文标题粘连；同时补齐 BOM 剥离、引用块/分隔线样式与 Mermaid 图表预览，底部 `Copy` 与 `Download` 继续保留包含 Frontmatter 在内的原始 Markdown 文本。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`8d2a2b9`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、新增 `npm run test:artifact-markdown`（2/2，覆盖无后缀 Markdown 识别、Frontmatter 表格/YAML 降级、BOM 剥离、原文复制与 `.md`/`.txt` 下载）、`npm run test:typography`（1/1）、`npm run test:mermaid`（1/1）与 `npm run test:themes`（1/1），并在 Chrome 完成 Light/Dark 截图核验。未验证条件：依赖真实外部模型调用的 `tests/artifacts.test.mjs` 未在本轮运行；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #80 Bun 单文件独立 CLI 与 `oma webui` 启动体验（F43 / F29）
 
 完成方案 A 技术 PoC 验证并全面重构独立分发架构，使用 Bun `bun build --compile --minify` 将 Host、Pi Durable、SQLite 适配层、CodeMode QuickJS Worker 与 Vite 前端构建产物打包为单个可执行文件 `oma`（`dist/release/oma` 约 72 MB，发布压缩包 `ohmyagent-<version>-darwin-arm64.tar.gz` 约 26 MB，构建耗时 ~1.5s），移除旧版打包 Node 22 与 `node_modules` 的过渡方案，同时保持开发态 Node >=22.19 全量兼容：
