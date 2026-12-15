@@ -84,7 +84,7 @@ Teams New dialog 采用**组织形态可视化**：串行=水平管线节点、�
 
 OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` 自动通过 `checkAuth` → `configured=true` → 内置目录大量 OpenRouter 模型进入选择器，与用户心智（Settings 配了才显）不符。决定（#52）：显示范围 = **Settings 显式配置/启用**的 Provider，环境变量自动通过不算；选择器与 Settings 联动。
 
-自定义 Provider（#53）：复用 pi-ai `createProvider`+`setProvider`（范例=本仓库 `local-qwen.ts`），首发支持 `openai-completions`/`anthropic-messages`，必填 endpoint+protocol+≥1 model，key 单独存；对齐 DeepSeek CustomProviderCard，不做 provider 级 reasoning-effort（per-model 能力）。
+自定义 Provider（#53）：复用 pi-ai `createProvider`+`setProvider`（范例=本仓库 `local-qwen.ts`），首发支持 `openai-completions`/`anthropic-messages`，必填 endpoint+protocol+≥1 model，key 单独存。推理强度按模型能力处理。
 
 ## 2026-12-03 · 字体体系对齐 DeepSeek（纠正 16px 假设）
 
@@ -164,3 +164,13 @@ MCP 页面负责配置目录，展示来源、范围和已发现的工具，保�
 ## 2026-12-16 · 通用端到端测试不绑定 Qwen
 
 验证通用模型行为时，使用真实 Provider，但不把单一供应商的凭据作为前置条件。可显式选择已配置的 SenseNova `sensenova-6.9-flash` 或 `sensenova-6.8-flash-lite`，仅在临时 Host 中设置，不改变产品默认模型或用户偏好。测试不静默切换模型；报告实际使用的模型。涉及特定 Provider、协议或模态时，必须验证目标能力，缺少条件时标记未验证。见 [真实模型测试](BOOTSTRAP.md#真实模型测试)。
+
+## BYOK
+
+2026-12-16 · 服务商选择与移除（#111、#112）
+
+用户自行选择服务商并管理密钥。DeepSeek Harness 的参考范围包括界面、主题和 Cordis 插槽。历史验收记录中的 DeepSeek 等模型只说明当时的测试环境。任何厂商都可以移除。
+
+- Pi AI 内置目录提供可添加的服务商。凭据可用、已添加到设置列表、已选为默认模型是三个独立状态。启动选项见 [启动与验收](BOOTSTRAP.md#本地启动)。
+- 设置中的「移除服务商」统一调用 `POST /api/models/provider/remove`。清除本应用保存的凭据、服务商配置和关联的默认及辅助模型选择。内置服务商仍可从目录重新添加。显式移除优先于启动默认值，重启后继续生效。环境变量和外部 Pi 配置由原来源管理。
+- 图像和决策页按模型类型显示服务商卡片。支持图片输入的对话模型仍属于对话类型。通过「添加自定义服务商」可复用已有服务商的地址与凭据。移除共享服务商会影响所有标签页。

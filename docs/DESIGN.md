@@ -60,6 +60,7 @@ Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显
 
 ## Host 边界
 
+- 服务商的选择、共享和移除遵循 [BYOK 决策](DECISIONS.md#byok)。`preferences.json` 中的 `managedProviders` 记录已添加的服务商，`removedProviders` 记录显式移除的内置服务商。
 - Pi AI 的内置 Provider 目录和凭据解析由 SDK 提供。本机指定的千问 profile 作为额外 Provider 保留 Pi 配置的请求协议。应用保存的凭据优先，在 Host 解析，接口仅返回状态。
 - 新会话使用全局默认或草稿中显式选择的模型。已有会话可在空闲时切换模型，选择随会话保存。
 - **Plugins → MCP servers** 只管理配置，重载只重新读取目录。全局配置不授予工具权限；在 **Agents → MCP** 中明确勾选后，新会话才挂载对应工具，默认智能体也不继承旧的全局启用列表。工具清单来自已发现的服务，挂载错误在智能体中显示。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
