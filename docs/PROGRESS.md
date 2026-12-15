@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-15 · #85 OS 级 Sandbox 可插拔架构与 macOS Seatbelt 首期适配（F48）
+
+完成 macOS Seatbelt（`sandbox-exec`）、NVIDIA OpenShell 与 Gondolin MicroVM 的对比选型与权限边界文档（[os-sandbox.md](os-sandbox.md)），落地可插拔 `SandboxBackend` / `SandboxedExecutionEnv` 与 macOS 原生零依赖内核沙箱，并将后续多平台与虚拟化后端拆分为 [#104](https://github.com/wyf0931/pi-harness/issues/104)（Linux `bwrap`/Landlock & Windows/WSL2）与 [#105](https://github.com/wyf0931/pi-harness/issues/105)（Gondolin MicroVM & OpenShell/容器）：
+
+- **可插拔沙箱引擎与 macOS Seatbelt 后端**（`packages/pi-adapter/sandbox.ts`、`packages/pi-adapter/index.ts`、`packages/protocol/index.ts`）：通过 Pi Durable `HarnessOptions.env(target, context)` 统一拦截内置 `bash`（含全部子进程）与内置文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`，自动覆盖 Team、委派子代理与 CodeMode 嵌套调用）。支持 `workspace-write`（推荐默认）与 `workspace-strict` 两种文件系统边界、网络 `off`/`on` 开关（关闭时同时阻断公网与 `127.0.0.1` Host API）、敏感环境变量剥离（`sanitizeEnv`）、`realpath` 规范化防 symlink 越界、始终强保护 `PI_DATA_DIR` 与跨工作区读取，以及 `Global → Workspace → Profile` 三层覆盖策略；启用后若后端不可用或预检失败，严格抛出 `SandboxUnavailableError` fail-closed 报错，绝不静默回退到宿主执行。
+- **Host REST API 与 Settings → Sandbox 配置入口**（`apps/server/host.ts`、`apps/web/src/SandboxSettings.tsx`、`apps/web/src/ControlPage.tsx`、`apps/web/src/api.ts`、`apps/web/src/styles.css`）：新增 `GET/POST /api/settings/sandbox` 与 `POST /api/settings/sandbox/test`；在 `Settings → Sandbox` 展示实时后端就绪状态、总开关、文件系统/网络/额外读写路径配置、按 Workspace/Profile 覆盖策略与一键 `Test sandbox` 内核级 6 项自检清单，适配 Light/Dark 与 `390px` 窄屏。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`8ab669b`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过功能验证器 `npm run verify:feature -- F48`（4/4，覆盖三层覆盖/环境变量脱敏/多类 fail-closed 启动失败、macOS Seatbelt 真实内核写/读/symlink/`PI_DATA_DIR`/跨工作区/网络隔离、Host+Pi Durable 重启持久化与缺二进制 fail-closed 零宿主执行、以及 Chrome `Settings → Sandbox` 在线自检/保存刷新恢复与 `390px` 零横向溢出）与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行），并完成 `tests/guardrails-and-trace-export.test.mjs`、`tests/agent-delegation.test.mjs`、`tests/themes.test.mjs` 回归（9/9）。未验证条件：真实外部大模型在开启 OS Sandbox 下的日常多轮编码体验，以及非 macOS 平台的后端实现（已拆至 #104、#105）；待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · 对齐 Profile 记忆弹窗控件（F45）
 
 Profile 记忆弹窗的 `Add memory` 按内容定宽，分类筛选复用 daisyUI 小尺寸下拉框，与搜索框同为 32px。Settings → Memory 的共享列表采用相同布局。
