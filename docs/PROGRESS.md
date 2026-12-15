@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-15 · #102 UAT 优化：评测页全量 i18n、Sidebar 术语升级（Agents / 文件库）与 Trace 布局修复
+
+- **评测页全量 i18n（含所有标签页与弹窗）**：补全 `apps/web/src/EvaluationsPage.tsx`、`EvalGradersTab.tsx`、`EvalCompareTab.tsx`、`EvalImportDialogs.tsx` 与 `apps/web/src/i18n/{en,zh-CN}.ts`，覆盖数据集、运行记录、对比（含 Pairwise Judge 与 Harness² 提案）、评分器预设，以及新建/编辑数据集、用例与 4 类评分器、反馈导入、发起运行、矩阵实验、HuggingFace Hub、JSONL/CSV、评测设置、只读追踪与删除确认等全部弹窗。
+- **Sidebar 菜单与术语对齐**：将 `Profiles` 升级为 `Agents`（英文）/ `智能体`（中文），同步更新页内标题、按钮、弹窗提示与关联 E2E 测试；中文 `Library` 由「产出库」调整为更直观的「文件库」（内部统一为「对话文件 / 文件」）；插件页「斜杠命令」标签与页内标题统一简化为「命令」。
+- **Trace 布局与状态文案优化**：为 `apps/web/src/styles.css` 中 `.trace-run-picker` 增加 `white-space: nowrap` 与 `flex` 约束，修复「运行记录」四字折行；将状态徽章「已成功」统一简化为「成功」（与「失败」对齐）。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`f98aeec`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/i18n.test.mjs`（5/5，新增评测页 4 标签与核心弹窗、`智能体`、`文件库`、`插件 → 命令` 断言）、`tests/evaluations.test.mjs`（2/2）与 `tests/evaluations-lifecycle.test.mjs`（3/3），并经 Chrome DevTools MCP 实机截图核验。未验证条件：待在 `develop` 进行人工 UAT 终验。
+
 ## 2026-12-15 · #106 Models 设置：自定义 Provider 拉取模型列表与模型输入能力（text / image）
 
 - **自定义 Provider 拉取模型列表**（`packages/protocol/index.ts`、`packages/pi-adapter/models.ts`、`apps/server/control.ts`、`apps/web/src/ModelsPage.tsx`、`apps/web/src/control-api.ts`）：新增 `POST /api/models/custom-provider/fetch-models`，覆盖 OpenAI 兼容 `GET /models`、Anthropic `GET /v1/models`（自动附带 `anthropic-version` 并支持 `has_more`/`last_id` 分页）以及 `Advanced settings` 下的同源自定义 `modelsPath`（拒绝跨源 URL、查询串与凭据）；编辑已有自定义 Provider 时由 Host 直接复用已保存凭据与请求头且不向前端泄露明文。严格仅自动填充接口真实返回的字段（`id`、显式名称/上下文窗口/最大输出），接口未提供的字段保持为空并标注 `Needs confirmation / 待确认`（绝不写入猜测值）；对接口元数据或模型 ID 推断出的输入能力仅作建议展示，必须经用户显式确认后才可保存；已存在模型自动禁用防重复添加，鉴权失败、网络失败、HTTP 异常与未知返回格式均给出明确提示且不破坏已有配置。
