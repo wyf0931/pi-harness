@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-15 · #89 Skills 注册中心配置、官方 Index、skills.sh 与应用内安装/卸载
+
+- **协议与持久化**（`packages/protocol/index.ts`、`apps/server/skills.ts`）：为 `SkillDiscoveryPolicy` 扩展 `installTarget`（默认 `agents-user` 即 `~/.agents/skills`，可选 `agents-workspace`）与 `registries`（默认内置 `Official Index` 与 `skills.sh`，支持自定义 HTTP(S) JSON 注册中心 URL）。
+- **服务端能力**（`apps/server/skill-registry.ts`、`apps/server/control.ts`）：新增 `GET /api/skills/registry`、`POST /api/skills/registry/install`、`POST /api/skills/registry/uninstall`。内置离线可用的 `Official Index`；接入 `skills.sh` 搜索与 `npx skills add` 安装；支持自定义 JSON 索引；同名技能冲突返回 `409 Conflict` 不静默覆盖；安装到全局 `~/.agents/skills` 时自动确保该目录已在发现列表中生效；单个注册中心网络异常仅返回非阻塞告警，不影响本地已安装技能。
+- **前端界面**（`apps/web/src/SkillDiscoverySettings.tsx`、`apps/web/src/LibraryPages.tsx`、`apps/web/src/styles.css`）：`Settings → Skill discovery` 新增 **Skill registries** 配置区（默认安装目录选择、内置/自定义注册中心开关与增删改）；`Plugins → Skills` 新增 `Installed` / `Discover` 视图切换，区分 Official / skills.sh / Custom 来源徽标并支持一键安装与卸载。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`96ffa7c`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check` 及 `node --test tests/skill-registry.test.mjs`（1/1）。未验证条件：公网 `skills.sh` 真实搜索与 `npx skills add` 依赖外网环境，待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · SemVer 2.0.0 版本管理与 Tag 驱动发布体系（含预发布通道，F44）
 
 全面升级 ohmyagent 版本治理与发布基础设施，消除此前 `package.json`（`0.1.0`）与 CI `0.1.$GITHUB_RUN_NUMBER` 分裂导致的版本倒退隐患，建立对标顶级开源项目的工程化发布体系：
