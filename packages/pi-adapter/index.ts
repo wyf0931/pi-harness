@@ -14,7 +14,7 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
 import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
 import { fileTools } from './file-tools.ts'
@@ -23,6 +23,8 @@ import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
+import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
+import type { ChildConversationSetup } from './delegation.ts'
 import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
@@ -162,10 +164,38 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(artifacts)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
   registry.install(teamFiles)
-  const extensionsFor = (profile: AgentProfile, workspacePath?: string) => {
+  const listProfiles = (): AgentProfile[] => {
+    const prefs = store.read()
+    return [
+      { ...DEFAULT_AGENT_PROFILE, ...prefs.defaultProfile },
+      ...(prefs.profiles ?? []).map(profile => ({ ...profile, extensionIds: profile.extensionIds ?? [] })),
+    ]
+  }
+  const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode) => {
+    const parentInfo = await tx.doc(SessionInfo, parent)
+    const childInfo = await tx.doc(SessionInfo, child)
+    const workspacePath = sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
+    Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
+    if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
+      (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
+    }
+    const roleGuidance = mode === 'team'
+      ? `\n\nTeam role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
+      : `\n\nDelegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
+    await configure(tx, child, {
+      model,
+      extensions: extensionsFor(profile, workspacePath, { allowDelegation: false }).map(extension =>
+        extension.name === artifacts.name ? teamFiles : extension),
+      instructions: profile.instructions + roleGuidance,
+    })
+  }
+  const delegation = delegationExtension(listProfiles, configureChild)
+  registry.install(delegation)
+  const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const deferred = selection.has('search_tools')
     return [artifacts, runLimits, inspect, skills,
+      ...(options?.allowDelegation !== false && selection.has('delegate_agent') ? [delegation] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -174,21 +204,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? [mcp.allServers(deferred)] : mcp.forServers(profile.mcpServers, deferred)),
       ...piExtensions.forProfile(profile, workspacePath)]
   }
-  const instructionsFor = (profile: AgentProfile) =>
-    profile.instructions + '\n\nUse list_skills to discover applicable skills and load_skill to read one when needed.'
-  const teamRunner = teamWorkflow(async (tx, parent, child, profile, model, role) => {
-    const parentInfo = await tx.doc(SessionInfo, parent)
-    const childInfo = await tx.doc(SessionInfo, child)
-    const workspacePath = sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
-    Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
-    if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
-      (await tx.doc(ProfileScope, child)).skillIds = [...profile.skillIds]
-    }
-    await configure(tx, child, { model, extensions: extensionsFor(profile, workspacePath).map(extension =>
-      extension.name === artifacts.name ? teamFiles : extension),
-      instructions: profile.instructions + '\n\nTeam role: ' + role +
-        '\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.' })
-  })
+  const instructionsFor = (profile: AgentProfile) => {
+    const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
+    return [
+      profile.instructions,
+      'Use list_skills to discover applicable skills and load_skill to read one when needed.',
+      selection.has('delegate_agent')
+        ? 'When a request benefits from specialized agent profiles or parallel subtasks, use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks.'
+        : '',
+    ].filter(Boolean).join('\n\n')
+  }
+  const teamRunner = teamWorkflow(configureChild)
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
@@ -415,6 +441,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const inputs = new Map<string, ChatFile>()
       const outputs = new Map<string, ArtifactRecord & { messageId?: string }>()
       const tasks = new Set<TaskId>()
+      const delegatedChildren = new Set<ConversationId>()
       function collectOutput(entry: EntryRecord, owner: typeof session, fromParent: boolean) {
         const content = artifactFrom(entry)
         if (!content || !owner) return
@@ -428,6 +455,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       await scanEntries(conversationId, entry => {
         collectOutput(entry, session, true)
         if (TeamRunEntry.is(entry) && entry.data?.taskId !== undefined) tasks.add(entry.data.taskId)
+        for (const delegated of delegationDetailsFrom(entry)) {
+          delegatedChildren.add(delegated.conversationId as ConversationId)
+        }
         for (const [index, file] of uploadedFiles(entry).entries()) {
           const key = uploadKey(file)
           if (inputs.has(key)) continue
@@ -438,10 +468,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       for (const taskId of tasks) {
         // Each team run has at most one leader and the configured members.
         const children = await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId }, 20), ctx)
-        for (const child of children.items) {
-          const owner = await artifactSession(child.id)
-          if (owner?.sessionId === conversationId) await scanEntries(child.id, entry => collectOutput(entry, owner, false))
-        }
+        for (const child of children.items) delegatedChildren.add(child.id)
+      }
+      for (const childId of delegatedChildren) {
+        const owner = await artifactSession(childId)
+        if (owner?.sessionId === conversationId) await scanEntries(childId, entry => collectOutput(entry, owner, false))
       }
       const result = [...inputs.values()]
       for (const record of [...outputs.values()].sort((a, b) => b.id - a.id)) {

@@ -1,7 +1,7 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
 
-export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'discovery' | 'models' | 'other'
+export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'other'
 
 export type ProfileToolGroup<T extends string = ProfileTool> = {
   id: ProfileToolGroupId
@@ -45,6 +45,12 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     label: 'Script',
     description: 'Run shell commands and sandbox scripts',
     tools: ['bash', 'codemode'],
+  },
+  {
+    id: 'delegation',
+    label: 'Delegation',
+    description: 'Delegate subtasks to other agent profiles',
+    tools: ['delegate_agent'],
   },
   {
     id: 'discovery',
