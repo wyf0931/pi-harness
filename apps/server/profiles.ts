@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, MEMORY_DISCOVERY_MODES, PROFILE_TOOLS } from '../../packages/protocol/index.ts'
+import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_MEMORY, MEMORY_DISCOVERY_MODES, PROFILE_TOOLS } from '../../packages/protocol/index.ts'
 import type { AgentProfile, DefaultProfileInput, ProfileInput, ProfileMemoryConfig } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
@@ -32,19 +32,7 @@ export const defaultProfileInput = profileInput.omit({ name: true }).extend({
   inheritMcp: z.boolean(),
 })
 
-const defaultProfile: AgentProfile = {
-  id: DEFAULT_PROFILE_ID,
-  name: 'Default',
-  description: 'General coding assistant with workspace skills and connected integrations.',
-  instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
-  skillIds: [],
-  extensionIds: [],
-  mcpServers: [],
-  inheritSkills: true,
-  inheritExtensions: true,
-  inheritMcp: true,
-  memory: { ...DEFAULT_PROFILE_MEMORY },
-}
+const defaultProfile: AgentProfile = DEFAULT_AGENT_PROFILE
 
 function normalizeMemory(memory?: ProfileMemoryConfig): ProfileMemoryConfig {
   return {

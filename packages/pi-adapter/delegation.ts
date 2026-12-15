@@ -1,0 +1,220 @@
+import type { Context } from '@earendil-works/chord/context'
+import { AgentDoc, defineExtension, defineTool } from '@earendil-works/pi-durable'
+import type { ConversationId, EntryRecord, ModelRef, Tx } from '@earendil-works/pi-durable'
+import { obj, opt, str } from '@earendil-works/pi-schema'
+import { DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
+import type { AgentProfile } from '../protocol/index.ts'
+
+export type DelegationMode = 'team' | 'subagent'
+
+export type ChildConversationSetup = (
+  tx: Tx,
+  parent: ConversationId,
+  child: ConversationId,
+  profile: AgentProfile,
+  model: ModelRef | undefined,
+  role: string,
+  mode: DelegationMode,
+) => Promise<void>
+
+export type DelegationDetails = {
+  conversationId: number
+  profileId: string
+  profileName: string
+  role: string
+}
+
+type AssistantModelMessage = Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>
+
+type ChildConversationRunner = {
+  conversation: (id: ConversationId, context: Context) => Promise<{
+    submit: (
+      request: { type: 'input'; content: string; requestId: string },
+      context: Context,
+    ) => Promise<{ wait: (context: Context) => Promise<{ status: string; type?: string; answer?: EntryRecord['id'] } | undefined> }>
+  } | undefined>
+  readAnswer: (childId: ConversationId, answerId: EntryRecord['id'], context: Context) => Promise<AssistantModelMessage | undefined>
+  signal?: AbortSignal
+}
+
+export type ChildConversationResult = {
+  ok: boolean
+  status: string
+  answer?: AssistantModelMessage
+  text: string
+}
+
+/**
+ * Unified child-conversation execution primitive shared by both static Team workflows
+ * and dynamic Agent-as-Tool (`delegate_agent`) subagent delegations.
+ */
+export async function runChildConversation(
+  runtime: ChildConversationRunner,
+  childId: ConversationId,
+  requestId: string,
+  content: string,
+  context: Context,
+): Promise<ChildConversationResult> {
+  try {
+    const child = await runtime.conversation(childId, context)
+    if (!child) return { ok: false, status: 'missing', text: '' }
+    const submitted = await child.submit({ type: 'input', content, requestId }, context)
+    const settled = await submitted.wait(context)
+    if (settled?.status !== 'done' || settled.type !== 'input' || settled.answer === undefined) {
+      return { ok: false, status: settled?.status ?? 'failed', text: '' }
+    }
+    const answer = await runtime.readAnswer(childId, settled.answer, context)
+    if (!answer) return { ok: false, status: 'no-answer', text: '' }
+    const text = answer.content
+      .flatMap(part => part.type === 'text' && part.text ? [part.text] : [])
+      .join('')
+      .trim()
+    return { ok: Boolean(text), status: text ? 'done' : 'empty', answer, text }
+  } catch (error) {
+    if (runtime.signal?.aborted) throw error
+    return { ok: false, status: 'failed', text: '' }
+  }
+}
+
+export function delegationDetailsOf(value: unknown): DelegationDetails | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const record = value as Record<string, unknown>
+  if (
+    typeof record.conversationId !== 'number' ||
+    !Number.isInteger(record.conversationId) ||
+    typeof record.profileId !== 'string' ||
+    typeof record.profileName !== 'string' ||
+    typeof record.role !== 'string'
+  ) {
+    return undefined
+  }
+  return {
+    conversationId: record.conversationId,
+    profileId: record.profileId,
+    profileName: record.profileName,
+    role: record.role,
+  }
+}
+
+export function delegationDetailsFrom(entry: EntryRecord): DelegationDetails[] {
+  const found: DelegationDetails[] = []
+  for (const message of entry.model ?? []) {
+    if (message.role !== 'toolResult') continue
+    const details = delegationDetailsOf((message as { details?: unknown }).details)
+    if (details) found.push(details)
+  }
+  return found
+}
+
+function summarizeProfile(profile: AgentProfile): string {
+  const tools = (profile.tools ?? DEFAULT_PROFILE_TOOLS).filter(tool => tool !== 'delegate_agent')
+  const parts = [
+    profile.description.trim() || 'No description provided.',
+    `tools: ${tools.length ? tools.join(', ') : 'none'}`,
+  ]
+  if (profile.skillIds.length) parts.push(`skills: ${profile.skillIds.length}`)
+  if (profile.mcpServers.length) parts.push(`mcp: ${profile.mcpServers.join(', ')}`)
+  return `- ${profile.name} (id: ${profile.id}) — ${parts.join(' | ')}`
+}
+
+function resolveProfile(profiles: AgentProfile[], query: string): AgentProfile | undefined {
+  const trimmed = query.trim()
+  if (!trimmed) return undefined
+  const exactId = profiles.find(profile => profile.id === trimmed)
+  if (exactId) return exactId
+  const lower = trimmed.toLowerCase()
+  return profiles.find(profile => profile.name.trim().toLowerCase() === lower)
+}
+
+const maxDelegatedOutput = 16_000
+
+export function delegationExtension(
+  listProfiles: () => AgentProfile[],
+  configureChild: ChildConversationSetup,
+) {
+  return defineExtension({
+    name: 'profile-delegation',
+    tools: [
+      defineTool({
+        name: 'list_agents',
+        description: 'List available agent profiles that can be delegated self-contained subtasks via delegate_agent.',
+        parameters: obj({}),
+        execute: async () => {
+          const profiles = listProfiles()
+          const text = profiles.map(summarizeProfile).join('\n')
+          return { output: [{ type: 'text', text: text.slice(0, maxDelegatedOutput) || 'No agent profiles available.' }] }
+        },
+      }),
+      defineTool({
+        name: 'delegate_agent',
+        description: 'Delegate a self-contained subtask to a specialized agent profile in an isolated child conversation. Issue multiple delegate_agent calls in one turn to collaborate in parallel.',
+        parameters: obj({
+          agent: str({ description: 'Target agent profile name or ID (call list_agents first if unsure).' }),
+          task: str({ description: 'Clear, self-contained task instructions and expected deliverable for the subagent.' }),
+          context: opt(str({ description: 'Optional background context, constraints, or relevant file paths from the parent conversation.' })),
+          role: opt(str({ description: 'Optional role label for this delegation (defaults to the target profile name).' })),
+        }),
+        replay: 'safe',
+        execute: async (args, api, context) => {
+          const profiles = listProfiles()
+          const profile = resolveProfile(profiles, args.agent)
+          if (!profile) {
+            const available = profiles.map(item => item.name).join(', ')
+            return {
+              isError: true,
+              output: [{ type: 'text', text: `Unknown agent profile "${args.agent}". Available profiles: ${available || 'none'}.` }],
+            }
+          }
+          const role = args.role?.trim() || profile.name
+          const child = await api.commit(async tx => {
+            const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0]
+            if (existing !== undefined) return existing.id
+            const parentAgent = await tx.doc(AgentDoc, api.conversationId)
+            const created = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } })
+            await configureChild(tx, api.conversationId, created.id, profile, parentAgent.model, role, 'subagent')
+            return created.id
+          }, context)
+
+          const details: DelegationDetails = {
+            conversationId: child,
+            profileId: profile.id,
+            profileName: profile.name,
+            role,
+          }
+          await api.details(details, context)
+
+          const prompt = [
+            args.context?.trim() && `Context from parent conversation:\n${args.context.trim()}`,
+            `Assigned task:\n${args.task.trim()}`,
+            'Return your result directly and concisely.',
+          ].filter(Boolean).join('\n\n')
+
+          const result = await runChildConversation(
+            {
+              conversation: (id, ctx) => api.conversation(id, ctx),
+              readAnswer: async (_childId, answerId, ctx) => {
+                const entry = await api.commit(tx => tx.entry(answerId), ctx)
+                return entry?.model?.findLast((message): message is AssistantModelMessage => message.role === 'assistant')
+              },
+            },
+            child,
+            `subagent:${api.taskId}`,
+            prompt,
+            context,
+          )
+          if (!result.ok || !result.text) {
+            return {
+              isError: true,
+              details,
+              output: [{ type: 'text', text: `Delegated agent "${profile.name}" did not return an answer (${result.status}).` }],
+            }
+          }
+          const text = result.text.length > maxDelegatedOutput
+            ? result.text.slice(0, maxDelegatedOutput) + '\n[Output truncated.]'
+            : result.text
+          return { details, output: [{ type: 'text', text }] }
+        },
+      }),
+    ],
+  })
+}

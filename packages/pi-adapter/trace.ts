@@ -5,6 +5,8 @@ import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../
 import { redactOutput, redactStructured, redactToolInput } from './redaction.ts'
 import { hasAuxiliaryModels } from './auxiliary-models.ts'
 import { artifactFrom } from './artifacts.ts'
+import { delegationDetailsOf } from './delegation.ts'
+import type { DelegationDetails } from './delegation.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
 
@@ -69,10 +71,37 @@ function recordedParams(message: { thinkingLevel?: string; providerThinkingLevel
   return structuredDetail({ thinkingLevel, providerThinkingLevel })
 }
 
-async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRecord[], live?: Readonly<LiveState>, seat?: string) {
+async function entrySteps(
+  tx: Tx,
+  id: ConversationId,
+  entries: readonly EntryRecord[],
+  live?: Readonly<LiveState>,
+  seat?: string,
+  seen: Set<ConversationId> = new Set([id]),
+) {
   const steps: TraceStep[] = []
   const privateCode = hasAuxiliaryModels(await tx.doc(AgentDoc, id))
   const toolCalls = new Map<string, TraceStep>()
+  const appendDelegated = async (details: DelegationDetails, fallbackStatus: TraceStep['status']) => {
+    const childId = details.conversationId as ConversationId
+    if (seen.has(childId)) return
+    seen.add(childId)
+    const childSeat = publicLabel(details.role && details.role !== details.profileName
+      ? `${details.profileName} · ${details.role}`
+      : details.profileName)
+    const childTask = (await tx.scanTasks({ conversationId: childId, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
+    const childEntries = await tx.scanEntries({ conversationId: childId, order: 'ascending' }, stepLimit)
+    const childLive = childTask && childTask.state.status !== 'terminal' ? await tx.doc(LiveDoc, childId) : undefined
+    const response = childEntries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
+    const startedAt = timestamp(childEntries.items.find(entry => entry.model?.some(message => message.role === 'user'))) ?? childTask?.startedAt
+    const endedAt = childTask?.endedAt
+    const durationMs = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined
+    const status: TraceStep['status'] = childTask?.state.status === 'terminal'
+      ? (childTask.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
+      : childTask?.startedAt !== undefined ? 'running' : fallbackStatus
+    steps.push({ id: `subagent-${childId}`, kind: 'member', name: childSeat, seat: childSeat, status, at: startedAt, durationMs })
+    steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, childSeat, seen))
+  }
   for (const entry of entries) {
     if (AuxiliaryModelEntry.is(entry) && entry.data) {
       const { kind, provider, model, at, durationMs, status, totalTokens, cost, billed } = entry.data
@@ -110,6 +139,8 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
         const slot = toolCalls.get(message.toolCallId)
         if (slot) Object.assign(slot, metadata)
         else steps.push({ id: stepId, kind: 'tool', name: publicLabel(message.toolName), seat, ...metadata })
+        const delegated = delegationDetailsOf((message as { details?: unknown }).details)
+        if (delegated) await appendDelegated(delegated, metadata.status)
         for (const [childIndex, child] of (message.nestedCalls?.calls ?? []).entries()) {
           steps.push({ id: `${stepId}-nested-${childIndex}`, kind: 'tool', name: publicLabel(child.name), seat,
             status: child.status === 'ok' ? 'succeeded' : child.status === 'error' ? 'failed' : 'unknown', durationMs: child.durationMs })
@@ -123,6 +154,8 @@ async function entrySteps(tx: Tx, id: ConversationId, entries: readonly EntryRec
     const status = slot.status === 'pending' ? 'starting' : 'running'
     if (step) step.status = status
     else steps.push({ id: `${id}-live-tool-${steps.length}`, kind: 'tool', name: publicLabel(slot.name), status, seat })
+    const delegated = delegationDetailsOf((slot as { details?: unknown }).details)
+    if (delegated) await appendDelegated(delegated, status)
   }
   const generation = live?.generation
   if (live?.run && generation && !live.tools?.length) {

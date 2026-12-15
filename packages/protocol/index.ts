@@ -192,7 +192,7 @@ export type TracePage = {
   }
 }
 
-export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls'] as const
+export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'delegate_agent'] as const
 export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'search_tools', 'generate_image', 'classify_text'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
@@ -283,6 +283,19 @@ export type ProfileInput = {
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
 export const DEFAULT_PROFILE_ID = 'default'
+export const DEFAULT_AGENT_PROFILE: AgentProfile = {
+  id: DEFAULT_PROFILE_ID,
+  name: 'Default',
+  description: 'General coding assistant with workspace skills and connected integrations.',
+  instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
+  skillIds: [],
+  extensionIds: [],
+  mcpServers: [],
+  inheritSkills: true,
+  inheritExtensions: true,
+  inheritMcp: true,
+  memory: { ...DEFAULT_PROFILE_MEMORY },
+}
 
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {

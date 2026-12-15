@@ -22,6 +22,7 @@ const toolActions: Record<string, readonly [string, string?]> = {
   list_workspace_files: ['List workspace files'], list_skills: ['List skills'],
   search_memory: ['Search memory', 'query'], read_memory: ['Read memory', 'id'],
   save_memory: ['Save memory', 'title'], delete_memory: ['Delete memory', 'id'],
+  list_agents: ['List agents'], delegate_agent: ['Delegate to', 'agent'],
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {
