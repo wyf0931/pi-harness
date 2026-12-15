@@ -1,5 +1,18 @@
 # 项目进度
 
+## 2026-12-15 · #91/#94/#95/#96/#97/#98 Agent Evaluations 全生命周期能力闭环（F47）
+
+在 #92 核心闭环（F46）基础上，全面补齐对标世界顶级 Agent 评估体系与 **Harness²** 递归优化的全生命周期能力：
+
+- **#91 基线管理、跨配置回归对比与 Pairwise Judge**（`packages/pi-adapter/evals.ts`、`packages/pi-adapter/eval-judge.ts`、`apps/web/src/EvalCompareTab.tsx`）：支持为评测集设置/清除 Baseline（持久化在 SQLite），提供全程只读（零模型/工具调用）的双运行并排对比（Δ Pass Rate、Improved / Regressed / Unchanged、Harness Snapshot Diff 与逐用例输出对比）、版本/Grader 变更可比性自动校验，以及按需触发的 Pairwise A/B LLM Judge。
+- **#94 开源数据集生态（HuggingFace Hub + JSONL/CSV）**（`packages/pi-adapter/eval-datasets.ts`、`apps/web/src/EvalImportDialogs.tsx`）：接入 HuggingFace `datasets-server` API（`/splits`、`/rows`，支持可选 HF Token 凭据托管且绝不回传明文），内置 GSM8K / HumanEval / BFCL / GAIA 精选 Benchmark 模板与字段映射预览导入；同时支持本地 JSONL / CSV 导入与导出下载。
+- **#95 可靠性度量（`pass@k` / `pass^k`）、Matrix 实验与可复用 Grader 库**（`packages/pi-adapter/evals.ts`、`apps/web/src/EvalGradersTab.tsx`）：多 Trial 运行自动计算并展示 `pass@k`（能力上限）、`pass^k`（生产一致性）与 P50/P95 延迟；新增多 Profile/Team × 多 Model 的 Matrix 矩阵实验入口；新增 `Evaluations → Graders` 可复用 Grader 预设库并在用例编辑器中一键套用。
+- **#96 独立 Chat Judge 模型与评测预算/并发护栏**（`packages/pi-adapter/eval-judge.ts`、`packages/pi-adapter/evals.ts`、`packages/pi-adapter/preferences.ts`）：支持在 `Eval settings`、单次 Run 或单个 Grader 中指定任意已启用的 Chat Provider/Model 作为 LLM-as-a-Judge（保留 F34 Decision Model 兜底）；新增 `maxConcurrency`（1–4）、`maxTotalTokens`、`maxDurationMs` 与 `maxCostUsd` 预算护栏，触达阈值可靠熔断并保留已完成用例与熔断原因。
+- **#97 编码类工作区隔离、Outcome Grader 与人工校准**（`packages/pi-adapter/eval-isolation.ts`、`packages/pi-adapter/index.ts`、`packages/pi-adapter/evals.ts`）：支持 `none` / `temp_copy` / `git_worktree` 隔离执行策略，确保编码类评测零污染用户真实工作区；新增 `outcome` Grader（文件存在/内容匹配/验证命令退出码与 Git diff 摘要）；支持报告内人工逐用例覆写 Pass/Fail 与备注，自动计算并持久化 **Human–Judge 一致率**。
+- **#98 Harness² 风格动态 Harness 递归优化（Propose–Probe–Compose）**（`packages/pi-adapter/eval-judge.ts`、`packages/pi-adapter/evals.ts`、`apps/server/evals.ts`、`apps/web/src/EvalCompareTab.tsx`）：从含失败用例的 Eval Run 一键触发 **Propose** 生成 Profile 指令改进提案与理由，通过 **Probe** 在不修改原 Profile 的隔离快照下执行对照运行，并在对比验证后一键 **Compose**（`Apply to Profile` 或 `Save as new Profile`）并沉淀持久化 **Reflection Log**。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`124d880`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，并在 `develop` 串行通过功能验证器 `npm run verify:feature -- F46`（2/2）与 `npm run verify:feature -- F47`（3/3，覆盖 HF Hub 模拟服务与 Token 保护、JSONL/CSV 导入导出、独立 Chat Judge 与 Token 预算熔断、`pass@k`/`pass^k` 与 Matrix 及 Grader 预设、`temp_copy` 零污染隔离与 Outcome Grader 及人工一致率校准、Baseline/Compare/可比性/Pairwise Judge、Harness² Propose–Probe–Compose 重启持久化，以及 Chrome 4 标签页与 `390px` 窄屏零横向溢出）。未验证条件：连接公网真实 `datasets-server.huggingface.co`、真实多 Provider 大规模 Matrix 运行及真实 Git 仓库 `git_worktree` 隔离场景待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · #99 自主运行优先 Guardrails 护栏体系 & #93 Tracing 开放导出（JSONL / OpenTelemetry OTLP）
 
 - **四层自主护栏引擎**（`packages/pi-adapter/guardrails.ts`、`packages/pi-adapter/redaction.ts`、`packages/protocol/index.ts`）：基于 Pi Durable 原生 Hooks 实现默认宽松自主、边界刚性、零频繁人工打断的四层护栏（支持 `autonomous` 默认 / `audit` / `strict` 三档预设与可配置阈值）：
