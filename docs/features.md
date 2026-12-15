@@ -722,7 +722,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:custom-provider-models",
-      "verifiedAt": "2026-12-15T16:47:03.726Z",
+      "verifiedAt": "2026-12-15T16:50:58.798Z",
       "exitCode": 0
     }
   }
