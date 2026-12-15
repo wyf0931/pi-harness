@@ -660,6 +660,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T02:51:39.052Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F45",
+    "issue": 84,
+    "stage": "active",
+    "behavior": "Agent Profile 支持显式启用/关闭持久化 Memory 及发现模式（默认 `deferred` 经 `search_tools` 按需发现，零首轮 Schema 冗余，亦支持 `direct` 直接加载）；关闭时不注册记忆工具且不产生任何读写；启用后通过受控动宾工具（`search_memory`、`read_memory`、`save_memory`、`delete_memory`）实现跨会话与跨 Host 重启的记忆读写并严格按 Profile 隔离；内置可插拔 `local`（Markdown + `MEMORY.md` + SQLite FTS5）与 `mem0`（REST API v1 / OpenMemory）后端，提供 `Settings → Memory` 配置测试与全量记忆管理界面及 `Profiles` 卡片快捷管理入口。",
+    "verification": "npm run test:profile-memory",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - SemVer 2.0.0 release management system (`scripts/release.mjs`, `docs/RELEASE.md`) with pre-release channels (`-rc.N`, `-beta.N`, `-alpha.N`), `oma update --pre`, `SHA256SUMS.txt` checksums, and one-line installer (`scripts/install.sh`).
 - Decoupled CI (`.github/workflows/ci.yml`) and tag-driven Release (`.github/workflows/release.yml`) workflows enforcing `tag === v${package.json.version}`.
 - Markdown rendering for extensionless Library deliverables with YAML frontmatter preview.
+- Agent Profile optional persistent Memory (#84, F45): per-profile Memory toggle with `deferred` (`search_tools` on-demand discovery, zero upfront schema bloat) and `direct` modes, pluggable `local` (Markdown + `MEMORY.md` + SQLite FTS5 BM25/CJK index) and `mem0` (Mem0 REST API v1 / OpenMemory) backends, strict cross-profile isolation, `Settings → Memory` backend configuration & explorer, and per-profile Memory management overlay.
 
 ### Fixed
 

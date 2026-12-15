@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type CustomProviderInput, type McpInput, type McpUpdateInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, type CustomProviderInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
+import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
+import { sanitizeMemoryError } from '../../packages/pi-adapter/memory.ts'
 import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
@@ -52,11 +54,27 @@ const mcpUpdateInput = z.discriminatedUnion('transport', [
 const automationInput = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
 })
+const memorySettingsInput = z.object({
+  backend: z.enum(MEMORY_BACKENDS),
+  mem0BaseUrl: z.string().trim().min(1).max(4096).optional(),
+  mem0UserId: z.string().trim().min(1).max(128).optional(),
+  mem0TimeoutMs: z.number().int().min(1_000).max(60_000).optional(),
+  mem0ApiKey: z.string().trim().max(8192).optional(),
+  clearMem0ApiKey: z.boolean().optional(),
+}) satisfies z.ZodType<MemoryBackendSettingsInput>
+const memoryEntryInput = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  title: z.string().trim().min(1).max(120),
+  category: z.enum(MEMORY_CATEGORIES),
+  content: z.string().trim().min(1).max(16_000),
+  tags: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
+}) satisfies z.ZodType<MemoryEntryInput>
 
-export function registerControl(server: FastifyInstance, { workspaces, models, mcp, extensions, automations, profiles, teams, skillDiscovery }: {
+export function registerControl(server: FastifyInstance, { workspaces, models, mcp, memory, extensions, automations, profiles, teams, skillDiscovery }: {
   workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
   models: ModelManager
   mcp: ReturnType<typeof manageMcp>
+  memory: MemoryManager
   extensions: ReturnType<typeof managePiExtensions>
   automations: Awaited<ReturnType<typeof manageAutomations>>
   profiles: ReturnType<typeof manageProfiles>
@@ -394,5 +412,72 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     if (command.action === 'run') await automations.run(id)
     else await automations.enable(id, command.enabled)
     return automations.list()
+  })
+
+  const profileIdParam = z.object({ profileId: token })
+  const memoryEntryIdParam = profileIdParam.extend({ entryId: z.string().trim().min(1).max(120) })
+
+  server.get('/api/memory/settings', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return memory.settings()
+  })
+  server.post('/api/memory/settings', async (request, reply) => {
+    const input = memorySettingsInput.parse(request.body)
+    try {
+      reply.header('Cache-Control', 'no-store')
+      return await memory.saveSettings(input)
+    } catch (error) {
+      return reply.code(400).send({ error: sanitizeMemoryError(error) })
+    }
+  })
+  server.post('/api/memory/test', async (request, reply) => {
+    const body = request.body && typeof request.body === 'object' && Object.keys(request.body).length > 0
+      ? memorySettingsInput.parse(request.body)
+      : undefined
+    reply.header('Cache-Control', 'no-store')
+    return memory.testConnection(body)
+  })
+  server.get('/api/memory/profiles/:profileId/entries', async (request, reply) => {
+    const { profileId } = profileIdParam.parse(request.params)
+    if (!profiles.find(profileId)) return reply.code(404).send({ error: 'Profile not found.' })
+    const { q, category, limit } = z.object({
+      q: z.string().max(500).optional(),
+      category: z.enum(MEMORY_CATEGORIES).optional(),
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+    }).parse(request.query)
+    reply.header('Cache-Control', 'no-store')
+    return memory.listEntries(profileId, { query: q, category, limit })
+  })
+  server.post('/api/memory/profiles/:profileId/entries', async (request, reply) => {
+    const { profileId } = profileIdParam.parse(request.params)
+    if (!profiles.find(profileId)) return reply.code(404).send({ error: 'Profile not found.' })
+    const input = memoryEntryInput.parse(request.body)
+    try {
+      const saved = await memory.saveEntry(profileId, input)
+      return reply.code(input.id ? 200 : 201).send(saved)
+    } catch (error) {
+      return reply.code(400).send({ error: sanitizeMemoryError(error) })
+    }
+  })
+  server.post('/api/memory/profiles/:profileId/entries/:entryId/delete', async (request, reply) => {
+    const { profileId, entryId } = memoryEntryIdParam.parse(request.params)
+    if (!profiles.find(profileId)) return reply.code(404).send({ error: 'Profile not found.' })
+    try {
+      const deleted = await memory.deleteEntry(profileId, entryId)
+      if (!deleted) return reply.code(404).send({ error: 'Memory entry not found.' })
+      return { deleted: true }
+    } catch (error) {
+      return reply.code(400).send({ error: sanitizeMemoryError(error) })
+    }
+  })
+  server.post('/api/memory/profiles/:profileId/clear', async (request, reply) => {
+    const { profileId } = profileIdParam.parse(request.params)
+    if (!profiles.find(profileId)) return reply.code(404).send({ error: 'Profile not found.' })
+    try {
+      const removed = await memory.clearProfile(profileId)
+      return { removed }
+    } catch (error) {
+      return reply.code(400).send({ error: sanitizeMemoryError(error) })
+    }
   })
 }

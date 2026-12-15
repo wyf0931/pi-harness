@@ -1,15 +1,22 @@
 import { useCallback, useId, useState } from 'react'
-import { ChevronDown, Pencil, UserRound } from 'lucide-react'
+import { Brain, ChevronDown, Pencil, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, ProfileTool } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, MemoryDiscoveryMode, ProfileTool } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
+
+function memorySummary(profile: AgentProfile) {
+  if (!profile.memory?.enabled) return 'Memory off'
+  return profile.memory.mode === 'direct' ? 'Memory on (direct)' : 'Memory on (deferred)'
+}
 
 export function ProfilesPage({ profiles, added }: {
   profiles: AgentProfile[]; added: (profile: AgentProfile) => void
 }) {
   const [editor, setEditor] = useState<'new' | AgentProfile>()
+  const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
   return <div className="control-list">
     <div className="control-heading">
       <h2>Agent profiles</h2>
@@ -18,6 +25,9 @@ export function ProfilesPage({ profiles, added }: {
     <div className="control-grid">
       {profiles.map(profile => <article className="control-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
+          <IconAction label={`Manage memories: ${profile.name}`} tip="Memories" onClick={() => setMemoryProfile(profile)}>
+            <Brain size={16} aria-hidden="true" />
+          </IconAction>
           <IconAction label={profile.id === DEFAULT_PROFILE_ID ? 'Edit Default profile' : `Edit profile: ${profile.name}`}
             tip="Edit" onClick={() => setEditor(profile)}>
             <Pencil size={16} aria-hidden="true" />
@@ -25,12 +35,13 @@ export function ProfilesPage({ profiles, added }: {
         </div>
         {profile.description && <p className="control-muted">{profile.description}</p>}
         {profile.id !== DEFAULT_PROFILE_ID && <p className="control-muted">
-          {profile.skillIds.length} skills · {(profile.extensionIds ?? []).length} extensions · {profile.mcpServers.length} MCP servers
+          {profile.skillIds.length} skills · {(profile.extensionIds ?? []).length} extensions · {profile.mcpServers.length} MCP servers · {memorySummary(profile)}
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
           {profile.inheritSkills === false ? `${profile.skillIds.length} selected skills` : 'All available skills'}
           {' · '}{profile.inheritExtensions === false ? `${(profile.extensionIds ?? []).length} selected extensions` : 'All available extensions'}
           {' · '}{profile.inheritMcp === false ? `${profile.mcpServers.length} selected MCP servers` : 'All connected MCP servers'}
+          {' · '}{memorySummary(profile)}
         </p>}
         <details className="profile-details">
           <summary>Configuration <ChevronDown size={14} aria-hidden="true" /></summary>
@@ -41,10 +52,11 @@ export function ProfilesPage({ profiles, added }: {
     </div>
     {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
       close={() => setEditor(undefined)} saved={profile => { added(profile); setEditor(undefined) }} />}
+    {memoryProfile && <ProfileMemoryDialog profile={memoryProfile} close={() => setMemoryProfile(undefined)} />}
   </div>
 }
 
-const profileTabs = ['Basic', 'Tools', 'Skills', 'Extensions', 'MCP'] as const
+const profileTabs = ['Basic', 'Tools', 'Skills', 'Extensions', 'MCP', 'Memory'] as const
 type ProfileTab = typeof profileTabs[number]
 
 function toggleSelection(current: string[], value: string, checked: boolean) {
@@ -65,11 +77,14 @@ function ProfileDialog({ initial, close, saved }: {
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
+  const [memoryEnabled, setMemoryEnabled] = useState<boolean>(() => Boolean(initial?.memory?.enabled))
+  const [memoryMode, setMemoryMode] = useState<MemoryDiscoveryMode>(() => initial?.memory?.mode === 'direct' ? 'direct' : 'deferred')
   const loadSkills = useCallback(() => controls.skills('', true), [])
   const loadExtensions = useCallback(() => controls.extensions('', true), [])
   const skills = useLoad(loadSkills)
   const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
+  const memoryInfo = useLoad(controls.memorySettings)
 
   const globalSkills = skills.data
   const globalExtensions = extensions.data
@@ -115,6 +130,7 @@ function ProfileDialog({ initial, close, saved }: {
           skillIds: inheritSkills ? [] : selectedSkills,
           extensionIds: inheritExtensions ? [] : selectedExtensions,
           mcpServers: inheritMcp ? [] : selectedMcp,
+          memory: { enabled: memoryEnabled, mode: memoryMode },
         }
         if (isDefault) saved(await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp }))
         else {
@@ -316,6 +332,55 @@ function ProfileDialog({ initial, close, saved }: {
             </div>
           </section>}
         </div>
+      </div>
+      <div {...panel('Memory')} className="profile-editor-panel profile-memory-panel">
+        <label className="check-field profile-memory-toggle">
+          <input className="checkbox checkbox-sm" type="checkbox" name="memoryEnabled" checked={memoryEnabled}
+            onChange={event => setMemoryEnabled(event.target.checked)} />
+          Enable persistent memory for this profile
+        </label>
+        <p className="control-muted">
+          {memoryEnabled
+            ? 'Memories are isolated to this profile and persist across chats. Other profiles cannot read or overwrite them.'
+            : 'When off, this profile receives no memory tools and never reads or writes persistent memory. Existing entries remain preserved until deleted.'}
+        </p>
+        {memoryEnabled && <section className="profile-tool-group" role="radiogroup" aria-labelledby={`${id}-memory-mode`}>
+          <div className="profile-tool-group-header">
+            <h3 className="profile-tool-group-title" id={`${id}-memory-mode`}>Tool discovery</h3>
+            <span className="profile-tool-group-description">Keep agent prompts lightweight by loading memory tools on demand</span>
+          </div>
+          <div className="memory-mode-grid">
+            <label className="memory-choice-card" data-selected={memoryMode === 'deferred' || undefined}>
+              <input type="radio" name="memoryMode" value="deferred" checked={memoryMode === 'deferred'}
+                onChange={() => setMemoryMode('deferred')} />
+              <div className="memory-choice-body">
+                <span className="memory-choice-title">On-demand via search_tools (Recommended)</span>
+                <span className="memory-choice-desc">Zero upfront memory schema overhead; the agent loads memory tools only when needed.</span>
+              </div>
+            </label>
+            <label className="memory-choice-card" data-selected={memoryMode === 'direct' || undefined}>
+              <input type="radio" name="memoryMode" value="direct" checked={memoryMode === 'direct'}
+                onChange={() => setMemoryMode('direct')} />
+              <div className="memory-choice-body">
+                <span className="memory-choice-title">Always loaded (Direct)</span>
+                <span className="memory-choice-desc">Expose search_memory, read_memory, save_memory, and delete_memory directly on every turn.</span>
+              </div>
+            </label>
+          </div>
+        </section>}
+        {memoryInfo.data && <div className="profile-tool-group profile-memory-summary">
+          <div className="profile-tool-group-header">
+            <h3 className="profile-tool-group-title">Active backend</h3>
+            <span className="memory-status-pill" data-status={memoryInfo.data.health.status}>
+              {memoryInfo.data.health.status === 'ready' ? 'Ready' : memoryInfo.data.health.status === 'unconfigured' ? 'Needs setup' : 'Error'}
+            </span>
+          </div>
+          <p className="control-muted">
+            {memoryInfo.data.settings.backend === 'local' ? 'Local (Markdown + SQLite FTS5)' : `Mem0 / OpenMemory (${memoryInfo.data.settings.mem0BaseUrl})`}
+            {initial && memoryInfo.data.health.profileCounts && ` · ${memoryInfo.data.health.profileCounts[initial.id] ?? 0} stored entries`}
+          </p>
+          <p className="control-muted">Configure backend and manage all memories in Settings → Memory.</p>
+        </div>}
       </div>
       {error && <p role="alert">{error}</p>}
       <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || (!inheritMcp && !servers)} />

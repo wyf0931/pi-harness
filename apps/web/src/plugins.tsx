@@ -51,7 +51,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { turnLimits: TurnLimits; retryPolicy: RetryPolicy; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'plugins' | 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }

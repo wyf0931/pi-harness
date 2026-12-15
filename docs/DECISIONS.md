@@ -138,3 +138,9 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 放弃 #54 中随包分发完整 Node 22 二进制与 `node_modules` 的过渡方案，改用 Bun `bun build --compile` 将 Host、Pi Durable、SQLite 适配层、CodeMode QuickJS Worker 与 Vite 前端构建产物打包为单一可执行文件 `oma`（压缩包约 26 MB，构建约 1.5s）。
 
 实现原则：开发态继续保持 Node >=22.19 原生运行与全量测试兼容；运行时差异隔离在薄适配层中——`packages/pi-adapter/sqlite.ts` 在 Bun 下以 `bun:sqlite` 实现 `chord/sqlite` 接口（与 `node:sqlite` 数据库文件双向互通），`packages/pi-adapter/pi-extension-bridge.ts` 在 Bun 下通过 `Bun.plugin` `build.module` 为外部社区扩展提供内存 shim 模块，`apps/server/host.ts` 抽离可组合的 `startHost()` 支持从嵌入式资产提供 `ETag`/`304` 静态服务。CLI 主命令对齐 DSH 体验提供 `oma webui`（并保留无子命令 `oma` 作为快捷入口与 #54 兼容），启动后输出访问地址并自动在默认浏览器打开（支持 `--no-open`、`--port`、`--host`、`--data-dir`、`--verbose` 及 `OMA_NO_OPEN=1`）。首期仅声明已实测验证的 `darwin-arm64` 平台。
+
+## 2026-12-15 · Agent Profile 可选 Memory 与延迟工具发现（#84 / F45）
+
+参考 Claude Code（`MEMORY.md` 渐进式披露 + `tool_search` 延迟加载）、OpenClaw（Local-First Markdown + SQLite FTS5）、Hermes Agent（Per-Profile 隔离）与 Mem0/OpenMemory REST 生态，决定在 `packages/pi-adapter/memory.ts` 建立可插拔 `MemoryBackend` 适配器，首期同时支持零配置 `local`（`<PI_DATA_DIR>/memories/<profileId>/*.md` + `MEMORY.md` 索引 + 双运行时 SQLite FTS5 BM25/CJK 混合检索）与成熟生态 `mem0`（Mem0 REST API v1 / 自部署 OpenMemory，`agent_id = ohmyagent:<profileId>` 隔离，凭据仅存 Host 且错误脱敏）。
+
+Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默认使用 `deferred` 模式，将 4 个动宾工具（`search_memory`、`read_memory`、`save_memory`、`delete_memory`）以 Pi Durable `deferred: true` 注册并自动启用 `search_tools` 按需发现，避免多工具 Schema 膨胀（亦可切换为 `direct` 直接加载）。会话 `ProfileScope` 强制绑定 `profileId` 与 `memoryEnabled`，杜绝跨 Profile 越权读写；关闭开关保留历史记忆数据，用户可在 `Settings → Memory` 与 `Profiles` 卡片 `Memories` 弹窗完成统一配置、检索与增删改清。详见 [Memory 架构](memory-architecture.md)。

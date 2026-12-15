@@ -55,7 +55,7 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
   {
     id: 'discovery',
     label: 'Discovery',
-    description: 'Find and load MCP tools on demand',
+    description: 'Find and load MCP and memory tools on demand',
     tools: ['search_tools'],
   },
   {

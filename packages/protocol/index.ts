@@ -196,6 +196,79 @@ export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', '
 export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'search_tools', 'generate_image', 'classify_text'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
+export const MEMORY_BACKENDS = ['local', 'mem0'] as const
+export type MemoryBackendId = typeof MEMORY_BACKENDS[number]
+export const MEMORY_DISCOVERY_MODES = ['deferred', 'direct'] as const
+export type MemoryDiscoveryMode = typeof MEMORY_DISCOVERY_MODES[number]
+export const MEMORY_CATEGORIES = ['preference', 'fact', 'project', 'procedure', 'note'] as const
+export type MemoryCategory = typeof MEMORY_CATEGORIES[number]
+export const MEMORY_TOOL_NAMES = ['search_memory', 'read_memory', 'save_memory', 'delete_memory'] as const
+export type MemoryToolName = typeof MEMORY_TOOL_NAMES[number]
+
+export type ProfileMemoryConfig = {
+  enabled: boolean
+  mode?: MemoryDiscoveryMode
+}
+export const DEFAULT_PROFILE_MEMORY: ProfileMemoryConfig = {
+  enabled: false,
+  mode: 'deferred',
+}
+
+export type MemoryBackendSettings = {
+  backend: MemoryBackendId
+  mem0BaseUrl: string
+  mem0UserId: string
+  mem0TimeoutMs: number
+  mem0ApiKeyConfigured: boolean
+}
+export type MemoryBackendSettingsInput = {
+  backend: MemoryBackendId
+  mem0BaseUrl?: string
+  mem0UserId?: string
+  mem0TimeoutMs?: number
+  mem0ApiKey?: string
+  clearMem0ApiKey?: boolean
+}
+export type MemoryHealth = {
+  backend: MemoryBackendId
+  status: 'ready' | 'unconfigured' | 'error'
+  detail?: string
+  storagePath?: string
+  totalEntries?: number
+  profileCounts?: Record<string, number>
+}
+export type MemorySettingsResponse = {
+  settings: MemoryBackendSettings
+  health: MemoryHealth
+}
+export type MemoryEntry = {
+  id: string
+  profileId: string
+  title: string
+  category: MemoryCategory
+  content: string
+  tags: string[]
+  createdAt: number
+  updatedAt: number
+  source?: 'agent' | 'user' | 'external'
+  snippet?: string
+  score?: number
+}
+export type MemoryEntryInput = {
+  id?: string
+  title: string
+  category: MemoryCategory
+  content: string
+  tags?: string[]
+}
+export type MemoryListResponse = {
+  profileId: string
+  backend: MemoryBackendId
+  entries: MemoryEntry[]
+  total: number
+  issue?: string
+}
+
 export type ProfileRef = { id: string; name: string }
 export type ProfileInput = {
   name: string
@@ -205,6 +278,7 @@ export type ProfileInput = {
   extensionIds?: string[]
   mcpServers: string[]
   tools?: ProfileTool[]
+  memory?: ProfileMemoryConfig
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
@@ -220,6 +294,7 @@ export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   inheritSkills: true,
   inheritExtensions: true,
   inheritMcp: true,
+  memory: { ...DEFAULT_PROFILE_MEMORY },
 }
 
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }

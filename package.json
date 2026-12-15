@@ -55,6 +55,7 @@
     "test:catalog-visibility": "npm run build && node --test tests/catalog-visibility.test.mjs",
     "test:sidebar-running": "npm run build && node --test tests/sidebar-running-status.test.mjs",
     "test:profile-tools-groups": "npm run build && node --test tests/profile-tools-groups.test.mjs",
+    "test:profile-memory": "npm run build && node --test tests/profile-memory.test.mjs",
     "test:artifact-markdown": "npm run build && node --test tests/artifact-markdown-preview.test.mjs",
     "test:agent-delegation": "node --test tests/agent-delegation.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
