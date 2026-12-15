@@ -86,10 +86,11 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           return <article className="provider-entry" data-expanded={isEditing} key={provider.id} id={providerTarget(provider.id)} tabIndex={-1}>
             <div className="provider-entry-head">
               <div className="grow provider-title">
-                <strong>{provider.name}</strong>
-                <span className="provider-indicator" data-ready={provider.configured}>
-                  {provider.configured ? t('models.configured') : t('models.needsCredentials')}
+                <span className="provider-indicator" data-ready={provider.configured}
+                  title={provider.configured ? t('models.configured') : t('models.needsCredentials')}>
+                  <span className="sr-only">{provider.configured ? t('models.configured') : t('models.needsCredentials')}</span>
                 </span>
+                <strong>{provider.name}</strong>
                 {isDefault && <span className="provider-default-tag" title={activeModel ? t('models.defaultModelTitle', { model: activeModel }) : t('models.defaultProviderTitle')}>
                   {t('common.default')}{activeModel ? ` · ${activeModel}` : ''}
                 </span>}
