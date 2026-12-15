@@ -64,6 +64,6 @@ Trace 是 Cordis 的可选开发者视图。入口放在聊天标题区，打开
 ## 首版运行契约
 
 - **Automations → Run history** 随时可用。手动运行可用于已暂停的计划，不会更改下一次定时时间。历史每页 25 条。
-- **Plugins → Add plugin → Developer tools** 可启用 Chat Trace 和运行记录的 View trace。会话切换标签时保留输入草稿。产物按 Library ID 打开原有预览。
+- **Settings → General → Developer tools**（默认开启）可控制 Chat Trace 和运行记录的 View trace 入口。会话切换标签时保留输入草稿。产物按 Library ID 打开原有预览。
 - 运行列表分页，所选运行展示实际记录的 Token 合计。模型和工具步骤使用保存的 Pi 消息及其耗时。旧数据可能只有部分步骤。模型重试在 Pi 提供实时尝试号时可见，历史逐次重试、对比、脱敏导出留待后续。
 - 历史终态由已保存的提交和任务结果支撑。早期仅有 `lastSession` 的记录使用 Unknown。未接纳的恢复记录使用 Interrupted，避免重新派发可能已经产生副作用的任务。

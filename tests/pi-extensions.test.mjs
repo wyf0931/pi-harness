@@ -229,6 +229,38 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
     page.setDefaultTimeout(8000)
 
+    // Opening ?page=plugins defaults directly to Extensions without exposing internal WebUI Cordis plugins
+    await page.goto(`${host.url}/?page=plugins`)
+    const pluginTabs = page.getByRole('tablist', { name: 'Plugin sections' })
+    await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
+    assert.deepEqual(await pluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands'])
+    assert.equal(await pluginTabs.getByRole('tab', { name: 'Extensions', exact: true }).getAttribute('aria-selected'), 'true')
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'extensions')
+    assert.equal(await page.getByRole('heading', { name: 'Management pages' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Add plugin' }).count(), 0)
+
+    // Legacy ?page=plugins&tab=plugins normalizes to tab=extensions
+    await page.goto(`${host.url}/?page=plugins&tab=plugins`)
+    await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'extensions')
+
+    // Settings → General exposes Developer tools (Trace) toggle enabled by default and persisted in localStorage
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
+    await settingsDialog.getByRole('button', { name: 'General', exact: true }).click()
+    const traceSwitch = settingsDialog.getByRole('switch', { name: 'Show chat Trace' })
+    assert.equal(await traceSwitch.isChecked(), true)
+    await traceSwitch.click()
+    assert.equal(await traceSwitch.isChecked(), false)
+    await settingsDialog.getByRole('button', { name: 'Close dialog' }).click()
+    await page.reload()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await settingsDialog.getByRole('button', { name: 'General', exact: true }).click()
+    assert.equal(await traceSwitch.isChecked(), false)
+    await traceSwitch.click()
+    assert.equal(await traceSwitch.isChecked(), true)
+    await settingsDialog.getByRole('button', { name: 'Close dialog' }).click()
+
     await page.goto(`${host.url}/?page=plugins&tab=extensions`)
     await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
     await page.getByText('1 tool · 1 hook').waitFor()

@@ -1,64 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Blocks, BookOpen, Check, Download, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { BookOpen, Check, Download, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
 import type { Automation, Skill, SkillCatalogEntry, SkillRegistryCatalog, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
-import { setUiPlugin, useUiPlugins } from './plugins.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
-
-export function PluginsPage() {
-  const plugins = useUiPlugins()
-  const [adding, setAdding] = useState(false)
-  const [pending, setPending] = useState('')
-  const [error, setError] = useState('')
-  const removed = plugins.filter(plugin => !plugin.installed)
-
-  async function change(id: string, installed: boolean) {
-    setPending(id)
-    setError('')
-    try { await setUiPlugin(id, installed); setAdding(false) }
-    catch (cause) { setError(errorText(cause)) }
-    finally { setPending('') }
-  }
-
-  return <div className="control-list">
-    <div className="control-heading">
-      <h2>Plugins</h2>
-      {removed.length > 0 && <CollectionAction action="Add" item="plugin" onClick={() => { setError(''); setAdding(true) }} />}
-    </div>
-    {!adding && error && <p role="alert">{error}</p>}
-    {[
-      { label: 'Built-in', items: plugins.filter(plugin => !plugin.optional && plugin.installed) },
-      { label: 'Installed', items: plugins.filter(plugin => plugin.optional && plugin.installed) },
-    ].map(group => <section key={group.label} className="plugin-group" aria-label={group.label}>
-      <h2>{group.label}</h2>
-      <div className="control-grid">
-        {group.items.map(plugin => <article className="control-card plugin-card" key={plugin.id}>
-          <div className="plugin-card-head">
-            <span className="plugin-icon-box" aria-hidden="true"><Blocks size={15} /></span>
-            <div className="plugin-card-body">
-              <h3>{plugin.name}</h3>
-              <p className="control-muted">{plugin.description}</p>
-            </div>
-          </div>
-          {plugin.optional && <button className="btn btn-ghost icon-button destructive-trigger plugin-uninstall" type="button" disabled={Boolean(pending)}
-              aria-label={`Uninstall ${plugin.name}`} title={pending === plugin.id ? 'Uninstalling…' : `Uninstall ${plugin.name}`}
-              onClick={() => void change(plugin.id, false)}><Trash2 size={15} aria-hidden="true" /></button>}
-        </article>)}
-      </div>
-      {group.items.length === 0 && <p className="control-empty">No installed plugins</p>}
-    </section>)}
-    {adding && <Overlay title="Add plugin" busy={Boolean(pending)} close={() => { setError(''); setAdding(false) }}>
-      {error && <p className="control-message" role="alert">{error}</p>}
-      <div className="plugin-options">{removed.map(plugin => <article className="control-card plugin-option-card" key={plugin.id}>
-        <span className="plugin-icon-box" aria-hidden="true"><Blocks size={15} /></span>
-        <div className="grow"><h3>{plugin.name}</h3><p className="control-muted">{plugin.description}</p></div>
-        <button className="btn btn-primary" type="button" disabled={Boolean(pending)}
-          onClick={() => void change(plugin.id, true)}>{pending === plugin.id ? 'Installing…' : 'Install'}<span className="sr-only"> {plugin.name}</span></button>
-      </article>)}</div>
-    </Overlay>}
-  </div>
-}
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
   const load = useCallback(() => controls.skills(workspace, true), [workspace, revision])

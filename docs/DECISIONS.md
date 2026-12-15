@@ -144,3 +144,12 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 参考 Claude Code（`MEMORY.md` 渐进式披露 + `tool_search` 延迟加载）、OpenClaw（Local-First Markdown + SQLite FTS5）、Hermes Agent（Per-Profile 隔离）与 Mem0/OpenMemory REST 生态，决定在 `packages/pi-adapter/memory.ts` 建立可插拔 `MemoryBackend` 适配器，首期同时支持零配置 `local`（`<PI_DATA_DIR>/memories/<profileId>/*.md` + `MEMORY.md` 索引 + 双运行时 SQLite FTS5 BM25/CJK 混合检索）与成熟生态 `mem0`（Mem0 REST API v1 / 自部署 OpenMemory，`agent_id = ohmyagent:<profileId>` 隔离，凭据仅存 Host 且错误脱敏）。
 
 Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默认使用 `deferred` 模式，将 4 个动宾工具（`search_memory`、`read_memory`、`save_memory`、`delete_memory`）以 Pi Durable `deferred: true` 注册并自动启用 `search_tools` 按需发现，避免多工具 Schema 膨胀（亦可切换为 `direct` 直接加载）。会话 `ProfileScope` 强制绑定 `profileId` 与 `memoryEnabled`，杜绝跨 Profile 越权读写；关闭开关保留历史记忆数据，用户可在 `Settings → Memory` 与 `Profiles` 卡片 `Memories` 弹窗完成统一配置、检索与增删改清。详见 [Memory 架构](memory-architecture.md)。
+
+## 2026-12-15 · 收敛 Plugins 标签页与 WebUI Cordis 插件边界（#81）
+
+盘点原 `Plugins → Plugins` 标签页：其展示的 12 项全部是硬编码在 `apps/web/src/builtins.tsx` 的纯前端 Cordis UI 插槽模块（7 项不可操作的内置骨架 + 5 项仅写 `localStorage` 控制面板显隐的开关），不承载真实的 Agent 运行时能力，且与同页的 `Extensions`（Pi Extensions）产生严重概念混淆。对照 DeepSeek Harness：DSH 是全栈统一 Cordis Loader（Host 驱动 Client 模块同步），且即便如此也在 `HIDDEN_BUNDLES` 中刻意隐藏了 `dsh-base`/`dsh-web-app` 等内置核心与纯前端 UI 骨架包。
+
+决定：
+- **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
+- **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现；旧链接 `?page=plugins&tab=plugins` 自动回落到 `tab=extensions`。
+- **Developer tools（Trace）迁入 Settings → General**：作为独立开关（默认开启，可随时关闭并经 `localStorage` 持久化），控制聊天页 `Trace` 标签与自动化历史 `View trace` 入口的显示。
