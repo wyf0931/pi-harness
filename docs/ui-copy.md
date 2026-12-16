@@ -1,4 +1,4 @@
-# ohmyagent 界面文案与操作
+# Omatelier 界面文案与操作
 
 ## 文案
 

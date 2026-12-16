@@ -55,7 +55,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   const root = options.embeddedWeb ? process.cwd() : fileURLToPath(new URL('../../', import.meta.url))
   const host = options.host ?? '127.0.0.1'
   if (!/^(127\.0\.0\.1|localhost)$/.test(host)) {
-    throw new Error(`Unsupported host "${host}". ohmyagent only binds to loopback (127.0.0.1 or localhost).`)
+    throw new Error(`Unsupported host "${host}". Omatelier only binds to loopback (127.0.0.1 or localhost).`)
   }
   const port = z.coerce.number().int().min(0).max(65535).parse(options.port ?? process.env.PORT ?? 4317)
   const data = options.dataDir ? resolve(options.dataDir) : resolve(root, process.env.PI_DATA_DIR ?? '.pi-harness')

@@ -277,7 +277,7 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
       error => /No stable releases found/.test(String(error.stderr ?? error.message)),
     )
     // Pre-release update upgrades 0.0.0 -> 0.0.1-rc.1
-    assert.match(await cliAsync(executable, ['update', '--pre'], preApi), /Updated ohmyagent from 0\.0\.0 to 0\.0\.1-rc\.1 \(pre-release\)/)
+    assert.match(await cliAsync(executable, ['update', '--pre'], preApi), /Updated Omatelier from 0\.0\.0 to 0\.0\.1-rc\.1 \(pre-release\)/)
     assert.equal(cli(executable, ['--version']).trim(), preVersion)
 
     badDigest = true
@@ -290,7 +290,7 @@ test('standalone Bun archive installs, runs oma webui, chats, updates and uninst
     badDigest = false
     await rm(short)
     await writeFile(short, 'another program')
-    assert.match(await cliAsync(executable, ['update'], releaseApi), /Updated ohmyagent/)
+    assert.match(await cliAsync(executable, ['update'], releaseApi), /Updated Omatelier/)
     assert.equal(await readFile(short, 'utf8'), 'another program')
     await rm(short)
     cli(executable, ['install'])

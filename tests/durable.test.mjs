@@ -11,7 +11,7 @@ test('development serves the Vite entry and API from the same host', async () =>
     const host = await working.start({ dev: true })
     const document = await fetch(host.url, { signal: AbortSignal.timeout(8000) })
     assert.equal(document.status, 200)
-    assert.match(await document.text(), /<title>ohmyagent<\/title>/)
+    assert.match(await document.text(), /<title>Omatelier<\/title>/)
     const entry = await fetch(host.url + '/src/main.tsx', { signal: AbortSignal.timeout(8000) })
     assert.equal(entry.status, 200)
     assert.match(await entry.text(), /@vite/)

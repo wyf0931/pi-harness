@@ -99,9 +99,9 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 }
 .app-shell { display: grid; grid-template-columns: 280px minmax(0,1fr); height: 100dvh; overflow: hidden; }
 .sidebar { background: var(--rail); border-right: .5px solid var(--line); display: flex; flex-direction: column; min-height: 0; padding: 6px 8px; }
-.brand { display: flex; align-items: center; gap: 6px; min-height: 46px; padding-inline: 8px; font-weight: 500; font-size: 15px; }
-.pi-mark { display: inline-grid; flex: none; place-items: center; width: 25px; line-height: 1; font-family: Georgia, serif; font-size: 25px; font-weight: 700; }
-.pi-mark.large { width: 34px; font-size: 34px; padding-bottom: 3px; }
+.brand { display: flex; align-items: center; gap: 6px; min-height: 46px; padding-inline: 8px; font-weight: 600; letter-spacing: -0.025em; font-size: 15px; }
+.brand-mark { flex: none; width: 24px; height: 24px; }
+.brand-mark.large { width: 34px; height: 34px; }
 .new-session.btn { justify-content: center; margin: 10px 4px 6px; height: 38px; min-height: 38px; padding: 8px 12px; background: var(--canvas); border: .5px solid var(--line); border-radius: 12px; color: var(--ink); box-shadow: none; font-size: 14px; font-weight: 500; }
 .new-session.btn:hover { background: var(--selected); }
 .sessions { flex: 1; overflow: auto; margin-top: 14px; padding: 0 3px; }

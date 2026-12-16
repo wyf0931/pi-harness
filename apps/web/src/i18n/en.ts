@@ -530,7 +530,7 @@ export const en = {
   'profiles.extUnavailableItem': 'Unavailable extension · {id}',
   'profiles.mcpHint': 'Select MCP servers to mount for this agent. Unselected servers are not exposed in chats. Manage configurations in Plugins → MCP servers.',
   'profiles.noMcpConfigured': 'No MCP servers configured. Add servers in Plugins → MCP servers.',
-  'profiles.mcpGroupHarness': 'ohmyagent servers',
+  'profiles.mcpGroupHarness': 'Omatelier servers',
   'profiles.mcpGroupHarnessDesc': 'Configured in Plugins → MCP servers',
   'profiles.mcpGroupPi': 'Pi configuration',
   'profiles.mcpGroupPiDesc': 'Discovered from ~/.pi/agent/mcp.json',

@@ -59,7 +59,7 @@ export function McpPage() {
             <p className="control-muted mcp-card-meta">
               <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
               <span aria-hidden="true">·</span>
-              <span>{server.source === 'pi' ? t('mcp.piConfig') : 'ohmyagent'}</span>
+              <span>{server.source === 'pi' ? t('mcp.piConfig') : 'Omatelier'}</span>
               <span aria-hidden="true">·</span>
               <span>{t('mcp.scopeGlobal')}</span>
             </p>
