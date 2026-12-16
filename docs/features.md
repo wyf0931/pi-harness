@@ -699,6 +699,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T08:27:28.356Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F48",
+    "issue": 108,
+    "stage": "active",
+    "behavior": "统一扩展注册中心：在项目根目录 registry/ 统一维护 Skills、Commands、MCP servers、Extensions、Agents 五类官方 JSON 索引并支持自定义 HTTP(S) JSON 索引源；Plugins 四标签页与 Profiles 页提供一致的 Installed / Discover 视图，支持安装前来源与内容预览确认、安全边界（MCP 默认断开）、版本记录与升级（检测本地改动与已安装更高版本不静默覆盖/降级）、按类卸载不影响同类型其他条目，以及网络失败/条目损坏/同名冲突的明确非阻塞提示。",
+    "verification": "npm run test:resource-registry",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:resource-registry",
+      "verifiedAt": "2026-12-16T17:50:10.758Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

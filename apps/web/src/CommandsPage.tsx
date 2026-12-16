@@ -4,54 +4,73 @@ import { Pencil, Trash2 } from 'lucide-react'
 import type { CommandCatalog, CustomCommand } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 
 export function CommandsPage({ workspace }: { workspace: string }) {
   const load = useCallback(() => api.commandCatalog(workspace), [workspace])
   const { data, setData, error, setError } = useLoad(load)
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editing, setEditing] = useState<CustomCommand | 'new'>()
   const [deleting, setDeleting] = useState<string>()
 
-  function refresh() {
-    void load().then(next => { setData(next); setError('') }, cause => setError(errorText(cause)))
+  async function refresh() {
+    try {
+      setData(await load())
+      setError('')
+    } catch (cause) {
+      setError(errorText(cause))
+    }
   }
 
   return <div className="control-list">
     <div className="control-heading">
-      <h2>Commands</h2>
-      {data && <CollectionAction item="command" onClick={() => setEditing('new')} />}
-    </div>
-    {error && <p role="alert" className="control-message">{error}</p>}
-    {!data && !error && <p role="status">Loading commands…</p>}
-    {data && [
-      { label: 'Built-in', items: data.commands.filter(command => command.source === 'built-in') },
-      { label: 'Custom', items: data.custom },
-    ].map(group => <section className="plugin-group" key={group.label} aria-label={group.label}>
-      <h2>{group.label}</h2>
-      <div className="control-grid">
-        {group.items.map(item => {
-          const custom = 'body' in item || 'skillId' in item ? item : undefined
-          return <article key={item.name} className="control-card command-card">
-            <div className="command-card-head">
-              <h3 className="command-card-name">/{item.name}</h3>
-              <span className="plugin-meta-tag">{item.source}</span>
-              {custom && <div className="command-card-actions">
-                <button className="btn btn-ghost icon-button" type="button" aria-label={'Edit /' + item.name}
-                  onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
-                <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={'Delete /' + item.name}
-                  onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
-              </div>}
-            </div>
-            <p className="control-muted">{item.description}</p>
-            {item.argumentHint && <p className="control-muted command-card-args">Arguments · <code>{item.argumentHint}</code></p>}
-          </article>
-        })}
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? 'Discover commands' : 'Commands'}</h2>
+        <div className="app-tabs" role="tablist" aria-label="Commands views">
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>Installed</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>Discover</button>
+        </div>
       </div>
-      {group.items.length === 0 && <p className="control-empty">No commands</p>}
-    </section>)}
+      {view === 'installed' && data && <CollectionAction item="command" onClick={() => setEditing('new')} />}
+    </div>
+    {view === 'discover' ? <RegistryDiscover
+      kind="command"
+      workspace={workspace}
+      onChanged={refresh}
+    /> : <>
+      {error && <p role="alert" className="control-message">{error}</p>}
+      {!data && !error && <p role="status">Loading commands…</p>}
+      {data && [
+        { label: 'Built-in', items: data.commands.filter(command => command.source === 'built-in') },
+        { label: 'Custom', items: data.custom },
+      ].map(group => <section className="plugin-group" key={group.label} aria-label={group.label}>
+        <h2>{group.label}</h2>
+        <div className="control-grid">
+          {group.items.map(item => {
+            const custom = 'body' in item || 'skillId' in item ? item : undefined
+            return <article key={item.name} className="control-card command-card">
+              <div className="command-card-head">
+                <h3 className="command-card-name">/{item.name}</h3>
+                <span className="plugin-meta-tag">{item.source}</span>
+                {custom && <div className="command-card-actions">
+                  <button className="btn btn-ghost icon-button" type="button" aria-label={'Edit /' + item.name}
+                    onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
+                  <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={'Delete /' + item.name}
+                    onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
+                </div>}
+              </div>
+              <p className="control-muted">{item.description}</p>
+              {item.argumentHint && <p className="control-muted command-card-args">Arguments · <code>{item.argumentHint}</code></p>}
+            </article>
+          })}
+        </div>
+        {group.items.length === 0 && <p className="control-empty">No commands</p>}
+      </section>)}
+    </>}
     {editing && data && <CommandForm workspace={workspace} catalog={data}
-      command={editing === 'new' ? undefined : editing} close={() => setEditing(undefined)} saved={refresh} />}
+      command={editing === 'new' ? undefined : editing} close={() => setEditing(undefined)} saved={() => { void refresh() }} />}
     {deleting && <DeleteDialog title={'Delete /' + deleting} description="This command will be removed from the chat menu."
-      close={() => setDeleting(undefined)} remove={async () => { await api.deleteCommand(deleting); refresh() }} />}
+      close={() => setDeleting(undefined)} remove={async () => { await api.deleteCommand(deleting); await refresh() }} />}
   </div>
 }
 

@@ -99,5 +99,13 @@ export function manageProfiles(store: PreferenceStore) {
       draft.profiles = [...(draft.profiles ?? []), profile]
       return profile
     }),
+    remove: (id: string) => store.update(draft => {
+      if (id === defaultProfile.id) return 'default' as const
+      const current = draft.profiles ?? []
+      const next = current.filter(profile => profile.id !== id)
+      if (next.length === current.length) return 'missing' as const
+      draft.profiles = next
+      return 'removed' as const
+    }),
   }
 }

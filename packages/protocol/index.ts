@@ -918,3 +918,150 @@ export type EvalComposeInput = {
   newProfileName?: string
   reflection?: string
 }
+
+// #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents)
+export const REGISTRY_RESOURCE_KINDS = ['skill', 'command', 'mcp', 'extension', 'agent'] as const
+export type RegistryResourceKind = typeof REGISTRY_RESOURCE_KINDS[number]
+export type RegistrySourceKind = 'official' | 'skills-sh' | 'custom'
+export type RegistryInstallScope = 'user' | 'workspace'
+
+export type RegistrySource = {
+  id: string
+  name: string
+  kind: RegistrySourceKind
+  url?: string
+  enabled: boolean
+}
+
+export type SkillRegistryPayload = {
+  content: string
+}
+export type CommandRegistryPayload = {
+  argumentHint?: string
+  body: string
+}
+export type McpRegistryPayload =
+  | { transport: 'stdio'; command: string; args: string[]; env?: Record<string, string> }
+  | { transport: 'http'; url: string; headers?: Record<string, string> }
+export type ExtensionRegistryPayload = {
+  filename: 'index.js' | 'index.mjs' | 'index.ts'
+  content: string
+}
+export type AgentRegistryPayload = {
+  instructions: string
+  tools?: ProfileTool[]
+  memory?: ProfileMemoryConfig
+  recommendedSkills?: string[]
+  recommendedMcpServers?: string[]
+  recommendedExtensions?: string[]
+}
+
+export type RegistryEntryPayload =
+  | SkillRegistryPayload
+  | CommandRegistryPayload
+  | McpRegistryPayload
+  | ExtensionRegistryPayload
+  | AgentRegistryPayload
+
+export type InstalledRegistryRecord = {
+  kind: RegistryResourceKind
+  name: string
+  sourceId: string
+  sourceName: string
+  sourceKind: RegistrySourceKind
+  installRef: string
+  version: string
+  contentHash: string
+  scope: RegistryInstallScope
+  targetId?: string
+  installedAt: number
+  updatedAt: number
+}
+
+export type RegistryCatalogEntry = {
+  id: string
+  kind: RegistryResourceKind
+  name: string
+  description: string
+  source: string
+  sourceId: string
+  sourceKind: RegistrySourceKind
+  maintainer?: string
+  version: string
+  installRef: string
+  homepage?: string
+  tags?: string[]
+  payload?: RegistryEntryPayload
+  preview: string
+  destination: string
+  securityNotice: string
+  installed: boolean
+  installedVersion?: string
+  installedScope?: RegistryInstallScope
+  installedTargetId?: string
+  upgradeAvailable?: boolean
+  installedNewer?: boolean
+  locallyModified?: boolean
+  missingDependencies?: string[]
+}
+
+export type RegistryCatalogResponse = {
+  kind: RegistryResourceKind
+  entries: RegistryCatalogEntry[]
+  warnings: string[]
+  installScope: RegistryInstallScope
+  installDestination: string
+  sources: RegistrySource[]
+}
+
+export type RegistryInstallRequest = {
+  name: string
+  description?: string
+  sourceId?: string
+  sourceKind: RegistrySourceKind
+  installRef: string
+  version?: string
+  payload?: RegistryEntryPayload
+  scope?: RegistryInstallScope
+  workspace?: string
+  overwrite?: boolean
+}
+
+export type RegistryUpgradeRequest = {
+  name: string
+  description?: string
+  sourceId?: string
+  sourceKind: RegistrySourceKind
+  installRef: string
+  version?: string
+  payload?: RegistryEntryPayload
+  scope?: RegistryInstallScope
+  workspace?: string
+  force?: boolean
+}
+
+export type RegistryUninstallRequest = {
+  name: string
+  scope?: RegistryInstallScope
+  workspace?: string
+}
+
+export type RegistryInstallResult = {
+  kind: RegistryResourceKind
+  name: string
+  version: string
+  destination: string
+  targetId?: string
+  warnings?: string[]
+}
+
+export type RegistrySourcesUpdate = {
+  kind: RegistryResourceKind
+  sources: RegistrySource[]
+  installScope?: RegistryInstallScope
+}
+
+export function defaultRegistrySources(kind: RegistryResourceKind): RegistrySource[] {
+  if (kind === 'skill') return DEFAULT_SKILL_REGISTRIES.map(item => ({ ...item }))
+  return [{ id: 'official', name: 'Official Index', kind: 'official', enabled: true }]
+}

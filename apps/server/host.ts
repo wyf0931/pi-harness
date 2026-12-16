@@ -20,6 +20,7 @@ import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
 import { manageAutomations } from './automations.ts'
 import { registerControl } from './control.ts'
 import { registerEvals } from './evals.ts'
+import { manageResourceRegistry } from './resource-registry.ts'
 import { manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder } from './folder-picker.ts'
 
@@ -188,7 +189,16 @@ server.post('/api/settings/telemetry', async request => {
   })
   return publicTelemetrySettings(preferences.read().telemetry)
 })
-registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery })
+const resourceRegistry = manageResourceRegistry({
+  store: preferences,
+  skillDiscovery,
+  commands,
+  mcp: pi.mcp,
+  extensions: pi.extensions,
+  profiles,
+  teams,
+})
+registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery, resourceRegistry })
 registerEvals(server, {
   evals, preferences, workspaces, profiles, teams, models,
   feedbackCandidates: pi.feedbackCandidates,

@@ -46,8 +46,8 @@
 
 ## 使用
 
-- **Profiles / Teams / 动态子代理** · 为不同任务配置指令、工具、技能与可选 Memory；既可在 `Teams` 可视化编排串行/并行团队，也可在普通聊天中通过 `list_agents` / `delegate_agent` 动态拉起多个 Profile 协同执行。
-- **Plugins** · 管理 Pi Extensions、Skills（含官方 Index 与 `skills.sh` 安装）、MCP 服务与自定义 Slash 命令。
+- **Profiles / Teams / 动态子代理** · 为不同任务配置指令、工具、技能与可选 Memory；支持在 `Profiles → Discover` 从官方或自定义注册中心发现、安装、升级与卸载预置 Agent（安装后立即可用于新建会话、Team 与动态委派）；既可在 `Teams` 可视化编排串行/并行团队，也可在普通聊天中通过 `list_agents` / `delegate_agent` 动态拉起多个 Profile 协同执行。
+- **Plugins & 统一扩展注册中心** · 管理 **Extensions**、**Skills**、**MCP servers** 与 **Commands**，全部内置 `Installed` / `Discover` 视图，支持官方索引（统一维护于 [`registry/`](registry/README.md)）、`skills.sh`（Skills）及自定义 HTTP(S) JSON 注册中心；安装与升级前强制展示来源、目标路径与内容预览确认，MCP 默认断开安装，升级自动检测本地改动避免静默覆盖。
 - **Evaluations** · 管理评测数据集与多维度 Grader，执行持久化批量与矩阵回归对比。
 - **Guardrails & Observability** · 默认启用宽松自主的 Guardrails 护栏（防宿主破坏、防密钥泄漏、Doom-loop 自动纠偏与熔断），全部事件进入 **Trace**；支持一键导出脱敏 JSONL/JSON 及接入 **OpenTelemetry（OTLP/HTTP）**。详细操作见 [多 Agent 委派、自主 Guardrails 与可观测性使用手册](docs/guardrails-and-observability-guide.md)。
 - **Library / Automations** · 查看 Markdown/代码/图片交付物与定时任务运行历史。

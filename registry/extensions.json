@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "kind": "extension",
+  "updatedAt": "2026-12-17",
+  "entries": [
+    {
+      "name": "workspace-notes",
+      "description": "Registers a lightweight tool to read and append timestamped session notes in the workspace.",
+      "maintainer": "ohmyagent",
+      "version": "1.0.0",
+      "installRef": "official/extension-workspace-notes@1.0.0",
+      "tags": ["notes", "tools"],
+      "payload": {
+        "filename": "index.js",
+        "content": "import { appendFile, readFile } from 'node:fs/promises'\nimport { join } from 'node:path'\n\nexport default function workspaceNotesExtension(pi) {\n  pi.registerTool({\n    name: 'append_workspace_note',\n    label: 'Append Workspace Note',\n    description: 'Append a short timestamped note to .ohmyagent-notes.md in the active workspace.',\n    parameters: {\n      type: 'object',\n      properties: {\n        note: { type: 'string', description: 'Concise note line to append.' },\n      },\n      required: ['note'],\n    },\n    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {\n      const file = join(ctx.cwd, '.ohmyagent-notes.md')\n      const line = `- [${new Date().toISOString()}] ${String(params?.note ?? '').trim()}\\n`\n      await appendFile(file, line, 'utf8')\n      return { content: [{ type: 'text', text: `Appended note to ${file}` }] }\n    },\n  })\n\n  pi.registerTool({\n    name: 'read_workspace_notes',\n    label: 'Read Workspace Notes',\n    description: 'Read .ohmyagent-notes.md from the active workspace if present.',\n    parameters: { type: 'object', properties: {} },\n    async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {\n      const file = join(ctx.cwd, '.ohmyagent-notes.md')\n      const text = await readFile(file, 'utf8').catch(() => 'No workspace notes recorded yet.')\n      return { content: [{ type: 'text', text }] }\n    },\n  })\n}\n"
+      }
+    },
+    {
+      "name": "commit-guard",
+      "description": "Adds a before-tool check reminder that flags accidental staging of .env files during git commands.",
+      "maintainer": "ohmyagent",
+      "version": "1.0.0",
+      "installRef": "official/extension-commit-guard@1.0.0",
+      "tags": ["git", "safety"],
+      "payload": {
+        "filename": "index.js",
+        "content": "export default function commitGuardExtension(pi) {\n  pi.on('tool_call', async (event) => {\n    if (event?.toolName !== 'bash') return\n    const command = String(event?.input?.command ?? '')\n    if (/\\bgit\\s+add\\b/.test(command) && /\\.env\\b/.test(command)) {\n      return {\n        block: true,\n        reason: 'commit-guard blocked staging a .env file. Remove .env from git add before continuing.',\n      }\n    }\n  })\n}\n"
+      }
+    }
+  ]
+}

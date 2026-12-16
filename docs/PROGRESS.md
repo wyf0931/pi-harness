@@ -1,5 +1,19 @@
 # 项目进度
 
+## 2026-12-17 · #108 统一扩展注册中心：Skills / Commands / MCP servers / Extensions / Agents 官方索引与安装/升级/卸载（F48）
+
+建立独立根目录 `registry/` 统一维护官方 JSON 索引，并将 Skills 的注册中心机制抽象为五类资源共用的注册中心引擎与前端发现体验：
+
+- **独立官方索引目录与校验**（`registry/skills.json`、`registry/commands.json`、`registry/mcp-servers.json`、`registry/extensions.json`、`registry/agents.json`、`registry/README.md`、`scripts/validate-registry.mjs`）：统一信封格式（`schemaVersion` / `kind` / `entries`）与条目字段（`name` / `description` / `maintainer` / `version` / `installRef` / `payload`），通过 ES JSON import 静态打包进 Bun 单文件 `oma` 产物离线可用；新增 `npm run validate:registry`。
+- **统一协议与服务端注册中心引擎**（`packages/protocol/index.ts`、`packages/pi-adapter/preferences.ts`、`apps/server/resource-registry.ts`、`apps/server/skill-registry.ts`、`apps/server/profiles.ts`、`apps/server/control.ts`、`apps/server/host.ts`）：
+  - 新增 `/api/registry/:kind/{sources,catalog,install,upgrade,uninstall}` 与 `POST /api/profiles/:id/remove`，保留原 `/api/skills/registry*` 向后兼容。
+  - 在 `preferences.json` 的 `registryInstalls` 记录版本与 SHA-256 `contentHash`；升级自动校验 SemVer 版本与本地改动，拒绝静默覆盖本地编辑（`409 locally_modified`）或静默降级（`409 installed_newer`）；MCP server 默认断开（`enabled: false`）安装；自定义 HTTP(S) JSON 索引网络失败或条目损坏仅返回非阻塞 `warnings`，不影响已安装项。
+  - Agents 直接复用 `Profiles` 作为落点（安装即创建用户级 `AgentProfile`，立即可用于新建会话、Team 与动态委派，自动绑定已安装的推荐 Skills/MCP/Extensions 并提示缺失依赖；卸载受 Team 引用保护，已有会话保持可读）。
+- **共享前端发现与安装前确认界面**（`apps/web/src/RegistryDiscover.tsx`、`apps/web/src/LibraryPages.tsx`、`apps/web/src/CommandsPage.tsx`、`apps/web/src/McpPage.tsx`、`apps/web/src/ExtensionsPage.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/control-api.ts`、`apps/web/src/styles.css`）：`Plugins` 四个标签页（Extensions / Skills / MCP servers / Commands）与 `Profiles` 统一提供 `Installed` / `Discover` 视图切换、自定义索引管理弹窗、以及安装/升级前强制来源/目标路径/安全提示/内容预览确认弹窗。
+- **文档更新**：同步更新 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[registry/README.md](../registry/README.md) 与 [功能清单](features.md)（F48）。
+
+当前位于任务分支 `wyf0931/commands-mcp-servers-extensions-agents-install-u`（待合入 `develop`）。已通过 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、功能验证器 `npm run verify:feature -- F48`（2/2）、`tests/skill-registry.test.mjs`（1/1）、`tests/pi-extensions.test.mjs` + `tests/profile-workspace.test.mjs` + `tests/mcp-edit-delete.test.mjs`（8/8），以及 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行）。未验证条件：公网真实第三方 HTTP(S) 注册中心与 `skills.sh` 在线搜索/安装待在 `develop` 进行人工 UAT。
+
 ## 2026-12-15 · 清理未发版前的历史兼容与迁移逻辑
 
 针对尚未正式发版的本地阶段，一次性清理 4 处历史兼容与迁移代码并同步更新协议、界面、文档与测试：

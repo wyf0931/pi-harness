@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Unified Extension Registry (#108, F48): standalone [`registry/`](registry/README.md) directory maintaining official JSON indexes for `skills`, `commands`, `mcp-servers`, `extensions`, and `agents` (statically embedded into the standalone `oma` CLI and validated via `npm run validate:registry`); shared Host registry engine (`apps/server/resource-registry.ts`) with SemVer version tracking, SHA-256 local-modification detection, safe install/upgrade/uninstall, custom HTTP(S) JSON registries with non-blocking warnings, and mandatory review-before-install UI (`Discover` views in `Plugins → Extensions / Skills / MCP servers / Commands` and `Profiles`).
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

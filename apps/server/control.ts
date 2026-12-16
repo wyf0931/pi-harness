@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, type CustomProviderInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
@@ -13,6 +13,7 @@ import { teamInput } from './teams.ts'
 import type { manageTeams } from './teams.ts'
 import type { manageSkillDiscovery } from './skills.ts'
 import { ensureAgentsUserPath, fetchSkillRegistryCatalog, installRegistrySkill, SkillConflictError, uninstallRegistrySkill } from './skill-registry.ts'
+import { RegistryConflictError, type manageResourceRegistry } from './resource-registry.ts'
 import { workspaceFolderName, type manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder, chooseWorkspaceFolder } from './folder-picker.ts'
 
@@ -70,7 +71,7 @@ const memoryEntryInput = z.object({
   tags: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
 }) satisfies z.ZodType<MemoryEntryInput>
 
-export function registerControl(server: FastifyInstance, { workspaces, models, mcp, memory, extensions, automations, profiles, teams, skillDiscovery }: {
+export function registerControl(server: FastifyInstance, { workspaces, models, mcp, memory, extensions, automations, profiles, teams, skillDiscovery, resourceRegistry }: {
   workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
   models: ModelManager
   mcp: ReturnType<typeof manageMcp>
@@ -80,6 +81,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   profiles: ReturnType<typeof manageProfiles>
   teams: ReturnType<typeof manageTeams>
   skillDiscovery: ReturnType<typeof manageSkillDiscovery>
+  resourceRegistry: ReturnType<typeof manageResourceRegistry>
 }) {
   async function profileResourceError(input: { skillIds: string[]; extensionIds?: string[]; mcpServers: string[] }) {
     let availableSkillIds: Set<string> | undefined
@@ -152,6 +154,18 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const { tools } = z.object({ tools: profileToolsInput }).parse(request.body)
     const profile = await profiles.setTools(id, tools)
     return profile ?? reply.code(404).send({ error: 'Profile not found.' })
+  })
+  server.post('/api/profiles/:id/remove', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params)
+    const referencedTeam = teams.list().find(team =>
+      team.leaderProfileId === id || team.members.some(member => member.profileId === id))
+    if (referencedTeam) {
+      return reply.code(409).send({ error: `This profile is used by team "${referencedTeam.name}". Remove it from the team first.` })
+    }
+    const result = await profiles.remove(id)
+    if (result === 'default') return reply.code(409).send({ error: 'The Default profile cannot be deleted.' })
+    if (result === 'missing') return reply.code(404).send({ error: 'Profile not found.' })
+    return { removed: true }
   })
   server.get('/api/models', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store')
@@ -478,6 +492,116 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       return { removed }
     } catch (error) {
       return reply.code(400).send({ error: sanitizeMemoryError(error) })
+    }
+  })
+
+  // #108 Unified Extension Registry endpoints
+  const registryKindParam = z.object({ kind: z.enum(REGISTRY_RESOURCE_KINDS) })
+  const registrySourceSchema = z.object({
+    id: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(120),
+    kind: z.enum(['official', 'skills-sh', 'custom']),
+    url: z.string().trim().max(2048).optional(),
+    enabled: z.boolean(),
+  })
+  const registryInstallSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(400).optional(),
+    sourceId: z.string().trim().max(64).optional(),
+    sourceKind: z.enum(['official', 'skills-sh', 'custom']),
+    installRef: z.string().trim().min(1).max(512),
+    version: z.string().trim().max(64).optional(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+    scope: z.enum(['user', 'workspace']).optional(),
+    workspace: token.optional(),
+    overwrite: z.boolean().optional(),
+    force: z.boolean().optional(),
+  })
+
+  server.get('/api/registry/:kind/sources', async request => {
+    const { kind } = registryKindParam.parse(request.params)
+    return {
+      kind,
+      sources: resourceRegistry.getSources(kind),
+      installScope: resourceRegistry.getInstallScope(kind),
+    }
+  })
+
+  server.post('/api/registry/:kind/sources', async (request, reply) => {
+    const { kind } = registryKindParam.parse(request.params)
+    const body = z.object({
+      sources: z.array(registrySourceSchema).max(16),
+      installScope: z.enum(['user', 'workspace']).optional(),
+    }).parse(request.body)
+    try {
+      return await resourceRegistry.saveSources(kind, body.sources, body.installScope)
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : 'Invalid registry sources.' })
+    }
+  })
+
+  server.get('/api/registry/:kind/catalog', async request => {
+    const { kind } = registryKindParam.parse(request.params)
+    const { q, workspace } = z.object({ q: z.string().max(200).optional(), workspace: token.optional() }).parse(request.query)
+    const workspacePath = workspaces.list().find(item => item.id === workspace)?.path
+    return resourceRegistry.catalog(kind, q ?? '', workspacePath)
+  })
+
+  server.post('/api/registry/:kind/install', async (request, reply) => {
+    const { kind } = registryKindParam.parse(request.params)
+    const body = registryInstallSchema.parse(request.body)
+    const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
+    try {
+      return await resourceRegistry.install(kind, {
+        ...body,
+        payload: body.payload as RegistryEntryPayload | undefined,
+      }, workspacePath)
+    } catch (error) {
+      if (error instanceof RegistryConflictError) {
+        return reply.code(409).send({ error: error.message, code: error.code })
+      }
+      if (error instanceof SkillConflictError) {
+        return reply.code(409).send({ error: error.message, code: 'conflict' })
+      }
+      return reply.code(400).send({ error: error instanceof Error ? error.message : `Failed to install ${kind}.` })
+    }
+  })
+
+  server.post('/api/registry/:kind/upgrade', async (request, reply) => {
+    const { kind } = registryKindParam.parse(request.params)
+    const body = registryInstallSchema.parse(request.body)
+    const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
+    try {
+      return await resourceRegistry.upgrade(kind, {
+        ...body,
+        payload: body.payload as RegistryEntryPayload | undefined,
+      }, workspacePath)
+    } catch (error) {
+      if (error instanceof RegistryConflictError) {
+        return reply.code(409).send({ error: error.message, code: error.code })
+      }
+      if (error instanceof SkillConflictError) {
+        return reply.code(409).send({ error: error.message, code: 'conflict' })
+      }
+      return reply.code(400).send({ error: error instanceof Error ? error.message : `Failed to upgrade ${kind}.` })
+    }
+  })
+
+  server.post('/api/registry/:kind/uninstall', async (request, reply) => {
+    const { kind } = registryKindParam.parse(request.params)
+    const body = z.object({
+      name: z.string().trim().min(1).max(120),
+      scope: z.enum(['user', 'workspace']).optional(),
+      workspace: token.optional(),
+    }).parse(request.body)
+    const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
+    try {
+      return await resourceRegistry.uninstall(kind, body, workspacePath)
+    } catch (error) {
+      if (error instanceof RegistryConflictError) {
+        return reply.code(409).send({ error: error.message, code: error.code })
+      }
+      return reply.code(400).send({ error: error instanceof Error ? error.message : `Failed to uninstall ${kind}.` })
     }
   })
 }

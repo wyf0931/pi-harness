@@ -1,28 +1,42 @@
 import { useCallback, useId, useState } from 'react'
-import { Brain, ChevronDown, Pencil, UserRound } from 'lucide-react'
+import { Brain, ChevronDown, Pencil, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 
 function memorySummary(profile: AgentProfile) {
   if (!profile.memory?.enabled) return 'Memory off'
   return profile.memory.mode === 'direct' ? 'Memory on (direct)' : 'Memory on (deferred)'
 }
 
-export function ProfilesPage({ profiles, added }: {
-  profiles: AgentProfile[]; added: (profile: AgentProfile) => void
+export function ProfilesPage({ profiles, workspace, added, changed }: {
+  profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed: () => void
 }) {
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
+  const [deleting, setDeleting] = useState<AgentProfile>()
+
   return <div className="control-list">
     <div className="control-heading">
-      <h2>Agent profiles</h2>
-      <CollectionAction item="profile" onClick={() => setEditor('new')} />
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? 'Discover agents' : 'Agent profiles'}</h2>
+        <div className="app-tabs" role="tablist" aria-label="Profiles views">
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>Installed</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>Discover</button>
+        </div>
+      </div>
+      {view === 'installed' && <CollectionAction item="profile" onClick={() => setEditor('new')} />}
     </div>
-    <div className="control-grid">
+    {view === 'discover' ? <RegistryDiscover
+      kind="agent"
+      workspace={workspace}
+      onChanged={changed}
+    /> : <div className="control-grid">
       {profiles.map(profile => <article className="control-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
           <IconAction label={`Manage memories: ${profile.name}`} tip="Memories" onClick={() => setMemoryProfile(profile)}>
@@ -32,6 +46,13 @@ export function ProfilesPage({ profiles, added }: {
             tip="Edit" onClick={() => setEditor(profile)}>
             <Pencil size={16} aria-hidden="true" />
           </IconAction>
+          {profile.id !== DEFAULT_PROFILE_ID && (
+            <button className="btn btn-ghost icon-button destructive-trigger" type="button"
+              aria-label={`Delete profile: ${profile.name}`} title="Delete"
+              onClick={() => setDeleting(profile)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          )}
         </div>
         {profile.description && <p className="control-muted">{profile.description}</p>}
         {profile.id !== DEFAULT_PROFILE_ID && <p className="control-muted">
@@ -49,10 +70,14 @@ export function ProfilesPage({ profiles, added }: {
           {profile.mcpServers.length > 0 && <p className="control-muted">MCP · {profile.mcpServers.join(', ')}</p>}
         </details>
       </article>)}
-    </div>
+    </div>}
     {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
       close={() => setEditor(undefined)} saved={profile => { added(profile); setEditor(undefined) }} />}
     {memoryProfile && <ProfileMemoryDialog profile={memoryProfile} close={() => setMemoryProfile(undefined)} />}
+    {deleting && <DeleteDialog title={`Delete profile: ${deleting.name}?`}
+      description={<>Remove <strong>{deleting.name}</strong> from Agent profiles? Existing chats created with this profile remain readable.</>}
+      close={() => setDeleting(undefined)}
+      remove={async () => { await controls.removeProfile(deleting.id); changed() }} />}
   </div>
 }
 
