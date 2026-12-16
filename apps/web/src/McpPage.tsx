@@ -4,9 +4,11 @@ import type { McpServerDetails } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 
 export function McpPage() {
   const { t } = useI18n()
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServerDetails>()
   const [deleting, setDeleting] = useState<string>()
@@ -34,56 +36,67 @@ export function McpPage() {
 
   return <div className="control-list">
     <div className="control-heading">
-      <h2>{t('mcp.title')}</h2>
-      <div className="control-actions">
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? t('registry.discoverMcp') : t('mcp.title')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('registry.mcpViewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
+        </div>
+      </div>
+      {view === 'installed' && <div className="control-actions">
         <button className="btn btn-ghost btn-sm" type="button" disabled={busy}
           onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
         </button>
         <CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServerAction')} onClick={() => setAdding(true)} />
-      </div>
+      </div>}
     </div>
-    <p className="control-muted">{t('mcp.catalogHint')}</p>
-    {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
-    {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
-    {data?.servers.map(server => {
-      return <article key={server.name} className="control-card mcp-card">
-        <div className="mcp-card-main">
-          <span className="plugin-icon-box mcp-icon-box" aria-hidden="true">
-            <Plug size={16} />
-          </span>
-          <div className="mcp-card-info">
-            <div className="mcp-card-title-row">
-              <h3>{server.name}</h3>
+    {view === 'discover' ? <RegistryDiscover
+      kind="mcp"
+      onChanged={async () => { setData(await controls.mcp()) }}
+    /> : <>
+      <p className="control-muted">{t('mcp.catalogHint')}</p>
+      {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
+      {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
+      {data?.servers.map(server => {
+        return <article key={server.name} className="control-card mcp-card">
+          <div className="mcp-card-main">
+            <span className="plugin-icon-box mcp-icon-box" aria-hidden="true">
+              <Plug size={16} />
+            </span>
+            <div className="mcp-card-info">
+              <div className="mcp-card-title-row">
+                <h3>{server.name}</h3>
+              </div>
+              <p className="control-muted mcp-card-meta">
+                <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{server.source === 'pi' ? t('mcp.piConfig') : 'Omatelier'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t('mcp.scopeGlobal')}</span>
+              </p>
             </div>
-            <p className="control-muted mcp-card-meta">
-              <span>{server.transport === 'stdio' ? 'stdio' : 'Streamable HTTP'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{server.source === 'pi' ? t('mcp.piConfig') : 'Omatelier'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t('mcp.scopeGlobal')}</span>
-            </p>
+            {server.source === 'harness' && <div className="control-actions control-card-actions mcp-card-actions">
+              <button className="btn btn-ghost icon-button" type="button" aria-label={t('mcp.editServerNamed', { name: server.name })} title={t('common.edit')}
+                disabled={busy} onClick={() => void openEdit(server.name)}>
+                <Pencil size={15} aria-hidden="true" />
+              </button>
+              <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('mcp.deleteServerTitle', { name: server.name })} title={t('common.delete')}
+                disabled={busy} onClick={() => setDeleting(server.name)}>
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </div>}
           </div>
-          {server.source === 'harness' && <div className="control-actions control-card-actions mcp-card-actions">
-            <button className="btn btn-ghost icon-button" type="button" aria-label={t('mcp.editServerNamed', { name: server.name })} title={t('common.edit')}
-              disabled={busy} onClick={() => void openEdit(server.name)}>
-              <Pencil size={15} aria-hidden="true" />
-            </button>
-            <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('mcp.deleteServerTitle', { name: server.name })} title={t('common.delete')}
-              disabled={busy} onClick={() => setDeleting(server.name)}>
-              <Trash2 size={15} aria-hidden="true" />
-            </button>
-          </div>}
-        </div>
-        {server.tools.length > 0 && <details className="mcp-tools">
-          <summary>
-            <span>{t('extensions.toolsCount', { count: server.tools.length })}</span>
-            <ChevronDown size={13} className="mcp-tools-chevron" aria-hidden="true" />
-          </summary>
-          <ul className="mcp-tool-list">{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul>
-        </details>}
-      </article>
-    })}
+          {server.tools.length > 0 && <details className="mcp-tools">
+            <summary>
+              <span>{t('extensions.toolsCount', { count: server.tools.length })}</span>
+              <ChevronDown size={13} className="mcp-tools-chevron" aria-hidden="true" />
+            </summary>
+            <ul className="mcp-tool-list">{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul>
+          </details>}
+        </article>
+      })}
+    </>}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
     {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined) }} />}
     {deleting && <DeleteDialog title={t('mcp.deleteServerTitle', { name: deleting })}

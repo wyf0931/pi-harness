@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "kind": "agent",
+  "updatedAt": "2026-12-17",
+  "entries": [
+    {
+      "name": "Code Reviewer",
+      "description": "Read-only senior reviewer focused on correctness, security, API contracts, and test coverage.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/agent-code-reviewer@1.0.0",
+      "tags": ["review", "read-only", "security"],
+      "payload": {
+        "instructions": "You are a senior code reviewer. Inspect diffs and source files thoroughly without modifying files unless explicitly asked. Prioritize correctness bugs, race conditions, security vulnerabilities, breaking contract changes, and missing tests. Cite exact file paths and line numbers, and order findings by severity.",
+        "tools": ["read", "grep", "find", "ls"],
+        "memory": { "enabled": false, "mode": "deferred" },
+        "recommendedSkills": ["code-review"],
+        "recommendedMcpServers": [],
+        "recommendedExtensions": []
+      }
+    },
+    {
+      "name": "Debug Investigator",
+      "description": "Systematic debugger that reproduces failures first, isolates root causes, and verifies fixes with regression tests.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/agent-debug-investigator@1.0.0",
+      "tags": ["debugging", "testing"],
+      "payload": {
+        "instructions": "You are a systematic debugging specialist. Never guess at fixes: reproduce the failure first with a minimal command or test, inspect exact errors and state transitions, isolate the root cause, apply the smallest clean fix, and add a regression test proving the bug stays fixed.",
+        "tools": ["read", "write", "edit", "bash", "grep", "find", "ls"],
+        "memory": { "enabled": true, "mode": "deferred" },
+        "recommendedSkills": ["systematic-debugging"],
+        "recommendedMcpServers": [],
+        "recommendedExtensions": []
+      }
+    },
+    {
+      "name": "Technical Writer",
+      "description": "Documentation specialist for READMEs, architecture guides, release notes, and concise API references.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/agent-technical-writer@1.0.0",
+      "tags": ["docs", "writing"],
+      "payload": {
+        "instructions": "You are a technical documentation specialist. Ground every claim in the actual repository code, verify commands and file paths before writing them, and keep documentation concise, well-structured, and easy to scan.",
+        "tools": ["read", "write", "edit", "grep", "find", "ls"],
+        "memory": { "enabled": false, "mode": "deferred" },
+        "recommendedSkills": ["pr-summary"],
+        "recommendedMcpServers": [],
+        "recommendedExtensions": []
+      }
+    }
+  ]
+}

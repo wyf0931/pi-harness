@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, Check, Download, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
-import type { Automation, Skill, SkillCatalogEntry, SkillRegistryCatalog, Workspace } from '../../../packages/protocol/index.ts'
+import { BookOpen, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
+import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
@@ -16,26 +17,6 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
   const [reloading, setReloading] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof controls.skill>>>()
-  const [catalog, setCatalog] = useState<SkillRegistryCatalog>()
-  const [catalogLoading, setCatalogLoading] = useState(false)
-  const [catalogError, setCatalogError] = useState('')
-  const [installingId, setInstallingId] = useState('')
-
-  const loadCatalog = useCallback(async (search = query) => {
-    setCatalogLoading(true)
-    setCatalogError('')
-    try {
-      setCatalog(await controls.skillRegistry(search, workspace))
-    } catch (cause) {
-      setCatalogError(errorText(cause))
-    } finally {
-      setCatalogLoading(false)
-    }
-  }, [query, workspace])
-
-  useEffect(() => {
-    if (view === 'discover') void loadCatalog()
-  }, [view, revision, loadCatalog])
 
   const hiddenCount = data?.filter(item => item.hidden).length ?? 0
   const items = data
@@ -46,58 +27,11 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
     setReloading(true)
     setError('')
     try {
-      if (view === 'discover') {
-        await loadCatalog()
-      } else {
-        setData(await controls.skills(workspace, true))
-      }
+      setData(await controls.skills(workspace, true))
     } catch (cause) {
       setError(errorText(cause))
     } finally {
       setReloading(false)
-    }
-  }
-
-  async function installEntry(entry: SkillCatalogEntry, overwrite = false) {
-    setInstallingId(entry.id)
-    setCatalogError('')
-    try {
-      await controls.installSkill({
-        name: entry.name,
-        sourceKind: entry.sourceKind,
-        installRef: entry.installRef,
-        content: entry.content,
-        workspace,
-        overwrite,
-      })
-      const [freshSkills, freshCatalog] = await Promise.all([
-        controls.skills(workspace, true),
-        controls.skillRegistry(query, workspace),
-      ])
-      setData(freshSkills)
-      setCatalog(freshCatalog)
-    } catch (cause) {
-      setCatalogError(errorText(cause))
-    } finally {
-      setInstallingId('')
-    }
-  }
-
-  async function uninstallEntry(entry: SkillCatalogEntry) {
-    setInstallingId(entry.id)
-    setCatalogError('')
-    try {
-      await controls.uninstallSkill(entry.name, workspace)
-      const [freshSkills, freshCatalog] = await Promise.all([
-        controls.skills(workspace, true),
-        controls.skillRegistry(query, workspace),
-      ])
-      setData(freshSkills)
-      setCatalog(freshCatalog)
-    } catch (cause) {
-      setCatalogError(errorText(cause))
-    } finally {
-      setInstallingId('')
     }
   }
 
@@ -123,18 +57,18 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      <div className="control-actions">
+      {view === 'installed' && <div className="control-actions">
         <label className="control-search"><Search size={15} /><input aria-label={t('skills.searchPlaceholder')} placeholder={t('skills.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <button className="btn btn-ghost btn-sm" type="button" disabled={reloading || catalogLoading} onClick={() => void reload()}>
-          <RefreshCw size={14} aria-hidden="true" /> {reloading || catalogLoading ? t('common.reloading') : t('common.reload')}
+        <button className="btn btn-ghost btn-sm" type="button" disabled={reloading} onClick={() => void reload()}>
+          <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
         </button>
-        {view === 'installed' && <label className="aux-toggle-label visibility-toggle">
+        <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
             aria-label={t('skills.showHiddenAria')}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
-        </label>}
-      </div>
+        </label>
+      </div>}
     </div>
     {view === 'installed' ? <>
       {error && <p role="alert">{error}</p>}
@@ -146,36 +80,14 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
             try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
           }} />)}
       </div>}
-    </> : <>
-      {catalog && <p className="control-muted">{t('skills.installTarget')} <code>{catalog.installDirectory}</code></p>}
-      {catalogError && <p role="alert">{catalogError}</p>}
-      {catalog?.warnings.map(warning => <p key={warning} role="status" className="control-muted">{t('skills.registryWarning', { warning })}</p>)}
-      {catalogLoading && !catalog && <p className="control-muted" role="status">{t('skills.loadingRegistries')}</p>}
-      {catalog && catalog.entries.length === 0 && <p className="control-empty">{t('skills.emptyRegistries')}</p>}
-      {catalog && catalog.entries.length > 0 && <div className="control-grid">
-        {catalog.entries.map(entry => <article key={entry.id} className="control-card skill-discover-card">
-          <div className="control-card-head">
-            <BookOpen size={16} aria-hidden="true" />
-            <strong>{entry.name}</strong>
-            <span className="skill-discover-badge" data-kind={entry.sourceKind}>{entry.source}</span>
-          </div>
-          {entry.description && <p className="control-card-desc">{entry.description}</p>}
-          <div className="skill-discover-footer">
-            <span className="control-muted">{entry.maintainer ? t('skills.byMaintainer', { name: entry.maintainer }) : entry.installRef}</span>
-            {entry.installed ? <div className="skill-discover-actions">
-              <span className="skill-installed-tag"><Check size={13} aria-hidden="true" />{t('common.installed')}</span>
-              <button className="btn btn-ghost btn-xs destructive-trigger" type="button"
-                disabled={installingId === entry.id} onClick={() => void uninstallEntry(entry)}>
-                {installingId === entry.id ? t('common.removing') : t('common.uninstall')}
-              </button>
-            </div> : <button className="btn btn-primary btn-xs" type="button"
-              disabled={installingId === entry.id} onClick={() => void installEntry(entry)}>
-              <Download size={13} aria-hidden="true" />{installingId === entry.id ? t('skills.installing') : t('common.install')}
-            </button>}
-          </div>
-        </article>)}
-      </div>}
-    </>}
+    </> : <RegistryDiscover
+      kind="skill"
+      workspace={workspace}
+      query={query}
+      onQueryChange={setQuery}
+      revision={revision}
+      onChanged={async () => { setData(await controls.skills(workspace, true)) }}
+    />}
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
       <div className="control-actions dialog-actions"><button className="btn btn-primary" type="button"

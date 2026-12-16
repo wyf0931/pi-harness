@@ -1,0 +1,68 @@
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+const FILES = [
+  { file: 'registry/skills.json', kind: 'skill' },
+  { file: 'registry/commands.json', kind: 'command' },
+  { file: 'registry/mcp-servers.json', kind: 'mcp' },
+  { file: 'registry/extensions.json', kind: 'extension' },
+  { file: 'registry/agents.json', kind: 'agent' },
+]
+
+const COMMAND_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
+const ALLOWED_EXT_FILES = new Set(['index.js', 'index.mjs', 'index.ts'])
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+for (const { file, kind } of FILES) {
+  const fullPath = resolve(file)
+  const raw = JSON.parse(await readFile(fullPath, 'utf8'))
+  assert(raw && typeof raw === 'object', `${file}: root must be an object`)
+  assert(raw.schemaVersion === 1, `${file}: schemaVersion must be 1`)
+  assert(raw.kind === kind, `${file}: kind must be "${kind}"`)
+  assert(Array.isArray(raw.entries) && raw.entries.length > 0, `${file}: entries must be a non-empty array`)
+
+  const names = new Set()
+  for (const [index, entry] of raw.entries.entries()) {
+    const prefix = `${file} entries[${index}]`
+    assert(entry && typeof entry === 'object', `${prefix}: must be an object`)
+    assert(typeof entry.name === 'string' && entry.name.trim().length > 0, `${prefix}: name is required`)
+    const key = entry.name.trim().toLowerCase()
+    assert(!names.has(key), `${prefix}: duplicate entry name "${entry.name}"`)
+    names.add(key)
+    assert(typeof entry.description === 'string' && entry.description.trim().length > 0, `${prefix}: description is required`)
+    assert(typeof entry.maintainer === 'string' && entry.maintainer.trim().length > 0, `${prefix}: maintainer is required`)
+    assert(typeof entry.version === 'string' && entry.version.trim().length > 0, `${prefix}: version is required`)
+    assert(typeof entry.installRef === 'string' && entry.installRef.trim().length > 0, `${prefix}: installRef is required`)
+    assert(entry.payload && typeof entry.payload === 'object', `${prefix}: payload is required`)
+
+    if (kind === 'skill') {
+      assert(typeof entry.payload.content === 'string' && entry.payload.content.trim().length > 0, `${prefix}: skill payload.content is required`)
+    } else if (kind === 'command') {
+      assert(COMMAND_NAME_RE.test(entry.name), `${prefix}: invalid command name "${entry.name}"`)
+      assert(typeof entry.payload.body === 'string' && entry.payload.body.trim().length > 0, `${prefix}: command payload.body is required`)
+    } else if (kind === 'mcp') {
+      assert(MCP_NAME_RE.test(entry.name), `${prefix}: invalid MCP server name "${entry.name}"`)
+      if (entry.payload.transport === 'stdio') {
+        assert(typeof entry.payload.command === 'string' && entry.payload.command.trim().length > 0, `${prefix}: stdio command is required`)
+        assert(Array.isArray(entry.payload.args), `${prefix}: stdio args must be an array`)
+      } else if (entry.payload.transport === 'http') {
+        assert(typeof entry.payload.url === 'string' && /^https?:\/\//i.test(entry.payload.url), `${prefix}: http url must be http(s)`)
+      } else {
+        throw new Error(`${prefix}: mcp transport must be "stdio" or "http"`)
+      }
+    } else if (kind === 'extension') {
+      assert(ALLOWED_EXT_FILES.has(entry.payload.filename), `${prefix}: extension filename must be one of ${[...ALLOWED_EXT_FILES].join(', ')}`)
+      assert(typeof entry.payload.content === 'string' && entry.payload.content.trim().length > 0, `${prefix}: extension payload.content is required`)
+    } else if (kind === 'agent') {
+      assert(typeof entry.payload.instructions === 'string' && entry.payload.instructions.trim().length > 0, `${prefix}: agent payload.instructions is required`)
+      if (entry.payload.tools !== undefined) {
+        assert(Array.isArray(entry.payload.tools), `${prefix}: agent payload.tools must be an array`)
+      }
+    }
+  }
+  console.log(`OK ${file} (${raw.entries.length} entries)`)
+}

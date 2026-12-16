@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -12,6 +12,7 @@ export const controls = {
   addProfile: (profile: ProfileInput) => request<AgentProfile>('/profiles', profile),
   saveProfile: (id: string, profile: ProfileInput) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}`, profile),
   saveDefaultProfile: (profile: DefaultProfileInput) => request<AgentProfile>('/profiles/default', profile),
+  removeProfile: (id: string) => request<{ removed: boolean }>(`/profiles/${encodeURIComponent(id)}/remove`, {}),
   models: () => request<ModelSettings>('/models'),
   auxiliary: (kind: AuxiliaryModelKind, input: AuxiliaryModelInput) =>
     request<ModelSettings>('/models/auxiliary', { kind, ...input }),
@@ -140,6 +141,23 @@ export const controls = {
     request<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection }>(`/evals/proposals/${encodeURIComponent(proposalId)}/compose`, body),
   evalDismissProposal: (proposalId: string) =>
     request<EvalHarnessProposal>(`/evals/proposals/${encodeURIComponent(proposalId)}/dismiss`, {}),
+  registrySources: (kind: RegistryResourceKind) =>
+    request<{ kind: RegistryResourceKind; sources: RegistrySource[]; installScope: RegistryInstallScope }>(`/registry/${kind}/sources`),
+  saveRegistrySources: (kind: RegistryResourceKind, sources: RegistrySource[], installScope?: RegistryInstallScope) =>
+    request<{ sources: RegistrySource[]; installScope: RegistryInstallScope }>(`/registry/${kind}/sources`, { sources, ...(installScope ? { installScope } : {}) }),
+  registryCatalog: (kind: RegistryResourceKind, q = '', workspace?: string) => {
+    const query = new URLSearchParams()
+    if (q.trim()) query.set('q', q.trim())
+    if (workspace) query.set('workspace', workspace)
+    const suffix = query.toString()
+    return request<RegistryCatalogResponse>(suffix ? `/registry/${kind}/catalog?${suffix}` : `/registry/${kind}/catalog`)
+  },
+  registryInstall: (kind: RegistryResourceKind, input: RegistryInstallRequest) =>
+    request<RegistryInstallResult>(`/registry/${kind}/install`, input),
+  registryUpgrade: (kind: RegistryResourceKind, input: RegistryUpgradeRequest) =>
+    request<RegistryInstallResult>(`/registry/${kind}/upgrade`, input),
+  registryUninstall: (kind: RegistryResourceKind, input: RegistryUninstallRequest) =>
+    request<{ removed: boolean }>(`/registry/${kind}/uninstall`, input),
 }
 
 function resourceQuery(workspace: string, includeHidden = false) {

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "mcp",
+  "updatedAt": "2026-12-17",
+  "entries": [
+    {
+      "name": "filesystem",
+      "description": "Official Model Context Protocol stdio server for controlled local directory operations.",
+      "maintainer": "modelcontextprotocol",
+      "version": "1.0.0",
+      "installRef": "official/mcp-filesystem@1.0.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["files", "stdio"],
+      "payload": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+        "env": {}
+      }
+    },
+    {
+      "name": "memory-graph",
+      "description": "Official Model Context Protocol knowledge-graph memory server over stdio.",
+      "maintainer": "modelcontextprotocol",
+      "version": "1.0.0",
+      "installRef": "official/mcp-memory-graph@1.0.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["memory", "stdio"],
+      "payload": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-memory"],
+        "env": {}
+      }
+    },
+    {
+      "name": "fetch",
+      "description": "Official Model Context Protocol web fetch server for retrieving and converting web content.",
+      "maintainer": "modelcontextprotocol",
+      "version": "1.0.0",
+      "installRef": "official/mcp-fetch@1.0.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["web", "stdio"],
+      "payload": {
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["mcp-server-fetch"],
+        "env": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,1025 @@
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import officialAgentsJson from '../../registry/agents.json' with { type: 'json' }
+import officialCommandsJson from '../../registry/commands.json' with { type: 'json' }
+import officialExtensionsJson from '../../registry/extensions.json' with { type: 'json' }
+import officialMcpJson from '../../registry/mcp-servers.json' with { type: 'json' }
+import officialSkillsJson from '../../registry/skills.json' with { type: 'json' }
+import {
+  DEFAULT_PROFILE_MEMORY,
+  DEFAULT_PROFILE_TOOLS,
+  defaultRegistrySources,
+  PROFILE_TOOLS,
+} from '../../packages/protocol/index.ts'
+import type {
+  AgentRegistryPayload,
+  CommandRegistryPayload,
+  ExtensionRegistryPayload,
+  InstalledRegistryRecord,
+  McpRegistryPayload,
+  ProfileTool,
+  RegistryCatalogEntry,
+  RegistryCatalogResponse,
+  RegistryEntryPayload,
+  RegistryInstallRequest,
+  RegistryInstallResult,
+  RegistryInstallScope,
+  RegistryResourceKind,
+  RegistrySource,
+  RegistryUninstallRequest,
+  RegistryUpgradeRequest,
+  SkillRegistryPayload,
+} from '../../packages/protocol/index.ts'
+import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
+import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
+import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
+import type { manageCommands } from './commands.ts'
+import { commandName } from './commands.ts'
+import type { manageProfiles } from './profiles.ts'
+import type { manageSkillDiscovery } from './skills.ts'
+import {
+  ensureAgentsUserPath,
+  fetchSkillRegistryCatalog,
+  installRegistrySkill,
+  normalizeRegistries,
+  resolveInstallDirectory,
+  sanitizeSkillSlug,
+  uninstallRegistrySkill,
+} from './skill-registry.ts'
+import type { manageTeams } from './teams.ts'
+
+type RawRegistryEntry = {
+  name: string
+  description: string
+  maintainer?: string
+  version: string
+  installRef: string
+  homepage?: string
+  tags?: string[]
+  payload: RegistryEntryPayload
+}
+
+const ALLOWED_EXT_FILES = new Set(['index.js', 'index.mjs', 'index.ts'])
+const PROFILE_TOOL_SET = new Set<string>(PROFILE_TOOLS)
+const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
+
+const SECURITY_NOTICES: Record<RegistryResourceKind, string> = {
+  skill: 'Skills add instruction files that agents can follow during sessions. Review the SKILL.md content before installing.',
+  command: 'Commands inject prompt templates into chat sessions when invoked via /name. Review the prompt body before installing.',
+  mcp: 'MCP servers execute local commands or connect to external HTTP endpoints. Installed to the global MCP catalog without auto-mounting onto any Profile; review before mounting.',
+  extension: 'Extensions execute JavaScript/TypeScript inside the ohmyagent Host process. Review the code carefully before installing.',
+  agent: 'Agents create a Profile with custom system instructions, tool permissions, and memory settings. Review before installing.',
+}
+
+export class RegistryConflictError extends Error {
+  readonly statusCode = 409
+  readonly code: 'conflict' | 'locally_modified' | 'installed_newer'
+  constructor(message: string, code: 'conflict' | 'locally_modified' | 'installed_newer' = 'conflict') {
+    super(message)
+    this.name = 'RegistryConflictError'
+    this.code = code
+  }
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex')
+}
+
+function parseSemver(value: string): { major: number; minor: number; patch: number; pre: string } | undefined {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(value.trim())
+  if (!match) return undefined
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre: match[4] ?? '' }
+}
+
+/**
+ * Returns >0 if a > b, <0 if a < b, 0 if equal.
+ * Falls back to non-zero (upgradeable) when non-SemVer refs differ.
+ */
+export function compareRegistryVersions(a: string, b: string): number {
+  const va = a.trim()
+  const vb = b.trim()
+  if (va === vb) return 0
+  const sa = parseSemver(va)
+  const sb = parseSemver(vb)
+  if (!sa || !sb) return 1
+  if (sa.major !== sb.major) return sa.major - sb.major
+  if (sa.minor !== sb.minor) return sa.minor - sb.minor
+  if (sa.patch !== sb.patch) return sa.patch - sb.patch
+  if (!sa.pre && sb.pre) return 1
+  if (sa.pre && !sb.pre) return -1
+  return sa.pre.localeCompare(sb.pre)
+}
+
+function piAgentDir(): string {
+  return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent')
+}
+
+function resolveExtensionInstallDir(scope: RegistryInstallScope, workspacePath?: string): string {
+  if (scope === 'workspace') {
+    if (!workspacePath) throw new Error('Select a workspace before installing a workspace-level extension.')
+    return join(workspacePath, '.pi', 'extensions')
+  }
+  return join(piAgentDir(), 'extensions')
+}
+
+function safeSubdir(baseDir: string, name: string): string {
+  const slug = sanitizeSkillSlug(name)
+  const targetDir = resolve(baseDir, slug)
+  const rel = relative(resolve(baseDir), targetDir)
+  if (!rel || isAbsolute(rel) || rel.split(sep)[0] === '..') {
+    throw new Error('Invalid installation path.')
+  }
+  return targetDir
+}
+
+function installRecordKey(kind: RegistryResourceKind, name: string, scope: RegistryInstallScope): string {
+  const normalized = kind === 'agent' ? name.trim().toLowerCase() : name.trim()
+  return `${kind}:${scope}:${normalized}`
+}
+
+function officialEntriesFor(kind: RegistryResourceKind): RawRegistryEntry[] {
+  const source = kind === 'skill' ? officialSkillsJson
+    : kind === 'command' ? officialCommandsJson
+      : kind === 'mcp' ? officialMcpJson
+        : kind === 'extension' ? officialExtensionsJson
+          : officialAgentsJson
+  return source.entries as unknown as RawRegistryEntry[]
+}
+
+function validateAndNormalizePayload(kind: RegistryResourceKind, raw: unknown): RegistryEntryPayload | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  if (kind === 'skill') {
+    if (typeof obj.content !== 'string' || !obj.content.trim()) return undefined
+    return { content: obj.content }
+  }
+  if (kind === 'command') {
+    if (typeof obj.body !== 'string' || !obj.body.trim()) return undefined
+    const argumentHint = typeof obj.argumentHint === 'string' && obj.argumentHint.trim() ? obj.argumentHint.trim() : undefined
+    return { body: obj.body.trim(), ...(argumentHint ? { argumentHint } : {}) }
+  }
+  if (kind === 'mcp') {
+    if (obj.transport === 'stdio') {
+      if (typeof obj.command !== 'string' || !obj.command.trim()) return undefined
+      const args = Array.isArray(obj.args) && obj.args.every(item => typeof item === 'string') ? obj.args : []
+      const env = obj.env && typeof obj.env === 'object' && !Array.isArray(obj.env)
+        ? Object.fromEntries(Object.entries(obj.env as Record<string, unknown>).filter(([, v]) => typeof v === 'string') as [string, string][])
+        : {}
+      return { transport: 'stdio', command: obj.command.trim(), args, env }
+    }
+    if (obj.transport === 'http') {
+      if (typeof obj.url !== 'string' || !/^https?:\/\//i.test(obj.url.trim())) return undefined
+      const headers = obj.headers && typeof obj.headers === 'object' && !Array.isArray(obj.headers)
+        ? Object.fromEntries(Object.entries(obj.headers as Record<string, unknown>).filter(([, v]) => typeof v === 'string') as [string, string][])
+        : {}
+      return { transport: 'http', url: obj.url.trim(), headers }
+    }
+    return undefined
+  }
+  if (kind === 'extension') {
+    const filename = typeof obj.filename === 'string' && ALLOWED_EXT_FILES.has(obj.filename)
+      ? obj.filename as 'index.js' | 'index.mjs' | 'index.ts'
+      : 'index.js'
+    if (typeof obj.content !== 'string' || !obj.content.trim()) return undefined
+    return { filename, content: obj.content }
+  }
+  if (kind === 'agent') {
+    if (typeof obj.instructions !== 'string' || !obj.instructions.trim()) return undefined
+    const tools = Array.isArray(obj.tools)
+      ? [...new Set(obj.tools.filter((t): t is ProfileTool => typeof t === 'string' && PROFILE_TOOL_SET.has(t)))]
+      : undefined
+    const mem = obj.memory && typeof obj.memory === 'object' ? obj.memory as Record<string, unknown> : undefined
+    const memory = mem
+      ? { enabled: Boolean(mem.enabled), mode: (mem.mode === 'direct' ? 'direct' : 'deferred') as 'direct' | 'deferred' }
+      : { ...DEFAULT_PROFILE_MEMORY }
+    const strList = (val: unknown) => Array.isArray(val)
+      ? val.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map(v => v.trim())
+      : []
+    return {
+      instructions: obj.instructions.trim(),
+      ...(tools ? { tools } : {}),
+      memory,
+      recommendedSkills: strList(obj.recommendedSkills),
+      recommendedMcpServers: strList(obj.recommendedMcpServers),
+      recommendedExtensions: strList(obj.recommendedExtensions),
+    }
+  }
+  return undefined
+}
+
+function parseCustomRegistryPayload(
+  kind: RegistryResourceKind,
+  rawJson: unknown,
+  registry: RegistrySource,
+): { entries: RawRegistryEntry[]; skipped: number } {
+  let rawList: unknown[] | undefined
+  if (Array.isArray(rawJson)) {
+    rawList = rawJson
+  } else if (rawJson && typeof rawJson === 'object') {
+    const obj = rawJson as Record<string, unknown>
+    if (obj.kind && obj.kind !== kind) {
+      throw new Error(`Registry kind mismatch: expected "${kind}", got "${String(obj.kind)}".`)
+    }
+    if (Array.isArray(obj.entries)) rawList = obj.entries
+    else if (kind === 'skill' && Array.isArray(obj.skills)) rawList = obj.skills
+  }
+  if (!rawList) throw new Error('Invalid registry format: expected an "entries" array.')
+
+  const entries: RawRegistryEntry[] = []
+  let skipped = 0
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') {
+      skipped++
+      continue
+    }
+    const rec = item as Record<string, unknown>
+    const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+    if (!name) {
+      skipped++
+      continue
+    }
+    if (kind === 'command' && !commandName.safeParse(name).success) {
+      skipped++
+      continue
+    }
+    if (kind === 'mcp' && !MCP_NAME_RE.test(name)) {
+      skipped++
+      continue
+    }
+    const rawPayload = rec.payload ?? (kind === 'skill' && typeof rec.content === 'string' ? { content: rec.content } : undefined)
+    const payload = validateAndNormalizePayload(kind, rawPayload)
+    if (!payload) {
+      skipped++
+      continue
+    }
+    const description = typeof rec.description === 'string' ? rec.description.trim() : ''
+    const version = typeof rec.version === 'string' && rec.version.trim() ? rec.version.trim() : '1.0.0'
+    const installRef = typeof rec.installRef === 'string' && rec.installRef.trim() ? rec.installRef.trim() : `${registry.id}/${name}@${version}`
+    const maintainer = typeof rec.maintainer === 'string' && rec.maintainer.trim() ? rec.maintainer.trim() : undefined
+    const homepage = typeof rec.homepage === 'string' && rec.homepage.trim() ? rec.homepage.trim() : undefined
+    const tags = Array.isArray(rec.tags) ? rec.tags.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())) : undefined
+    entries.push({
+      name,
+      description,
+      version,
+      installRef,
+      ...(maintainer ? { maintainer } : {}),
+      ...(homepage ? { homepage } : {}),
+      ...(tags?.length ? { tags } : {}),
+      payload,
+    })
+  }
+  return { entries, skipped }
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 5000): Promise<unknown> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function hashPayload(kind: RegistryResourceKind, description: string, payload: RegistryEntryPayload): string {
+  if (kind === 'skill') {
+    return sha256((payload as SkillRegistryPayload).content.trim())
+  }
+  if (kind === 'command') {
+    const p = payload as CommandRegistryPayload
+    return sha256(JSON.stringify({ description: description.trim(), argumentHint: p.argumentHint?.trim() ?? '', body: p.body.trim() }))
+  }
+  if (kind === 'mcp') {
+    const p = payload as McpRegistryPayload
+    if (p.transport === 'stdio') {
+      return sha256(JSON.stringify({ transport: 'stdio', command: p.command, args: p.args, env: p.env ?? {} }))
+    }
+    return sha256(JSON.stringify({ transport: 'http', url: p.url, headers: p.headers ?? {} }))
+  }
+  if (kind === 'extension') {
+    const p = payload as ExtensionRegistryPayload
+    return sha256(p.content.trim())
+  }
+  const p = payload as AgentRegistryPayload
+  const tools = [...(p.tools ?? DEFAULT_PROFILE_TOOLS)].sort()
+  const memory = { enabled: Boolean(p.memory?.enabled), mode: p.memory?.mode === 'direct' ? 'direct' : 'deferred' }
+  return sha256(JSON.stringify({ description: description.trim(), instructions: p.instructions.trim(), tools, memory }))
+}
+
+function formatPreview(kind: RegistryResourceKind, name: string, description: string, payload?: RegistryEntryPayload): string {
+  if (!payload) return `Install reference for ${name} (fetched on install).`
+  if (kind === 'skill') return (payload as SkillRegistryPayload).content.trim()
+  if (kind === 'command') {
+    const p = payload as CommandRegistryPayload
+    return `/${name}${p.argumentHint ? ' ' + p.argumentHint : ''}\n\n${p.body}`
+  }
+  if (kind === 'mcp') {
+    return JSON.stringify({ mcpServers: { [name]: payload } }, null, 2)
+  }
+  if (kind === 'extension') {
+    const p = payload as ExtensionRegistryPayload
+    return `// ${p.filename}\n${p.content.trim()}`
+  }
+  const p = payload as AgentRegistryPayload
+  return JSON.stringify({
+    name,
+    description,
+    tools: p.tools ?? [...DEFAULT_PROFILE_TOOLS],
+    memory: p.memory ?? DEFAULT_PROFILE_MEMORY,
+    instructions: p.instructions,
+    ...(p.recommendedSkills?.length ? { recommendedSkills: p.recommendedSkills } : {}),
+    ...(p.recommendedMcpServers?.length ? { recommendedMcpServers: p.recommendedMcpServers } : {}),
+    ...(p.recommendedExtensions?.length ? { recommendedExtensions: p.recommendedExtensions } : {}),
+  }, null, 2)
+}
+
+export function manageResourceRegistry(deps: {
+  store: PreferenceStore
+  skillDiscovery: ReturnType<typeof manageSkillDiscovery>
+  commands: ReturnType<typeof manageCommands>
+  mcp: ReturnType<typeof manageMcp>
+  extensions: ReturnType<typeof managePiExtensions>
+  profiles: ReturnType<typeof manageProfiles>
+  teams: ReturnType<typeof manageTeams>
+}) {
+  const { store, skillDiscovery, commands, mcp, extensions, profiles, teams } = deps
+
+  function getInstallScope(kind: RegistryResourceKind): RegistryInstallScope {
+    if (kind === 'skill') {
+      return skillDiscovery.settings().installTarget === 'agents-workspace' ? 'workspace' : 'user'
+    }
+    if (kind === 'extension') {
+      return store.read().extensionInstallScope === 'workspace' ? 'workspace' : 'user'
+    }
+    return 'user'
+  }
+
+  function getSources(kind: RegistryResourceKind): RegistrySource[] {
+    if (kind === 'skill') {
+      return normalizeRegistries(skillDiscovery.settings().registries)
+    }
+    const stored = store.read().registrySources?.[kind]
+    if (!Array.isArray(stored)) return defaultRegistrySources(kind)
+    return normalizeSources(kind, stored)
+  }
+
+  function normalizeSources(kind: RegistryResourceKind, sources: RegistrySource[]): RegistrySource[] {
+    if (kind === 'skill') return normalizeRegistries(sources)
+    const seen = new Set<string>()
+    const result: RegistrySource[] = []
+    for (const item of sources) {
+      if (!item || typeof item.id !== 'string' || !item.id.trim()) continue
+      const id = item.id.trim()
+      if (seen.has(id)) continue
+      seen.add(id)
+      const sourceKind = item.kind === 'official' ? 'official' : 'custom'
+      const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : id
+      const url = typeof item.url === 'string' && item.url.trim() ? item.url.trim() : undefined
+      if (sourceKind === 'custom' && (!url || !/^https?:\/\//i.test(url))) {
+        throw new Error(`Custom registry "${name}" must have an http(s) URL.`)
+      }
+      result.push({ id, name, kind: sourceKind, ...(url ? { url } : {}), enabled: Boolean(item.enabled) })
+    }
+    return result
+  }
+
+  async function saveSources(kind: RegistryResourceKind, sources: RegistrySource[], installScope?: RegistryInstallScope) {
+    const normalized = normalizeSources(kind, sources)
+    if (kind === 'skill') {
+      const current = skillDiscovery.settings()
+      const nextTarget = installScope
+        ? (installScope === 'workspace' ? 'agents-workspace' : 'agents-user')
+        : current.installTarget
+      await skillDiscovery.save({ ...current, registries: normalized, installTarget: nextTarget })
+      return { sources: normalized, installScope: getInstallScope('skill') }
+    }
+    await store.update(draft => {
+      draft.registrySources = { ...draft.registrySources, [kind]: normalized }
+      if (kind === 'extension' && installScope) {
+        draft.extensionInstallScope = installScope
+      }
+    })
+    return { sources: normalized, installScope: getInstallScope(kind) }
+  }
+
+  function destinationFor(kind: RegistryResourceKind, scope: RegistryInstallScope, workspacePath?: string, name?: string): string {
+    if (kind === 'skill') {
+      const base = scope === 'workspace'
+        ? (workspacePath ? join(workspacePath, '.agents', 'skills') : '<workspace>/.agents/skills')
+        : join(homedir(), '.agents', 'skills')
+      return name ? join(base, sanitizeSkillSlug(name), 'SKILL.md') : base
+    }
+    if (kind === 'extension') {
+      const base = scope === 'workspace'
+        ? (workspacePath ? join(workspacePath, '.pi', 'extensions') : '<workspace>/.pi/extensions')
+        : join(piAgentDir(), 'extensions')
+      return name ? join(base, sanitizeSkillSlug(name)) : base
+    }
+    if (kind === 'command') return 'Host preferences (commands)'
+    if (kind === 'mcp') return 'Global MCP catalog (Host preferences, unmounted by default)'
+    return 'Host preferences (Agent profiles)'
+  }
+
+  function findInstallRecord(kind: RegistryResourceKind, name: string, scope: RegistryInstallScope): InstalledRegistryRecord | undefined {
+    const installs = store.read().registryInstalls ?? {}
+    return installs[installRecordKey(kind, name, scope)]
+      ?? Object.values(installs).find(rec => rec.kind === kind && rec.name.toLowerCase() === name.trim().toLowerCase())
+  }
+
+  async function saveInstallRecord(record: InstalledRegistryRecord) {
+    await store.update(draft => {
+      draft.registryInstalls = {
+        ...draft.registryInstalls,
+        [installRecordKey(record.kind, record.name, record.scope)]: record,
+      }
+    })
+  }
+
+  async function removeInstallRecord(kind: RegistryResourceKind, name: string, scope: RegistryInstallScope) {
+    await store.update(draft => {
+      if (!draft.registryInstalls) return
+      const key = installRecordKey(kind, name, scope)
+      delete draft.registryInstalls[key]
+      for (const [k, rec] of Object.entries(draft.registryInstalls)) {
+        if (rec.kind === kind && rec.name.toLowerCase() === name.trim().toLowerCase()) {
+          delete draft.registryInstalls[k]
+        }
+      }
+    })
+  }
+
+  async function currentLocalHash(
+    kind: RegistryResourceKind,
+    name: string,
+    scope: RegistryInstallScope,
+    workspacePath?: string,
+  ): Promise<string | undefined> {
+    if (kind === 'skill') {
+      try {
+        const baseDir = resolveInstallDirectory(scope === 'workspace' ? 'agents-workspace' : 'agents-user', workspacePath)
+        const dir = safeSubdir(baseDir, name)
+        const text = await readFile(join(dir, 'SKILL.md'), 'utf8')
+        return sha256(text.trim())
+      } catch {
+        return undefined
+      }
+    }
+    if (kind === 'command') {
+      const cmd = commands.custom().find(item => item.name === name)
+      if (!cmd || cmd.source !== 'prompt') return undefined
+      return hashPayload('command', cmd.description, { argumentHint: cmd.argumentHint, body: cmd.body })
+    }
+    if (kind === 'mcp') {
+      const cfg = store.read().mcp[name]
+      if (!cfg) return undefined
+      const payload: McpRegistryPayload = cfg.url
+        ? { transport: 'http', url: cfg.url, headers: cfg.headers ?? {} }
+        : { transport: 'stdio', command: cfg.command ?? '', args: cfg.args ?? [], env: cfg.env ?? {} }
+      return hashPayload('mcp', '', payload)
+    }
+    if (kind === 'extension') {
+      try {
+        const baseDir = resolveExtensionInstallDir(scope, workspacePath)
+        const dir = safeSubdir(baseDir, name)
+        for (const filename of ALLOWED_EXT_FILES) {
+          const text = await readFile(join(dir, filename), 'utf8').catch(() => undefined)
+          if (text !== undefined) return sha256(text.trim())
+        }
+        return undefined
+      } catch {
+        return undefined
+      }
+    }
+    const profile = profiles.list().find(item => item.name.toLowerCase() === name.trim().toLowerCase())
+    if (!profile) return undefined
+    return hashPayload('agent', profile.description, {
+      instructions: profile.instructions,
+      tools: profile.tools,
+      memory: profile.memory,
+    })
+  }
+
+  async function catalog(kind: RegistryResourceKind, query = '', workspacePath?: string): Promise<RegistryCatalogResponse> {
+    const sources = getSources(kind)
+    const installScope = getInstallScope(kind)
+    const installDestination = destinationFor(kind, installScope, workspacePath)
+    const warnings: string[] = []
+    const needle = query.trim().toLowerCase()
+
+    // Collect currently installed state for accurate status & dependency resolution
+    const installedSkills = kind === 'skill' || kind === 'agent'
+      ? await skillDiscovery.list(workspacePath)
+      : []
+    const installedSkillNames = new Set(installedSkills.map(s => s.name))
+    const installedCommandNames = kind === 'command'
+      ? new Set(commands.custom().map(c => c.name))
+      : new Set<string>()
+    const mcpList = kind === 'mcp' || kind === 'agent' ? await mcp.list() : undefined
+    const installedMcpNames = new Set((mcpList?.servers ?? []).map(s => s.name))
+    const installedExtensions = kind === 'extension' || kind === 'agent'
+      ? await extensions.list(workspacePath)
+      : []
+    const installedExtNames = new Set(installedExtensions.map(e => e.name.toLowerCase()))
+    const installedProfiles = kind === 'agent' ? profiles.list() : []
+
+    const entries: RegistryCatalogEntry[] = []
+
+    const matchesQuery = (name: string, description: string, tags?: string[]) =>
+      !needle || `${name} ${description} ${(tags ?? []).join(' ')}`.toLowerCase().includes(needle)
+
+    const buildEntry = async (
+      raw: RawRegistryEntry,
+      source: RegistrySource,
+    ): Promise<RegistryCatalogEntry> => {
+      const record = findInstallRecord(kind, raw.name, installScope)
+      let isInstalled = false
+      let targetId = record?.targetId
+
+      if (kind === 'skill') {
+        isInstalled = installedSkillNames.has(raw.name)
+      } else if (kind === 'command') {
+        isInstalled = installedCommandNames.has(raw.name)
+      } else if (kind === 'mcp') {
+        isInstalled = installedMcpNames.has(raw.name)
+      } else if (kind === 'extension') {
+        const slug = sanitizeSkillSlug(raw.name)
+        isInstalled = installedExtNames.has(raw.name.toLowerCase()) || installedExtNames.has(slug)
+      } else if (kind === 'agent') {
+        const found = installedProfiles.find(p => p.name.toLowerCase() === raw.name.toLowerCase())
+        isInstalled = Boolean(found)
+        if (found) targetId = found.id
+      }
+
+      const installedVersion = isInstalled ? record?.version : undefined
+      const cmp = installedVersion ? compareRegistryVersions(raw.version, installedVersion) : 0
+      const upgradeAvailable = Boolean(isInstalled && installedVersion && cmp > 0)
+      const installedNewer = Boolean(isInstalled && installedVersion && cmp < 0)
+      let locallyModified = false
+      if (isInstalled && record?.contentHash) {
+        const localHash = await currentLocalHash(kind, raw.name, record.scope, workspacePath)
+        if (localHash && localHash !== record.contentHash) locallyModified = true
+      }
+
+      const missingDependencies: string[] = []
+      if (kind === 'agent') {
+        const p = raw.payload as AgentRegistryPayload
+        for (const s of p.recommendedSkills ?? []) {
+          if (!installedSkillNames.has(s)) missingDependencies.push(`Skill: ${s}`)
+        }
+        for (const m of p.recommendedMcpServers ?? []) {
+          if (!installedMcpNames.has(m)) missingDependencies.push(`MCP server: ${m}`)
+        }
+        for (const e of p.recommendedExtensions ?? []) {
+          if (!installedExtNames.has(e.toLowerCase())) missingDependencies.push(`Extension: ${e}`)
+        }
+      }
+
+      return {
+        id: `${source.id}:${raw.name}`,
+        kind,
+        name: raw.name,
+        description: raw.description,
+        source: source.name,
+        sourceId: source.id,
+        sourceKind: source.kind,
+        maintainer: raw.maintainer,
+        version: raw.version,
+        installRef: raw.installRef,
+        homepage: raw.homepage,
+        tags: raw.tags,
+        payload: raw.payload,
+        preview: formatPreview(kind, raw.name, raw.description, raw.payload),
+        destination: destinationFor(kind, installScope, workspacePath, raw.name),
+        securityNotice: SECURITY_NOTICES[kind],
+        installed: isInstalled,
+        ...(installedVersion ? { installedVersion } : {}),
+        ...(isInstalled && record ? { installedScope: record.scope } : {}),
+        ...(targetId ? { installedTargetId: targetId } : {}),
+        ...(upgradeAvailable ? { upgradeAvailable } : {}),
+        ...(installedNewer ? { installedNewer } : {}),
+        ...(locallyModified ? { locallyModified } : {}),
+        ...(missingDependencies.length ? { missingDependencies } : {}),
+      }
+    }
+
+    await Promise.all(sources.filter(src => src.enabled).map(async source => {
+      try {
+        if (source.kind === 'official') {
+          const matched = officialEntriesFor(kind).filter(item => matchesQuery(item.name, item.description, item.tags))
+          entries.push(...await Promise.all(matched.map(item => buildEntry(item, source))))
+        } else if (kind === 'skill' && source.kind === 'skills-sh') {
+          const legacy = await fetchSkillRegistryCatalog(
+            { ...skillDiscovery.settings(), registries: [source] },
+            installedSkillNames,
+            query,
+            workspacePath,
+          )
+          warnings.push(...legacy.warnings)
+          for (const item of legacy.entries) {
+            const record = findInstallRecord('skill', item.name, installScope)
+            entries.push({
+              id: item.id,
+              kind: 'skill',
+              name: item.name,
+              description: item.description,
+              source: item.source,
+              sourceId: source.id,
+              sourceKind: 'skills-sh',
+              maintainer: item.maintainer,
+              version: 'latest',
+              installRef: item.installRef,
+              homepage: item.homepage,
+              preview: `Will install via: npx --yes skills add ${item.installRef} -y${installScope === 'user' ? ' -g' : ''}`,
+              destination: destinationFor('skill', installScope, workspacePath, item.name),
+              securityNotice: SECURITY_NOTICES.skill,
+              installed: Boolean(item.installed),
+              ...(record?.version ? { installedVersion: record.version } : {}),
+              ...(record?.scope ? { installedScope: record.scope } : {}),
+            })
+          }
+        } else if (source.kind === 'custom' && source.url) {
+          const payload = await fetchJsonWithTimeout(source.url, 5000)
+          const parsed = parseCustomRegistryPayload(kind, payload, source)
+          if (parsed.skipped > 0) {
+            warnings.push(`${source.name}: skipped ${parsed.skipped} malformed ${parsed.skipped === 1 ? 'entry' : 'entries'}.`)
+          }
+          const matched = parsed.entries.filter(item => matchesQuery(item.name, item.description, item.tags))
+          entries.push(...await Promise.all(matched.map(item => buildEntry(item, source))))
+        }
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        warnings.push(`${source.name}: ${reason}`)
+      }
+    }))
+
+    return {
+      kind,
+      entries,
+      warnings,
+      installScope,
+      installDestination,
+      sources,
+    }
+  }
+
+  function resolveEntryPayload(kind: RegistryResourceKind, request: RegistryInstallRequest | RegistryUpgradeRequest): {
+    description: string
+    version: string
+    payload?: RegistryEntryPayload
+  } {
+    if (request.sourceKind === 'official') {
+      const official = officialEntriesFor(kind).find(item =>
+        item.name.toLowerCase() === request.name.trim().toLowerCase() || item.installRef === request.installRef)
+      if (official) {
+        return {
+          description: official.description,
+          version: request.version?.trim() || official.version,
+          payload: request.payload ? validateAndNormalizePayload(kind, request.payload) ?? official.payload : official.payload,
+        }
+      }
+    }
+    const payload = request.payload ? validateAndNormalizePayload(kind, request.payload) : undefined
+    return {
+      description: request.description?.trim() ?? '',
+      version: request.version?.trim() || '1.0.0',
+      payload,
+    }
+  }
+
+  async function applyWrite(
+    kind: RegistryResourceKind,
+    mode: 'install' | 'upgrade',
+    request: RegistryInstallRequest | RegistryUpgradeRequest,
+    workspacePath?: string,
+  ): Promise<RegistryInstallResult> {
+    const scope: RegistryInstallScope = request.scope ?? getInstallScope(kind)
+    const overwrite = mode === 'upgrade' ? true : Boolean((request as RegistryInstallRequest).overwrite)
+    const force = mode === 'upgrade' ? Boolean((request as RegistryUpgradeRequest).force) : false
+    const resolved = resolveEntryPayload(kind, request)
+    const sourceId = request.sourceId?.trim() || request.sourceKind
+    const sourceName = getSources(kind).find(s => s.id === sourceId)?.name
+      ?? (request.sourceKind === 'official' ? 'Official Index' : request.sourceKind === 'skills-sh' ? 'skills.sh' : 'Custom Registry')
+
+    // Upgrade guards: prevent silent downgrade & silent overwrite of local modifications
+    if (mode === 'upgrade') {
+      const record = findInstallRecord(kind, request.name, scope)
+      if (!record) {
+        throw new Error(`"${request.name}" is not tracked as a registry-installed ${kind}.`)
+      }
+      const cmp = compareRegistryVersions(resolved.version, record.version)
+      if (cmp < 0 && !force) {
+        throw new RegistryConflictError(
+          `Installed version (${record.version}) is newer than registry version (${resolved.version}). Refusing to downgrade.`,
+          'installed_newer',
+        )
+      }
+      const localHash = await currentLocalHash(kind, request.name, record.scope, workspacePath)
+      if (localHash && record.contentHash && localHash !== record.contentHash && !force) {
+        throw new RegistryConflictError(
+          `"${request.name}" has local modifications. Confirm force upgrade to overwrite local changes.`,
+          'locally_modified',
+        )
+      }
+    }
+
+    const now = Date.now()
+    const existingRecord = findInstallRecord(kind, request.name, scope)
+
+    if (kind === 'skill') {
+      const skillPayload = resolved.payload as SkillRegistryPayload | undefined
+      const policy = {
+        ...skillDiscovery.settings(),
+        installTarget: (scope === 'workspace' ? 'agents-workspace' : 'agents-user') as 'agents-workspace' | 'agents-user',
+      }
+      const result = await installRegistrySkill({
+        name: request.name,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        content: skillPayload?.content,
+        overwrite,
+      }, policy, workspacePath)
+      if (scope === 'user') {
+        const currentPolicy = skillDiscovery.settings()
+        const nextPolicy = ensureAgentsUserPath(currentPolicy)
+        if (nextPolicy !== currentPolicy) await skillDiscovery.save(nextPolicy)
+      }
+      const finalHash = skillPayload?.content
+        ? sha256(skillPayload.content.trim())
+        : (await currentLocalHash('skill', request.name, scope, workspacePath) ?? '')
+      await saveInstallRecord({
+        kind: 'skill',
+        name: request.name,
+        sourceId,
+        sourceName,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        version: resolved.version,
+        contentHash: finalHash,
+        scope,
+        targetId: result.installedPath,
+        installedAt: existingRecord?.installedAt ?? now,
+        updatedAt: now,
+      })
+      return { kind: 'skill', name: request.name, version: resolved.version, destination: result.installedPath }
+    }
+
+    if (!resolved.payload) {
+      throw new Error(`Invalid or missing payload for ${kind} "${request.name}".`)
+    }
+
+    if (kind === 'command') {
+      const name = commandName.parse(request.name)
+      const p = resolved.payload as CommandRegistryPayload
+      const description = resolved.description || `Installed command /${name}`
+      const existing = commands.custom().find(item => item.name === name)
+      if (existing && !overwrite) {
+        throw new RegistryConflictError(`Command "/${name}" already exists.`, 'conflict')
+      }
+      const status = await commands.save(
+        { name, description, ...(p.argumentHint ? { argumentHint: p.argumentHint } : {}), source: 'prompt', body: p.body },
+        existing ? name : undefined,
+      )
+      if (status === 'conflict') throw new RegistryConflictError(`Command "/${name}" conflicts with an existing command.`, 'conflict')
+      await saveInstallRecord({
+        kind: 'command',
+        name,
+        sourceId,
+        sourceName,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        version: resolved.version,
+        contentHash: hashPayload('command', description, p),
+        scope: 'user',
+        installedAt: existingRecord?.installedAt ?? now,
+        updatedAt: now,
+      })
+      return { kind: 'command', name, version: resolved.version, destination: destinationFor('command', 'user') }
+    }
+
+    if (kind === 'mcp') {
+      if (!MCP_NAME_RE.test(request.name)) throw new Error('Invalid MCP server name.')
+      const p = resolved.payload as McpRegistryPayload
+      const list = await mcp.list()
+      const existing = list.servers.find(s => s.name === request.name)
+      if (existing && !overwrite) {
+        throw new RegistryConflictError(`MCP server "${request.name}" already exists.`, 'conflict')
+      }
+      if (existing?.source === 'pi') {
+        throw new RegistryConflictError(`MCP server "${request.name}" is managed by Pi configuration (read-only).`, 'conflict')
+      }
+      if (existing) {
+        const res = p.transport === 'stdio'
+          ? await mcp.update(request.name, { transport: 'stdio', command: p.command, args: p.args, env: p.env ?? {} })
+          : await mcp.update(request.name, { transport: 'http', url: p.url, headers: p.headers ?? {} })
+        if (res !== 'ok') throw new Error(`Failed to update MCP server "${request.name}" (${res}).`)
+      } else {
+        const ok = p.transport === 'stdio'
+          ? await mcp.add({ name: request.name, command: p.command, args: p.args, env: p.env ?? {} })
+          : await mcp.add({ name: request.name, url: p.url, headers: p.headers ?? {} })
+        if (!ok) throw new Error(`Invalid MCP configuration for "${request.name}".`)
+      }
+      await saveInstallRecord({
+        kind: 'mcp',
+        name: request.name,
+        sourceId,
+        sourceName,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        version: resolved.version,
+        contentHash: hashPayload('mcp', '', p),
+        scope: 'user',
+        installedAt: existingRecord?.installedAt ?? now,
+        updatedAt: now,
+      })
+      return { kind: 'mcp', name: request.name, version: resolved.version, destination: destinationFor('mcp', 'user') }
+    }
+
+    if (kind === 'extension') {
+      const p = resolved.payload as ExtensionRegistryPayload
+      const baseDir = resolveExtensionInstallDir(scope, workspacePath)
+      const extDir = safeSubdir(baseDir, request.name)
+      const exists = await stat(extDir).catch(() => undefined)
+      if (exists && !overwrite) {
+        throw new RegistryConflictError(`Extension "${request.name}" already exists at ${extDir}.`, 'conflict')
+      }
+      await mkdir(extDir, { recursive: true })
+      const pkg = {
+        name: sanitizeSkillSlug(request.name),
+        version: resolved.version,
+        description: resolved.description || `Extension ${request.name}`,
+        type: 'module',
+        pi: { extensions: [`./${p.filename}`] },
+      }
+      await writeFile(join(extDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n', 'utf8')
+      await writeFile(join(extDir, p.filename), p.content.trim() + '\n', 'utf8')
+      await extensions.reload(workspacePath)
+      await saveInstallRecord({
+        kind: 'extension',
+        name: request.name,
+        sourceId,
+        sourceName,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        version: resolved.version,
+        contentHash: hashPayload('extension', '', p),
+        scope,
+        targetId: extDir,
+        installedAt: existingRecord?.installedAt ?? now,
+        updatedAt: now,
+      })
+      return { kind: 'extension', name: request.name, version: resolved.version, destination: extDir }
+    }
+
+    // kind === 'agent'
+    const p = resolved.payload as AgentRegistryPayload
+    const description = resolved.description || `Agent ${request.name}`
+    const existing = profiles.list().find(item => item.name.toLowerCase() === request.name.trim().toLowerCase())
+    if (existing && !overwrite) {
+      throw new RegistryConflictError(`Agent profile "${request.name}" already exists.`, 'conflict')
+    }
+    if (existing?.id === 'default') {
+      throw new RegistryConflictError('Cannot overwrite the built-in Default profile.', 'conflict')
+    }
+
+    const warnings: string[] = []
+    const discoveredSkills = await skillDiscovery.list(workspacePath)
+    const skillIds: string[] = []
+    for (const skillName of p.recommendedSkills ?? []) {
+      const found = discoveredSkills.find(s => s.name === skillName)
+      if (found) skillIds.push(found.id)
+      else warnings.push(`Recommended skill "${skillName}" is not installed yet.`)
+    }
+    const mcpServers: string[] = []
+    const mcpList = await mcp.list()
+    for (const serverName of p.recommendedMcpServers ?? []) {
+      if (mcpList.servers.some(s => s.name === serverName)) mcpServers.push(serverName)
+      else warnings.push(`Recommended MCP server "${serverName}" is not configured yet.`)
+    }
+    const extensionIds: string[] = []
+    const discoveredExts = await extensions.listAll()
+    for (const extName of p.recommendedExtensions ?? []) {
+      const found = discoveredExts.find(e => e.name.toLowerCase() === extName.toLowerCase())
+      if (found) extensionIds.push(found.id)
+      else warnings.push(`Recommended extension "${extName}" is not installed yet.`)
+    }
+
+    const profileInput = {
+      name: request.name.trim(),
+      description,
+      instructions: p.instructions,
+      skillIds,
+      extensionIds,
+      mcpServers,
+      tools: p.tools ?? [...DEFAULT_PROFILE_TOOLS],
+      memory: p.memory ?? { ...DEFAULT_PROFILE_MEMORY },
+    }
+    let targetId: string
+    if (existing) {
+      const saved = await profiles.save(existing.id, profileInput)
+      if (!saved.profile) throw new Error(`Failed to update agent profile "${request.name}".`)
+      targetId = saved.profile.id
+    } else {
+      const added = await profiles.add(profileInput)
+      if (!added) throw new RegistryConflictError(`Agent profile "${request.name}" already exists.`, 'conflict')
+      targetId = added.id
+    }
+
+    await saveInstallRecord({
+      kind: 'agent',
+      name: request.name.trim(),
+      sourceId,
+      sourceName,
+      sourceKind: request.sourceKind,
+      installRef: request.installRef,
+      version: resolved.version,
+      contentHash: hashPayload('agent', description, p),
+      scope: 'user',
+      targetId,
+      installedAt: existingRecord?.installedAt ?? now,
+      updatedAt: now,
+    })
+
+    return {
+      kind: 'agent',
+      name: request.name.trim(),
+      version: resolved.version,
+      destination: destinationFor('agent', 'user'),
+      targetId,
+      ...(warnings.length ? { warnings } : {}),
+    }
+  }
+
+  async function uninstall(kind: RegistryResourceKind, request: RegistryUninstallRequest, workspacePath?: string): Promise<{ removed: boolean }> {
+    const record = findInstallRecord(kind, request.name, request.scope ?? getInstallScope(kind))
+    const scope: RegistryInstallScope = request.scope ?? record?.scope ?? getInstallScope(kind)
+
+    if (kind === 'skill') {
+      const policy = {
+        ...skillDiscovery.settings(),
+        installTarget: (scope === 'workspace' ? 'agents-workspace' : 'agents-user') as 'agents-workspace' | 'agents-user',
+      }
+      const res = await uninstallRegistrySkill(request.name, policy, workspacePath)
+      await removeInstallRecord('skill', request.name, scope)
+      return res
+    }
+    if (kind === 'command') {
+      const removed = await commands.remove(request.name)
+      await removeInstallRecord('command', request.name, 'user')
+      return { removed }
+    }
+    if (kind === 'mcp') {
+      const result = await mcp.remove(request.name)
+      if (result === 'read-only') throw new Error('Pi-imported MCP servers are read-only and cannot be uninstalled here.')
+      await removeInstallRecord('mcp', request.name, 'user')
+      return { removed: result === 'ok' }
+    }
+    if (kind === 'extension') {
+      const baseDir = resolveExtensionInstallDir(scope, workspacePath)
+      const extDir = safeSubdir(baseDir, request.name)
+      const exists = await stat(extDir).catch(() => undefined)
+      if (!exists) {
+        await removeInstallRecord('extension', request.name, scope)
+        return { removed: false }
+      }
+      await rm(extDir, { recursive: true, force: true })
+      await extensions.reload(workspacePath)
+      await removeInstallRecord('extension', request.name, scope)
+      return { removed: true }
+    }
+    // kind === 'agent'
+    const profile = profiles.list().find(item => item.name.toLowerCase() === request.name.trim().toLowerCase())
+    if (!profile) {
+      await removeInstallRecord('agent', request.name, 'user')
+      return { removed: false }
+    }
+    if (profile.id === 'default') throw new Error('The Default profile cannot be uninstalled.')
+    const referencedTeam = teams.list().find(team =>
+      team.leaderProfileId === profile.id || team.members.some(member => member.profileId === profile.id))
+    if (referencedTeam) {
+      throw new RegistryConflictError(
+        `Agent "${profile.name}" is used by team "${referencedTeam.name}". Remove it from the team before uninstalling.`,
+        'conflict',
+      )
+    }
+    const result = await profiles.remove(profile.id)
+    await removeInstallRecord('agent', request.name, 'user')
+    return { removed: result === 'removed' }
+  }
+
+  return {
+    getSources,
+    getInstallScope,
+    saveSources,
+    catalog,
+    install: (kind: RegistryResourceKind, request: RegistryInstallRequest, workspacePath?: string) =>
+      applyWrite(kind, 'install', request, workspacePath),
+    upgrade: (kind: RegistryResourceKind, request: RegistryUpgradeRequest, workspacePath?: string) =>
+      applyWrite(kind, 'upgrade', request, workspacePath),
+    uninstall,
+  }
+}

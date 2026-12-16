@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Brain, ChevronDown, Pencil, RotateCcw, UserRound } from 'lucide-react'
+import { Brain, ChevronDown, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 
@@ -45,19 +46,31 @@ function memorySummaryKey(profile: AgentProfile): MessageKey {
   return profile.memory.mode === 'direct' ? 'profiles.memoryDirect' : 'profiles.memoryDeferred'
 }
 
-export function ProfilesPage({ profiles, added, changed }: {
-  profiles: AgentProfile[]; added: (profile: AgentProfile) => void; changed?: () => void
+export function ProfilesPage({ profiles, workspace, added, changed }: {
+  profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void
 }) {
   const { t } = useI18n()
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
+  const [deleting, setDeleting] = useState<AgentProfile>()
   const sandbox = useLoad(api.sandboxSettings)
   return <div className="control-list">
     <div className="control-heading">
-      <h2>{t('profiles.heading')}</h2>
-      <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? t('registry.discoverAgents') : t('profiles.heading')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('registry.profilesViewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
+        </div>
+      </div>
+      {view === 'installed' && <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />}
     </div>
-    <div className="control-grid">
+    {view === 'discover' ? <RegistryDiscover
+      kind="agent"
+      workspace={workspace}
+      onChanged={async () => { changed?.() }}
+    /> : <div className="control-grid">
       {profiles.map(profile => {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
         return <article className="control-card profile-card" key={profile.id}>
@@ -69,6 +82,13 @@ export function ProfilesPage({ profiles, added, changed }: {
             tip={t('common.edit')} onClick={() => setEditor(profile)}>
             <Pencil size={16} aria-hidden="true" />
           </IconAction>
+          {profile.id !== DEFAULT_PROFILE_ID && (
+            <button className="btn btn-ghost icon-button destructive-trigger" type="button"
+              aria-label={t('profiles.deleteProfileAria', { name: profile.name })} title={t('common.delete')}
+              onClick={() => setDeleting(profile)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          )}
         </div>
         {profile.description && <p className="control-muted">{profile.description}</p>}
         {profile.id !== DEFAULT_PROFILE_ID && <p className="control-muted">
@@ -94,7 +114,7 @@ export function ProfilesPage({ profiles, added, changed }: {
         </details>
       </article>
       })}
-    </div>
+    </div>}
     {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
       sandboxSettings={sandbox.data}
       close={() => setEditor(undefined)}
@@ -105,6 +125,10 @@ export function ProfilesPage({ profiles, added, changed }: {
         setEditor(undefined)
       }} />}
     {memoryProfile && <ProfileMemoryDialog profile={memoryProfile} close={() => setMemoryProfile(undefined)} />}
+    {deleting && <DeleteDialog title={t('profiles.deleteProfileTitle', { name: deleting.name })}
+      description={t('profiles.deleteProfileDesc', { name: deleting.name })}
+      close={() => setDeleting(undefined)}
+      remove={async () => { await controls.removeProfile(deleting.id); changed?.() }} />}
   </div>
 }
 

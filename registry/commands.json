@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "kind": "command",
+  "updatedAt": "2026-12-17",
+  "entries": [
+    {
+      "name": "review-diff",
+      "description": "Review current git diff for bugs, edge cases, and missing tests.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/command-review-diff@1.0.0",
+      "tags": ["git", "review"],
+      "payload": {
+        "argumentHint": "[base-branch or path]",
+        "body": "Inspect the git diff for {{args}} (or the current working tree if none is specified). Report correctness issues, edge cases, security risks, and missing tests ordered by severity. Keep findings concise and actionable."
+      }
+    },
+    {
+      "name": "explain-file",
+      "description": "Explain a file's responsibilities, data flow, and key edge cases.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/command-explain-file@1.0.0",
+      "tags": ["reading", "architecture"],
+      "payload": {
+        "argumentHint": "<file-path>",
+        "body": "Read {{args}} and explain: (1) its primary responsibility, (2) inputs, outputs, and state transitions, (3) external dependencies, and (4) subtle edge cases or invariants to preserve when editing."
+      }
+    },
+    {
+      "name": "write-tests",
+      "description": "Design and write focused unit or integration tests for a target module.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/command-write-tests@1.0.0",
+      "tags": ["testing", "quality"],
+      "payload": {
+        "argumentHint": "<module-or-feature>",
+        "body": "Inspect {{args}} and the existing test conventions in this repository. Write focused, deterministic tests covering happy paths, error cases, and boundary conditions, then run them and report the exact results."
+      }
+    }
+  ]
+}

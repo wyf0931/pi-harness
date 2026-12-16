@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "skill",
+  "updatedAt": "2026-12-17",
+  "entries": [
+    {
+      "name": "code-review",
+      "description": "Structured code review focused on correctness, edge cases, security, and maintainability.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/code-review@1.0.0",
+      "tags": ["review", "quality", "security"],
+      "payload": {
+        "content": "---\nname: code-review\ndescription: Structured code review focused on correctness, edge cases, security, and maintainability.\n---\n\n# Code Review\n\nReview the target diff or files systematically:\n1. Check correctness, state transitions, and error handling.\n2. Flag security risks (injection, path traversal, secret leaks, auth bypasses).\n3. Identify missing tests or regressions in existing contracts.\n4. Keep feedback concise, actionable, and ordered by severity.\n"
+      }
+    },
+    {
+      "name": "systematic-debugging",
+      "description": "Root-cause debugging workflow: reproduce first, isolate variables, form hypotheses, and verify.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/systematic-debugging@1.0.0",
+      "tags": ["debugging", "testing"],
+      "payload": {
+        "content": "---\nname: systematic-debugging\ndescription: Root-cause debugging workflow: reproduce first, isolate variables, form hypotheses, and verify.\n---\n\n# Systematic Debugging\n\nFollow a disciplined root-cause loop before editing code:\n1. Reproduce the failure with a minimal, repeatable command or test.\n2. Read the exact error, stack trace, and surrounding state.\n3. Form a falsifiable hypothesis and test it directly.\n4. Apply the smallest root-cause fix and add a regression test.\n"
+      }
+    },
+    {
+      "name": "pr-summary",
+      "description": "Generate a clear pull request summary with motivation, key changes, and verification steps.",
+      "maintainer": "Omatelier",
+      "version": "1.0.0",
+      "installRef": "official/pr-summary@1.0.0",
+      "tags": ["git", "documentation"],
+      "payload": {
+        "content": "---\nname: pr-summary\ndescription: Generate a clear pull request summary with motivation, key changes, and verification steps.\n---\n\n# Pull Request Summary\n\nInspect the branch diff and produce:\n- **Summary**: 2-3 bullet points explaining what changed and why.\n- **Key Files**: Grouped list of modified modules and contracts.\n- **Verification**: Exact commands run and observed results.\n"
+      }
+    }
+  ]
+}

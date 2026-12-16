@@ -5,6 +5,7 @@ import { controls } from './control-api.ts'
 import { errorText, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { RegistryDiscover } from './RegistryDiscover.tsx'
 
 const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
   compatible: 'extensions.compatible',
@@ -17,6 +18,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
   const { t } = useI18n()
   const load = useCallback(() => controls.extensions(workspace, true), [workspace])
   const { data, setData, error, setError } = useLoad(load)
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [reloading, setReloading] = useState(false)
@@ -55,8 +57,14 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
 
   return <div className="control-list">
     <div className="control-heading">
-      <h2>{t('extensions.heading')}</h2>
-      <div className="control-actions">
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? t('registry.discoverExtensions') : t('extensions.heading')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('registry.extensionsViewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
+        </div>
+      </div>
+      {view === 'installed' && <div className="control-actions">
         <label className="control-search">
           <Search size={15} />
           <input aria-label={t('extensions.searchPlaceholder')} placeholder={t('extensions.searchPlaceholder')} value={query}
@@ -72,8 +80,15 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
-      </div>
+      </div>}
     </div>
+    {view === 'discover' ? <RegistryDiscover
+      kind="extension"
+      workspace={workspace}
+      query={query}
+      onQueryChange={setQuery}
+      onChanged={async () => { setData(await controls.reloadExtensions(workspace, true)) }}
+    /> : <>
     <p className="control-muted">{t('extensions.hint')}</p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p className="control-muted" role="status">{t('plugins.loadingExtensions')}</p>}
@@ -114,5 +129,6 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         </details>
       </article>)}
     </div>}
+    </>}
   </div>
 }

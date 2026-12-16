@@ -3,6 +3,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import officialSkillsJson from '../../registry/skills.json' with { type: 'json' }
 import { DEFAULT_SKILL_REGISTRIES } from '../../packages/protocol/index.ts'
 import type {
   SkillCatalogEntry,
@@ -15,73 +16,16 @@ import type {
 
 const execFileAsync = promisify(execFile)
 
-export const OFFICIAL_SKILLS_INDEX: SkillCatalogEntry[] = [
-  {
-    id: 'official:code-review',
-    name: 'code-review',
-    description: 'Structured code review focused on correctness, edge cases, security, and maintainability.',
-    source: 'Official Index',
-    sourceKind: 'official',
-    installRef: 'official/code-review@1.0.0',
-    maintainer: 'Omatelier',
-    content: `---
-name: code-review
-description: Structured code review focused on correctness, edge cases, security, and maintainability.
----
-
-# Code Review
-
-Review the target diff or files systematically:
-1. Check correctness, state transitions, and error handling.
-2. Flag security risks (injection, path traversal, secret leaks, auth bypasses).
-3. Identify missing tests or regressions in existing contracts.
-4. Keep feedback concise, actionable, and ordered by severity.
-`,
-  },
-  {
-    id: 'official:systematic-debugging',
-    name: 'systematic-debugging',
-    description: 'Root-cause debugging workflow: reproduce first, isolate variables, form hypotheses, and verify.',
-    source: 'Official Index',
-    sourceKind: 'official',
-    installRef: 'official/systematic-debugging@1.0.0',
-    maintainer: 'Omatelier',
-    content: `---
-name: systematic-debugging
-description: Root-cause debugging workflow: reproduce first, isolate variables, form hypotheses, and verify.
----
-
-# Systematic Debugging
-
-Follow a disciplined root-cause loop before editing code:
-1. Reproduce the failure with a minimal, repeatable command or test.
-2. Read the exact error, stack trace, and surrounding state.
-3. Form a falsifiable hypothesis and test it directly.
-4. Apply the smallest root-cause fix and add a regression test.
-`,
-  },
-  {
-    id: 'official:pr-summary',
-    name: 'pr-summary',
-    description: 'Generate a clear pull request summary with motivation, key changes, and verification steps.',
-    source: 'Official Index',
-    sourceKind: 'official',
-    installRef: 'official/pr-summary@1.0.0',
-    maintainer: 'Omatelier',
-    content: `---
-name: pr-summary
-description: Generate a clear pull request summary with motivation, key changes, and verification steps.
----
-
-# Pull Request Summary
-
-Inspect the branch diff and produce:
-- **Summary**: 2-3 bullet points explaining what changed and why.
-- **Key Files**: Grouped list of modified modules and contracts.
-- **Verification**: Exact commands run and observed results.
-`,
-  },
-]
+export const OFFICIAL_SKILLS_INDEX: SkillCatalogEntry[] = officialSkillsJson.entries.map(entry => ({
+  id: `official:${entry.name}`,
+  name: entry.name,
+  description: entry.description,
+  source: 'Official Index',
+  sourceKind: 'official',
+  installRef: entry.installRef,
+  maintainer: entry.maintainer,
+  content: entry.payload.content,
+}))
 
 export function normalizeRegistries(registries?: SkillRegistrySource[]): SkillRegistrySource[] {
   if (!Array.isArray(registries)) return DEFAULT_SKILL_REGISTRIES.map(item => ({ ...item }))
