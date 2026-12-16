@@ -732,6 +732,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-16T16:29:22.535Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F51",
+    "issue": 88,
+    "stage": "active",
+    "behavior": "禁用 Bash 的 Agent Profile（覆盖普通对话、定时任务、Team 与 `delegate_agent` 子代理）无需启用 `bash` 或额外工具即可获取准确当前本地日期、时间（ISO-8601 + UTC 偏移 + 星期）与 IANA 时区，正确处理跨午夜与多时区/DST 并保持系统提示词和历史轮次字节稳定以保护 Prompt/KV Cache，且不扩大 Bash、环境变量或宿主文件访问权限，也不污染前端对话气泡、侧栏标题与排队预览/编辑。",
+    "verification": "npm run test:runtime-time-context",
+    "state": "pending"
   }
 ]
 ```

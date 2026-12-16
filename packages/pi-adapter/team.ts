@@ -3,6 +3,7 @@ import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-du
 import type { AgentProfile, ChatUpload, CommandRun, TeamMember } from '../protocol/index.ts'
 import { runChildConversation } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
+import type { RuntimeClock } from './runtime-context.ts'
 import { ChatUploadEntry } from './runs.ts'
 
 export type TeamConfiguration = {
@@ -39,7 +40,7 @@ function handoffText(artifact: Artifact) {
   return `${artifact.role} · ${artifact.label}${artifact.failed ? ' (failed)' : ''}\n${text}`
 }
 
-export function teamWorkflow(configureChild: ChildConversationSetup) {
+export function teamWorkflow(configureChild: ChildConversationSetup, clock?: RuntimeClock) {
   const task = defineTask<TeamTaskInput, TeamCheckpoint, null>({
     name: 'app.team-workflow',
     version: 1,
@@ -86,6 +87,7 @@ export function teamWorkflow(configureChild: ChildConversationSetup) {
             `team:${work.input.requestId}:${index}`,
             content,
             context,
+            clock,
           )
           return result.answer
         }

@@ -174,3 +174,14 @@ MCP 页面负责配置目录，展示来源、范围和已发现的工具，保�
 - Pi AI 内置目录提供可添加的服务商。凭据可用、已添加到设置列表、已选为默认模型是三个独立状态。启动选项见 [启动与验收](BOOTSTRAP.md#本地启动)。
 - 设置中的「移除服务商」统一调用 `POST /api/models/provider/remove`。清除本应用保存的凭据、服务商配置和关联的默认及辅助模型选择。内置服务商仍可从目录重新添加。显式移除优先于启动默认值，重启后继续生效。环境变量和外部 Pi 配置由原来源管理。
 - 图像和决策页按模型类型显示服务商卡片。支持图片输入的对话模型仍属于对话类型。通过「添加自定义服务商」可复用已有服务商的地址与凭据。移除共享服务商会影响所有标签页。
+
+## 2026-12-17 · 免 Bash 日期、时间与时区上下文注入（#88 / F51）
+
+针对禁用 `bash` 的 Agent Profile（如写作、分析、评审、Automation 与子代理）在无 shell 时缺乏当前日期、时间与时区感知的问题，对标 Claude Code（静态 System Prompt + User 侧 `<system-reminder>` 日期注入）、OpenAI Codex CLI（`<environment_context>` append-only user block）及 ChatGPT / Claude.ai（每轮请求附带精确本地时间与时区），并核查底层 `pi-durable` / `pi-ai` 消息序列化机制后作出如下架构决策：
+
+- **选型：Per-Turn 不可变 User 消息尾部 `<runtime_context>` 注入，首期不新增内置工具**：
+  - 在 `packages/pi-adapter/runtime-context.ts` 集中生成标准格式块：`<runtime_context>\nCurrent local time: YYYY-MM-DDTHH:mm:ss±HH:MM (Weekday, IANA_TimeZone)\n</runtime_context>`，在每次向 Pi Durable 提交用户消息（Chat、Automation）、动态委派子代理（`delegate_agent`）及 Team 成员/Leader 子任务时追加至输入尾部随 Durable 事务落盘。
+  - **为什么不写入 System Prompt / Pi Durable `sections`**：`pi-ai` 在 `supportsMidConvoSystemMessages === false`（多数 Provider 默认值，且 Gemini / Bedrock 无条件折叠）下会通过 `collapseSystemMessages()` 将后续系统段落变更合并回第 0 条 leading system message；若把动态时分秒放入系统前缀，每一轮甚至同轮内多次工具循环都会击穿全量 Prompt / KV Cache。放在每轮新的 User 消息尾部且提交后保持字节不可变，可使系统提示词、工具声明与历史轮次前缀 100% 保持字节稳定。
+  - **为什么首期不新增 `get_current_time` 工具（亦不扩充 `PROFILE_TOOLS`）**：获取“今天几号、现在几点”属于通用平台时空常识，做成可选工具不仅污染工具面与 Profile 勾选体验，还迫使每次时间询问额外消耗一次 LLM 工具往返延迟，且模型可能未调用直接产生日期幻觉。仅当未来出现「无 Bash 且单轮持续超长运行后需读结束时刻」等重度长尾需求时，再按需评估以 `deferred` 工具或 MCP 补齐。
+- **时间来源与最小权限边界**：仅读取 Host 内存时钟（`Date`）与 `Intl.DateTimeFormat().resolvedOptions().timeZone`（非法或缺失时回退 `UTC`），通过 whole-second UTC 算术计算偏移与 DST；严禁读取任意环境变量（`process.env`）、宿主文件或启动子进程。
+- **投影与队列无损隔离**：`packages/pi-adapter/project.ts` 与排队编辑逻辑（`replaceQueuedUserText`）在保留模型侧不可变 `<runtime_context>` 的同时剥离尾部注入块，确保聊天界面气泡、侧栏自动标题、QueueDock 预览/编辑、Team 对话摘要与 Eval 抽样完全不被标签污染。

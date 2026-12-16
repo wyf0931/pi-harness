@@ -4,6 +4,8 @@ import type { ConversationId, EntryRecord, ModelRef, Tx } from '@earendil-works/
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
 import type { AgentProfile } from '../protocol/index.ts'
+import { appendRuntimeContext, buildRuntimeContextBlock } from './runtime-context.ts'
+import type { RuntimeClock } from './runtime-context.ts'
 
 export type DelegationMode = 'team' | 'subagent'
 
@@ -54,11 +56,13 @@ export async function runChildConversation(
   requestId: string,
   content: string,
   context: Context,
+  clock?: RuntimeClock,
 ): Promise<ChildConversationResult> {
   try {
     const child = await runtime.conversation(childId, context)
     if (!child) return { ok: false, status: 'missing', text: '' }
-    const submitted = await child.submit({ type: 'input', content, requestId }, context)
+    const modelContent = appendRuntimeContext(content, buildRuntimeContextBlock(clock))
+    const submitted = await child.submit({ type: 'input', content: modelContent, requestId }, context)
     const settled = await submitted.wait(context)
     if (settled?.status !== 'done' || settled.type !== 'input' || settled.answer === undefined) {
       return { ok: false, status: settled?.status ?? 'failed', text: '' }
@@ -132,6 +136,7 @@ export function delegationExtension(
   listProfiles: () => AgentProfile[],
   configureChild: ChildConversationSetup,
   prepareProfile?: (profile: AgentProfile) => Promise<void>,
+  clock?: RuntimeClock,
 ) {
   return defineExtension({
     name: 'profile-delegation',
@@ -203,6 +208,7 @@ export function delegationExtension(
             `subagent:${api.taskId}`,
             prompt,
             context,
+            clock,
           )
           if (!result.ok || !result.text) {
             return {
