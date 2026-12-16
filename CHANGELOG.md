@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 
 - Unified Extension Registry (#108, F52): standalone [`registry/`](registry/README.md) directory maintaining official JSON indexes for `skills`, `commands`, `mcp-servers`, `extensions`, and `agents` (statically embedded into the standalone `oma` CLI and validated via `npm run validate:registry`); shared Host registry engine (`apps/server/resource-registry.ts`) with SemVer version tracking, SHA-256 local-modification detection, safe install/upgrade/uninstall, custom HTTP(S) JSON registries with non-blocking warnings, and mandatory review-before-install UI (`Discover` views in `Plugins → Extensions / Skills / MCP servers / Commands` and `Profiles`).
@@ -96,7 +98,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/wyf0931/pi-harness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.30...v0.3.0
 [0.2.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.12...v0.2.0
 [0.1.12]: https://github.com/wyf0931/pi-harness/compare/v0.1.8...v0.1.12
