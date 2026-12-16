@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-17 · Omatelier 品牌与 favicon（#2）
+
+本地 develop 合入 `7f72a0d`。已替换侧栏、新对话、标签页、MCP 来源、CLI 显示名和 README，保留命令、安装及数据路径。见[品牌设计与预览](brand.md)。
+
+任务分支和 develop 均通过 check、lint、build、git diff --check、i18n / profile-tools-groups / release-system（15 项）和 test:cli（2 项）。任务分支另通过 distribution 安装升级卸载测试。Chrome 已检查 Meta 和 Pinterest 明暗背景与 16/32 px 图标。develop 额外运行 durable 开发入口用例，标题和 Vite 入口通过，随后因未配置 Qwen 在 configured 断言失败。未验证真实模型、Safari 或商标可用性。待人工 UAT。
+
 ## 2026-12-17 · #86 Coder Git Worktree 并行开发、Sandbox Git 凭据策略、右侧 Git 面板与 Developer Mode（F50 / F48）
 
 任务提交 `7fda0d4` 已以 `git merge --no-ff` 合入本地 `develop`（`fdf6f3c`）：
