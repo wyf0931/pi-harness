@@ -324,8 +324,8 @@ export function App() {
   </div>
 }
 
-function BrandMark({ large = false }: { large?: boolean }) {
-  return <img className={large ? "brand-mark large" : "brand-mark"} src="/omatelier.svg" alt="" />
+function BrandMark({ size = 24 }: { size?: number }) {
+  return <img className="brand-mark" src="/omatelier.svg" width={size} height={size} alt="" />
 }
 
 function RetryNotice({ retry }: { retry: LiveRetry }) {
@@ -691,7 +691,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     </div>
     <div className="composer-area">
       {!active && <>
-        <h1 className="welcome"><BrandMark large />{t('nav.newChat')}</h1>
+        <h1 className="welcome"><BrandMark size={32} />{t('chat.heroTitle')}</h1>
         <div className="hero-workspace">
           <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')} icon={<UserRound size={16} aria-hidden="true" />}
             value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}

@@ -106,6 +106,12 @@ test('Chrome sidebar color mode quick switch syncs with Settings, reflects syste
     await page.keyboard.press('Enter')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
     assert.equal(await darkBtn.getAttribute('aria-pressed'), 'true')
+    const settingsLink = await page.locator('.sidebar-settings-link').boundingBox()
+    const colorModes = await group.boundingBox()
+    assert.ok(settingsLink && colorModes)
+    assert.ok(settingsLink.x + settingsLink.width <= colorModes.x, 'Settings and color mode controls should sit side by side')
+    assert.ok(Math.abs(settingsLink.y + settingsLink.height / 2 - colorModes.y - colorModes.height / 2) <= 1,
+      'Settings and color mode controls should be vertically aligned')
     const darkContrast = await darkBtn.evaluate(async el => {
       await Promise.allSettled(el.getAnimations().map(animation => animation.finished))
       const style = getComputedStyle(el)
@@ -180,7 +186,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
 
     // Default is English
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
-    assert.equal(await page.locator('.welcome').textContent(), 'New chat')
+    assert.equal(await page.locator('.welcome').textContent(), 'What shall we work on?')
     assert.equal(await page.title(), 'Omatelier')
     assert.equal(await page.locator('.brand').innerText(), 'Omatelier')
     for (const selector of ['.brand img', '.welcome img']) {
@@ -231,7 +237,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'apple')
-    assert.equal(await page.locator('.welcome').textContent(), '新建对话')
+    assert.equal(await page.locator('.welcome').textContent(), '今天想做点什么？')
 
     // Visit primary pages in Chinese and check headings + absence of raw keys
     const navChecks = [
@@ -308,7 +314,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     await settingsRestored.waitFor()
     await settingsRestored.getByRole('button', { name: 'Close dialog' }).click()
     await page.getByRole('button', { name: 'Back to chat' }).click()
-    assert.equal(await page.locator('.welcome').textContent(), 'New chat')
+    assert.equal(await page.locator('.welcome').textContent(), 'What shall we work on?')
   } finally {
     await browser?.close()
     await temporary.close()

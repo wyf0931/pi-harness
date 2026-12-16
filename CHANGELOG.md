@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Give the New chat page a conversational welcome in English and Simplified Chinese.
+
+### Fixed
+
+- Keep the sidebar logo at 24 × 24 and the New chat logo at 32 × 32 even when their CSS is missing.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

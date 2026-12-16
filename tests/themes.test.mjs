@@ -152,8 +152,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
       footerSwitch.locator('button').nth(2),
     ]
     assert.equal(await lightBtn.getAttribute('aria-pressed'), 'true')
-    await page.waitForFunction(() =>
-      document.querySelector('.sidebar-color-mode button:nth-child(3)')?.getAttribute('title')?.includes('System (Dark)'))
+    await footerSwitch.locator('button[data-mode="system"][title*="System (Dark)"]').waitFor()
 
     await darkBtn.click()
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
@@ -162,11 +161,10 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     await systemBtn.click()
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'system')
     assert.equal(await systemBtn.getAttribute('aria-pressed'), 'true')
-    assert.equal(await systemBtn.getAttribute('title'), 'Color mode: System (Dark)')
+    assert.equal(await systemBtn.getAttribute('title'), 'System (Dark) (current)')
 
     await page.emulateMedia({ colorScheme: 'light' })
-    await page.waitForFunction(() =>
-      document.querySelector('.sidebar-color-mode button:nth-child(3)')?.getAttribute('title') === 'Color mode: System (Light)')
+    await footerSwitch.locator('button[data-mode="system"][title="System (Light) (current)"]').waitFor()
 
     await page.reload()
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'system')
