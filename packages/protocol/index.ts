@@ -49,10 +49,13 @@ export const SANDBOX_FILESYSTEM_MODES = ['workspace-write', 'workspace-strict'] 
 export type SandboxFilesystemMode = typeof SANDBOX_FILESYSTEM_MODES[number]
 export const SANDBOX_NETWORK_MODES = ['off', 'on'] as const
 export type SandboxNetworkMode = typeof SANDBOX_NETWORK_MODES[number]
+export const SANDBOX_GIT_CREDENTIALS_MODES = ['off', 'ssh-agent', 'host'] as const
+export type SandboxGitCredentialsMode = typeof SANDBOX_GIT_CREDENTIALS_MODES[number]
 export type SandboxScopeOverride = {
   enabled?: boolean
   filesystemMode?: SandboxFilesystemMode
   networkMode?: SandboxNetworkMode
+  gitCredentials?: SandboxGitCredentialsMode
   extraReadPaths?: string[]
   extraWritePaths?: string[]
 }
@@ -61,6 +64,7 @@ export type SandboxPolicy = {
   backend: SandboxBackendId
   filesystemMode: SandboxFilesystemMode
   networkMode: SandboxNetworkMode
+  gitCredentials: SandboxGitCredentialsMode
   extraReadPaths: string[]
   extraWritePaths: string[]
   sanitizeEnv: boolean
@@ -72,11 +76,17 @@ export const DEFAULT_SANDBOX_POLICY: SandboxPolicy = {
   backend: 'auto',
   filesystemMode: 'workspace-write',
   networkMode: 'off',
+  gitCredentials: 'off',
   extraReadPaths: [],
   extraWritePaths: [],
   sanitizeEnv: true,
   workspaceOverrides: {},
   profileOverrides: {},
+}
+export type SandboxSshAgentStatus = {
+  available: boolean
+  identities: number
+  detail: string
 }
 export type SandboxBackendStatus = {
   id: ResolvedSandboxBackendId
@@ -91,6 +101,7 @@ export type SandboxStatus = {
   available: boolean
   detail: string
   backends: SandboxBackendStatus[]
+  sshAgent?: SandboxSshAgentStatus
 }
 export type SandboxSettingsResponse = {
   policy: SandboxPolicy
@@ -141,7 +152,100 @@ export type Settings = {
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
 }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number; busy?: boolean }
+export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const
+export type ProfileWorktreeDefault = typeof PROFILE_WORKTREE_DEFAULTS[number]
+export type SessionWorktreeMode = 'managed' | 'existing'
+export type SessionWorktreeStatus = 'ok' | 'missing' | 'invalid'
+export type SessionWorktree = {
+  mode: SessionWorktreeMode
+  repoRoot: string
+  path: string
+  branch: string
+  baseBranch?: string
+  createdAt: number
+}
+export type CreateSessionWorktreeInput =
+  | { mode: 'main' }
+  | { mode: 'new'; branch?: string; baseBranch?: string }
+  | { mode: 'existing'; path: string }
+export type GitWorktreeEntry = {
+  path: string
+  branch?: string
+  head?: string
+  detached?: boolean
+  bare?: boolean
+  isMain: boolean
+  locked?: boolean
+  prunable?: boolean
+  sessionIds?: number[]
+}
+export type WorkspaceGitInfo = {
+  isGitRepo: boolean
+  repoRoot?: string
+  currentBranch?: string
+  branches: string[]
+  worktrees: GitWorktreeEntry[]
+}
+export type GitChangedFile = {
+  path: string
+  status: string
+}
+export type GitCommitSummary = {
+  sha: string
+  subject: string
+  authorDate?: string
+}
+export type SessionGitStatus = {
+  isGitRepo: boolean
+  mode: 'main' | SessionWorktreeMode
+  status: SessionWorktreeStatus
+  statusDetail?: string
+  repoRoot?: string
+  path?: string
+  branch?: string
+  baseBranch?: string
+  detached?: boolean
+  headSha?: string
+  upstream?: string
+  ahead?: number
+  behind?: number
+  clean?: boolean
+  uncommittedCount?: number
+  untrackedCount?: number
+  changedFiles?: GitChangedFile[]
+  recentCommits?: GitCommitSummary[]
+  canPush?: boolean
+  canRemoveWorktree?: boolean
+}
+export type SessionGitPushResult = {
+  ok: boolean
+  branch: string
+  remote: string
+  output: string
+}
+export type WorktreeRemovalResult = {
+  removed: boolean
+  dirty?: boolean
+  uncommittedCount?: number
+  unpushedCount?: number
+  path?: string
+  message: string
+}
+export type Session = {
+  team?: ProfileRef
+  profile?: ProfileRef
+  id: number
+  title: string
+  workspace: string
+  originalWorkspace?: Workspace
+  worktree?: SessionWorktree
+  worktreeStatus?: SessionWorktreeStatus
+  model?: string
+  modelChoice?: ModelChoice
+  demo?: boolean
+  pinnedAt?: number
+  busy?: boolean
+}
 export type SessionActivity = { running: number[] }
 export type ToolMessage = {
   id: string
@@ -429,6 +533,7 @@ export type ProfileInput = {
   mcpServers: string[]
   tools?: ProfileTool[]
   memory?: ProfileMemoryConfig
+  worktreeDefault?: ProfileWorktreeDefault
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>

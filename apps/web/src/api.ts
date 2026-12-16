@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -35,9 +35,18 @@ export const api = {
   testSandbox: (policy?: SandboxPolicy) => request<SandboxTestResult>('/settings/sandbox/test', policy ?? {}),
   setTelemetry: (telemetry: TelemetrySettingsInput) => request<TelemetrySettings>('/settings/telemetry', telemetry),
   settings: () => request<Settings>('/settings'),
+  workspaceGit: (workspaceId: string, signal?: AbortSignal) =>
+    request<WorkspaceGitInfo>(`/workspaces/${encodeURIComponent(workspaceId)}/git`, undefined, signal),
   sessions: () => request<Session[]>('/sessions'),
-  create: (workspace: string, model?: ModelChoice, profile?: string, team?: string) => request<Session>('/sessions', { workspace, model, profile, team }),
-  deleteSession: (id: number) => request<{ deleted: boolean }>(`/sessions/${id}/delete`, {}),
+  create: (workspace: string, model?: ModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput) =>
+    request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}) }),
+  deleteSession: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) =>
+    request<{ deleted: boolean; worktree?: WorktreeRemovalResult }>(`/sessions/${id}/delete`, options ?? {}),
+  sessionGit: (id: number, signal?: AbortSignal) => request<SessionGitStatus>(`/sessions/${id}/git`, undefined, signal),
+  pushSessionGit: (id: number, allowMain?: boolean) =>
+    request<SessionGitPushResult>(`/sessions/${id}/git/push`, allowMain ? { allowMain: true } : {}),
+  removeSessionWorktree: (id: number, force?: boolean) =>
+    request<WorktreeRemovalResult>(`/sessions/${id}/worktree/remove`, force ? { force: true } : {}),
   setPinned: (id: number, body: SessionPinUpdate) => request<SessionPin>(`/sessions/${id}/pin`, body),
   renameSession: (id: number, body: SessionRename) => request<Session>(`/sessions/${id}/rename`, body),
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>

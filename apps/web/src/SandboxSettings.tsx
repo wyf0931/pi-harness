@@ -4,6 +4,7 @@ import type {
   AgentProfile,
   SandboxBackendId,
   SandboxFilesystemMode,
+  SandboxGitCredentialsMode,
   SandboxNetworkMode,
   SandboxPolicy,
   SandboxScopeOverride,
@@ -20,6 +21,7 @@ import type { MessageKey } from './i18n/index.ts'
 export type ScopeModeChoice = 'inherit' | 'on' | 'off'
 export type ScopeFilesystemChoice = 'inherit' | SandboxFilesystemMode
 export type ScopeNetworkChoice = 'inherit' | SandboxNetworkMode
+export type ScopeGitCredentialsChoice = 'inherit' | SandboxGitCredentialsMode
 
 type TranslateFn = (key: MessageKey, params?: Record<string, string | number>) => string
 
@@ -53,6 +55,10 @@ export function scopeNetworkChoice(override?: SandboxScopeOverride): ScopeNetwor
   return override?.networkMode ?? 'inherit'
 }
 
+export function scopeGitCredentialsChoice(override?: SandboxScopeOverride): ScopeGitCredentialsChoice {
+  return override?.gitCredentials ?? 'inherit'
+}
+
 export function cleanSandboxOverride(override: SandboxScopeOverride | undefined): SandboxScopeOverride | null {
   if (!override) return null
   const extraReadPaths = override.extraReadPaths?.map(p => p.trim()).filter(Boolean)
@@ -61,6 +67,7 @@ export function cleanSandboxOverride(override: SandboxScopeOverride | undefined)
     ...(typeof override.enabled === 'boolean' ? { enabled: override.enabled } : {}),
     ...(override.filesystemMode ? { filesystemMode: override.filesystemMode } : {}),
     ...(override.networkMode ? { networkMode: override.networkMode } : {}),
+    ...(override.gitCredentials ? { gitCredentials: override.gitCredentials } : {}),
     ...(extraReadPaths?.length ? { extraReadPaths } : {}),
     ...(extraWritePaths?.length ? { extraWritePaths } : {}),
   }
@@ -70,18 +77,20 @@ export function cleanSandboxOverride(override: SandboxScopeOverride | undefined)
 function updateOverrideMap(
   current: Record<string, SandboxScopeOverride>,
   id: string,
-  patch: Partial<{ mode: ScopeModeChoice; filesystem: ScopeFilesystemChoice; network: ScopeNetworkChoice }>,
+  patch: Partial<{ mode: ScopeModeChoice; filesystem: ScopeFilesystemChoice; network: ScopeNetworkChoice; gitCredentials: ScopeGitCredentialsChoice }>,
 ): Record<string, SandboxScopeOverride> {
   const existing = current[id] ?? {}
   const mode = patch.mode ?? scopeEnabledChoice(existing)
   const filesystem = patch.filesystem ?? scopeFilesystemChoice(existing)
   const network = patch.network ?? scopeNetworkChoice(existing)
+  const gitCredentials = patch.gitCredentials ?? scopeGitCredentialsChoice(existing)
   const cleaned = cleanSandboxOverride({
     ...(existing.extraReadPaths?.length ? { extraReadPaths: existing.extraReadPaths } : {}),
     ...(existing.extraWritePaths?.length ? { extraWritePaths: existing.extraWritePaths } : {}),
     ...(mode === 'on' ? { enabled: true } : mode === 'off' ? { enabled: false } : {}),
     ...(filesystem !== 'inherit' ? { filesystemMode: filesystem } : {}),
     ...(network !== 'inherit' ? { networkMode: network } : {}),
+    ...(gitCredentials !== 'inherit' ? { gitCredentials } : {}),
   })
   const next = { ...current }
   if (!cleaned) delete next[id]
@@ -112,6 +121,7 @@ function localizeSandboxCheck(check: SandboxTestCheck, t: TranslateFn): { name: 
     'Block unauthorized read': 'sandbox.checkBlockRead',
     'File tool workspace boundary': 'sandbox.checkFileBoundary',
     'Network isolation': 'sandbox.checkNetworkIsolation',
+    'Git SSH agent': 'sandbox.checkGitSshAgent',
   }
   const okDetailMap: Record<string, MessageKey> = {
     'Allowed reading and writing inside the active workspace.': 'sandbox.checkWorkspaceReadWriteOk',
@@ -147,6 +157,15 @@ export function formatSandboxOverrideSummary(override: SandboxScopeOverride | un
   }
   if (cleaned.networkMode) {
     parts.push(cleaned.networkMode === 'on' ? t('sandbox.baselineNetworkOn') : t('sandbox.baselineNetworkOff'))
+  }
+  if (cleaned.gitCredentials) {
+    parts.push(
+      cleaned.gitCredentials === 'ssh-agent'
+        ? t('sandbox.gitCredShortSshAgent')
+        : cleaned.gitCredentials === 'host'
+          ? t('sandbox.gitCredShortHost')
+          : t('sandbox.gitCredShortOff'),
+    )
   }
   return parts.join(' · ')
 }
@@ -195,6 +214,7 @@ export type ScopeOverrideDraft = {
   mode: ScopeModeChoice
   filesystem: ScopeFilesystemChoice
   network: ScopeNetworkChoice
+  gitCredentials: ScopeGitCredentialsChoice
   extraReadText: string
   extraWriteText: string
 }
@@ -204,6 +224,7 @@ export function draftFromOverride(override?: SandboxScopeOverride): ScopeOverrid
     mode: scopeEnabledChoice(override),
     filesystem: scopeFilesystemChoice(override),
     network: scopeNetworkChoice(override),
+    gitCredentials: scopeGitCredentialsChoice(override),
     extraReadText: pathsToText(override?.extraReadPaths),
     extraWriteText: pathsToText(override?.extraWritePaths),
   }
@@ -214,6 +235,7 @@ export function overrideFromDraft(draft: ScopeOverrideDraft): SandboxScopeOverri
     ...(draft.mode === 'on' ? { enabled: true } : draft.mode === 'off' ? { enabled: false } : {}),
     ...(draft.filesystem !== 'inherit' ? { filesystemMode: draft.filesystem } : {}),
     ...(draft.network !== 'inherit' ? { networkMode: draft.network } : {}),
+    ...(draft.gitCredentials !== 'inherit' ? { gitCredentials: draft.gitCredentials } : {}),
     extraReadPaths: textToPaths(draft.extraReadText),
     extraWritePaths: textToPaths(draft.extraWriteText),
   })
@@ -249,14 +271,25 @@ export function SandboxScopeOverrideFields({
         </select>
       </label>
     </div>
-    <label>{t('sandbox.filesystemLabel')}
-      <select className="select" value={draft.filesystem} disabled={disabled || isDisabledOverride}
-        onChange={event => onChange({ ...draft, filesystem: event.target.value as ScopeFilesystemChoice })}>
-        <option value="inherit">{t('sandbox.fsInherit')}</option>
-        <option value="workspace-write">{t('sandbox.fsShortWrite')}</option>
-        <option value="workspace-strict">{t('sandbox.fsShortStrict')}</option>
-      </select>
-    </label>
+    <div className="turn-limit-fields">
+      <label>{t('sandbox.filesystemLabel')}
+        <select className="select" value={draft.filesystem} disabled={disabled || isDisabledOverride}
+          onChange={event => onChange({ ...draft, filesystem: event.target.value as ScopeFilesystemChoice })}>
+          <option value="inherit">{t('sandbox.fsInherit')}</option>
+          <option value="workspace-write">{t('sandbox.fsShortWrite')}</option>
+          <option value="workspace-strict">{t('sandbox.fsShortStrict')}</option>
+        </select>
+      </label>
+      <label>{t('sandbox.gitCredLabel')}
+        <select className="select" value={draft.gitCredentials} disabled={disabled || isDisabledOverride}
+          onChange={event => onChange({ ...draft, gitCredentials: event.target.value as ScopeGitCredentialsChoice })}>
+          <option value="inherit">{t('sandbox.gitCredInherit')}</option>
+          <option value="off">{t('sandbox.gitCredOff')}</option>
+          <option value="ssh-agent">{t('sandbox.gitCredSshAgent')}</option>
+          <option value="host">{t('sandbox.gitCredHost')}</option>
+        </select>
+      </label>
+    </div>
     <div className="turn-limit-fields">
       <label>{t('sandbox.extraReadLabel')}
         <textarea className="textarea" rows={2} placeholder="/opt/datasets"
@@ -292,6 +325,7 @@ export function SandboxSettingsSection({
   const [backend, setBackend] = useState<SandboxBackendId>(initialPolicy.backend)
   const [filesystemMode, setFilesystemMode] = useState<SandboxFilesystemMode>(initialPolicy.filesystemMode)
   const [networkMode, setNetworkMode] = useState<SandboxNetworkMode>(initialPolicy.networkMode)
+  const [gitCredentials, setGitCredentials] = useState<SandboxGitCredentialsMode>(initialPolicy.gitCredentials ?? 'off')
   const [sanitizeEnv, setSanitizeEnv] = useState(initialPolicy.sanitizeEnv)
   const [extraReadText, setExtraReadText] = useState(() => pathsToText(initialPolicy.extraReadPaths))
   const [extraWriteText, setExtraWriteText] = useState(() => pathsToText(initialPolicy.extraWritePaths))
@@ -315,6 +349,7 @@ export function SandboxSettingsSection({
     setBackend(initialPolicy.backend)
     setFilesystemMode(initialPolicy.filesystemMode)
     setNetworkMode(initialPolicy.networkMode)
+    setGitCredentials(initialPolicy.gitCredentials ?? 'off')
     setSanitizeEnv(initialPolicy.sanitizeEnv)
     setExtraReadText(pathsToText(initialPolicy.extraReadPaths))
     setExtraWriteText(pathsToText(initialPolicy.extraWritePaths))
@@ -337,6 +372,7 @@ export function SandboxSettingsSection({
       backend,
       filesystemMode,
       networkMode,
+      gitCredentials,
       extraReadPaths: textToPaths(extraReadText),
       extraWritePaths: textToPaths(extraWriteText),
       sanitizeEnv,
@@ -371,6 +407,7 @@ export function SandboxSettingsSection({
       setBackend(response.policy.backend)
       setFilesystemMode(response.policy.filesystemMode)
       setNetworkMode(response.policy.networkMode)
+      setGitCredentials(response.policy.gitCredentials)
       setSanitizeEnv(response.policy.sanitizeEnv)
       setExtraReadText(pathsToText(response.policy.extraReadPaths))
       setExtraWriteText(pathsToText(response.policy.extraWritePaths))
@@ -462,13 +499,33 @@ export function SandboxSettingsSection({
         </label>
       </div>
 
-      <label>{t('sandbox.filesystemLabel')}
-        <select className="select" value={filesystemMode} disabled={saving || testing}
-          onChange={event => { setFilesystemMode(event.target.value as SandboxFilesystemMode); setSavedFlag(false) }}>
-          <option value="workspace-write">{t('sandbox.fsWorkspaceWriteOption')}</option>
-          <option value="workspace-strict">{t('sandbox.fsWorkspaceStrictOption')}</option>
-        </select>
-      </label>
+      <div className="turn-limit-fields">
+        <label>{t('sandbox.filesystemLabel')}
+          <select className="select" value={filesystemMode} disabled={saving || testing}
+            onChange={event => { setFilesystemMode(event.target.value as SandboxFilesystemMode); setSavedFlag(false) }}>
+            <option value="workspace-write">{t('sandbox.fsWorkspaceWriteOption')}</option>
+            <option value="workspace-strict">{t('sandbox.fsWorkspaceStrictOption')}</option>
+          </select>
+        </label>
+        <label>{t('sandbox.gitCredLabel')}
+          <select className="select" value={gitCredentials} disabled={saving || testing}
+            onChange={event => { setGitCredentials(event.target.value as SandboxGitCredentialsMode); setSavedFlag(false) }}>
+            <option value="off">{t('sandbox.gitCredOff')}</option>
+            <option value="ssh-agent">{t('sandbox.gitCredSshAgent')}</option>
+            <option value="host">{t('sandbox.gitCredHost')}</option>
+          </select>
+        </label>
+      </div>
+
+      {status.sshAgent && gitCredentials === 'ssh-agent' && (
+        <p className={status.sshAgent.available && status.sshAgent.identities > 0 ? 'control-muted' : 'sandbox-warning'} role="status">
+          {!status.sshAgent.available
+            ? t('sandbox.sshAgentUnavailable')
+            : status.sshAgent.identities > 0
+              ? t('sandbox.sshAgentReady', { count: status.sshAgent.identities })
+              : t('sandbox.sshAgentEmpty')}
+        </p>
+      )}
 
       <label className="check-field">
         <input className="checkbox checkbox-sm" type="checkbox" checked={sanitizeEnv} disabled={saving || testing}

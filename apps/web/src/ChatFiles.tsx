@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Download, Eye, File } from 'lucide-react'
-import type { ChatFile, ChatFilePreview } from '../../../packages/protocol/index.ts'
+import type { ChatFile, ChatFilePreview, Session, SessionGitStatus } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Slot } from './plugins.tsx'
 
 const kindLabelKeys: Record<ChatFile['kind'], MessageKey> = {
   markdown: 'chat.fileKind.markdown',
@@ -21,12 +22,16 @@ const fileGroups: readonly { key: ChatFile['group']; labelKey: MessageKey; empty
   { key: 'output', labelKey: 'chat.filesOutput', emptyKey: 'chat.filesNoOutput' },
 ] as const
 
-export function ChatFiles({ session, id, revision, close, showSource }: {
+export function ChatFiles({ session, id, revision, close, showSource, developerTools, sessionWorktree, initialTab = 'files', onWorktreeChanged }: {
   session: number
   id: string
   revision: string
   close: () => void
   showSource: (message: string) => Promise<void>
+  developerTools?: boolean
+  sessionWorktree?: Session['worktree']
+  initialTab?: 'files' | 'git'
+  onWorktreeChanged?: () => void
 }) {
   const { t } = useI18n()
   const panel = useRef<HTMLDialogElement>(null)
@@ -36,9 +41,32 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
   const [listError, setListError] = useState('')
   const [actionError, setActionError] = useState('')
   const [locating, setLocating] = useState(false)
+  const [activeTab, setActiveTab] = useState<'files' | 'git'>(developerTools ? initialTab : 'files')
+  const [gitStatus, setGitStatus] = useState<SessionGitStatus>()
   const [activeGroup, setActiveGroup] = useState<ChatFile['group']>('input')
   const [selected, setSelected] = useState<ChatFile>()
   const [preview, setPreview] = useState<ChatFilePreview>()
+
+  useEffect(() => {
+    if (!developerTools) setActiveTab('files')
+    else setActiveTab(initialTab)
+  }, [developerTools, initialTab])
+
+  useEffect(() => {
+    if (!developerTools) {
+      setGitStatus(undefined)
+      return
+    }
+    const controller = new AbortController()
+    api.sessionGit(session, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) setGitStatus(result)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setGitStatus(undefined)
+      })
+    return () => controller.abort()
+  }, [session, revision, developerTools])
 
   useEffect(() => {
     const dialog = panel.current
@@ -103,6 +131,8 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
   const current = selected && (files?.find(file => file.id === selected.id) ?? preview ?? selected)
   const download = (file: ChatFile) => api.chatFileDownload(session, file.id)
   const groups = fileGroups.map(group => ({ ...group, items: files?.filter(file => file.group === group.key) }))
+  const showGitTab = Boolean(developerTools && (gitStatus?.isGitRepo || sessionWorktree))
+  const effectiveTab: 'files' | 'git' = showGitTab ? activeTab : 'files'
 
   function chooseGroup(group: ChatFile['group']) {
     setActiveGroup(group)
@@ -114,10 +144,23 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <header className="chat-files-header">
-      {selected && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label={t('chat.filesBack')} title={t('chat.filesBack')}
+      {selected && effectiveTab === 'files' && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label={t('chat.filesBack')} title={t('chat.filesBack')}
         onClick={() => { setSelected(undefined); setPreview(undefined); setActionError('') }}><ArrowLeft size={17} aria-hidden="true" /></button>}
-      <h2 id={id + '-title'}>{selected ? selected.title : t('chat.files')}</h2>
+      <h2 id={id + '-title'}>{selected && effectiveTab === 'files' ? selected.title : effectiveTab === 'git' ? t('git.tabGit') : t('chat.files')}</h2>
+      {showGitTab && !(selected && effectiveTab === 'files') && (
+        <div className="app-tabs chat-drawer-mode-tabs" role="tablist" aria-label={t('git.drawerViewsAria')}>
+          <button type="button" role="tab" aria-selected={effectiveTab === 'files'} onClick={() => setActiveTab('files')}>
+            {t('git.tabFiles')}
+          </button>
+          <button type="button" role="tab" aria-selected={effectiveTab === 'git'} onClick={() => setActiveTab('git')}>
+            {t('git.tabGit')}
+          </button>
+        </div>
+      )}
     </header>
+    {effectiveTab === 'git' ? (
+      <Slot name="conversation.git-panel" props={{ sessionId: session, revision, initialStatus: gitStatus, onWorktreeChanged }} />
+    ) : <>
     {selected && current && <div className="chat-files-body">
       {actionError && <p role="alert">{actionError}</p>}
       <div className="chat-file-preview">
@@ -186,5 +229,6 @@ export function ChatFiles({ session, id, revision, close, showSource }: {
         </div>
       </li>)}</ul> : <p className="control-muted">{t(emptyKey)}</p>)}
     </section>)}
+    </>}
   </dialog>
 }

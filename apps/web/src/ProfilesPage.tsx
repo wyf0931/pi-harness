@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Brain, ChevronDown, Pencil, RotateCcw, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
@@ -142,6 +142,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
   const [memoryEnabled, setMemoryEnabled] = useState<boolean>(() => Boolean(initial?.memory?.enabled))
   const [memoryMode, setMemoryMode] = useState<MemoryDiscoveryMode>(() => initial?.memory?.mode === 'direct' ? 'direct' : 'deferred')
+  const [worktreeDefault, setWorktreeDefault] = useState<ProfileWorktreeDefault>(() => initial?.worktreeDefault === 'new' ? 'new' : 'off')
   const loadSkills = useCallback(() => controls.skills('', true), [])
   const loadExtensions = useCallback(() => controls.extensions('', true), [])
   const skills = useLoad(loadSkills)
@@ -214,6 +215,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
           extensionIds: inheritExtensions ? [] : selectedExtensions,
           mcpServers: selectedMcp,
           memory: { enabled: memoryEnabled, mode: memoryMode },
+          worktreeDefault,
         }
         let savedProfile: AgentProfile
         if (isDefault) savedProfile = await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp: false })
@@ -248,6 +250,14 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         <label className="profile-basic-wide">{t('common.description')}<input className="input" name="description" maxLength={280} defaultValue={initial?.description} /></label>
         <label className="profile-basic-wide">{t('profiles.instructions')}<textarea className="textarea" name="instructions" rows={5} required maxLength={20_000}
           defaultValue={initial?.instructions} /></label>
+        <label className="profile-basic-wide">{t('profiles.worktreeDefaultLabel')}
+          <select className="select" name="worktreeDefault" value={worktreeDefault} disabled={busy}
+            onChange={event => setWorktreeDefault(event.target.value as ProfileWorktreeDefault)}>
+            <option value="off">{t('profiles.worktreeDefaultOff')}</option>
+            <option value="new">{t('profiles.worktreeDefaultNew')}</option>
+          </select>
+          <span className="control-muted">{t('profiles.worktreeDefaultHint')}</span>
+        </label>
       </div>
       <div {...panel('Tools')}>
         <ToolChoices selected={initial?.tools} />

@@ -29,6 +29,7 @@ import {
   DEFAULT_SANDBOX_POLICY,
   SANDBOX_BACKENDS,
   SANDBOX_FILESYSTEM_MODES,
+  SANDBOX_GIT_CREDENTIALS_MODES,
   SANDBOX_NETWORK_MODES,
 } from '../protocol/index.ts'
 import type {
@@ -36,6 +37,7 @@ import type {
   SandboxBackendId,
   SandboxBackendStatus,
   SandboxFilesystemMode,
+  SandboxGitCredentialsMode,
   SandboxNetworkMode,
   SandboxPolicy,
   SandboxScopeOverride,
@@ -43,6 +45,7 @@ import type {
   SandboxTestCheck,
   SandboxTestResult,
 } from '../protocol/index.ts'
+import { probeSshAgent, resolveGitCommonDir } from './git-worktree.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -60,6 +63,7 @@ export type EffectiveSandboxPolicy = {
   backend: SandboxBackendId
   filesystemMode: SandboxFilesystemMode
   networkMode: SandboxNetworkMode
+  gitCredentials: SandboxGitCredentialsMode
   extraReadPaths: string[]
   extraWritePaths: string[]
   sanitizeEnv: boolean
@@ -67,6 +71,7 @@ export type EffectiveSandboxPolicy = {
 
 export type SandboxExecSpec = {
   workspaceRoot: string
+  gitCommonDir?: string
   execTmpDir: string
   dataDir: string
   otherWorkspaces: string[]
@@ -165,6 +170,9 @@ function normalizeOverride(raw: SandboxScopeOverride | undefined): SandboxScopeO
   if (raw.networkMode && (SANDBOX_NETWORK_MODES as readonly string[]).includes(raw.networkMode)) {
     out.networkMode = raw.networkMode
   }
+  if (raw.gitCredentials && (SANDBOX_GIT_CREDENTIALS_MODES as readonly string[]).includes(raw.gitCredentials)) {
+    out.gitCredentials = raw.gitCredentials
+  }
   const extraReadPaths = uniqueStrings(raw.extraReadPaths)
   if (extraReadPaths.length) out.extraReadPaths = extraReadPaths
   const extraWritePaths = uniqueStrings(raw.extraWritePaths)
@@ -194,11 +202,15 @@ export function normalizeSandboxPolicy(raw?: Partial<SandboxPolicy>): SandboxPol
   const networkMode = raw?.networkMode && (SANDBOX_NETWORK_MODES as readonly string[]).includes(raw.networkMode)
     ? raw.networkMode
     : DEFAULT_SANDBOX_POLICY.networkMode
+  const gitCredentials = raw?.gitCredentials && (SANDBOX_GIT_CREDENTIALS_MODES as readonly string[]).includes(raw.gitCredentials)
+    ? raw.gitCredentials
+    : DEFAULT_SANDBOX_POLICY.gitCredentials
   return {
     enabled: Boolean(raw?.enabled ?? DEFAULT_SANDBOX_POLICY.enabled),
     backend,
     filesystemMode,
     networkMode,
+    gitCredentials,
     extraReadPaths: uniqueStrings(raw?.extraReadPaths),
     extraWritePaths: uniqueStrings(raw?.extraWritePaths),
     sanitizeEnv: raw?.sanitizeEnv ?? DEFAULT_SANDBOX_POLICY.sanitizeEnv,
@@ -214,6 +226,7 @@ function applyOverride(base: EffectiveSandboxPolicy, override: SandboxScopeOverr
     enabled: override.enabled ?? base.enabled,
     filesystemMode: override.filesystemMode ?? base.filesystemMode,
     networkMode: override.networkMode ?? base.networkMode,
+    gitCredentials: override.gitCredentials ?? base.gitCredentials,
     extraReadPaths: uniqueStrings([...base.extraReadPaths, ...(override.extraReadPaths ?? [])]),
     extraWritePaths: uniqueStrings([...base.extraWritePaths, ...(override.extraWritePaths ?? [])]),
   }
@@ -229,6 +242,7 @@ export function resolveEffectiveSandboxPolicy(
     backend: normalized.backend,
     filesystemMode: normalized.filesystemMode,
     networkMode: normalized.networkMode,
+    gitCredentials: normalized.gitCredentials,
     extraReadPaths: [...normalized.extraReadPaths],
     extraWritePaths: [...normalized.extraWritePaths],
     sanitizeEnv: normalized.sanitizeEnv,
@@ -310,6 +324,17 @@ function sbplSubpaths(paths: readonly string[]): string {
   return paths.map(path => `  (subpath "${escapeSbplString(path)}")`).join('\n')
 }
 
+function escapeSbplRegex(value: string): string {
+  return escapeSbplString(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function isManagedWorkspaceInsideDataDir(dataDir: string, workspaceRoot: string): boolean {
+  if (workspaceRoot === dataDir || !isPathInside(dataDir, workspaceRoot)) return false
+  const rel = relative(dataDir, workspaceRoot)
+  const firstSegment = rel.split(sep)[0]
+  return firstSegment === 'worktrees' || firstSegment === 'workspaces'
+}
+
 export async function buildMacOsSeatbeltProfile(
   spec: SandboxExecSpec,
   platform: NodeJS.Platform = process.platform,
@@ -317,15 +342,28 @@ export async function buildMacOsSeatbeltProfile(
   const home = await canonicalizePath(homedir(), platform)
   const hostTmp = await canonicalizePath(tmpdir(), platform)
   const workspaceRoot = await canonicalizePath(spec.workspaceRoot, platform)
+  const gitCommonDir = spec.gitCommonDir ? await canonicalizePath(spec.gitCommonDir, platform) : undefined
   const execTmpDir = await canonicalizePath(spec.execTmpDir, platform)
   const dataDir = await canonicalizePath(spec.dataDir, platform)
+  const safeGitCommonDir = gitCommonDir && !isPathInside(dataDir, gitCommonDir) ? gitCommonDir : undefined
   const extraReadPaths = await Promise.all(spec.policy.extraReadPaths.map(p => canonicalizePath(p, platform)))
   const extraWritePaths = await Promise.all(spec.policy.extraWritePaths.map(p => canonicalizePath(p, platform)))
   const otherWorkspaces = (await Promise.all(spec.otherWorkspaces.map(p => canonicalizePath(p, platform))))
     .filter(p => p !== workspaceRoot && !isPathInside(p, workspaceRoot))
 
-  const allowWritePaths = uniqueStrings([workspaceRoot, execTmpDir, ...extraWritePaths])
-  const allowReadPaths = uniqueStrings([workspaceRoot, execTmpDir, ...extraReadPaths, ...extraWritePaths])
+  const allowWritePaths = uniqueStrings([
+    workspaceRoot,
+    ...(safeGitCommonDir ? [safeGitCommonDir] : []),
+    execTmpDir,
+    ...extraWritePaths,
+  ])
+  const allowReadPaths = uniqueStrings([
+    workspaceRoot,
+    ...(safeGitCommonDir ? [safeGitCommonDir] : []),
+    execTmpDir,
+    ...extraReadPaths,
+    ...extraWritePaths,
+  ])
 
   const denyReadPaths: string[] = [
     dataDir,
@@ -339,12 +377,13 @@ export async function buildMacOsSeatbeltProfile(
   }
 
   const uniqueDenyReadPaths = uniqueStrings(denyReadPaths)
+  const managedInsideDataDir = isManagedWorkspaceInsideDataDir(dataDir, workspaceRoot)
 
   const lines: string[] = [
     '(version 1)',
     '(allow default)',
     '',
-    '; Deny all file writes by default; allow only active workspace, per-run temp dir, and standard devices.',
+    '; Deny all file writes by default; allow only active workspace, linked git-common-dir, per-run temp dir, and standard devices.',
     '(deny file-write*)',
     '(allow file-write*',
     '  (literal "/dev/null")',
@@ -362,7 +401,7 @@ export async function buildMacOsSeatbeltProfile(
     sbplSubpaths(uniqueDenyReadPaths),
     ')',
     '',
-    '; Allow reading the active workspace, per-run temp dir, and explicitly authorized paths.',
+    '; Allow reading the active workspace, linked git-common-dir, per-run temp dir, and explicitly authorized paths.',
     '(allow file-read-data',
     sbplSubpaths(allowReadPaths),
     ')',
@@ -371,6 +410,50 @@ export async function buildMacOsSeatbeltProfile(
     `(deny file-read-data (subpath "${escapeSbplString(dataDir)}"))`,
     `(deny file-write* (subpath "${escapeSbplString(dataDir)}"))`,
   ]
+
+  if (managedInsideDataDir) {
+    lines.push(
+      '',
+      '; Re-allow managed worktree/default workspace subdir inside dataDir while keeping Host state files protected.',
+      `(allow file-read-data (subpath "${escapeSbplString(workspaceRoot)}"))`,
+      `(allow file-write* (subpath "${escapeSbplString(workspaceRoot)}"))`,
+    )
+  }
+
+  if (spec.policy.gitCredentials === 'ssh-agent') {
+    const sshDir = await canonicalizePath(join(home, '.ssh'), platform)
+    const gitConfig = await canonicalizePath(join(home, '.gitconfig'), platform)
+    const gitConfigDir = await canonicalizePath(join(home, '.config/git'), platform)
+    lines.push(
+      '',
+      '; Allow non-secret SSH metadata & Git config for ssh-agent delegated Git auth (private keys stay denied).',
+      '(allow file-read-data',
+      `  (literal "${escapeSbplString(join(sshDir, 'known_hosts'))}")`,
+      `  (literal "${escapeSbplString(join(sshDir, 'known_hosts.old'))}")`,
+      `  (literal "${escapeSbplString(join(sshDir, 'config'))}")`,
+      `  (subpath "${escapeSbplString(join(sshDir, 'config.d'))}")`,
+      `  (regex #"^${escapeSbplRegex(sshDir)}/[^/]+\\.pub$")`,
+      `  (literal "${escapeSbplString(gitConfig)}")`,
+      `  (subpath "${escapeSbplString(gitConfigDir)}")`,
+      ')',
+    )
+  } else if (spec.policy.gitCredentials === 'host') {
+    const hostGitPaths = await Promise.all([
+      canonicalizePath(join(home, '.ssh'), platform),
+      canonicalizePath(join(home, '.config/gh'), platform),
+      canonicalizePath(join(home, '.git-credentials'), platform),
+      canonicalizePath(join(home, '.gitconfig'), platform),
+      canonicalizePath(join(home, '.config/git'), platform),
+      canonicalizePath(join(home, 'Library/Keychains'), platform),
+    ])
+    lines.push(
+      '',
+      '; Allow read-only access to Host Git/SSH/GH CLI credentials while keeping writes confined to workspace.',
+      '(allow file-read-data',
+      sbplSubpaths(uniqueStrings(hostGitPaths)),
+      ')',
+    )
+  }
 
   if (spec.policy.networkMode === 'off') {
     lines.push(
@@ -407,7 +490,7 @@ export function buildSandboxedEnv(
   result.TMPDIR = execTmpDir
   result.TEMP = execTmpDir
   result.TMP = execTmpDir
-  if (policy.filesystemMode === 'workspace-strict' && !result.GIT_CONFIG_GLOBAL) {
+  if (policy.filesystemMode === 'workspace-strict' && policy.gitCredentials === 'off' && !result.GIT_CONFIG_GLOBAL) {
     result.GIT_CONFIG_GLOBAL = '/dev/null'
   }
   return result
@@ -557,7 +640,10 @@ export class SandboxManager {
   }
 
   async status(backendId: SandboxBackendId = 'auto'): Promise<SandboxStatus> {
-    const statuses = await Promise.all(this.backends.map(backend => backend.probe()))
+    const [statuses, sshAgent] = await Promise.all([
+      Promise.all(this.backends.map(backend => backend.probe())),
+      this.platform === 'win32' ? Promise.resolve(undefined) : probeSshAgent(),
+    ])
     const selected = this.selectBackend(backendId)
     const selectedStatus = selected ? statuses.find(item => item.id === selected.id) : undefined
     if (selectedStatus?.available) {
@@ -567,6 +653,7 @@ export class SandboxManager {
         available: true,
         detail: selectedStatus.detail,
         backends: statuses,
+        sshAgent,
       }
     }
     return {
@@ -576,6 +663,7 @@ export class SandboxManager {
       detail: selectedStatus?.detail
         ?? `No OS sandbox backend is available on ${this.platform}.`,
       backends: statuses,
+      sshAgent,
     }
   }
 
@@ -585,6 +673,7 @@ export class SandboxManager {
     workspaceId?: string
     profileId?: string
     otherWorkspaces: string[]
+    gitCommonDir?: string
   }): Promise<ExecutionEnv> {
     const effective = resolveEffectiveSandboxPolicy(params.policy, {
       workspaceId: params.workspaceId,
@@ -605,12 +694,15 @@ export class SandboxManager {
     const spillDir = await canonicalizePath(join(tmpRoot, 'spill'), this.platform)
     const workspaceRoot = await canonicalizePath(params.cwd, this.platform)
     const dataDir = await canonicalizePath(this.dataDir, this.platform)
+    const resolvedGitCommonDir = params.gitCommonDir ?? await resolveGitCommonDir(params.cwd)
+    const gitCommonDir = resolvedGitCommonDir ? await canonicalizePath(resolvedGitCommonDir, this.platform) : undefined
     const extraReadPaths = await Promise.all(effective.extraReadPaths.map(p => canonicalizePath(p, this.platform)))
     const extraWritePaths = await Promise.all(effective.extraWritePaths.map(p => canonicalizePath(p, this.platform)))
 
     return new SandboxedExecutionEnv({
       cwd: params.cwd,
       workspaceRoot,
+      gitCommonDir,
       dataDir,
       tmpRoot,
       spillDir,
@@ -752,6 +844,16 @@ export class SandboxManager {
               : `Network access was not blocked: ${netOut.trim()}`,
           })
         }
+
+        // Check 6 (conditional): SSH agent readiness when ssh-agent Git auth is enabled
+        if (testPolicy.gitCredentials === 'ssh-agent') {
+          const agent = await probeSshAgent()
+          checks.push({
+            name: 'Git SSH agent',
+            passed: agent.available && agent.identities > 0,
+            detail: agent.detail,
+          })
+        }
       } finally {
         await tempManager.close()
       }
@@ -774,6 +876,7 @@ export class SandboxManager {
 type SandboxedEnvOptions = {
   cwd: string
   workspaceRoot: string
+  gitCommonDir?: string
   dataDir: string
   tmpRoot: string
   spillDir: string
@@ -792,6 +895,7 @@ class SandboxedExecutionEnv implements ExecutionEnv {
   private readonly opts: SandboxedEnvOptions
   private readonly readRoots: string[]
   private readonly writeRoots: string[]
+  private readonly managedInsideDataDir: boolean
 
   constructor(opts: SandboxedEnvOptions) {
     this.opts = opts
@@ -801,12 +905,13 @@ class SandboxedExecutionEnv implements ExecutionEnv {
     this.id = `sandbox:${opts.backend.id}:${opts.workspaceRoot}`
     this.readRoots = uniqueStrings([opts.workspaceRoot, opts.spillDir, ...opts.extraReadPaths, ...opts.extraWritePaths])
     this.writeRoots = uniqueStrings([opts.workspaceRoot, ...opts.extraWritePaths])
+    this.managedInsideDataDir = isManagedWorkspaceInsideDataDir(opts.dataDir, opts.workspaceRoot)
   }
 
   private async checkPath(rawPath: string, mode: 'read' | 'write'): Promise<Result<string, FileError>> {
     const resolved = resolveUserPath(this.cwd, rawPath)
     const canonical = await canonicalizePath(resolved, this.opts.platform)
-    if (isPathInside(this.opts.dataDir, canonical)) {
+    if (isPathInside(this.opts.dataDir, canonical) && !(this.managedInsideDataDir && isPathInside(this.opts.workspaceRoot, canonical))) {
       return err(new FileError(
         'permission_denied',
         `OS sandbox blocked ${mode} access to protected Host data directory: ${rawPath}`,
@@ -1000,6 +1105,7 @@ class SandboxedExecutionEnv implements ExecutionEnv {
     try {
       const wrappedArgv = await this.opts.backend.wrapCommand(innerArgv, {
         workspaceRoot: this.opts.workspaceRoot,
+        gitCommonDir: this.opts.gitCommonDir,
         execTmpDir,
         dataDir: this.opts.dataDir,
         otherWorkspaces: this.opts.otherWorkspaces,

@@ -2,7 +2,7 @@ import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
 import { readdir } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, EvalFeedbackCandidate, EvalHarnessSnapshot, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, Skill, Snapshot, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionGitPushResult, SessionGitStatus, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -33,6 +33,16 @@ import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
 import { normalizeSandboxPolicy, SandboxManager } from './sandbox.ts'
+import {
+  attachExistingWorktree,
+  createManagedWorktree,
+  GitWorktreeError,
+  inspectSessionGit,
+  inspectWorkspaceGit,
+  pushSessionBranch,
+  removeManagedWorktree,
+  validateSessionWorktree,
+} from './git-worktree.ts'
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
 import { describeUpload, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
@@ -80,9 +90,19 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       description: 'List visible files and folders at the active workspace root.',
       parameters: obj({}),
       execute: async (_input, api) => {
-        const agent = await api.agent(ctx)
-        const directory = sessionWorkspaces().find(workspace => workspace.path === agent.cwd)?.path
-          ?? (agent.cwd && evalAllowedCwds.has(agent.cwd) ? agent.cwd : undefined)
+        const [agent, info] = await Promise.all([
+          api.agent(ctx),
+          harness.snapshot(SessionInfo, api.conversationId, ctx),
+        ])
+        let directory: string | undefined
+        if (info?.worktree) {
+          const validity = await validateSessionWorktree(info.worktree)
+          if (!validity.ok) throw new Error(validity.detail ?? 'Bound worktree is unavailable')
+          directory = info.worktree.path
+        } else {
+          directory = sessionWorkspaces().find(workspace => workspace.path === agent.cwd)?.path
+            ?? (agent.cwd && evalAllowedCwds.has(agent.cwd) ? agent.cwd : undefined)
+        }
         if (!directory) throw new Error('Workspace is unavailable')
         const files = await readdir(directory, { withFileTypes: true })
         const output = files.filter(file => !file.name.startsWith('.')).map(file =>
@@ -180,7 +200,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   const artifacts = artifactExtension(async id => {
     const info = await harness.snapshot(SessionInfo, id, ctx)
-    return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace)?.path : undefined
+    if (info?.deleted) return undefined
+    if (info?.worktree) return info.worktree.path
+    return sessionWorkspaces().find(item => item.id === info?.workspace)?.path
   })
   registry.install(artifacts)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
@@ -201,8 +223,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
-    const workspacePath = sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
-    Object.assign(childInfo, { workspace: parentInfo.workspace, internal: true, parent, profile: { id: profile.id, name: profile.name } })
+    const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
+    Object.assign(childInfo, {
+      workspace: parentInfo.workspace,
+      ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
+      internal: true,
+      parent,
+      profile: { id: profile.id, name: profile.name },
+    })
     const scope = await tx.doc(ProfileScope, child)
     scope.profileId = profile.id
     scope.memoryEnabled = Boolean(profile.memory?.enabled)
@@ -278,13 +306,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     env: async (target, context) => {
       const allowed = sessionWorkspaces()
-      if (!target.cwd || (!allowed.some(workspace => workspace.path === target.cwd) && !evalAllowedCwds.has(target.cwd))) {
-        throw new Error('Workspace is unavailable')
-      }
       const [info, scope] = await Promise.all([
         target.read.snapshot(SessionInfo, target.conversationId, context),
         target.read.snapshot(ProfileScope, target.conversationId, context),
       ])
+      if (info?.worktree) {
+        const validity = await validateSessionWorktree(info.worktree)
+        if (!validity.ok) {
+          throw new GitWorktreeError('invalid_worktree', validity.detail ?? 'Bound worktree is unavailable.', 409)
+        }
+        if (target.cwd !== info.worktree.path) {
+          throw new GitWorktreeError('invalid_worktree', 'Session working directory does not match bound worktree.', 409)
+        }
+      } else if (!target.cwd || (!allowed.some(workspace => workspace.path === target.cwd) && !evalAllowedCwds.has(target.cwd))) {
+        throw new Error('Workspace is unavailable')
+      }
       const workspaceId = info?.workspace || allowed.find(item => item.path === target.cwd)?.id
       const profileId = scope?.profileId ?? info?.profile?.id ?? DEFAULT_PROFILE_ID
       const policy = normalizeSandboxPolicy(store.read().sandboxPolicy)
@@ -304,7 +340,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const [info, scope] = await Promise.all([harness.snapshot(SessionInfo, id, ctx), harness.snapshot(ProfileScope, id, ctx)])
     const workspace = sessionWorkspaces().find(item => item.id === info?.workspace)
     if (!workspace || info?.deleted) return []
-    const available = await readSkills(workspace.path)
+    const skillRoot = info?.worktree && (await validateSessionWorktree(info.worktree)).ok ? info.worktree.path : workspace.path
+    const available = await readSkills(skillRoot)
     if (!scope?.skillIds && (!info?.profile || info.profile.id === DEFAULT_PROFILE_ID)) return available
     const selected = new Set(scope?.skillIds ?? [])
     return available.filter(item => item.source === 'Workspace' || selected.has(item.id))
@@ -325,7 +362,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!session?.workspace || session.deleted || session.internal) return undefined
     const workspace = sessionWorkspaces().find(item => item.id === info.workspace)
     return { sessionId: info.parent ?? id, sessionTitle: session.title, workspace: info.workspace,
-      workspaceLabel: workspace?.label, workspacePath: workspace?.path }
+      workspaceLabel: workspace?.label, workspacePath: info.worktree?.path ?? session.worktree?.path ?? workspace?.path }
   }
 
   function artifactFile(workspacePath: string | undefined, path: string | undefined) {
@@ -438,6 +475,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     whenBusy?: BusyInputMode,
     files: ChatUpload[] = [],
   ) {
+    const existingInfo = await harness.snapshot(SessionInfo, conversation.id, ctx)
+    if (existingInfo?.worktree) {
+      const validity = await validateSessionWorktree(existingInfo.worktree)
+      if (!validity.ok) {
+        throw new GitWorktreeError('invalid_worktree', validity.detail ?? 'Bound worktree is unavailable.', 409)
+      }
+    }
     const agent = await conversation.agent(ctx)
     const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
     return conversation.commit(async tx => {
@@ -683,14 +727,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const items = await Promise.all(page.items.map(async record => {
           const info = await harness.snapshot(SessionInfo, record.id, ctx)
           if (!info?.workspace || info.deleted || info.internal) return
-          const [agent, live, team] = await Promise.all([
+          const [agent, live, team, worktreeValidity] = await Promise.all([
             info.modelChoice ? undefined : harness.snapshot(AgentDoc, record.id, ctx),
             harness.snapshot(LiveDoc, record.id, ctx),
             info.team ? harness.snapshot(TeamState, record.id, ctx) : undefined,
+            info.worktree ? validateSessionWorktree(info.worktree) : undefined,
           ])
           const modelChoice = info.modelChoice ?? agent?.model
           const busy = Boolean(live?.run || team?.active)
-          return { id: record.id, ...info, modelChoice, ...(busy ? { busy: true } : {}) }
+          return {
+            id: record.id,
+            ...info,
+            modelChoice,
+            ...(worktreeValidity ? { worktreeStatus: worktreeValidity.status } : {}),
+            ...(busy ? { busy: true } : {}),
+          }
         }))
         result.push(...items.filter(item => item !== undefined))
         cursor = page.next
@@ -816,29 +867,109 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return { sessionId, outcome }
       }, ctx)
     },
-    async create(workspace: HostWorkspace, profile: AgentProfile, choice?: ModelChoice, team?: TeamConfiguration, automationRunId?: string) {
+    async workspaceGit(workspace: HostWorkspace): Promise<WorkspaceGitInfo> {
+      const info = await inspectWorkspaceGit(workspace.path)
+      if (!info.isGitRepo) return info
+      const sessions = await this.list()
+      const byPath = new Map<string, number[]>()
+      for (const session of sessions) {
+        if (!session.worktree?.path) continue
+        const list = byPath.get(session.worktree.path) ?? []
+        list.push(session.id)
+        byPath.set(session.worktree.path, list)
+      }
+      return {
+        ...info,
+        worktrees: info.worktrees.map(entry => {
+          const ids = byPath.get(entry.path)
+          return ids?.length ? { ...entry, sessionIds: ids } : entry
+        }),
+      }
+    },
+    async sessionGit(conversation: NonNullable<Awaited<ReturnType<typeof find>>>): Promise<SessionGitStatus> {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!info || info.deleted) return { isGitRepo: false, mode: 'main', status: 'ok' }
+      const workspace = sessionWorkspaces().find(item => item.id === info.workspace)
+      return inspectSessionGit(workspace?.path, info.worktree)
+    },
+    async pushSessionGit(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      options?: { allowMain?: boolean },
+    ): Promise<SessionGitPushResult> {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!info || info.deleted) throw new GitWorktreeError('invalid_worktree', 'Session not found.', 404)
+      if (info.worktree) {
+        const validity = await validateSessionWorktree(info.worktree)
+        if (!validity.ok) {
+          throw new GitWorktreeError('invalid_worktree', validity.detail ?? 'Bound worktree is unavailable.', 409)
+        }
+        return pushSessionBranch(info.worktree.path, options)
+      }
+      const workspace = sessionWorkspaces().find(item => item.id === info.workspace)
+      if (!workspace) throw new GitWorktreeError('invalid_worktree', 'Workspace is unavailable.', 404)
+      return pushSessionBranch(workspace.path, options)
+    },
+    async removeSessionWorktree(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      options?: { force?: boolean },
+    ): Promise<WorktreeRemovalResult> {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!info || info.deleted || !info.worktree) {
+        return { removed: false, message: 'This session is not bound to a Git worktree.' }
+      }
+      return removeManagedWorktree(info.worktree, options)
+    },
+    async create(
+      workspace: HostWorkspace,
+      profile: AgentProfile,
+      choice?: ModelChoice,
+      team?: TeamConfiguration,
+      automationRunId?: string,
+      worktreeInput?: CreateSessionWorktreeInput,
+    ) {
       const ref = choice ?? await modelManager.current()
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
-      await piExtensions.ensureForProfile(profile, workspace.path)
+      let boundWorktree: Session['worktree']
+      if (worktreeInput?.mode === 'new') {
+        boundWorktree = await createManagedWorktree({
+          workspacePath: workspace.path,
+          baseDir: join(dirname(file), 'worktrees', workspace.id),
+          branch: worktreeInput.branch,
+          baseBranch: worktreeInput.baseBranch,
+        })
+      } else if (worktreeInput?.mode === 'existing') {
+        boundWorktree = await attachExistingWorktree({
+          workspacePath: workspace.path,
+          worktreePath: worktreeInput.path,
+        })
+      }
+      const effectiveCwd = boundWorktree?.path ?? workspace.path
+      await piExtensions.ensureForProfile(profile, effectiveCwd)
       await mcp.ensureForServers([
         ...profile.mcpServers,
         ...(team ? [...team.leader.mcpServers, ...team.members.flatMap(member => member.profile.mcpServers)] : []),
       ])
-      const extensions = extensionsFor(profile, workspace.path)
+      const extensions = extensionsFor(profile, effectiveCwd)
       const teamRef = team ? { id: team.id, name: team.name } : undefined
       if (team) extensions.push(teamRunner.extension)
       const conversation = await harness.createConversation({
         ownership: { kind: 'ownerless' },
         agent: {
-          model: ref, cwd: workspace.path,
+          model: ref, cwd: effectiveCwd,
           extensions,
           instructions: instructionsFor(profile),
         },
         init: async (tx, id) => {
           if (automationRunId) await tx.doc(AutomationSession, automationRunId, id)
-          Object.assign(await tx.doc(SessionInfo, id), { workspace: workspace.id, model, modelChoice: ref, profile: selectedProfile })
+          Object.assign(await tx.doc(SessionInfo, id), {
+            workspace: workspace.id,
+            ...(boundWorktree ? { worktree: boundWorktree } : {}),
+            model,
+            modelChoice: ref,
+            profile: selectedProfile,
+          })
           if (team && teamRef) {
             (await tx.doc(SessionInfo, id)).team = teamRef
             const state = await teamState(tx, id)
@@ -850,7 +981,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (!isDefault || profile.inheritSkills === false) scope.skillIds = [...profile.skillIds]
         },
       }, ctx)
-      return { id: conversation.id, title: 'New session', workspace: workspace.id, model, modelChoice: ref, profile: selectedProfile, team: teamRef }
+      return {
+        id: conversation.id,
+        title: 'New session',
+        workspace: workspace.id,
+        ...(boundWorktree ? { worktree: boundWorktree, worktreeStatus: 'ok' as const } : {}),
+        model,
+        modelChoice: ref,
+        profile: selectedProfile,
+        team: teamRef,
+      }
     },
     find,
     async trace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, run?: string, before?: string) {
@@ -872,11 +1012,20 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         body: exportTrace(conversation.id, page.selected, format),
       }
     },
-    async remove(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
+    async remove(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean },
+    ) {
+      const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      let worktreeResult: WorktreeRemovalResult | undefined
+      if (options?.removeWorktree && info?.worktree?.mode === 'managed') {
+        worktreeResult = await removeManagedWorktree(info.worktree, { force: options.forceRemoveWorktree })
+      }
       await conversation.commit(async tx => {
-        const info = await tx.doc(SessionInfo, conversation.id)
-        info.deleted = true
+        const current = await tx.doc(SessionInfo, conversation.id)
+        current.deleted = true
       }, ctx)
+      return { deleted: true as const, ...(worktreeResult ? { worktree: worktreeResult } : {}) }
     },
     async setPinned(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, pinned: boolean) {
       return conversation.commit(async tx => {
@@ -897,9 +1046,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
         const team = info.team ? { id: info.team.id, name: info.team.name } : undefined
+        const worktree = info.worktree ? { ...info.worktree } : undefined
         return {
           id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
-          modelChoice, profile, pinnedAt: info.pinnedAt, team,
+          modelChoice, profile, pinnedAt: info.pinnedAt, team, ...(worktree ? { worktree } : {}),
         }
       }, ctx)
       return session && groupedSession(session)
@@ -927,13 +1077,20 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         info.modelChoice = choice
         delete info.demo
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined }
+        const worktree = info.worktree ? { ...info.worktree } : undefined
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(worktree ? { worktree } : {}) }
       }, ctx)
       return session && groupedSession(session)
     },
     async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
-      return !info?.deleted ? sessionWorkspaces().find(item => item.id === info?.workspace) : undefined
+      if (info?.deleted) return undefined
+      const workspace = sessionWorkspaces().find(item => item.id === info?.workspace)
+      if (!workspace) return undefined
+      if (info?.worktree && (await validateSessionWorktree(info.worktree)).ok) {
+        return { ...workspace, path: info.worktree.path }
+      }
+      return workspace
     },
     send(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, content: string, requestId: string, source: 'chat' | 'automation' = 'chat', command?: CommandRun, whenBusy?: BusyInputMode, files: ChatUpload[] = []) {
       return sendOnConversation(conversation, content, requestId, source, command, whenBusy, files)
