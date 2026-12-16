@@ -242,7 +242,7 @@ export function groupProfileMcpServers(servers: readonly McpServer[]): ProfileMc
   if (harness.length > 0) {
     groups.push({
       id: 'harness',
-      label: 'ohmyagent servers',
+      label: 'Omatelier servers',
       description: 'Configured in Plugins → MCP servers',
       servers: harness,
     })

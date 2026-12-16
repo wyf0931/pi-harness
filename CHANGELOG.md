@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **ohmyagent** (`pi-harness`) are documented in this file.
+All notable changes to **Omatelier** (`pi-harness`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Renamed the app to Omatelier and replaced the π placeholder with an original logo and adaptive favicon (#2). Existing commands, install paths and user data are unchanged.
 - Plugins → MCP servers is now a configuration catalog. Select servers explicitly in Agents → MCP, including for the default agent. Legacy global connections no longer grant tools (#107).
 
 - Simplified Memory settings with a shorter Save memory button and inline connection feedback for Mem0 and OpenMemory.

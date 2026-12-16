@@ -1,6 +1,8 @@
-# ohmyagent
+# <img src="apps/web/public/omatelier.svg" width="36" alt=""> Omatelier
 
-运行在自己电脑上的 AI 编程工作台。用浏览器和模型协作，让它在指定工作区读写文件、执行命令，并查看工具调用和运行记录。基于 Pi Durable。
+Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在浏览器里为不同任务组合模型、技能、工具和 MCP 服务，设置沙箱权限，再用评估用例比较效果。从修改代码到整理研究资料，都可以使用自己的模型密钥。
+
+[ohmyagent.ai](https://ohmyagent.ai) · [品牌与图标](docs/brand.md)
 
 ## 产品原则与路线
 

@@ -180,7 +180,21 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
 
     // Default is English
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
-    assert.equal(await page.locator('.welcome').textContent(), 'πNew chat')
+    assert.equal(await page.locator('.welcome').textContent(), 'New chat')
+    assert.equal(await page.title(), 'Omatelier')
+    assert.equal(await page.locator('.brand').innerText(), 'Omatelier')
+    for (const selector of ['.brand img', '.welcome img']) {
+      assert.equal(await page.locator(selector).evaluate(async image => {
+        await image.decode()
+        return image.naturalWidth
+      }), 64)
+    }
+    assert.deepEqual(await page.locator('link[rel="icon"]').evaluateAll(links => Promise.all(links.map(async link => {
+      const icon = new Image()
+      icon.src = link.href
+      await icon.decode()
+      return [icon.naturalWidth, icon.naturalHeight]
+    }))), [[16, 16], [32, 32], [64, 64]])
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settingsEn = page.getByRole('dialog', { name: 'Settings' })
     await settingsEn.getByRole('button', { name: 'General', exact: true }).click()
@@ -217,7 +231,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'apple')
-    assert.equal(await page.locator('.welcome').textContent(), 'π新建对话')
+    assert.equal(await page.locator('.welcome').textContent(), '新建对话')
 
     // Visit primary pages in Chinese and check headings + absence of raw keys
     const navChecks = [
@@ -294,7 +308,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     await settingsRestored.waitFor()
     await settingsRestored.getByRole('button', { name: 'Close dialog' }).click()
     await page.getByRole('button', { name: 'Back to chat' }).click()
-    assert.equal(await page.locator('.welcome').textContent(), 'πNew chat')
+    assert.equal(await page.locator('.welcome').textContent(), 'New chat')
   } finally {
     await browser?.close()
     await temporary.close()

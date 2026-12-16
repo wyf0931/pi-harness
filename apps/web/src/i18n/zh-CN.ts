@@ -532,7 +532,7 @@ export const zhCN: Record<MessageKey, string> = {
   'profiles.extUnavailableItem': '不可用扩展 · {id}',
   'profiles.mcpHint': '选择要为此智能体挂载的 MCP 服务器；未选中的服务器不会在对话中暴露工具。可在「插件 → MCP 服务器」管理配置。',
   'profiles.noMcpConfigured': '尚未配置 MCP 服务器，请在「插件 → MCP 服务器」中添加。',
-  'profiles.mcpGroupHarness': 'ohmyagent 服务器',
+  'profiles.mcpGroupHarness': 'Omatelier 服务器',
   'profiles.mcpGroupHarnessDesc': '在「插件 → MCP 服务器」中配置',
   'profiles.mcpGroupPi': 'Pi 配置',
   'profiles.mcpGroupPiDesc': '从 ~/.pi/agent/mcp.json 发现',

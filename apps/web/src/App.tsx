@@ -248,7 +248,7 @@ export function App() {
   return <div className="app-shell" data-sidebar-collapsed={collapsed}>
     {drawer && <button className="mobile-backdrop" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)} />}
     <aside id="navigation" className={drawer ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><PiMark /> <span>ohmyagent</span>
+      <div className="brand"><BrandMark /> <span>Omatelier</span>
         <button className="btn btn-ghost icon-button collapse-sidebar" type="button" aria-label={t('nav.collapseSidebar')}
           title={t('nav.collapseSidebar')} aria-controls="navigation" aria-expanded={true} onClick={() => setCollapsed(true)}><PanelLeftClose size={18} /></button>
         <button className="btn btn-ghost icon-button mobile-only" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)}><X size={19} /></button>
@@ -324,8 +324,8 @@ export function App() {
   </div>
 }
 
-function PiMark({ large = false }: { large?: boolean }) {
-  return <span className={large ? 'pi-mark large' : 'pi-mark'} aria-hidden="true">π</span>
+function BrandMark({ large = false }: { large?: boolean }) {
+  return <img className={large ? "brand-mark large" : "brand-mark"} src="/omatelier.svg" alt="" />
 }
 
 function RetryNotice({ retry }: { retry: LiveRetry }) {
@@ -691,7 +691,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     </div>
     <div className="composer-area">
       {!active && <>
-        <h1 className="welcome"><PiMark large />{t('nav.newChat')}</h1>
+        <h1 className="welcome"><BrandMark large />{t('nav.newChat')}</h1>
         <div className="hero-workspace">
           <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')} icon={<UserRound size={16} aria-hidden="true" />}
             value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}

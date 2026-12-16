@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Omatelier</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #frame { fill: #99aaff }
+      #inlay { fill: #ff8964 }
+    }
+  </style>
+  <path id="frame" fill="#414ee4" d="M34 2H29C12 2 2 13 2 31v5c0 16 10 26 26 26h5c18 0 29-10 29-27v-5H45v5c0 7-4 11-12 11h-4c-7 0-11-4-11-11v-4c0-8 4-12 11-12h5Z"/>
+  <rect id="inlay" fill="#ed5029" x="41" y="3" width="20" height="20" rx="5" transform="rotate(12 51 13)"/>
+</svg>

@@ -23,7 +23,7 @@ export const OFFICIAL_SKILLS_INDEX: SkillCatalogEntry[] = [
     source: 'Official Index',
     sourceKind: 'official',
     installRef: 'official/code-review@1.0.0',
-    maintainer: 'ohmyagent',
+    maintainer: 'Omatelier',
     content: `---
 name: code-review
 description: Structured code review focused on correctness, edge cases, security, and maintainability.
@@ -45,7 +45,7 @@ Review the target diff or files systematically:
     source: 'Official Index',
     sourceKind: 'official',
     installRef: 'official/systematic-debugging@1.0.0',
-    maintainer: 'ohmyagent',
+    maintainer: 'Omatelier',
     content: `---
 name: systematic-debugging
 description: Root-cause debugging workflow: reproduce first, isolate variables, form hypotheses, and verify.
@@ -67,7 +67,7 @@ Follow a disciplined root-cause loop before editing code:
     source: 'Official Index',
     sourceKind: 'official',
     installRef: 'official/pr-summary@1.0.0',
-    maintainer: 'ohmyagent',
+    maintainer: 'Omatelier',
     content: `---
 name: pr-summary
 description: Generate a clear pull request summary with motivation, key changes, and verification steps.

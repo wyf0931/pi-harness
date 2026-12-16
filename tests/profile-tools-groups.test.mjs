@@ -82,7 +82,7 @@ test('groupProfileSkills and groupProfileExtensions group cleanly without duplic
     { name: 'harness_c', source: 'harness', scope: 'global', transport: 'http', tools: [] },
   ])
   assert.deepEqual(mcpGroups.map(group => [group.label, group.servers.map(item => item.name)]), [
-    ['ohmyagent servers', ['harness_a', 'harness_c']],
+    ['Omatelier servers', ['harness_a', 'harness_c']],
     ['Pi configuration', ['pi_b']],
   ])
 })
@@ -110,7 +110,7 @@ test('Chrome Profile MCP tab groups servers by source without connection status 
 
     const panel = dialog.getByRole('tabpanel', { name: 'MCP' })
     assert.doesNotMatch(await panel.textContent(), /Connect in Plugins|Use all connected MCP/i)
-    const harnessGroup = panel.getByRole('group', { name: 'ohmyagent servers', exact: true })
+    const harnessGroup = panel.getByRole('group', { name: 'Omatelier servers', exact: true })
     const piGroup = panel.getByRole('group', { name: 'Pi configuration', exact: true })
     await harnessGroup.getByText('stdio', { exact: true }).waitFor()
     await piGroup.getByText('stdio', { exact: true }).waitFor()

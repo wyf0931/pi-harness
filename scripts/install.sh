@@ -9,7 +9,7 @@ say() {
 }
 
 fail() {
-  printf 'ohmyagent install: %s\n' "$*" >&2
+  printf 'Omatelier install: %s\n' "$*" >&2
   exit 1
 }
 
@@ -197,7 +197,7 @@ fi
   IFS= read -r SHA_URL
 } < "$resolved"
 
-say "Downloading ohmyagent ${VERSION} (${platform})..."
+say "Downloading Omatelier ${VERSION} (${platform})..."
 archive="$tmp/$ASSET_NAME"
 curl -fsSL "$DOWNLOAD_URL" -o "$archive"
 

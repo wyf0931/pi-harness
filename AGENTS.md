@@ -1,6 +1,6 @@
 # AGENTS.md
 
-ohmyagent 是基于 Pi Durable 的本地 Web 编程工作台。Host 使用 Fastify 和 SQLite，浏览器使用 React、Vite、Tailwind、daisyUI 与 Cordis。
+Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使用 Fastify 和 SQLite，浏览器使用 React、Vite、Tailwind、daisyUI 与 Cordis。
 
 项目文档集中在 [docs/](docs/)，根目录提供 [README.md](README.md) 和 AGENTS.md 两个入口。
 
