@@ -1,4 +1,3 @@
-import { toolStatus } from './TurnProcess.tsx'
 import { lazy, Suspense } from 'react'
 import { ModelPicker } from './ModelPicker.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
@@ -7,6 +6,8 @@ import { McpPage } from './McpPage.tsx'
 import type { UiPluginDefinition } from './plugins.tsx'
 import { ControlFrame, SettingsDialog } from './ControlPage.tsx'
 import { FooterLinks, PanelLinks, WorkspaceSidebar } from './SidebarPanels.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { ChevronDown, Folder } from 'lucide-react'
 import type { ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -17,18 +18,34 @@ const EvaluationsPage = lazy(() => import('./EvaluationsPage.tsx').then(module =
 const ArtifactsPage = lazy(() => import('./ArtifactsPage.tsx').then(module => ({ default: module.ArtifactsPage })))
 const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
+const WorktreePicker = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.WorktreePicker })))
+const TopbarGitBadge = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.TopbarGitBadge })))
+const GitPanel = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.GitPanel })))
+
+const toolStatusKey: Record<ToolMessage['status'], MessageKey> = {
+  queued: 'chat.toolQueued',
+  running: 'chat.toolRunning',
+  waiting: 'chat.toolWaiting',
+  done: 'chat.toolDone',
+  error: 'chat.toolError',
+  stopped: 'chat.toolStopped',
+  unknown: 'chat.toolUnknown',
+}
 
 function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Workspace[]; selected: string; onSelect: (id: string) => void }) {
+  const { t } = useI18n()
+  const unavailable = t('sidebar.unavailableWorkspace')
   const options = workspaces.map(item => ({ value: item.id, label: item.label }))
   if (!workspaces.some(item => item.id === selected)) {
-    options.unshift({ value: selected, label: 'Unavailable workspace' })
+    options.unshift({ value: selected, label: unavailable })
   }
-  return <SelectMenu ariaLabel="Workspace" icon={<Folder size={16} aria-hidden="true" />}
-    value={selected} fallbackLabel="Unavailable workspace" groups={[{ options }]} onSelect={onSelect} />
+  return <SelectMenu ariaLabel={t('sidebar.workspaceLabel')} icon={<Folder size={16} aria-hidden="true" />}
+    value={selected} fallbackLabel={unavailable} groups={[{ options }]} onSelect={onSelect} />
 }
 
 function ToolCard({ message }: { message: ToolMessage }) {
-  const status = toolStatus[message.status]
+  const { t } = useI18n()
+  const status = t(toolStatusKey[message.status])
   return <details className="tool-card">
     <summary>
       <span className="tool-label">{message.summary ?? message.name}</span>
@@ -37,11 +54,29 @@ function ToolCard({ message }: { message: ToolMessage }) {
     </summary>
     <div className="tool-detail">
       {message.summary && <code>{message.name}</code>}
-      {message.input && <><p>Parameters</p><pre>{message.input}</pre></>}
-      {message.text && <><p>Output</p><pre>{message.text}</pre></>}
-      {!message.text && <p>{message.status === 'running' ? 'Waiting for output…' : 'No output.'}</p>}
+      {message.input && <><p>{t('chat.parameters')}</p><pre>{message.input}</pre></>}
+      {message.text && <><p>{t('chat.output')}</p><pre>{message.text}</pre></>}
+      {!message.text && <p>{message.status === 'running' ? t('chat.waitingForOutput') : t('chat.noOutput')}</p>}
     </div>
   </details>
+}
+
+function TraceSlot(props: Parameters<typeof TracePanel>[0]) {
+  const { t } = useI18n()
+  return <Suspense fallback={<p className="control-muted">{t('plugins.loadingTrace')}</p>}><TracePanel {...props} /></Suspense>
+}
+
+function WorktreePickerSlot(props: Parameters<typeof WorktreePicker>[0]) {
+  return <Suspense fallback={null}><WorktreePicker {...props} /></Suspense>
+}
+
+function TopbarGitBadgeSlot(props: Parameters<typeof TopbarGitBadge>[0]) {
+  return <Suspense fallback={null}><TopbarGitBadge {...props} /></Suspense>
+}
+
+function GitPanelSlot(props: Parameters<typeof GitPanel>[0]) {
+  const { t } = useI18n()
+  return <Suspense fallback={<div className="chat-files-body"><p className="control-muted">{t('git.loading')}</p></div>}><GitPanel {...props} /></Suspense>
 }
 
 function workspacePlugin(ctx: Context) {
@@ -65,10 +100,12 @@ function controlsPlugin(ctx: Context) {
 }
 
 export const builtins: UiPluginDefinition[] = [
-  { id: 'developer-tools', name: 'Developer tools', description: 'Inspect model requests, tools, and team handoffs in chat Trace.',
+  { id: 'developer-tools', name: 'Developer mode', description: 'Show chat Trace, Git worktree controls, and the Git side panel for coding workflows.',
     optional: true, apply(ctx) {
-      ctx.effect(() => ctx.uiSlots.register('conversation.trace', 'Trace', props =>
-        <Suspense fallback={<p className="control-muted">Loading trace…</p>}><TracePanel {...props} /></Suspense>))
+      ctx.effect(() => ctx.uiSlots.register('conversation.trace', 'Trace', TraceSlot))
+      ctx.effect(() => ctx.uiSlots.register('workspace.worktree-picker', 'Git worktree picker', WorktreePickerSlot))
+      ctx.effect(() => ctx.uiSlots.register('conversation.git-badge', 'Git worktree badge', TopbarGitBadgeSlot))
+      ctx.effect(() => ctx.uiSlots.register('conversation.git-panel', 'Git side panel', GitPanelSlot))
     } },
   { id: 'management', name: 'Management pages', description: 'Settings, plugin management, and sidebar navigation.', apply: controlsPlugin },
   { id: 'workspaces', name: 'Workspaces', description: 'Create workspaces and browse their sessions.', apply: workspacePlugin },
@@ -92,7 +129,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'library', name: 'Library', description: 'Browse deliverables from all chats.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'library', props => props.page === 'library'
-      ? <ArtifactsPage openSession={props.openSession} /> : null))
+      ? <ArtifactsPage openSession={props.openSession} workspaces={props.workspaces} /> : null))
   } },
   { id: 'skills', name: 'Skills', description: 'Browse and load installed Pi and workspace skills.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'skills', props =>
@@ -102,7 +139,7 @@ export const builtins: UiPluginDefinition[] = [
     ctx.effect(() => ctx.uiSlots.register('control.section', 'automations', props =>
       props.page === 'automations' ? <AutomationsPage workspace={props.workspace} workspaces={props.workspaces} openSession={props.openSession} changed={props.changed} /> : null))
   } },
-  { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP connections.', apply(ctx) {
+  { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP server configurations.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage /> : null))
   } },
 ]

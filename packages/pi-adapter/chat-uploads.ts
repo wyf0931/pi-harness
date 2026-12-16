@@ -42,6 +42,29 @@ export function uploadKey(file: ChatUpload) {
   return JSON.stringify([file.name, createHash('sha256').update(file.data, 'base64').digest('hex')])
 }
 
+export type UploadContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+
+export function uploadBlocks(files: ChatUpload[]): UploadContentBlock[] {
+  return files.flatMap<UploadContentBlock>(file => {
+    const described = describeUpload(file)
+    if (described.kind === 'image' && described.mime) {
+      return [
+        { type: 'text', text: 'Attached image ' + JSON.stringify(file.name) + '.' },
+        { type: 'image', data: file.data, mimeType: described.mime },
+      ]
+    }
+    const excerpt = described.text?.slice(0, maxModelFileText)
+    return [{
+      type: 'text' as const,
+      text: 'Attached file ' + JSON.stringify(file.name) +
+        (described.text === undefined ? ' (content unavailable to the model).' :
+          (described.text.length > maxModelFileText ? ' (excerpt):\n' : ':\n') + excerpt),
+    }]
+  })
+}
+
 export function uploadContext(files: ChatUpload[]) {
   return files.map(file => {
     const { text } = describeUpload(file)

@@ -1,4 +1,4 @@
-# ohmyagent Web 设计
+# Omatelier Web 设计
 
 ## 会话路径
 
@@ -18,7 +18,7 @@ SSE 连接先发送 watch 的当前快照，随后发送新的快照。连接断
 | 存储 | 内容 |
 | --- | --- |
 | `sessions.sqlite` | Pi Durable 会话、提交、任务和条目；应用保存的会话配置、自动化运行关联及产物信息 |
-| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill/Extension 发现策略、Memory 后端配置、MCP 配置与启用状态、重试策略、Guardrails 护栏策略、OTLP 遥测配置、定时任务和运行历史账本 |
+| `preferences.json` | 工作区、Provider 凭据和默认模型、Profile（含 Memory 开关与发现模式）、Team、Skill/Extension 发现策略、Memory 后端配置、MCP 服务配置、重试策略、Guardrails 护栏策略、OS Sandbox 隔离策略、OTLP 遥测配置、定时任务和运行历史账本 |
 | `memories/` 与 `memory-index.sqlite` | Local Memory 后端按 Profile 隔离的 Markdown 记忆源文档、`MEMORY.md` 索引与 SQLite FTS5 检索索引 [Memory 架构](memory-architecture.md) |
 | 浏览器 `localStorage` | 外观、内置 UI 插件选择和侧栏状态 |
 
@@ -36,7 +36,7 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 ## 视觉
 
-沿用 DeepSeek Harness Web 的 280px 会话栏、空会话居中的工作区和编辑器、会话开始后的底部编辑器，以及随系统切换的明暗配色。会话正文和编辑器共享宽度轴，工具输出以可展开行展示。窄屏通过抽屉切换会话。应用显示名为 ohmyagent。所有主题（`Meta`、`Pinterest`、`Apple`）共享同一套 DeepSeek Harness 字体、字号、圆角与间距基准；[themes.ts](../apps/web/src/themes.ts) 注册主题标识与名称，[styles.css](../apps/web/src/styles.css) 通过 `:root[data-palette="<id>"]` 仅覆写语义配色令牌并映射到 daisyUI `"pi"` 主题，不改动排版与组件尺寸。
+沿用 DeepSeek Harness Web 的 280px 会话栏、空会话居中的工作区和编辑器、会话开始后的底部编辑器，以及随系统切换的明暗配色。会话正文和编辑器共享宽度轴，工具输出以可展开行展示。窄屏通过抽屉切换会话。应用显示名为 Omatelier。所有主题（`Meta`、`Pinterest`、`Apple`）共享同一套 DeepSeek Harness 字体、字号、圆角与间距基准；[themes.ts](../apps/web/src/themes.ts) 注册主题标识与名称，[styles.css](../apps/web/src/styles.css) 通过 `:root[data-palette="<id>"]` 仅覆写语义配色令牌并映射到 daisyUI `"pi"` 主题，不改动排版与组件尺寸。
 
 聊天正文、输入区与控制页使用 [共享内容宽度令牌](../apps/web/src/styles.css) `--page-width`。新增控制页使用 `.control-list` 容器，内容列居中，相对主区域收缩，桌面上限 960px，两侧共留至少 40px 的横向边距。Trace 详情页采用独立的 1360px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
 
@@ -45,8 +45,8 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 视觉语言以 **DeepSeek Harness 色板 + 色调分层（Tonal Surfaces）** 为核心，通过 `@plugin "daisyui/theme"`（`pi` 主题，`--depth: 0`、`--noise: 0`、`--radius-box: 12px`、`--radius-field: 8px`、`--radius-selector: 9999px`）统一落实到组件与明暗主题：
 
 - **去框化（Surface over Border）**：列表与网格卡片优先采用无边框柔和底块（`--surface` = `var(--rail)`，悬停切换 `--surface-hover`），靠背景色差、留白与字重建立层级，避免卡片内多层套框。
-- **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、状态胶囊（`.mcp-status-pill`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
-- **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · ohmyagent`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
+- **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
+- **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · Omatelier`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
 
 控制面卡片与表单操作共用尺寸和样式。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
 
@@ -54,15 +54,16 @@ Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、�
 
 Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。代码、预格式化文本、工具输出与预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
 
-Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
+Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。Settings → Sandbox 提供 OS 级隔离总开关、后端状态与实时自检（`Test sandbox`）、文件系统与网络边界、环境变量脱敏以及稀疏例外覆盖清单（`Overrides (N)`）；同时可在侧栏工作区 `…` 菜单的 `Workspace settings` 弹窗与 `Profiles` 弹窗的 `Sandbox` 标签页就地配置覆盖，全部文案支持 English / 简体中文实时切换。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
 Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
 
 ## Host 边界
 
+- 服务商的选择、共享和移除遵循 [BYOK 决策](DECISIONS.md#byok)。`preferences.json` 中的 `managedProviders` 记录已添加的服务商，`removedProviders` 记录显式移除的内置服务商。
 - Pi AI 的内置 Provider 目录和凭据解析由 SDK 提供。本机指定的千问 profile 作为额外 Provider 保留 Pi 配置的请求协议。应用保存的凭据优先，在 Host 解析，接口仅返回状态。
 - 新会话使用全局默认或草稿中显式选择的模型。已有会话可在空闲时切换模型，选择随会话保存。
-- 用户级 Pi MCP 配置在未启用时以断开状态列出。连接后工具可用于相应会话，已启用服务在重启时重连。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
+- **Plugins → MCP servers** 只管理配置，重载只重新读取目录。全局配置不授予工具权限；在 **Agents → MCP** 中明确勾选后，新会话才挂载对应工具，默认智能体也不继承旧的全局启用列表。工具清单来自已发现的服务，挂载错误在智能体中显示。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
 - Host 面向单用户环回访问，以工作区目录作为工具工作目录，执行权限取决于运行环境。工具审批、工作区工具策略及预算的产品范围见 [Issue 审查](issue-review.md)。
 - Profile 与 Team 独立于工作区配置，可在任意已允许的工作区复用；运行始终使用会话所选工作区。技能 ID 绑定规范化文件路径：用户级技能跨工作区可见（不静默加载工作区同名覆盖），工作区技能仅在对应工作区会话中加载。
 - 内置工具命名约定：核心编码与文件动词保留行业通用短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`）；应用层扩展工具统一采用 `snake_case` 动宾短语 `verb_noun`（`list_workspace_files`、`search_tools`、`list_skills`、`load_skill`、`list_agents`、`delegate_agent`、`publish_artifact`、`generate_image`、`classify_text`、`search_memory`、`read_memory`、`save_memory`、`delete_memory`）。

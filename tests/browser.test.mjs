@@ -229,7 +229,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
       const response = await saved
       assert.equal(response.status(), 200)
       assert.doesNotMatch(await response.text(), /fixture-secret/)
-      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor()
+      await settings.getByRole('button', { name: 'Remove provider ' + provider.name }).waitFor()
     }
 
     await settings.getByRole('button', { name: 'Edit Local Anthropic', exact: true }).click()
@@ -242,7 +242,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
     await addedModel.getByLabel('Context window').fill('8192')
     await addedModel.getByLabel('Max output tokens').fill('1024')
     await settings.getByRole('button', { name: 'Save provider' }).click()
-    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    await settings.getByRole('button', { name: 'Save provider' }).waitFor({ state: 'hidden' })
 
     await host.stop()
     host = await working.start()
@@ -276,27 +276,30 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
     assert.equal(await settings.getByLabel('Protocol').inputValue(), 'openai-responses')
     await settings.getByLabel('Endpoint URL').fill(base + '/responses/v1')
     await settings.getByRole('button', { name: 'Save provider' }).click()
-    await settings.getByRole('heading', { name: 'Edit custom provider' }).waitFor({ state: 'hidden' })
+    await settings.getByRole('button', { name: 'Save provider' }).waitFor({ state: 'hidden' })
     assert.equal((await json(host, '/models')).providers.find(item => item.name === 'Local Responses').custom.baseUrl,
       base + '/responses/v1')
     await page.keyboard.press('Escape')
 
     const custom = data.providers.find(item => item.name === cases[1].name)
     await json(host, '/models/default', { body: { provider: custom.id, modelId: cases[1].model } })
+    await json(host, '/models/provider', { body: { provider: 'deepseek', fields: { key: 'fixture-secret-deepseek' }, add: true } })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    for (const provider of cases) {
-      const trash = settings.getByRole('button', { name: 'Delete provider ' + provider.name })
+    for (const provider of [...cases, { name: 'DeepSeek' }]) {
+      const trash = settings.getByRole('button', { name: 'Remove provider ' + provider.name })
       await trash.locator('svg.lucide-trash-2').waitFor()
       await trash.click()
-      const dialog = page.getByRole('dialog', { name: 'Delete custom provider?' })
-      await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Remove provider?' })
+      await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
-      await settings.getByRole('button', { name: 'Delete provider ' + provider.name }).waitFor({ state: 'hidden' })
+      await settings.getByRole('button', { name: 'Remove provider ' + provider.name }).waitFor({ state: 'hidden' })
     }
     await host.stop()
     host = await working.start()
     const after = await json(host, '/models')
     assert.ok(!after.providers.some(item => item.custom))
+    assert.equal(after.providers.find(item => item.id === 'deepseek').stored, false)
+    assert.ok(!after.managedProviders.includes('deepseek'))
     assert.notEqual(after.selected.provider, custom.id)
     assert.ok(!after.managedProviders.includes(custom.id))
     assert.doesNotMatch(await readFile(join(working.data, 'preferences.json'), 'utf8'), /fixture-secret/)
@@ -647,14 +650,63 @@ test('Chrome Settings workspace picker stages the folder until Save', { timeout:
   } finally { await browser?.close(); await working.close() }
 })
 
+test('Chrome reply actions show the configured custom provider name in usage', { timeout: 20_000 }, async () => {
+  const working = await fixture()
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const { model } = JSON.parse(body)
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end('data: ' + JSON.stringify({
+      id: 'chatcmpl-usage', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'Usage fixture reply' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+    }) + '\n\ndata: [DONE]\n\n')
+  })
+  let browser
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+    const name = 'Usage fixture provider'
+    const catalog = await json(host, '/models/custom-provider', { body: {
+      name, api: 'openai-completions', baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+    } })
+    const provider = catalog.providers.find(item => item.name === name).id
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: {
+      workspace: workspace.id, model: { provider, modelId: 'fixture' },
+    } })
+    await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(), text: 'Hello' } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage()
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
+    const usage = page.getByRole('region', { name: 'Reply usage' })
+    await usage.getByText(name, { exact: true }).waitFor({ timeout: 3000 })
+    assert.equal(await usage.getByText(provider, { exact: true }).count(), 0)
+
+    await json(host, '/models/custom-provider/remove', { body: { provider } })
+    await page.reload()
+    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
+    await usage.getByText(provider, { exact: true }).waitFor()
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
+})
+
 test('Chrome reply actions copy text and persist feedback with Qwen usage', { timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser
   try {
     let host = await working.start()
     const [workspace] = await json(host, '/workspaces')
-    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
-    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const model = process.env.REPLY_TEST_MODEL ? JSON.parse(process.env.REPLY_TEST_MODEL) : undefined
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
+    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
     const path = `/sessions/${session.id}`
     const requestId = randomUUID()
     await json(host, path + '/messages', { status: 202, body: { requestId, text: 'Call list_workspace_files and return the filename it found.' } })
@@ -721,8 +773,11 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)
     assert.equal(await usage.evaluate(element => getComputedStyle(element).borderTopWidth), '1px')
     const format = new Intl.NumberFormat(await page.evaluate(() => navigator.language))
+    const { providers } = await json(host, '/models')
+    const providerName = providers.find(item => item.id === reply.usage.provider)?.name ?? reply.usage.provider
+    await usage.locator('dd').nth(1).getByText(providerName, { exact: true }).waitFor()
     assert.deepEqual(await usage.locator('dd').allTextContents(),
-      [format.format(trace.totalTokens), reply.usage.provider, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
+      [format.format(trace.totalTokens), providerName, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
     await page.keyboard.press('Escape')
     await usage.waitFor({ state: 'hidden' })
     assert.equal(await like.locator('svg').getAttribute('fill'), 'none')
@@ -852,7 +907,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
       for (const section of chatColumns) {
         assert.equal(await contentWidth(page.locator(section)), expected, section)
       }
-      for (const name of ['Automations', 'Plugins', 'Library', 'Profiles', 'Teams']) {
+      for (const name of ['Automations', 'Plugins', 'Library', 'Agents', 'Teams']) {
         if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click()
         await panels.getByRole('button', { name, exact: true }).click()
         const widths = name === 'Plugins'
@@ -974,7 +1029,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await page.locator('#navigation').evaluate(sidebar =>
       sidebar.querySelector('.new-session').getBoundingClientRect().top - sidebar.querySelector('.brand').getBoundingClientRect().bottom), 10)
     assert.deepEqual(await page.getByRole('navigation', { name: 'Panels' }).getByRole('button').allTextContents(),
-      ['Profiles', 'Teams', 'Library', 'Plugins', 'Automations'])
+      ['Agents', 'Teams', 'Library', 'Plugins', 'Automations'])
     await page.getByRole('button', { name: 'Settings' }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.waitFor(wait)
@@ -1160,24 +1215,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     await mcp.getByLabel('Command').fill(process.execPath)
     await mcp.getByLabel('Arguments').fill(working.mcpScript + '\n' + join(working.paths[0], 'example.txt'))
     await mcp.getByRole('button', { name: 'Add', exact: true }).click()
-    const row = page.locator('.mcp-row').filter({ has: page.getByRole('heading', { name: 'chrome_files' }) })
-    const connect = row.getByRole('button', { name: 'Connect', exact: true })
-    await connect.waitFor(wait)
-    assert.equal(await connect.locator('svg').count(), 1)
-    await connect.click()
-    const disconnect = row.getByRole('button', { name: 'Disconnect', exact: true })
-    await disconnect.waitFor(wait)
-    assert.equal(await disconnect.locator('svg').count(), 1)
-    const status = row.getByText('connected', { exact: true })
-    assert.equal(await status.getAttribute('data-status'), 'connected')
-    const dot = status.locator('.status')
-    await dot.waitFor(wait)
-    assert.equal(await dot.evaluate(element => {
-      const style = getComputedStyle(element)
-      return style.backgroundColor === style.color && style.borderRadius === '100%'
-    }), true)
-    await disconnect.click()
-    await connect.waitFor(wait)
+    const row = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'chrome_files' }) })
+    await row.getByText('Global', { exact: true }).waitFor(wait)
+    assert.equal(await row.getByRole('button', { name: /^(Connect|Disconnect)$/i }).count(), 0)
+    assert.doesNotMatch(await row.innerText(), /connected|connecting/i)
 
     await page.getByRole('button', { name: 'Add server' }).click()
     const json = mcp.getByLabel('MCP configuration JSON')
@@ -1208,8 +1249,8 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await json.inputValue(), configuration)
     if (process.env.PI_SCREENSHOT) await mcp.screenshot({ path: process.env.PI_SCREENSHOT.replace(/\.png$/, '-mcp.png') })
     await mcp.getByRole('button', { name: 'Add', exact: true }).click()
-    const imported = page.locator('.mcp-row').filter({ has: page.getByRole('heading', { name: 'supabase', exact: true }) })
-    await imported.getByText('disconnected', { exact: true }).waitFor(wait)
+    const imported = page.locator('.mcp-card').filter({ has: page.getByRole('heading', { name: 'supabase', exact: true }) })
+    await imported.getByText('Streamable HTTP', { exact: true }).waitFor(wait)
 
     await page.getByRole('button', { name: 'Automations' }).click()
     await page.getByRole('button', { name: 'New automation' }).click()
@@ -1316,14 +1357,16 @@ test('Chrome slash commands filter, claim arguments, execute and persist a trans
       if (error.code !== 'ENOENT') throw error
       return {}
     })
+    if (process.env.SLASH_TEST_MODEL) preferences.defaultModel = JSON.parse(process.env.SLASH_TEST_MODEL)
     preferences.commands = [{ name: 'research', description: 'Research a topic', argumentHint: 'Topic',
-      source: 'prompt', body: 'Reply with the exact phrase {{args}}' }]
+      source: 'prompt', body: 'Reply with only the exact phrase from the attached {{args}} file.' }]
     await writeFile(path, JSON.stringify(preferences))
     host = await working.start()
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage()
     await page.goto(host.url)
-    await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
+    await page.getByRole('combobox', { name: 'Workspace', exact: true }).click()
+    await page.getByRole('option', { name: /workspace-one/ }).click()
     const message = page.getByRole('textbox', { name: 'Message', exact: true })
     const menu = page.getByRole('listbox', { name: 'Slash commands' })
     await message.fill('/')
@@ -1342,16 +1385,19 @@ test('Chrome slash commands filter, claim arguments, execute and persist a trans
     await message.press('Enter')
     assert.equal(await message.inputValue(), '/research ')
     await page.locator('.slash-hint').getByText('Topic').waitFor()
-    await message.fill('/research slash-test-marker')
+    await page.locator('input[type=file][multiple]').setInputFiles({
+      name: 'marker.txt', mimeType: 'text/plain', buffer: Buffer.from('slash-test-marker'),
+    })
+    await message.fill('/research marker.txt')
     await message.press('Enter')
-    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.user-message').filter({ hasText: '/research marker.txt' }).locator('.user-attachments').waitFor()
     assert.equal(await page.locator('.slash-record').count(), 0)
     await page.locator('.assistant-message').getByText('slash-test-marker', { exact: true }).waitFor()
     const sessionUrl = page.url()
     await host.stop()
     host = await working.start()
     await page.goto(host.url + new URL(sessionUrl).search)
-    await page.locator('.user-message').getByText('/research slash-test-marker', { exact: true }).waitFor()
+    await page.locator('.user-message').filter({ hasText: '/research marker.txt' }).locator('.user-attachments').waitFor()
     assert.equal(await page.locator('.slash-record').count(), 0)
     const sessionId = Number(new URL(sessionUrl).searchParams.get('session'))
     for (const name of ['new', 'model', 'settings']) {
@@ -1444,7 +1490,7 @@ test('Chrome restores query navigation on refresh and browser back and forward',
     await page.goto(host.url + '/?keep=1&session=' + session.id)
     const chat = page.getByRole('button', { name: 'New session', exact: true })
     await chat.waitFor(wait)
-    for (const name of ['Profiles', 'Teams', 'Library', 'Automations', 'Plugins']) {
+    for (const name of ['Agents', 'Teams', 'Library', 'Automations', 'Plugins']) {
       await control(name).click()
       await expectQuery({ page: name.toLowerCase(), ...(name === 'Plugins' ? { tab: 'extensions' } : {}) })
       await page.reload()

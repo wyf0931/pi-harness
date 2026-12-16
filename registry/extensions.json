@@ -6,7 +6,7 @@
     {
       "name": "workspace-notes",
       "description": "Registers a lightweight tool to read and append timestamped session notes in the workspace.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/extension-workspace-notes@1.0.0",
       "tags": ["notes", "tools"],
@@ -18,7 +18,7 @@
     {
       "name": "commit-guard",
       "description": "Adds a before-tool check reminder that flags accidental staging of .env files during git commands.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/extension-commit-guard@1.0.0",
       "tags": ["git", "safety"],

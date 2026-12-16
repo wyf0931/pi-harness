@@ -1,5 +1,5 @@
 import type {
-  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, EvalSettingsInput, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
+  AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
 
@@ -20,11 +20,12 @@ export const controls = {
   provider: (provider: string, fields?: Record<string, string>) =>
     request<ModelSettings>('/models/provider', { provider, fields, remove: !fields }),
   addProvider: (provider: string, fields: Record<string, string>) => request<ModelSettings>('/models/provider', { provider, fields, add: true }),
-  unlistProvider: (provider: string) => request<ModelSettings>('/models/provider', { provider, unlist: true }),
+  removeModelProvider: (provider: string) => request<ModelSettings>('/models/provider/remove', { provider }),
   addCustomProvider: (input: CustomProviderInput) => request<ModelSettings>('/models/custom-provider', input),
   updateCustomProvider: (provider: string, input: CustomProviderInput) =>
     request<ModelSettings>(`/models/custom-provider/${encodeURIComponent(provider)}/update`, input),
-  removeCustomProvider: (provider: string) => request<ModelSettings>('/models/custom-provider/remove', { provider }),
+  fetchCustomModels: (input: FetchCustomModelsInput) =>
+    request<FetchCustomModelsResult>('/models/custom-provider/fetch-models', input),
   refreshModels: (provider: string) => request<ModelSettings>('/models/refresh', { provider }),
   defaultWorkspace: () => request<WorkspaceDetails>('/workspaces/default'),
   setDefaultWorkspace: (path: string) => request<WorkspaceDetails>('/workspaces/default', { path }),
@@ -59,8 +60,6 @@ export const controls = {
     request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/update`, configuration),
   removeMcp: (name: string) =>
     request<{ servers: McpServer[]; issue?: string }>(`/mcp/${encodeURIComponent(name)}/remove`, {}),
-  connectMcp: (name: string, enabled: boolean) =>
-    request<{ servers: McpServer[]; issue?: string }>('/mcp/connection', { name, enabled }),
   automations: () => request<Automation[]>('/automations'),
   automationRuns: (automation: string, before?: string) => {
     const query = new URLSearchParams({ automation })

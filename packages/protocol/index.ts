@@ -42,6 +42,82 @@ export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicy = {
   maxOutputSelfHeals: 1,
   disabledRules: [],
 }
+export const SANDBOX_BACKENDS = ['auto', 'macos-seatbelt'] as const
+export type SandboxBackendId = typeof SANDBOX_BACKENDS[number]
+export type ResolvedSandboxBackendId = Exclude<SandboxBackendId, 'auto'>
+export const SANDBOX_FILESYSTEM_MODES = ['workspace-write', 'workspace-strict'] as const
+export type SandboxFilesystemMode = typeof SANDBOX_FILESYSTEM_MODES[number]
+export const SANDBOX_NETWORK_MODES = ['off', 'on'] as const
+export type SandboxNetworkMode = typeof SANDBOX_NETWORK_MODES[number]
+export const SANDBOX_GIT_CREDENTIALS_MODES = ['off', 'ssh-agent', 'host'] as const
+export type SandboxGitCredentialsMode = typeof SANDBOX_GIT_CREDENTIALS_MODES[number]
+export type SandboxScopeOverride = {
+  enabled?: boolean
+  filesystemMode?: SandboxFilesystemMode
+  networkMode?: SandboxNetworkMode
+  gitCredentials?: SandboxGitCredentialsMode
+  extraReadPaths?: string[]
+  extraWritePaths?: string[]
+}
+export type SandboxPolicy = {
+  enabled: boolean
+  backend: SandboxBackendId
+  filesystemMode: SandboxFilesystemMode
+  networkMode: SandboxNetworkMode
+  gitCredentials: SandboxGitCredentialsMode
+  extraReadPaths: string[]
+  extraWritePaths: string[]
+  sanitizeEnv: boolean
+  workspaceOverrides: Record<string, SandboxScopeOverride>
+  profileOverrides: Record<string, SandboxScopeOverride>
+}
+export const DEFAULT_SANDBOX_POLICY: SandboxPolicy = {
+  enabled: false,
+  backend: 'auto',
+  filesystemMode: 'workspace-write',
+  networkMode: 'off',
+  gitCredentials: 'off',
+  extraReadPaths: [],
+  extraWritePaths: [],
+  sanitizeEnv: true,
+  workspaceOverrides: {},
+  profileOverrides: {},
+}
+export type SandboxSshAgentStatus = {
+  available: boolean
+  identities: number
+  detail: string
+}
+export type SandboxBackendStatus = {
+  id: ResolvedSandboxBackendId
+  name: string
+  platform: string
+  available: boolean
+  detail: string
+}
+export type SandboxStatus = {
+  platform: string
+  activeBackend: ResolvedSandboxBackendId | null
+  available: boolean
+  detail: string
+  backends: SandboxBackendStatus[]
+  sshAgent?: SandboxSshAgentStatus
+}
+export type SandboxSettingsResponse = {
+  policy: SandboxPolicy
+  status: SandboxStatus
+}
+export type SandboxTestCheck = {
+  name: string
+  passed: boolean
+  detail: string
+}
+export type SandboxTestResult = {
+  ok: boolean
+  backend: ResolvedSandboxBackendId | null
+  detail: string
+  checks: SandboxTestCheck[]
+}
 export type TelemetrySettings = {
   otlpEnabled: boolean
   otlpEndpoint: string
@@ -72,9 +148,104 @@ export type Settings = {
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
   guardrailPolicy: GuardrailPolicy
+  sandboxPolicy: SandboxPolicy
+  sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
 }
-export type Session = { team?: ProfileRef; profile?: ProfileRef; id: number; title: string; workspace: string; originalWorkspace?: Workspace; model?: string; modelChoice?: ModelChoice; demo?: boolean; pinnedAt?: number; busy?: boolean }
+export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const
+export type ProfileWorktreeDefault = typeof PROFILE_WORKTREE_DEFAULTS[number]
+export type SessionWorktreeMode = 'managed' | 'existing'
+export type SessionWorktreeStatus = 'ok' | 'missing' | 'invalid'
+export type SessionWorktree = {
+  mode: SessionWorktreeMode
+  repoRoot: string
+  path: string
+  branch: string
+  baseBranch?: string
+  createdAt: number
+}
+export type CreateSessionWorktreeInput =
+  | { mode: 'main' }
+  | { mode: 'new'; branch?: string; baseBranch?: string }
+  | { mode: 'existing'; path: string }
+export type GitWorktreeEntry = {
+  path: string
+  branch?: string
+  head?: string
+  detached?: boolean
+  bare?: boolean
+  isMain: boolean
+  locked?: boolean
+  prunable?: boolean
+  sessionIds?: number[]
+}
+export type WorkspaceGitInfo = {
+  isGitRepo: boolean
+  repoRoot?: string
+  currentBranch?: string
+  branches: string[]
+  worktrees: GitWorktreeEntry[]
+}
+export type GitChangedFile = {
+  path: string
+  status: string
+}
+export type GitCommitSummary = {
+  sha: string
+  subject: string
+  authorDate?: string
+}
+export type SessionGitStatus = {
+  isGitRepo: boolean
+  mode: 'main' | SessionWorktreeMode
+  status: SessionWorktreeStatus
+  statusDetail?: string
+  repoRoot?: string
+  path?: string
+  branch?: string
+  baseBranch?: string
+  detached?: boolean
+  headSha?: string
+  upstream?: string
+  ahead?: number
+  behind?: number
+  clean?: boolean
+  uncommittedCount?: number
+  untrackedCount?: number
+  changedFiles?: GitChangedFile[]
+  recentCommits?: GitCommitSummary[]
+  canPush?: boolean
+  canRemoveWorktree?: boolean
+}
+export type SessionGitPushResult = {
+  ok: boolean
+  branch: string
+  remote: string
+  output: string
+}
+export type WorktreeRemovalResult = {
+  removed: boolean
+  dirty?: boolean
+  uncommittedCount?: number
+  unpushedCount?: number
+  path?: string
+  message: string
+}
+export type Session = {
+  team?: ProfileRef
+  profile?: ProfileRef
+  id: number
+  title: string
+  workspace: string
+  originalWorkspace?: Workspace
+  worktree?: SessionWorktree
+  worktreeStatus?: SessionWorktreeStatus
+  model?: string
+  modelChoice?: ModelChoice
+  demo?: boolean
+  pinnedAt?: number
+  busy?: boolean
+}
 export type SessionActivity = { running: number[] }
 export type ToolMessage = {
   id: string
@@ -112,13 +283,45 @@ export type Snapshot = {
 
 export type ModelChoice = { provider: string; modelId: string }
 export const CUSTOM_PROVIDER_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
+export type CustomProviderApi = typeof CUSTOM_PROVIDER_APIS[number]
+export const MODEL_INPUT_MODALITIES = ['text', 'image'] as const
+export type ModelInputModality = typeof MODEL_INPUT_MODALITIES[number]
+export type CustomProviderModel = {
+  type?: 'chat' | AuxiliaryModelKind
+  id: string
+  name: string
+  contextWindow: number
+  maxTokens: number
+  input?: ModelInputModality[]
+}
 export type CustomProviderInput = {
   name: string
   baseUrl: string
-  api: typeof CUSTOM_PROVIDER_APIS[number]
-  models: { id: string; name: string; contextWindow: number; maxTokens: number }[]
+  api: CustomProviderApi
+  modelsPath?: string
+  models: CustomProviderModel[]
   key?: string
   headers?: Record<string, string>
+}
+export type FetchCustomModelsInput = {
+  providerId?: string
+  baseUrl: string
+  api: CustomProviderApi
+  modelsPath?: string
+  key?: string
+  headers?: Record<string, string>
+}
+export type FetchedCustomModel = {
+  id: string
+  name?: string
+  contextWindow?: number
+  maxTokens?: number
+  inferredInput?: ModelInputModality[]
+  inferredInputSource?: 'metadata' | 'heuristic'
+}
+export type FetchCustomModelsResult = {
+  endpoint: string
+  models: FetchedCustomModel[]
 }
 export type ProviderField = { id: string; label: string; secret?: boolean }
 export type ProviderSummary = {
@@ -129,7 +332,7 @@ export type ProviderSummary = {
   custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
-  models: { id: string; name: string }[]
+  models: { id: string; name: string; input?: ModelInputModality[] }[]
 }
 export const AUXILIARY_MODEL_KINDS = ['image', 'classifier'] as const
 export type AuxiliaryModelKind = typeof AUXILIARY_MODEL_KINDS[number]
@@ -165,9 +368,8 @@ export type McpServerDetails =
 export type McpServer = {
   name: string
   source: 'harness' | 'pi'
+  scope: 'global'
   transport: 'stdio' | 'http'
-  status: 'disconnected' | 'connecting' | 'connected' | 'error'
-  enabled: boolean
   tools: string[]
   issue?: string
 }
@@ -331,21 +533,22 @@ export type ProfileInput = {
   mcpServers: string[]
   tools?: ProfileTool[]
   memory?: ProfileMemoryConfig
+  worktreeDefault?: ProfileWorktreeDefault
 }
-export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp: boolean }
+export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
 export const DEFAULT_PROFILE_ID = 'default'
 export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   id: DEFAULT_PROFILE_ID,
   name: 'Default',
-  description: 'General coding assistant with workspace skills and connected integrations.',
+  description: 'General coding assistant with workspace skills and selected MCP servers.',
   instructions: 'You are a coding assistant. Use the active workspace to ground your answers and explain your changes.',
   skillIds: [],
   extensionIds: [],
   mcpServers: [],
   inheritSkills: true,
   inheritExtensions: true,
-  inheritMcp: true,
+  inheritMcp: false,
   memory: { ...DEFAULT_PROFILE_MEMORY },
 }
 
@@ -496,7 +699,7 @@ export type CommandInfo = {
 export type CustomCommand = Pick<CommandInfo, 'name' | 'description' | 'argumentHint'> &
   ({ source: 'prompt'; body: string } | { source: 'skill'; skillId: string })
 export type CommandRun = { name: string; args: string; outcome: 'accepted' }
-export type CommandExecution = { name: string; args: string; requestId: string; whenBusy?: BusyInputMode }
+export type CommandExecution = { files?: ChatUpload[]; name: string; args: string; requestId: string; whenBusy?: BusyInputMode }
 
 export type CommandCatalog = { commands: CommandInfo[]; custom: CustomCommand[]; skills: Skill[] }
 export type CommandSave = { workspace: string; previous?: string; command: CustomCommand }

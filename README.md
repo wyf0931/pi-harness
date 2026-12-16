@@ -1,6 +1,14 @@
-# ohmyagent
+# <img src="apps/web/public/omatelier.svg" width="36" alt=""> Omatelier
 
-运行在自己电脑上的 AI 编程工作台。用浏览器和模型协作，让它在指定工作区读写文件、执行命令，并查看工具调用和运行记录。基于 Pi Durable。
+Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在浏览器里为不同任务组合模型、技能、工具和 MCP 服务，设置沙箱权限，再用评估用例比较效果。从修改代码到整理研究资料，都可以使用自己的模型密钥。
+
+[ohmyagent.ai](https://ohmyagent.ai) · [品牌与图标](docs/brand.md)
+
+## 产品原则与路线
+
+- **BYOK（自带密钥，不绑定厂商）** · 不预置或强制绑定任何模型服务商，也不经由中转服务。用户按需接入内置或自定义 Provider，凭据仅存于本机，随时可自由切换或移除。
+- **本地优先，macOS 优先** · 会话记录、凭据、工作区文件与运行 Trace 全部保存在本机，服务默认仅监听本机回环地址。当前优先打磨 **macOS（Apple Silicon）** 的端到端体验，其余平台在完成独立验收后再逐步支持。
+- **Bun 单文件二进制分发** · 通过 Bun 编译为单一可执行文件，内置服务端、WebUI 资源与运行时，无需 Node.js 或源码仓库；安装与升级统一通过一键脚本与 `oma update` 完成。
 
 ## 快速开始
 
@@ -47,7 +55,9 @@
 ## 使用
 
 - **Profiles / Teams / 动态子代理** · 为不同任务配置指令、工具、技能与可选 Memory；支持在 `Profiles → Discover` 从官方或自定义注册中心发现、安装、升级与卸载预置 Agent（安装后立即可用于新建会话、Team 与动态委派）；既可在 `Teams` 可视化编排串行/并行团队，也可在普通聊天中通过 `list_agents` / `delegate_agent` 动态拉起多个 Profile 协同执行。
-- **Plugins & 统一扩展注册中心** · 管理 **Extensions**、**Skills**、**MCP servers** 与 **Commands**，全部内置 `Installed` / `Discover` 视图，支持官方索引（统一维护于 [`registry/`](registry/README.md)）、`skills.sh`（Skills）及自定义 HTTP(S) JSON 注册中心；安装与升级前强制展示来源、目标路径与内容预览确认，MCP 默认断开安装，升级自动检测本地改动避免静默覆盖。
+- **Git Worktree 与开发者模式** · 在 `Settings → General` 开启 **Developer mode**（Cordis 热开关，关闭即为精简普通模式）后，Git 仓库会话支持新建托管 worktree 或挂载已有 worktree 并行开发（可在 Profile 中设为默认自动隔离）、顶栏显示分支状态、右侧抽屉切换 `Files / Git` 查看改动文件/提交并执行宿主侧安全推送与防丢改动清理。
+- **OS Sandbox（macOS Seatbelt）** · 在 `Settings → Sandbox`、工作区设置与 Profile 中按需启用内核级文件与网络隔离，自动适配 Git worktree 的 `.git` 公共目录，并支持按需配置 `Git / SSH credentials`（`off` / `ssh-agent` 免私钥暴露 / `host` 只读 `~/.ssh` 与 `gh`）。详见 [OS 级 Sandbox 设计](docs/os-sandbox.md)。
+- **Plugins & 统一扩展注册中心** · 管理 **Extensions**、**Skills**、**MCP servers** 与 **Commands**，全部内置 `Installed` / `Discover` 视图，支持官方索引（统一维护于 [`registry/`](registry/README.md)）、`skills.sh`（Skills）及自定义 HTTP(S) JSON 注册中心；安装与升级前强制展示来源、目标路径与内容预览确认，MCP 全局注册后不自动挂载到任何 Profile，升级自动检测本地改动避免静默覆盖。
 - **Evaluations** · 管理评测数据集与多维度 Grader，执行持久化批量与矩阵回归对比。
 - **Guardrails & Observability** · 默认启用宽松自主的 Guardrails 护栏（防宿主破坏、防密钥泄漏、Doom-loop 自动纠偏与熔断），全部事件进入 **Trace**；支持一键导出脱敏 JSONL/JSON 及接入 **OpenTelemetry（OTLP/HTTP）**。详细操作见 [多 Agent 委派、自主 Guardrails 与可观测性使用手册](docs/guardrails-and-observability-guide.md)。
 - **Library / Automations** · 查看 Markdown/代码/图片交付物与定时任务运行历史。

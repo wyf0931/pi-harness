@@ -218,7 +218,7 @@ export function groupProfileExtensions(
   return groups
 }
 
-export type ProfileMcpGroupId = 'connected' | 'disconnected'
+export type ProfileMcpGroupId = 'harness' | 'pi'
 export type ProfileMcpGroup = {
   id: ProfileMcpGroupId
   label: string
@@ -228,31 +228,31 @@ export type ProfileMcpGroup = {
 
 export function groupProfileMcpServers(servers: readonly McpServer[]): ProfileMcpGroup[] {
   const seen = new Set<string>()
-  const connected: McpServer[] = []
-  const disconnected: McpServer[] = []
+  const harness: McpServer[] = []
+  const pi: McpServer[] = []
 
   for (const server of servers) {
     if (seen.has(server.name)) continue
     seen.add(server.name)
-    if (server.status === 'connected') connected.push(server)
-    else disconnected.push(server)
+    if (server.source === 'pi') pi.push(server)
+    else harness.push(server)
   }
 
   const groups: ProfileMcpGroup[] = []
-  if (connected.length > 0) {
+  if (harness.length > 0) {
     groups.push({
-      id: 'connected',
-      label: 'Connected',
-      description: 'Ready for new chats',
-      servers: connected,
+      id: 'harness',
+      label: 'Omatelier servers',
+      description: 'Configured in Plugins → MCP servers',
+      servers: harness,
     })
   }
-  if (disconnected.length > 0) {
+  if (pi.length > 0) {
     groups.push({
-      id: 'disconnected',
-      label: 'Not connected',
-      description: 'Connect in Plugins → MCP servers to expose their tools',
-      servers: disconnected,
+      id: 'pi',
+      label: 'Pi configuration',
+      description: 'Discovered from ~/.pi/agent/mcp.json',
+      servers: pi,
     })
   }
   return groups

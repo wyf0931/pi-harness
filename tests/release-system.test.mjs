@@ -276,19 +276,19 @@ echo "${version}"
     // 1. Default stable channel installs 0.2.0
     const homeStable = join(temp, 'home-stable')
     const outStable = await runInstall(homeStable)
-    assert.match(outStable.stdout, /Downloading ohmyagent 0\.2\.0/)
+    assert.match(outStable.stdout, /Downloading Omatelier 0\.2\.0/)
     assert.equal((await readFile(join(homeStable, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.2.0')
 
     // 2. Pre-release channel installs 0.3.0-rc.1
     const homePre = join(temp, 'home-pre')
     const outPre = await runInstall(homePre, { OMA_PRERELEASE: '1' })
-    assert.match(outPre.stdout, /Downloading ohmyagent 0\.3\.0-rc\.1/)
+    assert.match(outPre.stdout, /Downloading Omatelier 0\.3\.0-rc\.1/)
     assert.equal((await readFile(join(homePre, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.3.0-rc.1')
 
     // 3. Explicit OMA_VERSION installs exact version
     const homeExact = join(temp, 'home-exact')
     const outExact = await runInstall(homeExact, { OMA_VERSION: 'v0.2.0' })
-    assert.match(outExact.stdout, /Downloading ohmyagent 0\.2\.0/)
+    assert.match(outExact.stdout, /Downloading Omatelier 0\.2\.0/)
     assert.equal((await readFile(join(homeExact, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.2.0')
 
     // 4. Tampered SHA-256 fails before unpacking

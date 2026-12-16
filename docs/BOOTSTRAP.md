@@ -23,7 +23,9 @@ npm run dev
 
 新会话默认启用 `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`。在 **Profiles → Tools** 可以为新会话选择工具，并单独启用 `codemode` 或 `search_tools`。启用工具搜索后，当前 Profile 选定的 MCP 工具由模型按需发现。文件导航工具只在当前工作区内搜索，`grep` 匹配文本，`find` 匹配路径 glob。
 
-默认模型为 Qwen 3.8 Flash。Host 优先识别 Pi 用户配置中的 `cc-switch-qianwenai-token-plan`，其次使用 Pi AI 的 Qwen Token Plan Team CN Provider。凭据可从 **Settings → Models** 配置。验收使用独立数据目录，临时 Host 读取现有 Pi 配置或测试环境中导出的 `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY`。
+已保存的默认模型优先，其次使用启动选项。未指定时，初始候选为 Qwen 3.8 Flash。已在设置中移除的服务商不会因启动选项或初始候选而自动恢复，可在设置中重新添加。详见 [BYOK 决策](DECISIONS.md#byok)。
+
+解析千问候选时，Host 优先识别 Pi 用户配置中的 `cc-switch-qianwenai-token-plan`，其次使用 Pi AI 的 Qwen Token Plan Team CN Provider。凭据可从 **Settings → Models** 配置。验收使用独立数据目录，临时 Host 读取现有 Pi 配置或测试环境中导出的 `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY`。
 
 备份时先停止 Host，再复制整个 `PI_DATA_DIR`。该目录包含本地保存的 Provider 和 MCP 凭据。
 
@@ -40,7 +42,18 @@ npm run verify:feature -- F02
 
 按本次改动选用 [功能清单](features.md) 对应的 ID。F01 覆盖 Durable Host，F02 覆盖 Chrome 工作台，其他 ID 按功能分别验收。F03 的 `test:approval` 是规划中的命令，注册后才可运行。
 
-`tests/host.mjs` 创建临时工作区、SQLite 和 stdio MCP 文件读取服务。推理测试需要真实 Qwen 凭据。在 macOS 默认查找 Google Chrome，也可通过 `CHROME_BIN` 指向已安装的 Chromium 或 Chrome。若环境限制启动浏览器，在可运行 Chrome 的环境执行同一验收。
+`tests/host.mjs` 创建临时工作区、SQLite 和 stdio MCP 文件读取服务。在 macOS 默认查找 Google Chrome，也可通过 `CHROME_BIN` 指向已安装的 Chromium 或 Chrome。若环境限制启动浏览器，在可运行 Chrome 的环境执行同一验收。
+
+### 真实模型测试
+
+通用对话和工具调用可用已配置的 SenseNova 6.9 Flash 或 6.8 Flash Lite。确认 `SENSENOVA_API_KEY` 已在环境中设置，`~/.pi/agent/models.json`（或 `PI_CODING_AGENT_DIR` 下的 `models.json`）的 `providers.sensenova` 包含所选模型，使用 `openai-completions` 和 `https://token.sensenova.cn/v1`。以下命令任选一条，会产生真实推理调用：
+
+```sh
+PI_TEST_MODEL=sensenova-6.9-flash node --test --test-name-pattern='tool search loads' tests/profile-tools.test.mjs
+PI_TEST_MODEL=sensenova-6.8-flash-lite node --test --test-name-pattern='tool search loads' tests/profile-tools.test.mjs
+```
+
+`PI_TEST_MODEL` 只影响显式调用 `tests/host.mjs` 中 `configureTestModel(host)` 的用例。新用例在临时 Host 首次启动后、创建会话前调用，结束时在 `finally` 中执行 `working.close()`。不设置时沿用原行为。不要把密钥、临时数据目录或原始响应写入仓库或验收记录。报告实际模型和验证范围；Qwen 配置等专项测试仍需对应凭据。
 
 ## 代码入口
 

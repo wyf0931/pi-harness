@@ -61,6 +61,10 @@
     "test:guardrails-trace": "node --test tests/guardrails-and-trace-export.test.mjs",
     "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",
     "test:evaluations-lifecycle": "npm run build && node --test tests/evaluations-lifecycle.test.mjs",
+    "test:custom-provider-models": "npm run build && node --test tests/custom-provider-models.test.mjs && node --test --test-name-pattern=custom tests/auxiliary-models.test.mjs",
+    "test:i18n": "npm run build && node --test tests/i18n.test.mjs",
+    "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
+    "test:git-worktree": "npm run build && node --test tests/git-worktree.test.mjs",
     "test:resource-registry": "npm run validate:registry && npm run build && node --test tests/resource-registry.test.mjs",
     "validate:registry": "node scripts/validate-registry.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"

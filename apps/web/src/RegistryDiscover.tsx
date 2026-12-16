@@ -10,13 +10,15 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 
-const KIND_LABELS: Record<RegistryResourceKind, { singular: string; plural: string }> = {
-  skill: { singular: 'skill', plural: 'skills' },
-  command: { singular: 'command', plural: 'commands' },
-  mcp: { singular: 'MCP server', plural: 'MCP servers' },
-  extension: { singular: 'extension', plural: 'extensions' },
-  agent: { singular: 'agent', plural: 'agents' },
+const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
+  skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills' },
+  command: { singular: 'registry.kindCommand', plural: 'registry.kindCommands' },
+  mcp: { singular: 'registry.kindMcp', plural: 'registry.kindMcps' },
+  extension: { singular: 'registry.kindExtension', plural: 'registry.kindExtensions' },
+  agent: { singular: 'registry.kindAgent', plural: 'registry.kindAgents' },
 }
 
 function KindIcon({ kind }: { kind: RegistryResourceKind }) {
@@ -44,6 +46,7 @@ export function RegistryDiscover({
   onChanged: () => void | Promise<void>
   hideSearch?: boolean
 }) {
+  const { t } = useI18n()
   const [localQuery, setLocalQuery] = useState('')
   const effectiveQuery = query ?? localQuery
   const setEffectiveQuery = onQueryChange ?? setLocalQuery
@@ -57,7 +60,7 @@ export function RegistryDiscover({
   const [managingSources, setManagingSources] = useState(false)
   const [busyId, setBusyId] = useState('')
 
-  const labels = KIND_LABELS[kind]
+  const pluralLabel = t(KIND_KEYS[kind].plural)
 
   const load = useCallback(async (search = effectiveQuery) => {
     setLoading(true)
@@ -95,9 +98,16 @@ export function RegistryDiscover({
         : await controls.registryInstall(kind, { ...payload, overwrite: force })
       setConfirming(undefined)
       if (result.warnings?.length) {
-        setNotice(`${mode === 'upgrade' ? 'Upgraded' : 'Installed'} ${entry.name} (${result.version}). Notes: ${result.warnings.join(' ')}`)
+        setNotice(t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
+          name: entry.name,
+          version: result.version,
+          notes: result.warnings.join(' '),
+        }))
       } else {
-        setNotice(`${mode === 'upgrade' ? 'Upgraded' : 'Installed'} ${entry.name} (${result.version}).`)
+        setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
+          name: entry.name,
+          version: result.version,
+        }))
       }
       await onChanged()
       await load()
@@ -120,7 +130,7 @@ export function RegistryDiscover({
         workspace,
       })
       setUninstalling(undefined)
-      setNotice(`Uninstalled ${entry.name}.`)
+      setNotice(t('registry.uninstalledNotice', { name: entry.name }))
       await onChanged()
       await load()
     } catch (cause) {
@@ -131,22 +141,28 @@ export function RegistryDiscover({
     }
   }
 
+  const displayName = (name: string) => kind === 'command' ? `/${name}` : name
+
   return <div className="registry-discover">
     <div className="registry-discover-bar">
       <p className="control-muted registry-discover-dest">
-        {catalog ? <>Install target: <code>{catalog.installDestination}</code></> : `Loading ${labels.plural} registries…`}
+        {catalog
+          ? <>{t('skills.installTarget')} <code>{catalog.installDestination}</code></>
+          : t('registry.loadingRegistries', { kind: pluralLabel })}
       </p>
       <div className="control-actions">
         {!hideSearch && <label className="control-search">
           <Search size={15} />
-          <input aria-label={`Search ${labels.plural}`} placeholder={`Search ${labels.plural}`} value={effectiveQuery}
+          <input aria-label={t('registry.searchPlaceholder', { kind: pluralLabel })}
+            placeholder={t('registry.searchPlaceholder', { kind: pluralLabel })}
+            value={effectiveQuery}
             onChange={event => setEffectiveQuery(event.target.value)} />
         </label>}
         <button className="btn btn-ghost btn-sm" type="button" onClick={() => setManagingSources(true)}>
-          <Globe size={14} aria-hidden="true" /> Registries
+          <Globe size={14} aria-hidden="true" /> {t('registry.registriesButton')}
         </button>
         <button className="btn btn-ghost btn-sm" type="button" disabled={loading} onClick={() => void load()}>
-          <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Reloading…' : 'Reload'}
+          <RefreshCw size={14} aria-hidden="true" /> {loading ? t('common.reloading') : t('common.reload')}
         </button>
       </div>
     </div>
@@ -156,32 +172,32 @@ export function RegistryDiscover({
     {catalog?.warnings.map(warning => (
       <p key={warning} role="status" className="registry-warning-banner">
         <AlertTriangle size={14} aria-hidden="true" />
-        <span>Registry warning: {warning}</span>
+        <span>{t('skills.registryWarning', { warning })}</span>
       </p>
     ))}
 
-    {loading && !catalog && <p className="control-muted" role="status">Loading {labels.plural} registries…</p>}
+    {loading && !catalog && <p className="control-muted" role="status">{t('registry.loadingRegistries', { kind: pluralLabel })}</p>}
     {catalog && catalog.entries.length === 0 && (
-      <p className="control-empty">No matching {labels.plural} in enabled registries</p>
+      <p className="control-empty">{t('registry.empty', { kind: pluralLabel })}</p>
     )}
 
     {catalog && catalog.entries.length > 0 && <div className="control-grid">
       {catalog.entries.map(entry => <article key={entry.id} className="control-card skill-discover-card">
         <div className="control-card-head">
           <KindIcon kind={kind} />
-          <strong>{kind === 'command' ? `/${entry.name}` : entry.name}</strong>
+          <strong>{displayName(entry.name)}</strong>
           <span className="skill-discover-badge" data-kind={entry.sourceKind}>{entry.source}</span>
         </div>
         {entry.description && <p className="control-card-desc">{entry.description}</p>}
         <div className="registry-meta-row">
           <span className="control-muted">v{entry.version}</span>
-          {entry.maintainer && <span className="control-muted">· by {entry.maintainer}</span>}
-          {entry.locallyModified && <span className="plugin-meta-tag">Modified locally</span>}
-          {entry.installedNewer && <span className="plugin-meta-tag">Installed v{entry.installedVersion} (newer)</span>}
+          {entry.maintainer && <span className="control-muted">· {t('skills.byMaintainer', { name: entry.maintainer })}</span>}
+          {entry.locallyModified && <span className="plugin-meta-tag">{t('registry.modifiedLocally')}</span>}
+          {entry.installedNewer && <span className="plugin-meta-tag">{t('registry.installedNewer', { version: entry.installedVersion ?? '' })}</span>}
         </div>
         {entry.missingDependencies && entry.missingDependencies.length > 0 && !entry.installed && (
           <p className="control-muted registry-deps-hint">
-            Recommended: {entry.missingDependencies.join(', ')}
+            {t('registry.recommendedDeps', { deps: entry.missingDependencies.join(', ') })}
           </p>
         )}
         <div className="skill-discover-footer">
@@ -191,23 +207,23 @@ export function RegistryDiscover({
               <button className="btn btn-primary btn-xs" type="button"
                 disabled={busyId === entry.id}
                 onClick={() => setConfirming({ entry, mode: 'upgrade' })}>
-                <ArrowUpCircle size={13} aria-hidden="true" />Upgrade to v{entry.version}
+                <ArrowUpCircle size={13} aria-hidden="true" />{t('registry.upgradeTo', { version: entry.version })}
               </button>
             ) : (
               <span className="skill-installed-tag">
                 <Check size={13} aria-hidden="true" />
-                {entry.installedVersion ? `v${entry.installedVersion}` : 'Installed'}
+                {entry.installedVersion ? `v${entry.installedVersion}` : t('common.installed')}
               </span>
             )}
             <button className="btn btn-ghost btn-xs destructive-trigger" type="button"
               disabled={busyId === entry.id}
               onClick={() => setUninstalling(entry)}>
-              {busyId === entry.id ? 'Removing…' : 'Uninstall'}
+              {busyId === entry.id ? t('common.removing') : t('common.uninstall')}
             </button>
           </div> : <button className="btn btn-primary btn-xs" type="button"
             disabled={busyId === entry.id}
             onClick={() => setConfirming({ entry, mode: 'install' })}>
-            <Download size={13} aria-hidden="true" />Install
+            <Download size={13} aria-hidden="true" />{t('registry.installAction')}
           </button>}
         </div>
       </article>)}
@@ -223,10 +239,10 @@ export function RegistryDiscover({
     />}
 
     {uninstalling && <DeleteDialog
-      title={`Uninstall ${kind === 'command' ? '/' + uninstalling.name : uninstalling.name}?`}
+      title={t('registry.uninstallTitle', { name: displayName(uninstalling.name) })}
       description={kind === 'agent'
-        ? <>Remove <strong>{uninstalling.name}</strong> from Profiles? Existing chats created with this agent remain readable.</>
-        : <>Remove <strong>{uninstalling.name}</strong> from your installed {labels.plural}?</>}
+        ? t('registry.uninstallDescAgent', { name: uninstalling.name })
+        : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
       action="Remove"
       close={() => setUninstalling(undefined)}
       remove={() => executeUninstall(uninstalling)}
@@ -259,12 +275,14 @@ function RegistryConfirmDialog({
   close: () => void
   confirm: (force: boolean) => Promise<void>
 }) {
+  const { t } = useI18n()
   const [forceOverwrite, setForceOverwrite] = useState(false)
   const [error, setError] = useState('')
   const needsForce = mode === 'upgrade' && Boolean(entry.locallyModified || entry.installedNewer)
+  const displayName = kind === 'command' ? `/${entry.name}` : entry.name
   const title = mode === 'upgrade'
-    ? `Upgrade ${kind === 'command' ? '/' + entry.name : entry.name}`
-    : `Review & install ${kind === 'command' ? '/' + entry.name : entry.name}`
+    ? t('registry.confirmUpgradeTitle', { name: displayName })
+    : t('registry.confirmInstallTitle', { name: displayName })
 
   async function submit() {
     setError('')
@@ -283,20 +301,20 @@ function RegistryConfirmDialog({
       </div>
 
       <dl className="registry-confirm-meta">
-        <div><dt>Source</dt><dd>{entry.source} ({entry.sourceKind})</dd></div>
-        {entry.maintainer && <div><dt>Maintainer</dt><dd>{entry.maintainer}</dd></div>}
+        <div><dt>{t('registry.metaSource')}</dt><dd>{entry.source} ({entry.sourceKind})</dd></div>
+        {entry.maintainer && <div><dt>{t('registry.metaMaintainer')}</dt><dd>{entry.maintainer}</dd></div>}
         <div>
-          <dt>Version</dt>
+          <dt>{t('registry.metaVersion')}</dt>
           <dd>{mode === 'upgrade' && entry.installedVersion ? `v${entry.installedVersion} → v${entry.version}` : `v${entry.version}`}</dd>
         </div>
-        <div><dt>Reference</dt><dd><code>{entry.installRef}</code></dd></div>
-        <div><dt>Destination</dt><dd><code>{entry.destination}</code></dd></div>
+        <div><dt>{t('registry.metaReference')}</dt><dd><code>{entry.installRef}</code></dd></div>
+        <div><dt>{t('registry.metaDestination')}</dt><dd><code>{entry.destination}</code></dd></div>
       </dl>
 
       {entry.missingDependencies && entry.missingDependencies.length > 0 && (
         <div className="registry-warning-banner" role="status">
           <AlertTriangle size={15} aria-hidden="true" />
-          <span>Missing recommended dependencies (not installed yet): {entry.missingDependencies.join(', ')}. You can still install this agent and add them later.</span>
+          <span>{t('registry.missingDepsWarning', { deps: entry.missingDependencies.join(', ') })}</span>
         </div>
       )}
 
@@ -306,24 +324,26 @@ function RegistryConfirmDialog({
             onChange={event => setForceOverwrite(event.target.checked)} />
           <span>
             {entry.locallyModified
-              ? 'This resource has local edits. Overwrite my local changes with the registry version.'
-              : `Installed version (v${entry.installedVersion}) is newer than v${entry.version}. Force downgrade.`}
+              ? t('registry.forceOverwriteLocal')
+              : t('registry.forceDowngrade', { installed: entry.installedVersion ?? '', next: entry.version })}
           </span>
         </label>
       )}
 
       <div className="registry-preview-wrap">
-        <p className="control-muted">Content to be written:</p>
+        <p className="control-muted">{t('registry.contentPreviewLabel')}</p>
         <pre className="skill-preview">{entry.preview}</pre>
       </div>
 
       {error && <p role="alert" className="control-message">{error}</p>}
 
       <div className="control-actions dialog-actions">
-        <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
         <button className="btn btn-primary" type="button" disabled={busy || (needsForce && !forceOverwrite)}
           onClick={() => void submit()}>
-          {busy ? (mode === 'upgrade' ? 'Upgrading…' : 'Installing…') : (mode === 'upgrade' ? 'Confirm upgrade' : 'Confirm install')}
+          {busy
+            ? (mode === 'upgrade' ? t('registry.upgrading') : t('skills.installing'))
+            : (mode === 'upgrade' ? t('registry.confirmUpgrade') : t('registry.confirmInstall'))}
         </button>
       </div>
     </div>
@@ -341,6 +361,7 @@ function RegistrySourcesDialog({
   installScope: RegistryInstallScope
   saved: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const [items, setItems] = useState<RegistrySource[]>(sources)
   const [scope, setScope] = useState<RegistryInstallScope>(installScope)
   const [adding, setAdding] = useState(false)
@@ -373,15 +394,15 @@ function RegistrySourcesDialog({
     void persist(next)
   }
 
-  return <Overlay title={`Manage ${KIND_LABELS[kind].plural} registries`} close={async () => { await saved() }} busy={busy}>
+  return <Overlay title={t('registry.manageTitle', { kind: t(KIND_KEYS[kind].plural) })} close={async () => { await saved() }} busy={busy}>
     <div className="control-form">
       {supportsWorkspaceScope && (
         <label>
-          Install scope
+          {t('registry.installScope')}
           <select className="select" value={scope} disabled={busy}
             onChange={event => void persist(items, event.target.value === 'workspace' ? 'workspace' : 'user')}>
-            <option value="user">User-level (shared across workspaces)</option>
-            <option value="workspace">Workspace-level (active workspace only)</option>
+            <option value="user">{t('registry.scopeUser')}</option>
+            <option value="workspace">{t('registry.scopeWorkspace')}</option>
           </select>
         </label>
       )}
@@ -390,16 +411,16 @@ function RegistrySourcesDialog({
         {items.map(source => <div key={source.id} className="registry-source-row">
           <div className="registry-source-info">
             <strong>{source.name}</strong>
-            <span className="control-muted">{source.url ?? 'Built-in offline index'}</span>
+            <span className="control-muted">{source.url ?? t('registry.builtinOffline')}</span>
           </div>
           <div className="control-actions">
             <input type="checkbox" className="toggle toggle-sm" role="switch"
-              aria-label={`Enable ${source.name}`}
+              aria-label={t('registry.enableSourceAria', { name: source.name })}
               checked={source.enabled} disabled={busy}
               onChange={event => void persist(items.map(item => item.id === source.id ? { ...item, enabled: event.target.checked } : item))} />
             {source.kind === 'custom' && (
               <button className="btn btn-ghost icon-button destructive-trigger" type="button"
-                aria-label={`Remove ${source.name}`} disabled={busy}
+                aria-label={t('registry.removeSourceAria', { name: source.name })} disabled={busy}
                 onClick={() => void persist(items.filter(item => item.id !== source.id))}>
                 <Trash2 size={14} aria-hidden="true" />
               </button>
@@ -409,16 +430,16 @@ function RegistrySourcesDialog({
       </div>
 
       {adding ? <form className="control-form" onSubmit={addCustom}>
-        <label>Registry name<input className="input" name="name" required maxLength={120} placeholder="Team Registry" /></label>
-        <label>Index JSON URL<input className="input" name="url" type="url" required maxLength={2048} placeholder="https://example.com/registry.json" /></label>
+        <label>{t('registry.registryName')}<input className="input" name="name" required maxLength={120} placeholder={t('registry.registryNamePlaceholder')} /></label>
+        <label>{t('registry.indexUrl')}<input className="input" name="url" type="url" required maxLength={2048} placeholder="https://example.com/registry.json" /></label>
         <DialogActions action="Add" close={() => setAdding(false)} busy={busy} />
       </form> : (
         <div className="control-actions dialog-actions">
           <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => setAdding(true)}>
-            <Plus size={14} aria-hidden="true" /> Add custom registry
+            <Plus size={14} aria-hidden="true" /> {t('registry.addCustomRegistry')}
           </button>
           <button className="btn btn-primary btn-sm" type="button" disabled={busy} onClick={() => void saved()}>
-            Done
+            {t('registry.done')}
           </button>
         </div>
       )}

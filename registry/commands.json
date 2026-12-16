@@ -6,7 +6,7 @@
     {
       "name": "review-diff",
       "description": "Review current git diff for bugs, edge cases, and missing tests.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/command-review-diff@1.0.0",
       "tags": ["git", "review"],
@@ -18,7 +18,7 @@
     {
       "name": "explain-file",
       "description": "Explain a file's responsibilities, data flow, and key edge cases.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/command-explain-file@1.0.0",
       "tags": ["reading", "architecture"],
@@ -30,7 +30,7 @@
     {
       "name": "write-tests",
       "description": "Design and write focused unit or integration tests for a target module.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/command-write-tests@1.0.0",
       "tags": ["testing", "quality"],

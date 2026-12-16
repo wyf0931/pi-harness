@@ -1,5 +1,6 @@
-import type { BusyInputMode, GuardrailPolicy, RetryPolicy, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
 import type { ModelPickerProps } from './ModelPicker.tsx'
+import type { GitPanelProps, TopbarGitBadgeProps, WorktreePickerProps } from './GitPanel.tsx'
 import { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
@@ -38,7 +39,7 @@ export type WorkspaceSidebarProps = {
   selectSession: (session: Session) => void
   pinSession: (id: number, pinned: boolean) => Promise<void>
   renameSession: (id: number, title: string) => Promise<void>
-  deleteSession: (id: number) => Promise<void>
+  deleteSession: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) => Promise<void>
   added: (id: string) => void
   workspaceChanged: (removed?: string) => Promise<void>
 }
@@ -51,12 +52,15 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { profiles: AgentProfile[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': { sessionId: number; message: AssistantMessage }
   'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }
+  'workspace.worktree-picker': WorktreePickerProps
+  'conversation.git-badge': TopbarGitBadgeProps
+  'conversation.git-panel': GitPanelProps
 }
 type SlotName = keyof Slots
 type Cell<T> = { value: T }
@@ -68,6 +72,7 @@ class UiSlots {
     'control.page': { value: [] }, 'control.section': { value: [] }, 'settings.dialog': { value: [] },
     'workspace.picker': { value: [] }, 'composer.context': { value: [] }, 'transcript.tool': { value: [] },
     'transcript.reply-actions': { value: [] }, 'conversation.trace': { value: [] }, 'plugins.section': { value: [] },
+    'workspace.worktree-picker': { value: [] }, 'conversation.git-badge': { value: [] }, 'conversation.git-panel': { value: [] },
   }
   private readonly listeners = new Set<() => void>()
 

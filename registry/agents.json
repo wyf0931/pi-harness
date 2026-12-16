@@ -6,7 +6,7 @@
     {
       "name": "Code Reviewer",
       "description": "Read-only senior reviewer focused on correctness, security, API contracts, and test coverage.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/agent-code-reviewer@1.0.0",
       "tags": ["review", "read-only", "security"],
@@ -22,7 +22,7 @@
     {
       "name": "Debug Investigator",
       "description": "Systematic debugger that reproduces failures first, isolates root causes, and verifies fixes with regression tests.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/agent-debug-investigator@1.0.0",
       "tags": ["debugging", "testing"],
@@ -38,7 +38,7 @@
     {
       "name": "Technical Writer",
       "description": "Documentation specialist for READMEs, architecture guides, release notes, and concise API references.",
-      "maintainer": "ohmyagent",
+      "maintainer": "Omatelier",
       "version": "1.0.0",
       "installRef": "official/agent-technical-writer@1.0.0",
       "tags": ["docs", "writing"],

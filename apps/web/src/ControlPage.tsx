@@ -1,15 +1,18 @@
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Brain, Cpu, MessageSquare, Palette } from 'lucide-react'
-import { Appearance } from './Appearance.tsx'
+import { ArrowLeft, BookOpen, Brain, Cpu, MessageSquare, Palette, Shield } from 'lucide-react'
+import { Appearance, LanguagePreference } from './Appearance.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { ModelsPage } from './ModelsPage.tsx'
+import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 import { setUiPlugin, Slot, useUiPlugins } from './plugins.tsx'
-import type { ControlProps } from './plugins.tsx'
+import type { ControlPage, ControlProps } from './plugins.tsx'
 
 const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
   .then(module => ({ default: module.SkillDiscoverySettings })))
@@ -18,15 +21,25 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
 
-const names = { profiles: 'Profiles', teams: 'Teams', evaluations: 'Evaluations', library: 'Library', plugins: 'Plugins', automations: 'Automations' }
+const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
+  profiles: 'nav.profiles',
+  teams: 'nav.teams',
+  evaluations: 'nav.evaluations',
+  library: 'nav.library',
+  plugins: 'nav.plugins',
+  automations: 'nav.automations',
+}
 
 type SettingsProps = {
   changed: () => void
   skillDiscoveryChanged: () => void
   profiles: AgentProfile[]
+  workspaces: Workspace[]
   turnLimits: TurnLimits
   retryPolicy: RetryPolicy
   guardrailPolicy: GuardrailPolicy
+  sandboxPolicy: SandboxPolicy
+  sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
@@ -34,40 +47,43 @@ type SettingsProps = {
 }
 
 export function SettingsDialog({ close, ...props }: SettingsProps & { close: () => void }) {
-  return <Overlay title="Settings" close={close} className="settings-dialog">
+  const { t } = useI18n()
+  return <Overlay title={t('nav.settings')} close={close} className="settings-dialog">
     <SettingsPage {...props} />
   </Overlay>
 }
 
 export function ControlFrame(props: ControlProps) {
+  const { t } = useI18n()
   return <section className="control-page">
     <header className="control-header">
-      <button className="btn btn-ghost icon-button" type="button" aria-label="Back to chat" title="Back to chat"
+      <button className="btn btn-ghost icon-button" type="button" aria-label={t('nav.backToChat')} title={t('nav.backToChat')}
         onClick={props.close}><ArrowLeft size={18} aria-hidden="true" /></button>
-      <h1>{names[props.page]}</h1>
+      <h1>{t(pageNameKeys[props.page])}</h1>
     </header>
     {props.page === 'plugins' ? <PluginPanels {...props} /> :
-      <Suspense fallback={<p className="control-list control-muted" role="status">Loading…</p>}>
+      <Suspense fallback={<p className="control-list control-muted" role="status">{t('common.loading')}</p>}>
         <Slot name="control.section" props={props} />
       </Suspense>}
   </section>
 }
 
-const pluginTabs = [
-  { id: 'extensions', label: 'Extensions' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'integrations', label: 'MCP servers' },
-  { id: 'commands', label: 'Commands' },
+const pluginTabs: readonly { id: 'extensions' | 'skills' | 'integrations' | 'commands'; labelKey: MessageKey }[] = [
+  { id: 'extensions', labelKey: 'plugins.tabExtensions' },
+  { id: 'skills', labelKey: 'plugins.tabSkills' },
+  { id: 'integrations', labelKey: 'plugins.tabMcp' },
+  { id: 'commands', labelKey: 'plugins.tabCommands' },
 ] as const
 
 function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab }: ControlProps) {
+  const { t } = useI18n()
   const plugins = useUiPlugins()
   const id = useId()
   const tabs = pluginTabs.filter(tab => tab.id === 'extensions' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
   const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'extensions'
 
   return <>
-    <div className="app-tabs plugins-tabs" role="tablist" aria-label="Plugin sections"
+    <div className="app-tabs plugins-tabs" role="tablist" aria-label={t('plugins.sections')}
       onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
@@ -77,13 +93,13 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
         choosePluginTab(tabs[next].id)
         event.currentTarget.querySelectorAll('button')[next]?.focus()
       }}>
-      {tabs.map(({ id: tab, label }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
+      {tabs.map(({ id: tab, labelKey }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
         aria-controls={`${id}-${tab}-panel`} aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
-        onClick={() => choosePluginTab(tab)}>{label}</button>)}
+        onClick={() => choosePluginTab(tab)}>{t(labelKey)}</button>)}
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
-      {tab === active && (tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">Loading extensions…</p>}>
+      {tab === active && (tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">{t('plugins.loadingExtensions')}</p>}>
           <ExtensionsPage workspace={workspace} />
         </Suspense>
         : tab === 'commands' ? <CommandsPage workspace={workspace} />
@@ -92,27 +108,33 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, telemetry }: SettingsProps) {
-  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'skills' | 'memory'>('models')
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry }: SettingsProps) {
+  const { t } = useI18n()
+  const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'sandbox' | 'skills' | 'memory'>('models')
   return <div className="settings-layout">
-    <nav className="settings-nav" aria-label="Settings sections">
-      <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> General</button>
+    <nav className="settings-nav" aria-label={t('settings.sections')}>
+      <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> {t('settings.general')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'conversation' ? 'page' : undefined}
-        onClick={() => setSection('conversation')}><MessageSquare size={16} /> Conversation</button>
-      <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> Models</button>
-      <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> Skills</button>
-      <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> Memory</button>
+        onClick={() => setSection('conversation')}><MessageSquare size={16} /> {t('settings.conversation')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'sandbox' ? 'page' : undefined}
+        onClick={() => setSection('sandbox')}><Shield size={16} /> {t('settings.sandbox')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> {t('settings.models')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
     </nav>
-    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">Loading directories…</p>}>
+    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingDirectories')}</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">Loading memory settings…</p>}>
+    </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingMemory')}</p>}>
       <MemorySettingsSection profiles={profiles} />
-    </Suspense> : section === 'conversation' ? <section className="conversation-settings" aria-label="Conversation">
+    </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
+      : section === 'conversation' ? <section className="conversation-settings" aria-label={t('settings.conversation')}>
       <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
       <TurnLimitPreference limits={turnLimits} changed={changed} />
       <RetryPolicyPreference policy={retryPolicy} changed={changed} />
       <GuardrailPolicyPreference policy={guardrailPolicy} changed={changed} />
     </section> : <div className="general-settings">
+      <LanguagePreference />
+      <div className="settings-section-divider" aria-hidden="true" />
       <Appearance />
       <div className="settings-section-divider" aria-hidden="true" />
       <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} />
@@ -125,6 +147,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, busyEnter, bus
 }
 
 function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; canChooseFolder: boolean }) {
+  const { t } = useI18n()
   const { data, setData, error, setError } = useLoad(controls.defaultWorkspace)
   const [draft, setDraft] = useState<{ path: string; picked?: boolean }>()
   const [busy, setBusy] = useState(false)
@@ -152,21 +175,22 @@ function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; 
   }
 
   return <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
-    <h3>Default workspace</h3>
-    <p className="control-muted">New chats use this folder unless you select a project workspace.</p>
+    <h3>{t('settings.defaultWorkspace')}</h3>
+    <p className="control-muted">{t('settings.defaultWorkspaceHint')}</p>
     <WorkspaceFolderField path={path} picker={canChooseFolder ? picker : undefined} disabled={busy}
       changePath={path => { setDraft({ path }); setSaved(false) }} />
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saved ? 'Saved' : ''}</span>
+      <span role="status">{saved ? t('common.saved') : ''}</span>
       <button className="btn btn-primary" type="submit" disabled={!canSave}>
-        {busy ? 'Saving…' : 'Save workspace'}
+        {busy ? t('common.saving') : t('settings.saveWorkspace')}
       </button>
     </div>
   </form>
 }
 
 function DeveloperToolsSettings() {
+  const { t } = useI18n()
   const enabled = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -182,21 +206,20 @@ function DeveloperToolsSettings() {
   }
 
   return <section className="control-form" aria-labelledby={headingId}>
-    <h3 id={headingId}>Developer tools</h3>
-    <p className="control-muted" id={hintId}>
-      Show the Trace tab in chats and View trace links in automation history to inspect model requests, tools, and team handoffs.
-    </p>
+    <h3 id={headingId}>{t('settings.developerTools')}</h3>
+    <p className="control-muted" id={hintId}>{t('settings.developerToolsHint')}</p>
     <label className="aux-toggle-label settings-toggle-row">
       <input className="toggle toggle-sm" type="checkbox" role="switch"
         aria-describedby={hintId} checked={enabled} disabled={busy}
         onChange={event => void toggle(event.target.checked)} />
-      <span>Show chat Trace</span>
+      <span>{t('settings.showChatTrace')}</span>
     </label>
     {error && <p role="alert">{error}</p>}
   </section>
 }
 
 function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {
+  const { t } = useI18n()
   const headingId = useId()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -210,12 +233,12 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
   }
 
   return <section className="conversation-settings-group" aria-labelledby={headingId}>
-    <h2 id={headingId}>Message delivery</h2>
+    <h2 id={headingId}>{t('settings.messageDelivery')}</h2>
     <div className="control-form">
-      <label>Enter while Pi is running<select className="select" value={mode} disabled={saving}
+      <label>{t('settings.enterWhileRunning')}<select className="select" value={mode} disabled={saving}
         onChange={event => void update(event.target.value === 'steer' ? 'steer' : 'followUp')}>
-        <option value="followUp">Queue for the next run</option>
-        <option value="steer">Steer the current run</option>
+        <option value="followUp">{t('settings.queueNextRun')}</option>
+        <option value="steer">{t('settings.steerCurrentRun')}</option>
       </select></label>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -223,6 +246,7 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
 }
 
 function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed: () => void }) {
+  const { t } = useI18n()
   const [values, setValues] = useState({
     chat: String(limits?.chat ?? ''), team: String(limits?.team ?? ''),
   })
@@ -246,13 +270,13 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>Tool round limits</h2>
-    <p className="control-muted" id={hint}>A round is one batch of tool calls. Leave blank for no limit. The Team setting applies to each member and leader.</p>
+    <h2 id={headingId}>{t('settings.toolRoundLimits')}</h2>
+    <p className="control-muted" id={hint}>{t('settings.toolRoundLimitsHint')}</p>
     <div className="turn-limit-fields">
-      {([['chat', 'Chat maximum tool rounds'], ['team', 'Team maximum tool rounds']] as const).map(([key, label]) =>
-        <label key={key}>{label}
+      {([['chat', 'settings.chatMaxToolRounds'], ['team', 'settings.teamMaxToolRounds']] as const).map(([key, labelKey]) =>
+        <label key={key}>{t(labelKey)}
           <input className="input" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1}
-            aria-describedby={hint} placeholder="Unlimited" value={values[key]} disabled={saving}
+            aria-describedby={hint} placeholder={t('settings.unlimited')} value={values[key]} disabled={saving}
             onChange={event => {
               setValues({ ...values, [key]: event.target.value })
               setSaved(false)
@@ -261,8 +285,8 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saved ? 'Saved' : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save limits'}</button>
+      <span role="status">{saved ? t('common.saved') : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveLimits')}</button>
     </div>
   </form>
 }
@@ -277,16 +301,8 @@ function formatDelaySeconds(ms: number) {
   return Number.isInteger(seconds) ? `${seconds}s` : `${Number(seconds.toFixed(1))}s`
 }
 
-function backoffSummary(enabled: boolean, maxRetries: number, baseDelayMs: number, maxDelayMs: number) {
-  if (!enabled || maxRetries <= 0) return 'Automatic retries are disabled.'
-  if (!Number.isFinite(baseDelayMs) || !Number.isFinite(maxDelayMs) || baseDelayMs <= 0 || maxDelayMs < baseDelayMs) return ''
-  const shown = Math.min(maxRetries, 6)
-  const steps = Array.from({ length: shown }, (_, index) =>
-    formatDelaySeconds(Math.min(baseDelayMs * (2 ** index), maxDelayMs)))
-  return `Exponential backoff: ${steps.join(' → ')}${maxRetries > shown ? ' → …' : ''} (${maxRetries} ${maxRetries === 1 ? 'retry' : 'retries'} max)`
-}
-
 function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; changed: () => void }) {
+  const { t } = useI18n()
   const [enabled, setEnabled] = useState(policy.enabled)
   const [values, setValues] = useState({
     maxRetries: String(policy.maxRetries),
@@ -303,7 +319,18 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
   const maxRetries = Number(values.maxRetries)
   const baseDelayMs = Math.round(Number(values.baseSeconds) * 1000)
   const maxDelayMs = Math.round(Number(values.maxSeconds) * 1000)
-  const schedule = backoffSummary(enabled, maxRetries, baseDelayMs, maxDelayMs)
+  let schedule = ''
+  if (!enabled || maxRetries <= 0) {
+    schedule = t('settings.retriesDisabled')
+  } else if (Number.isFinite(baseDelayMs) && Number.isFinite(maxDelayMs) && baseDelayMs > 0 && maxDelayMs >= baseDelayMs) {
+    const shown = Math.min(maxRetries, 6)
+    const steps = Array.from({ length: shown }, (_, index) =>
+      formatDelaySeconds(Math.min(baseDelayMs * (2 ** index), maxDelayMs)))
+    schedule = t('settings.exponentialBackoff', {
+      steps: `${steps.join(' → ')}${maxRetries > shown ? ' → …' : ''}`,
+      count: maxRetries,
+    })
+  }
 
   async function save() {
     setSaving(true)
@@ -327,45 +354,46 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>Model retries</h2>
-    <p className="control-muted" id={hint}>Retry transient provider errors (rate limits, 5xx, timeouts, dropped streams) with exponential backoff. Quota, billing, and auth errors fail immediately.</p>
+    <h2 id={headingId}>{t('settings.modelRetries')}</h2>
+    <p className="control-muted" id={hint}>{t('settings.modelRetriesHint')}</p>
     <label className="check-field">
       <input className="checkbox checkbox-sm" type="checkbox" checked={enabled} disabled={saving}
         onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
-      <span>Automatically retry transient model errors</span>
+      <span>{t('settings.autoRetryTransient')}</span>
     </label>
     <div className="turn-limit-fields">
-      <label>Max retries
+      <label>{t('settings.maxRetries')}
         <input className="input" type="number" min={0} max={20} step={1} required aria-describedby={hint}
           value={values.maxRetries} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, maxRetries: event.target.value }); setSaved(false) }} />
       </label>
-      <label>Initial backoff (seconds)
+      <label>{t('settings.initialBackoff')}
         <input className="input" type="number" min={0.1} max={60} step={0.1} required aria-describedby={hint}
           value={values.baseSeconds} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, baseSeconds: event.target.value }); setSaved(false) }} />
       </label>
-      <label>Maximum backoff (seconds)
+      <label>{t('settings.maxBackoff')}
         <input className="input" type="number" min={0.1} max={300} step={0.1} required aria-describedby={hint}
           value={values.maxSeconds} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, maxSeconds: event.target.value }); setSaved(false) }} />
       </label>
-      <label>Request timeout (seconds)
+      <label>{t('settings.requestTimeout')}
         <input className="input" type="number" min={1} max={600} step={1} aria-describedby={hint}
-          placeholder="Provider default" value={values.timeoutSeconds} disabled={saving}
+          placeholder={t('settings.providerDefault')} value={values.timeoutSeconds} disabled={saving}
           onChange={event => { setValues({ ...values, timeoutSeconds: event.target.value }); setSaved(false) }} />
       </label>
     </div>
     {schedule && <p className="control-muted">{schedule}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saved ? 'Saved' : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save retry policy'}</button>
+      <span role="status">{saved ? t('common.saved') : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveRetryPolicy')}</button>
     </div>
   </form>
 }
 
 function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolicy; changed: () => void }) {
+  const { t } = useI18n()
   const [mode, setMode] = useState<GuardrailMode>(policy.mode)
   const [steerThreshold, setSteerThreshold] = useState(String(policy.doomLoopSteerThreshold))
   const [terminateThreshold, setTerminateThreshold] = useState(String(policy.doomLoopTerminateThreshold))
@@ -400,41 +428,40 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>Guardrails</h2>
-    <p className="control-muted" id={hint}>
-      Autonomous guardrails protect against catastrophic host commands, credential leaks, and doom loops without frequent approval prompts. Every trigger is recorded in Trace.
-    </p>
-    <label>Guardrail mode
+    <h2 id={headingId}>{t('settings.guardrails')}</h2>
+    <p className="control-muted" id={hint}>{t('settings.guardrailsHint')}</p>
+    <label>{t('settings.guardrailMode')}
       <select className="select" value={mode} disabled={saving} aria-describedby={hint}
         onChange={event => { setMode(event.target.value as GuardrailMode); setSaved(false) }}>
-        <option value="autonomous">Autonomous (recommended — redact secrets, steer loops, block host destruction)</option>
-        <option value="audit">Audit only (log events to Trace without blocking or steering)</option>
-        <option value="strict">Strict (block external secret exfiltration and host risks)</option>
+        <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
+        <option value="audit">{t('settings.guardrailAudit')}</option>
+        <option value="strict">{t('settings.guardrailStrict')}</option>
       </select>
     </label>
     <div className="turn-limit-fields">
-      <label>Doom-loop steer after (failures)
+      <label>{t('settings.doomLoopSteer')}
         <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={saving}
           onChange={event => { setSteerThreshold(event.target.value); setSaved(false) }} />
       </label>
-      <label>Tripwire stop after (failures)
+      <label>{t('settings.tripwireStop')}
         <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={saving}
           onChange={event => { setTerminateThreshold(event.target.value); setSaved(false) }} />
       </label>
-      <label>Max output self-heals
+      <label>{t('settings.maxOutputSelfHeals')}
         <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={saving}
           onChange={event => { setSelfHeals(event.target.value); setSaved(false) }} />
       </label>
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saved ? 'Saved' : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save guardrails'}</button>
+      <span role="status">{saved ? t('common.saved') : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveGuardrails')}</button>
     </div>
   </form>
 }
 
 function TelemetrySettingsSection({ telemetry, changed }: { telemetry: TelemetrySettings; changed: () => void }) {
+  const { t } = useI18n()
   const [otlpEnabled, setOtlpEnabled] = useState(telemetry.otlpEnabled)
   const [otlpEndpoint, setOtlpEndpoint] = useState(telemetry.otlpEndpoint)
   const [serviceName, setServiceName] = useState(telemetry.serviceName)
@@ -469,37 +496,35 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
 
   return <form className="control-form" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h3 id={headingId}>OpenTelemetry (OTLP) export</h3>
-    <p className="control-muted" id={hint}>
-      Stream redacted Pi Durable spans to an OTLP/HTTP collector (e.g. Langfuse, Arize Phoenix, Jaeger). Disabled by default; export errors never block chats.
-    </p>
+    <h3 id={headingId}>{t('settings.otlpTitle')}</h3>
+    <p className="control-muted" id={hint}>{t('settings.otlpHint')}</p>
     <label className="aux-toggle-label settings-toggle-row">
       <input className="toggle toggle-sm" type="checkbox" role="switch" aria-describedby={hint}
         checked={otlpEnabled} disabled={saving}
         onChange={event => { setOtlpEnabled(event.target.checked); setSaved(false) }} />
-      <span>Enable OTLP/HTTP trace export</span>
+      <span>{t('settings.otlpEnable')}</span>
     </label>
     <div className="turn-limit-fields">
-      <label>OTLP endpoint URL
+      <label>{t('settings.otlpEndpoint')}
         <input className="input" type="url" placeholder="http://localhost:4318/v1/traces"
           value={otlpEndpoint} disabled={saving}
           onChange={event => { setOtlpEndpoint(event.target.value); setSaved(false) }} />
       </label>
-      <label>Service name
+      <label>{t('settings.otlpServiceName')}
         <input className="input" type="text" required value={serviceName} disabled={saving}
           onChange={event => { setServiceName(event.target.value); setSaved(false) }} />
       </label>
     </div>
-    <label>Authorization header (optional, write-only)
+    <label>{t('settings.otlpAuthHeader')}
       <input className="input" type="password" autoComplete="off"
-        placeholder={telemetry.hasHeaders ? 'Configured (leave blank to keep)' : 'Bearer ...'}
+        placeholder={telemetry.hasHeaders ? t('settings.otlpConfiguredPlaceholder') : 'Bearer ...'}
         value={authHeader} disabled={saving}
         onChange={event => { setAuthHeader(event.target.value); setSaved(false) }} />
     </label>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saved ? 'Saved' : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save telemetry'}</button>
+      <span role="status">{saved ? t('common.saved') : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveTelemetry')}</button>
     </div>
   </form>
 }

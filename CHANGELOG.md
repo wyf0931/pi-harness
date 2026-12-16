@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **ohmyagent** (`pi-harness`) are documented in this file.
+All notable changes to **Omatelier** (`pi-harness`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
@@ -8,7 +8,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Unified Extension Registry (#108, F48): standalone [`registry/`](registry/README.md) directory maintaining official JSON indexes for `skills`, `commands`, `mcp-servers`, `extensions`, and `agents` (statically embedded into the standalone `oma` CLI and validated via `npm run validate:registry`); shared Host registry engine (`apps/server/resource-registry.ts`) with SemVer version tracking, SHA-256 local-modification detection, safe install/upgrade/uninstall, custom HTTP(S) JSON registries with non-blocking warnings, and mandatory review-before-install UI (`Discover` views in `Plugins → Extensions / Skills / MCP servers / Commands` and `Profiles`).
+- Unified Extension Registry (#108, F51): standalone [`registry/`](registry/README.md) directory maintaining official JSON indexes for `skills`, `commands`, `mcp-servers`, `extensions`, and `agents` (statically embedded into the standalone `oma` CLI and validated via `npm run validate:registry`); shared Host registry engine (`apps/server/resource-registry.ts`) with SemVer version tracking, SHA-256 local-modification detection, safe install/upgrade/uninstall, custom HTTP(S) JSON registries with non-blocking warnings, and mandatory review-before-install UI (`Discover` views in `Plugins → Extensions / Skills / MCP servers / Commands` and `Profiles`).
+- Git worktree parallel development for coding sessions (#86, F50): shared `packages/pi-adapter/git-worktree.ts` primitives, per-session managed/existing worktree binding persisted across restarts with strict missing-path protection (never silently falling back to the main working tree) and dirty-change cleanup guard, per-Profile `Default Git worktree` option (`Profiles → Basic`), worktree-aware macOS Seatbelt `.git` common-dir carve-out + configurable `Git / SSH credentials` sandbox policy (`off` / `ssh-agent` / `host`, with live `ssh-agent` readiness status), and Cordis-backed **Developer mode** hot-toggle (`Settings → General`) mounting Chat Trace, New Chat worktree picker, Topbar branch badge, and right-drawer **Git** panel (branch/path/status, changed files, recent commits, host-side branch push with `main`/`master` confirmation, and safe worktree cleanup).
+- Filter Library deliverables by workspace and keep the filter, search, and page in the URL (#114).
+
+- Image and Decision tabs now share the custom provider editor and model import flow with Chat. Image and Decision show only providers with models of the corresponding type, with the add action above the provider list (#112).
+- Custom Provider model list fetching (`Fetch models`) and per-model input capability configuration (`Text only` / `Text + Image`) in Settings → Models (#106): supports OpenAI-compatible `GET /models`, Anthropic `GET /v1/models` (with cursor pagination), and custom same-origin `modelsPath` overrides; populates only API-returned fields while marking unprovided fields and inferred input capabilities for explicit user confirmation; prevents duplicate additions and preserves existing configs on auth/network/format errors; enforces declared `input` capabilities for chat image attachments across OpenAI and Anthropic protocols.
+- Sidebar footer color-mode quick switch (Light / Dark / System) synced with Settings → Appearance (#101).
+- English and Simplified Chinese UI with a Language setting in Settings → General; English is the default and missing translations fall back to English (#102). See `docs/i18n.md`.
+- Pluggable OS-level Sandbox execution environment (#85, F48) with initial zero-dependency **macOS Seatbelt (`macos-seatbelt`)** backend (`packages/pi-adapter/sandbox.ts`), enforcing kernel-level write/read/network isolation for `bash` and strict canonical workspace boundaries for built-in file tools (`read`/`write`/`edit`/`ls`/`find`/`grep`), host `PI_DATA_DIR` & cross-workspace protection, secret env stripping, fail-closed error handling when unavailable, contextual configuration via Sidebar workspace `…` → `Workspace settings`, `Profiles → New/Edit → Sandbox` tab, and sparse overrides in `Settings → Sandbox` with live self-test (`POST /api/settings/sandbox/test`), subtle active chat shield indicator, and full English / 简体中文 i18n (#109). Linux/Windows and Gondolin/OpenShell backends are tracked in #104 and #105.
+
+### Changed
+
+- Renamed the app to Omatelier and replaced the π placeholder with an original logo and adaptive favicon (#2). Existing commands, install paths and user data are unchanged.
+- Plugins → MCP servers is now a configuration catalog. Select servers explicitly in Agents → MCP, including for the default agent. Legacy global connections no longer grant tools (#107).
+
+- Simplified Memory settings with a shorter Save memory button and inline connection feedback for Mem0 and OpenMemory.
+
+### Fixed
+
+- Show the provider name in the chat reply usage popover.
+
+- Use one removal flow for built-in and custom providers. Removing a provider clears credentials saved in the app and prevents it from returning as the startup default.
+- 自定义提示词和技能命令可随聊天附件一起发送，重启后保留命令与附件（#69）。
+- Kept Add memory compact and aligned the Memory filters with the search field.
 
 ## [0.3.0] - 2026-12-15
 

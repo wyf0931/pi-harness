@@ -131,6 +131,7 @@ const maxDelegatedOutput = 16_000
 export function delegationExtension(
   listProfiles: () => AgentProfile[],
   configureChild: ChildConversationSetup,
+  prepareProfile?: (profile: AgentProfile) => Promise<void>,
 ) {
   return defineExtension({
     name: 'profile-delegation',
@@ -166,6 +167,7 @@ export function delegationExtension(
             }
           }
           const role = args.role?.trim() || profile.name
+          await prepareProfile?.(profile)
           const child = await api.commit(async tx => {
             const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0]
             if (existing !== undefined) return existing.id

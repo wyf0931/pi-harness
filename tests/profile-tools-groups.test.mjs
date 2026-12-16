@@ -76,18 +76,18 @@ test('groupProfileSkills and groupProfileExtensions group cleanly without duplic
   ])
 
   const mcpGroups = groupProfileMcpServers([
-    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
-    { name: 'disconnected_b', source: 'pi', transport: 'stdio', status: 'disconnected', enabled: false, tools: [] },
-    { name: 'connected_a', source: 'harness', transport: 'stdio', status: 'connected', enabled: true, tools: ['t1', 't2'] },
-    { name: 'broken_c', source: 'harness', transport: 'http', status: 'error', enabled: true, tools: [], issue: 'timeout' },
+    { name: 'harness_a', source: 'harness', scope: 'global', transport: 'stdio', tools: ['t1', 't2'] },
+    { name: 'pi_b', source: 'pi', scope: 'global', transport: 'stdio', tools: [] },
+    { name: 'harness_a', source: 'harness', scope: 'global', transport: 'stdio', tools: ['t1', 't2'] },
+    { name: 'harness_c', source: 'harness', scope: 'global', transport: 'http', tools: [] },
   ])
   assert.deepEqual(mcpGroups.map(group => [group.label, group.servers.map(item => item.name)]), [
-    ['Connected', ['connected_a']],
-    ['Not connected', ['disconnected_b', 'broken_c']],
+    ['Omatelier servers', ['harness_a', 'harness_c']],
+    ['Pi configuration', ['pi_b']],
   ])
 })
 
-test('Chrome Profile MCP tab groups connected vs disconnected servers, persists cross-group selections, and cleans up unavailable servers', { timeout: 60_000 }, async () => {
+test('Chrome Profile MCP tab groups servers by source without connection status copy, persists cross-group selections, and cleans up unavailable servers', { timeout: 60_000 }, async () => {
   const temporary = await fixture()
   let browser
   try {
@@ -96,27 +96,27 @@ test('Chrome Profile MCP tab groups connected vs disconnected servers, persists 
       transport: 'stdio', name: 'live_mcp', command: process.execPath,
       args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')], env: {},
     } })
-    await json(host, '/mcp/connection', { body: { name: 'live_mcp', enabled: true } })
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped MCP')
     await dialog.getByLabel('Agent instructions').fill('Use selected MCP servers.')
     await dialog.getByRole('tab', { name: 'MCP', exact: true }).click()
 
     const panel = dialog.getByRole('tabpanel', { name: 'MCP' })
-    const connectedGroup = panel.getByRole('group', { name: 'Connected', exact: true })
-    const disconnectedGroup = panel.getByRole('group', { name: 'Not connected', exact: true })
-    await connectedGroup.getByText('1 tool').waitFor()
-    await disconnectedGroup.getByText('Disconnected').waitFor()
+    assert.doesNotMatch(await panel.textContent(), /Connect in Plugins|Use all connected MCP/i)
+    const harnessGroup = panel.getByRole('group', { name: 'Omatelier servers', exact: true })
+    const piGroup = panel.getByRole('group', { name: 'Pi configuration', exact: true })
+    await harnessGroup.getByText('stdio', { exact: true }).waitFor()
+    await piGroup.getByText('stdio', { exact: true }).waitFor()
 
-    await connectedGroup.getByRole('checkbox', { name: 'live_mcp', exact: true }).check()
-    await disconnectedGroup.getByRole('checkbox', { name: 'installed_files', exact: true }).check()
+    await harnessGroup.getByRole('checkbox', { name: 'live_mcp', exact: true }).check()
+    await piGroup.getByRole('checkbox', { name: 'installed_files', exact: true }).check()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
 
@@ -125,11 +125,11 @@ test('Chrome Profile MCP tab groups connected vs disconnected servers, persists 
 
     // Remove live_mcp and verify it appears under Unavailable so it can be unchecked cleanly.
     await json(host, '/mcp/live_mcp/remove', { body: {} })
-    await page.getByRole('button', { name: 'Edit profile: Grouped MCP' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped MCP' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped MCP' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped MCP' })
     await edit.getByRole('tab', { name: 'MCP', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'MCP' })
-    assert.equal(await editPanel.getByRole('group', { name: 'Not connected', exact: true })
+    assert.equal(await editPanel.getByRole('group', { name: 'Pi configuration', exact: true })
       .getByRole('checkbox', { name: 'installed_files', exact: true }).isChecked(), true)
     const unavailableBox = editPanel.getByRole('group', { name: 'Unavailable', exact: true })
       .getByRole('checkbox', { name: 'live_mcp · Unavailable' })
@@ -181,10 +181,10 @@ export default function tui(pi: ExtensionAPI) {
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped extensions')
     await dialog.getByLabel('Agent instructions').fill('Use selected extensions.')
     await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click()
@@ -205,8 +205,8 @@ export default function tui(pi: ExtensionAPI) {
     await dialog.waitFor({ state: 'hidden' })
 
     // Reopen: secondary group auto-opens because turn-timer is selected.
-    await page.getByRole('button', { name: 'Edit profile: Grouped extensions' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped extensions' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped extensions' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped extensions' })
     await edit.getByRole('tab', { name: 'Extensions', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'Extensions' })
     assert.equal(await editPanel.getByRole('checkbox', { name: 'helper-tool', exact: true }).isChecked(), true)
@@ -227,10 +227,10 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     await dialog.getByLabel('Name', { exact: true }).fill('Grouped tools check')
     await dialog.getByLabel('Agent instructions').fill('Use only the selected tools.')
     await dialog.getByRole('tab', { name: 'Tools', exact: true }).click()
@@ -292,8 +292,8 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     assert.deepEqual(saved.tools, expectedAfterCreate)
 
     // Reopen the profile and confirm every tool checkbox across all groups matches.
-    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await page.getByRole('button', { name: 'Edit agent: Grouped tools check' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Grouped tools check' })
     await edit.getByRole('tab', { name: 'Tools', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'Tools' })
     for (const tool of PROFILE_TOOLS) {
@@ -309,9 +309,9 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image']
     await page.reload()
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'Edit profile: Grouped tools check' }).click()
-    const reopened = page.getByRole('dialog', { name: 'Edit profile: Grouped tools check' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit agent: Grouped tools check' }).click()
+    const reopened = page.getByRole('dialog', { name: 'Edit agent: Grouped tools check' })
     await reopened.getByRole('tab', { name: 'Tools', exact: true }).click()
     const reopenedPanel = reopened.getByRole('tabpanel', { name: 'Tools' })
     for (const tool of PROFILE_TOOLS) {

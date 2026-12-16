@@ -1,10 +1,28 @@
 import { strict as assert } from 'node:assert'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
+
+export async function configureTestModel(host) {
+  const modelId = process.env.PI_TEST_MODEL
+  if (!modelId) return
+  assert.ok(['sensenova-6.9-flash', 'sensenova-6.8-flash-lite'].includes(modelId), 'Unsupported PI_TEST_MODEL')
+  assert.ok(process.env.SENSENOVA_API_KEY, 'Missing SENSENOVA_API_KEY')
+  const directory = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent')
+  const config = JSON.parse(await readFile(join(directory, 'models.json'), 'utf8')).providers?.sensenova
+  assert.ok(config?.baseUrl === 'https://token.sensenova.cn/v1' && config.api === 'openai-completions', 'Expected SenseNova endpoint')
+  const model = config.models.find(item => item.id === modelId)
+  assert.ok(model, 'PI_TEST_MODEL missing from SenseNova configuration')
+  const { id, name, contextWindow, maxTokens, input } = model
+  const catalog = await json(host, '/models/custom-provider', { body: {
+    name: 'SenseNova', api: config.api, baseUrl: config.baseUrl, key: process.env.SENSENOVA_API_KEY,
+    models: [{ id, name, contextWindow, maxTokens, input }],
+  } })
+  await json(host, '/models/default', { body: { provider: catalog.managedProviders.at(-1), modelId } })
+}
 
 export async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'pi-harness-test-'))
@@ -41,7 +59,7 @@ export async function fixture() {
   const data = join(directory, 'data')
   const processes = []
   return {
-    paths, projects, mcpScript, data,
+    paths, projects, mcpConfig, mcpScript, data,
     async start({ dev = false, coding, home, providerEnv } = {}) {
       const args = dev ? ['apps/server/index.ts', '--dev'] : ['apps/server/index.ts']
       const env = { ...process.env, ...providerEnv, PORT: '0',
@@ -55,6 +73,9 @@ export async function fixture() {
       if (coding !== undefined) env.PI_ENABLE_CODING = coding ? '1' : '0'
       delete env.PI_MODEL
       delete env.PI_PROVIDER
+      for (const key of ['PI_MODEL', 'PI_PROVIDER']) {
+        if (providerEnv?.[key] !== undefined) env[key] = providerEnv[key]
+      }
       const processHandle = spawn(process.execPath, args, {
         env,
         stdio: ['ignore', 'pipe', 'pipe'],

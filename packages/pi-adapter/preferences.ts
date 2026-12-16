@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { Credential } from '@earendil-works/pi-ai'
-import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import type { AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
 
 export type StoredTelemetrySettings = {
   otlpEnabled: boolean
@@ -30,6 +30,7 @@ export type Preferences = {
   defaultModel?: ModelChoice
   auxiliaryModels?: Partial<Record<AuxiliaryModelKind, AuxiliaryModelInput>>
   managedProviders?: string[]
+  removedProviders?: string[]
   customProviders?: Record<string, Omit<CustomProviderInput, 'key'>>
   credentials: Record<string, Credential>
   workspaces: WorkspaceDetails[]
@@ -39,6 +40,7 @@ export type Preferences = {
   turnLimits?: TurnLimits
   retryPolicy?: RetryPolicy
   guardrailPolicy?: GuardrailPolicy
+  sandboxPolicy?: SandboxPolicy
   telemetry?: StoredTelemetrySettings
   memory?: StoredMemorySettings
   mcp: Record<string, McpConfig>

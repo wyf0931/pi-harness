@@ -3,16 +3,19 @@ import { ChevronDown, Eye, EyeOff, Puzzle, RefreshCw, Search } from 'lucide-reac
 import type { PiExtensionCompatibility } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, useLoad } from './control-ui.tsx'
+import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { RegistryDiscover } from './RegistryDiscover.tsx'
 
-const compatibilityLabels: Record<PiExtensionCompatibility, string> = {
-  compatible: 'Compatible',
-  partial: 'Partial (TUI skipped)',
-  'tui-only': 'TUI-only',
-  error: 'Load error',
+const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
+  compatible: 'extensions.compatible',
+  partial: 'extensions.partial',
+  'tui-only': 'extensions.tuiOnly',
+  error: 'extensions.error',
 }
 
 export function ExtensionsPage({ workspace }: { workspace: string }) {
+  const { t } = useI18n()
   const load = useCallback(() => controls.extensions(workspace, true), [workspace])
   const { data, setData, error, setError } = useLoad(load)
   const [view, setView] = useState<'installed' | 'discover'>('installed')
@@ -55,27 +58,27 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
-        <h2>{view === 'discover' ? 'Discover extensions' : 'Available extensions'}</h2>
-        <div className="app-tabs" role="tablist" aria-label="Extensions views">
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>Installed</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>Discover</button>
+        <h2>{view === 'discover' ? t('registry.discoverExtensions') : t('extensions.heading')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('registry.extensionsViewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
       {view === 'installed' && <div className="control-actions">
         <label className="control-search">
           <Search size={15} />
-          <input aria-label="Search extensions" placeholder="Search extensions" value={query}
+          <input aria-label={t('extensions.searchPlaceholder')} placeholder={t('extensions.searchPlaceholder')} value={query}
             onChange={event => setQuery(event.target.value)} />
         </label>
         <button className="btn btn-ghost btn-sm" type="button" disabled={reloading}
           onClick={() => void reload()}>
-          <RefreshCw size={14} aria-hidden="true" /> {reloading ? 'Reloading…' : 'Reload'}
+          <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
         </button>
         <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
-            aria-label="Show hidden extensions"
+            aria-label={t('extensions.showHiddenAria')}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
-          <span>Show hidden{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
+          <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
       </div>}
     </div>
@@ -86,48 +89,46 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
       onQueryChange={setQuery}
       onChanged={async () => { setData(await controls.reloadExtensions(workspace, true)) }}
     /> : <>
-      <p className="control-muted">
-        Discovered from Pi home, installed Pi packages, and workspace .pi/extensions. Choose which extensions an agent uses in Profiles.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {!data && !error && <p className="control-muted" role="status">Loading extensions…</p>}
-      {items?.length === 0 && <p className="control-empty">No matching extensions</p>}
-      {items && items.length > 0 && <div className="control-grid">
-        {items.map(extension => <article className="control-card profile-card" key={extension.id}
-          data-compatibility={extension.compatibility} data-hidden={extension.hidden ? 'true' : undefined}>
-          <div className="control-row">
-            <Puzzle size={16} aria-hidden="true" />
-            <h3 className="grow">{extension.name}</h3>
-            <button className="btn btn-ghost icon-button card-visibility-action" type="button"
-              disabled={pendingId === extension.id}
-              aria-label={extension.hidden ? `Show ${extension.name}` : `Hide ${extension.name}`}
-              title={extension.hidden ? `Show ${extension.name}` : `Hide ${extension.name}`}
-              onClick={() => void toggleHidden(extension.id, !extension.hidden)}>
-              {extension.hidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
-            </button>
-          </div>
-          <p className="control-muted">
-            {extension.source}
-            {extension.version ? ` · v${extension.version}` : ''}
-            {' · '}{compatibilityLabels[extension.compatibility]}
-            {extension.hidden ? ' · Hidden' : ''}
-          </p>
-          {extension.description && <p className="control-muted">{extension.description}</p>}
-          {!extension.error && <p className="control-muted">
-            {extension.tools.length} {extension.tools.length === 1 ? 'tool' : 'tools'}
-            {' · '}{extension.events.length} {extension.events.length === 1 ? 'hook' : 'hooks'}
-            {extension.commands.length > 0 ? ` · ${extension.commands.length} commands` : ''}
-          </p>}
-          {extension.error && <p role="alert">{extension.error}</p>}
-          <details className="profile-details">
-            <summary>Details <ChevronDown size={14} aria-hidden="true" /></summary>
-            <p className="control-muted">Entry · {extension.entryPath}</p>
-            {extension.tools.length > 0 && <p className="control-muted">Tools · {extension.tools.join(', ')}</p>}
-            {extension.commands.length > 0 && <p className="control-muted">Commands · {extension.commands.join(', ')}</p>}
-            {extension.skippedApis.length > 0 && <p className="control-muted">Skipped TUI/host APIs · {extension.skippedApis.join(', ')}</p>}
-          </details>
-        </article>)}
-      </div>}
+    <p className="control-muted">{t('extensions.hint')}</p>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p className="control-muted" role="status">{t('plugins.loadingExtensions')}</p>}
+    {items?.length === 0 && <p className="control-empty">{t('extensions.empty')}</p>}
+    {items && items.length > 0 && <div className="control-grid">
+      {items.map(extension => <article className="control-card profile-card" key={extension.id}
+        data-compatibility={extension.compatibility} data-hidden={extension.hidden ? 'true' : undefined}>
+        <div className="control-row">
+          <Puzzle size={16} aria-hidden="true" />
+          <h3 className="grow">{extension.name}</h3>
+          <button className="btn btn-ghost icon-button card-visibility-action" type="button"
+            disabled={pendingId === extension.id}
+            aria-label={extension.hidden ? t('extensions.showItem', { name: extension.name }) : t('extensions.hideItem', { name: extension.name })}
+            title={extension.hidden ? t('extensions.showItem', { name: extension.name }) : t('extensions.hideItem', { name: extension.name })}
+            onClick={() => void toggleHidden(extension.id, !extension.hidden)}>
+            {extension.hidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+          </button>
+        </div>
+        <p className="control-muted">
+          {extension.source}
+          {extension.version ? ` · v${extension.version}` : ''}
+          {' · '}{t(compatibilityKeys[extension.compatibility])}
+          {extension.hidden ? ` · ${t('common.hidden')}` : ''}
+        </p>
+        {extension.description && <p className="control-muted">{extension.description}</p>}
+        {!extension.error && <p className="control-muted">
+          {t('extensions.toolsCount', { count: extension.tools.length })}
+          {' · '}{t('extensions.hooksCount', { count: extension.events.length })}
+          {extension.commands.length > 0 ? ` · ${t('extensions.commandsCount', { count: extension.commands.length })}` : ''}
+        </p>}
+        {extension.error && <p role="alert">{extension.error}</p>}
+        <details className="profile-details">
+          <summary>{t('extensions.details')} <ChevronDown size={14} aria-hidden="true" /></summary>
+          <p className="control-muted">{t('extensions.entry')} · {extension.entryPath}</p>
+          {extension.tools.length > 0 && <p className="control-muted">{t('extensions.tools')} · {extension.tools.join(', ')}</p>}
+          {extension.commands.length > 0 && <p className="control-muted">{t('extensions.commands')} · {extension.commands.join(', ')}</p>}
+          {extension.skippedApis.length > 0 && <p className="control-muted">{t('extensions.skippedApis')} · {extension.skippedApis.join(', ')}</p>}
+        </details>
+      </article>)}
+    </div>}
     </>}
   </div>
 }

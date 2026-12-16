@@ -68,7 +68,7 @@ const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 const SECURITY_NOTICES: Record<RegistryResourceKind, string> = {
   skill: 'Skills add instruction files that agents can follow during sessions. Review the SKILL.md content before installing.',
   command: 'Commands inject prompt templates into chat sessions when invoked via /name. Review the prompt body before installing.',
-  mcp: 'MCP servers execute local commands or connect to external HTTP endpoints. Installed disconnected by default; review before connecting.',
+  mcp: 'MCP servers execute local commands or connect to external HTTP endpoints. Installed to the global MCP catalog without auto-mounting onto any Profile; review before mounting.',
   extension: 'Extensions execute JavaScript/TypeScript inside the ohmyagent Host process. Review the code carefully before installing.',
   agent: 'Agents create a Profile with custom system instructions, tool permissions, and memory settings. Review before installing.',
 }
@@ -421,7 +421,7 @@ export function manageResourceRegistry(deps: {
       return name ? join(base, sanitizeSkillSlug(name)) : base
     }
     if (kind === 'command') return 'Host preferences (commands)'
-    if (kind === 'mcp') return 'Host preferences (MCP servers, disconnected)'
+    if (kind === 'mcp') return 'Global MCP catalog (Host preferences, unmounted by default)'
     return 'Host preferences (Agent profiles)'
   }
 

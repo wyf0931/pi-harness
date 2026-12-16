@@ -52,7 +52,6 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
 
     await pi.mcp.add({ name: 'allowed_fixture', command: process.execPath,
       args: [temporary.mcpScript, join(ws1.path, 'example.txt')] })
-    await pi.mcp.setEnabled('allowed_fixture', true)
 
     const userSkills = await listSkills(undefined, policy)
     const userHelper = userSkills.find(item => item.name === 'user-helper')
@@ -246,9 +245,9 @@ test('Chrome UI removes workspace source selectors, groups global skills, handle
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New profile' })
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New agent' })
     assert.equal(await dialog.getByRole('combobox', { name: 'Profile scope' }).count(), 0)
     await dialog.getByLabel('Name', { exact: true }).fill('Portable specialist')
     await dialog.getByLabel('Agent instructions').fill('Work in whichever workspace is chosen.')
@@ -269,8 +268,8 @@ test('Chrome UI removes workspace source selectors, groups global skills, handle
 
     // Remove the Pi global skill file from disk and verify user can uncheck the unavailable skill to clean up
     await rm(join(piSkillsDir, 'pi-global-skill.md'), { force: true })
-    await page.getByRole('button', { name: 'Edit profile: Portable specialist' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit profile: Portable specialist' })
+    await page.getByRole('button', { name: 'Edit agent: Portable specialist' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit agent: Portable specialist' })
     await edit.getByRole('tab', { name: 'Skills', exact: true }).click()
     const missingCheckbox = edit.getByRole('checkbox', { name: `Unavailable skill · ${piGlobal.id}` })
     assert.equal(await missingCheckbox.isChecked(), true)
@@ -288,17 +287,17 @@ test('Chrome UI removes workspace source selectors, groups global skills, handle
     await page.reload()
     await page.getByRole('button', { name: 'New chat', exact: true }).click()
     const pickerLabels = await page.locator('.hero-workspace [role="combobox"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
-    assert.deepEqual(pickerLabels, ['Agent profile', 'Workspace'])
+    assert.deepEqual(pickerLabels, ['Agent', 'Workspace'])
     const workspacePicker = page.locator('.hero-workspace').getByRole('combobox', { name: 'Workspace', exact: true })
-    const profilePicker = page.getByRole('combobox', { name: 'Agent profile' })
+    const profilePicker = page.getByRole('combobox', { name: 'Agent' })
     await workspacePicker.click()
     await page.getByRole('listbox', { name: 'Workspace' }).getByRole('option', { name: workspaces[1].label, exact: true }).click()
     assert.equal((await workspacePicker.textContent()).trim(), workspaces[1].label)
     await profilePicker.click()
-    await page.getByRole('listbox', { name: 'Agent profile' }).getByRole('option', { name: 'Portable specialist', exact: true }).click()
+    await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Portable specialist', exact: true }).click()
     assert.equal((await profilePicker.textContent()).trim(), 'Portable specialist')
     await profilePicker.click()
-    await page.getByRole('listbox', { name: 'Agent profile' }).getByRole('option', { name: 'Portable team', exact: true }).click()
+    await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Portable team', exact: true }).click()
     assert.equal((await profilePicker.textContent()).trim(), 'Portable team')
   } finally {
     await browser?.close()

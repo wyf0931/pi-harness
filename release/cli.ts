@@ -49,7 +49,7 @@ function color(code: string, text: string, enabled: boolean): string {
 }
 
 function formatHelp(version: string, dataDir: string, platform: string): string {
-  return `ohmyagent ${version} (${platform})
+  return `Omatelier ${version} (${platform})
 
 Usage:
   oma webui [options]              Start the local WebUI and open it in your browser
@@ -81,12 +81,12 @@ Data directory: ${dataDir}
 }
 
 function formatWebuiHelp(version: string, dataDir: string): string {
-  return `ohmyagent ${version} · webui
+  return `Omatelier ${version} · webui
 
 Usage:
   oma webui [options]
 
-Starts the local ohmyagent WebUI server on 127.0.0.1 (or localhost),
+Starts the local Omatelier WebUI server on 127.0.0.1 (or localhost),
 prints the accessible URL, and opens it in your default browser.
 
 Options:
@@ -166,7 +166,7 @@ function parseWebuiArgs(args: readonly string[]): ParsedWebuiArgs {
   }
 
   if (!/^(127\.0\.0\.1|localhost)$/.test(host)) {
-    throw new Error(`Unsupported host "${host}". ohmyagent only binds to loopback (127.0.0.1 or localhost).`)
+    throw new Error(`Unsupported host "${host}". Omatelier only binds to loopback (127.0.0.1 or localhost).`)
   }
   return { help, port, host, openFlag, dataDir, verbose }
 }
@@ -272,7 +272,7 @@ async function installBinary(sourceBinary: string, nextVersion: string, stage: s
 
   const pathDirs = (process.env.PATH ?? '').split(':')
   const inPath = pathDirs.includes(binDir)
-  console.log(`Installed ohmyagent ${nextVersion}.`)
+  console.log(`Installed Omatelier ${nextVersion}.`)
   if (inPath) {
     console.log('Start the WebUI with: oma webui')
   } else {
@@ -366,7 +366,7 @@ async function runUpdate(bundle: CliBundle, stage: string, includePrerelease: bo
     throw new Error('Invalid release version.')
   }
   if (!isNewerVersion(next, bundle.version)) {
-    console.log(`ohmyagent ${bundle.version} is up to date.`)
+    console.log(`Omatelier ${bundle.version} is up to date.`)
     return
   }
 
@@ -401,7 +401,7 @@ async function runUpdate(bundle: CliBundle, stage: string, includePrerelease: bo
     }
     await installBinary(candidateBinary, next, stage)
     const channelLabel = isPrerelease(next) ? ' (pre-release)' : ''
-    console.log(`Updated ohmyagent from ${bundle.version} to ${next}${channelLabel}.`)
+    console.log(`Updated Omatelier from ${bundle.version} to ${next}${channelLabel}.`)
   } finally {
     await rm(unpackDir, { recursive: true, force: true })
   }
@@ -413,7 +413,7 @@ async function runUninstall(dataDir: string): Promise<void> {
     await rm(primaryBin, { force: true })
     await rm(currentLink, { force: true })
     await rm(join(installRoot, 'versions'), { recursive: true, force: true })
-    console.log(`Uninstalled ohmyagent. User data is preserved at ${dataDir}`)
+    console.log(`Uninstalled Omatelier. User data is preserved at ${dataDir}`)
   })
 }
 
@@ -454,11 +454,11 @@ async function runWebui(bundle: CliBundle, parsed: ParsedWebuiArgs): Promise<voi
     process.once(signal, () => {
       if (shuttingDown) return
       shuttingDown = true
-      if (tty) console.log(`\n${color('2', 'Stopping ohmyagent...', true)}`)
+      if (tty) console.log(`\n${color('2', 'Stopping Omatelier...', true)}`)
       void running.close().then(
         () => process.exit(0),
         error => {
-          console.error(`ohmyagent: ${error instanceof Error ? error.message : String(error)}`)
+          console.error(`Omatelier: ${error instanceof Error ? error.message : String(error)}`)
           process.exit(1)
         },
       )
@@ -470,7 +470,7 @@ async function runWebui(bundle: CliBundle, parsed: ParsedWebuiArgs): Promise<voi
 
   if (tty) {
     console.log('')
-    console.log(`  ${color('1', 'ohmyagent', true)} ${color('2', `v${bundle.version} · WebUI`, true)}`)
+    console.log(`  ${color('1', 'Omatelier', true)} ${color('2', `v${bundle.version} · WebUI`, true)}`)
     console.log('')
     console.log(`  ${color('2', 'URL  ', true)}  ${color('36;1', running.url, true)}`)
     console.log(`  ${color('2', 'Data ', true)}  ${prettyPath(running.dataDir)}`)
@@ -484,7 +484,7 @@ async function runWebui(bundle: CliBundle, parsed: ParsedWebuiArgs): Promise<voi
     }
     console.log('')
   } else {
-    console.log(`ohmyagent v${bundle.version} (${bundle.platform})`)
+    console.log(`Omatelier v${bundle.version} (${bundle.platform})`)
     console.log(`Server listening at ${running.url}`)
     console.log(`Data: ${running.dataDir}`)
     if (browser.opened) console.log('Opened in default browser.')
@@ -547,7 +547,7 @@ export async function runCli(bundle: CliBundle): Promise<void> {
     throw new Error(`Unknown command "${command}". Run "oma --help" for usage.`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    console.error(`ohmyagent: ${message}`)
+    console.error(`Omatelier: ${message}`)
     if (command === 'update') {
       console.error('Retry after checking the error, or download the latest release and run `oma install`.')
     }

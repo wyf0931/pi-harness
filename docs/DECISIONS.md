@@ -20,14 +20,6 @@ Web Host 绑定 loopback 并校验 Host 和 Origin，浏览器选择 Host 预先
 
 使用 Markdown 内的结构化清单保存行为和验收证据。验证入口只接受已登记的单个功能 ID，避免文档文本直接成为可执行命令。进程锁阻止同时验证多项，命令退出状态决定是否通过。
 
-## 2026-12-01 · 首版沿用 DeepSeek Harness Web 样式
-
-首版以其 Web 布局、明暗配色和组件尺寸为视觉基线。主题抽离和独立视觉见 [GitHub issue #1](https://github.com/wyf0931/pi-harness/issues/1)。
-
-## 2026-12-01 · 为 ohmyagent 接入真实 Qwen 和设置
-
-Provider 使用 Pi AI 内置目录。本机 Pi 中的指定千问 Token Plan 配置保留原请求协议，默认模型为 Qwen 3.8 Flash。应用凭据限于 Host，模型设置响应只公开配置状态和目录。自动化验收使用真实 Provider 与单独的测试工作区。
-
 ## 2026-12-02 · 用 Pi 提交和持久任务核实运行状态
 
 调度在偏好文件里原子保存执行记录和下一次到期时间。每次执行的 UUID 同时用于 SQLite 会话绑定和 Pi 提交去重。重启后先按 UUID 处理账本中的未结算记录。手动 Run now 拥有独立执行记录，保留原定时计划。
@@ -45,16 +37,6 @@ Issue 必须区分方向与目标：方向是"更大更强"，目标是有明确
 #4 收缩为 F03 审批闭环（允许/拒绝/24h 过期，至多一次执行）；MCP 隔离、白名单、预算拆至 #7/#8/#9。#3 收缩为时间线 + 只读回放，固定脱敏规则，复用已交付 F10 Trace 通路。计划功能登记为 F11–F16（F05–F10 已被交付功能占用）。
 
 功能清单以用户故事生命周期沉淀（stage: delivered/active/planned/paused），state/evidence 仍由验证器独占写入。PM worktree 判断现状前先同步 develop；本地文档更新及时 commit 并合入 develop。
-
-## 2026-12-02 · 默认启用编码工具，核心流程优先
-
-修订 2026-12-01「通用编码工具需要显式启用」：Pi durable 内置 coding-tools（read/write/edit/bash）为 opt-in，本 harness 原由 `PI_ENABLE_CODING=1` 闸住且默认关，导致默认实例的 agent 无法读写文件与执行命令，核心编程能力缺失。决定默认启用全部 coding tools（保留显式关闭），先跑通核心编程流程。F03 落地前 write/edit/bash 无审批门为已知接受的风险（本机单用户 loopback）；安全/审批由 #4/#8/#9 后续承接。见 [Issue #16](https://github.com/wyf0931/pi-harness/issues/16)。
-
-## 2026-12-02 · UI 扩展分层与插件边界
-
-客户端 UI 扩展走 Cordis 插槽（`uiSlots` + `<Slot>` 控制反转、fiber 生命周期、localStorage 安装态），服务端 Pi 扩展走 Durable registry，两套独立 seams；共享契约仅 `packages/protocol`。划分原则：additive、可独立开关、不破坏核心的 UI 做插件（Trace/skills/automations/integrations/profiles/teams/library/回复操作组）；核心骨架（会话循环、会话 sidebar/pin/delete、Settings 外壳、protocol/api/Host）留内置。卸插件只删 UI 不删后端数据。
-
-回复操作组（#28）现为硬编码，决定插槽化为 `transcript.reply-actions` 插件（[#32](https://github.com/wyf0931/pi-harness/issues/32)）；反馈端点与持久化留 Host/server，卸 UI 不丢反馈数据。架构详见 [DESIGN 扩展入口](DESIGN.md#扩展入口)。
 
 ## 2026-12-02 · Trace 呈现：turn 定义与计时可行性
 
@@ -82,9 +64,9 @@ Trace 面向开发者、信息密度高。决定：详情卡补 model/tools 的 
 
 Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—）；预览**仅文本类白名单**（code/txt/md/yaml/json/csv/log…），拒绝 zip/xlsx 等二进制/压缩（#43），code 高亮（引入轻量高亮库懒加载）/MD 复用 react-markdown/CSV 简单表格，dialog 加大；被拒类型引导下载。**Download = 本地另存为**（#44）：Host 流式下发 + Content-Disposition + 工作区路径校验，不做云同步/外链。协议扩展 workspace/createdAt/size/kind/mime 为三者共享。
 
-## 2026-12-02 · 默认 workspace 专用目录与 Teams 组织可视化
+## 2026-12-02 · Teams 组织可视化（#46）
 
-根因：默认 workspace = process.cwd() 致生成文件混入用户项目。决定：自有**专用默认 workspace**（建议 `~/ohmyagent-workspace` 或 `<PI_DATA_DIR>/workspaces/default`，实现时二选一锁定）+ Settings 配置入口，新会话默认用它、项目 workspace 保留显式可选（#45）；参考 DeepSeek 专用 dsh-workspace、Pi 用 cwd。Teams New dialog 改**组织形态可视化**：串行=水平管线节点、并行=leader 根+默认 2 子节点的树，节点可编辑/添加，dialog 加宽（#46）；数据模型不变仅呈现层。
+Teams New dialog 采用**组织形态可视化**：串行=水平管线节点、并行=leader 根+默认 2 子节点的树，节点可编辑/添加，dialog 加宽；数据模型不变仅呈现层。
 
 ## 2026-12-03 · Artifact 发布去重：path 键控 keep-latest
 
@@ -102,7 +84,7 @@ Library 改表格（#42，列含 workspace/日期/size，size 不可得显示—
 
 OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` 自动通过 `checkAuth` → `configured=true` → 内置目录大量 OpenRouter 模型进入选择器，与用户心智（Settings 配了才显）不符。决定（#52）：显示范围 = **Settings 显式配置/启用**的 Provider，环境变量自动通过不算；选择器与 Settings 联动。
 
-自定义 Provider（#53）：复用 pi-ai `createProvider`+`setProvider`（范例=本仓库 `local-qwen.ts`），首发支持 `openai-completions`/`anthropic-messages`，必填 endpoint+protocol+≥1 model，key 单独存；对齐 DeepSeek CustomProviderCard，不做 provider 级 reasoning-effort（per-model 能力）。
+自定义 Provider（#53）：复用 pi-ai `createProvider`+`setProvider`（范例=本仓库 `local-qwen.ts`），首发支持 `openai-completions`/`anthropic-messages`，必填 endpoint+protocol+≥1 model，key 单独存。推理强度按模型能力处理。
 
 ## 2026-12-03 · 字体体系对齐 DeepSeek（纠正 16px 假设）
 
@@ -123,10 +105,6 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 ## #45 默认工作区目录
 
 每个 Host 自动创建 `<PI_DATA_DIR>/workspaces/default`，无默认路径偏好的旧配置也使用该目录。Settings → Workspaces 保存新的默认路径，已选项目工作区和已有会话继续绑定原目录。全局 New chat 使用当前默认目录，从工作区选择器或侧栏进入的草稿使用用户显式选择的目录。
-
-## 仓库合并：pi-harness 为唯一项目
-
-原有两个仓库：`pi-harness`（12-01 早期 MVP 副本，3 提交，**16 个 open issues 在此**）与 `pi-harness-workbench`（12-02 起，100+ 提交，**代码在此**）。两者同源，旧 main（`5768687`）为 workbench develop 的祖先、可 fast-forward。决定以 **`pi-harness` 为准**：将 workbench 的 develop/main fast-forward 推送到 pi-harness（main 由 3 提交前进到 100+，历史保留），本地与 pm 的 origin 改指向 pi-harness；issues 原已在 pi-harness 无需迁移；`pi-harness-workbench` **归档不删**（保留历史可查）。此后所有 git/gh 操作均落在 pi-harness。
 
 ## 2026-12-08 · 内置工具命名规范（#72）
 
@@ -153,3 +131,46 @@ Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默�
 - **架构保留、UI 目录移除**：前端继续使用 Cordis `uiSlots` 做内部组件解耦，但移除用户态 `Plugins` 子标签页（`PluginsPage`）及无意义的面板“卸载”操作（`reply-actions`、`skills`、`automations`、`integrations` 改为常驻）。
 - **Plugins 页面聚焦运行时扩展**：侧栏一级入口保留 `Plugins`（`?page=plugins`），内部直接以 `Extensions`（默认首标签，Pi Extensions）、`Skills`、`MCP servers`、`Commands` 四个标签页呈现。
 - **Developer tools（Trace）迁入 Settings → General**：作为独立开关（默认开启，可随时关闭并经 `localStorage` 持久化），控制聊天页 `Trace` 标签与自动化历史 `View trace` 入口的显示。
+
+## 2026-12-15 · OS 级 Sandbox 可插拔架构与 macOS Seatbelt 首期适配（#85 / F48）
+
+对比 macOS Seatbelt（`sandbox-exec`）、NVIDIA OpenShell 与 Gondolin MicroVM 后，决定先在 `packages/pi-adapter/sandbox.ts` 抽象可插拔 `SandboxBackend` 与 `SandboxedExecutionEnv` 包装层接入 Pi Durable `HarnessOptions.env`，首期交付零外部依赖、毫秒级启动、与 Bun 单文件 `oma` 兼容的 **macOS Seatbelt（`macos-seatbelt`）** 后端，并在 `Settings → Sandbox` 提供全局策略、按 Workspace / Profile 覆盖及在线自检入口。
+
+边界约定：隔离内置 `bash`（含全部子进程）与内置文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`，自动覆盖 Team、委派子代理与 CodeMode 嵌套调用）；Host 进程、SQLite、`preferences.json`、LLM Provider 凭据、MCP Servers 与 Pi Extensions 留在 Host 侧，且沙箱策略始终在末尾强拒绝读写 `PI_DATA_DIR` 与其他注册工作区，并默认剥离敏感环境变量与阻断网络（含 `127.0.0.1` Host API）。启用后若后端不可用或启动失败，严格 fail-closed 报错，绝不静默回退宿主执行。Linux (`bubblewrap` / Landlock) 与 Windows/WSL2 拆至 [#104](https://github.com/wyf0931/pi-harness/issues/104)，Gondolin MicroVM 与 OpenShell / 容器强隔离拆至 [#105](https://github.com/wyf0931/pi-harness/issues/105)。详见 [OS Sandbox 设计](os-sandbox.md)。
+
+## 2026-12-15 · 自定义 Provider 拉取模型列表与模型输入能力（text / image）（#106）
+
+为 `Settings → Models` 的自定义 Provider 增加服务端模型列表拉取（`POST /api/models/custom-provider/fetch-models`）与模型级输入类型配置（`input: ["text"]` 或 `["text", "image"]`）：
+
+- **接口协议与路径**：默认按协议拼接同源路径（`openai-completions` / `openai-responses` 请求 `<baseUrl>/models`，`anthropic-messages` 请求 `<baseUrl>/v1/models` 且自动携带 `anthropic-version` 并支持 `has_more`/`last_id` 分页）；同时支持在 `Advanced settings` 手工指定同源相对 `modelsPath`（拒绝跨源 URL、查询串与凭据，防止 SSRF 与密钥泄漏）。编辑已有自定义 Provider 时由 Host 直接复用已保存凭据与请求头，前端不接触明文密钥。
+- **严禁写入猜测值**：仅自动填充接口真实返回的字段（`id`、显式 `display_name`/`name`、显式上下文窗口与输出上限）；未提供的字段（上下文窗口、最大输出 Token、成本、推理支持等）保持空白并明确标注 `Needs confirmation / 待确认`。根据接口元数据或模型 ID 推断出的输入能力仅作为建议提示展示，必须经用户显式选择或点击确认后才可保存。
+- **多模态附件按声明生效**：更新 `packages/pi-adapter/chat-uploads.ts` 与 `packages/pi-adapter/index.ts`，将聊天图片附件以 Pi 原生 `{ type: "image", data, mimeType }` 块写入用户消息，由 Pi AI 的 `transformMessages` / `downgradeUnsupportedImages` 按当前活动模型的 `model.input` 统一决定透传图片或降级为不支持占位文本；`read` 工具读取图片亦直接复用 Pi Durable 原生 `model.input` 检查。
+- **`inputLimits.images.resize` 取舍（本期不暴露）**：经核查，当前聊天附件体积上限为 `MAX_CHAT_FILE_BYTES = 512 KiB`，远低于 Pi Durable `DEFAULT_IMAGE_LIMITS`（`2000×2000`、`4.5 MiB`）；且 `packages/pi-adapter/index.ts` 使用的 `CodingTools` 尚未接入 `@earendil-works/pi-images` 图像缩放处理器，此时在自定义模型表单暴露 `maxWidth`/`maxHeight`/`maxBytes`/`jpegQuality` 会产生无实际消费方的伪配置（尤其是 `jpegQuality` 完全不会生效）。因此本期不暴露 `inputLimits.images.resize`，沿用 Pi Durable 默认图像限制；待后续引入图片缩放管线并接入 `createCodingTools({ images })` 与聊天上传预处理时，再为支持图片的模型按需增加高级图片限制选项。
+
+## 2026-12-15 · WebUI 多语言（i18n）、系统原生 CJK 字体栈与侧栏术语约定（#101 / #102）
+
+- **零依赖类型安全 i18n 与偏好隔离**：新增 `apps/web/src/i18n/`（`en.ts` 为唯一 `MessageKey` 事实源，`zh-CN.ts` 使用 `Record<MessageKey, string>` 强制编译期齐备），默认 `en`，缺键或空串自动回退英文；语言偏好独立存于 `ohmyagent.locale`，与 `ohmyagent.appearance` 解耦，即时切换无需刷新并同步 `<html lang>`。所有新增页面、标签与弹窗均须接入 `useI18n()`，并在 `tests/i18n.test.mjs` 守护键一致、占位符一致与无裸 key 泄漏。
+- **侧栏与高频中文术语定型**：
+  - `Profiles` 面向用户统一命名为 **`Agents`**（英文）/ **`智能体`**（中文），准确传达深度工具/技能/扩展/记忆定制能力，避免“角色配置”带来轻度提示词预设的误解（内部协议与存储字段仍保持 `AgentProfile` 兼容）。
+  - `Library` 中文统一为 **`文件库`**（页内文案用「对话文件 / 文件」而非「产出库 / 产出物」），对齐主流 AI 应用心智，降低理解成本。
+  - 插件页命令标签与页内标题简化为 **`命令`**；运行与步骤状态徽章简化为简洁结果词（**`成功`** / **`失败`**，不再冗长写「已成功」）；工具栏短标签（如 Trace `.trace-run-picker`）须显式加 `white-space: nowrap` 防止中文字串被下拉框挤压折行。
+- **系统原生 CJK 字体栈（对齐 DeepSeek Harness）**：在 `apps/web/src/styles.css` 通过 Tailwind v4 `@theme` 与 `:root` 统一 `--font-sans`（`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Helvetica, Arial, sans-serif`）与 `--font-mono`（`"SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei"`），并启用 `-webkit-font-smoothing: antialiased` 与 `text-rendering: optimizeLegibility`。**关键经验**：等宽字体栈刻意省略末尾裸 `monospace`，避免 Windows 下代码块中的中文回退到宋体（SimSun）；在 Tailwind v4 项目中必须通过 `@theme` 覆盖 `--font-sans` / `--font-mono`，否则 Tailwind `@layer base` 的默认 `ui-sans-serif` 会导致中文渲染发粗或字体回退不一致。
+- **侧栏外观快捷切换视觉约定（#101）**：侧栏底部 `Light` / `Dark` / `System` 快捷切换共享响应式存储（`useSyncExternalStore` + 单例 `matchMedia`），容器与图标按钮均不叠多层边框，仅通过 `--selected` 色阶底色与 hover 过渡表达选中态，保持轻量克制。
+
+## 2026-12-16 · MCP 目录与智能体授权分离（#107）
+
+MCP 页面负责配置目录，展示来源、范围和已发现的工具，保留编辑、删除与重新加载。刷新目录不代表授权，也不触发全量连接。仅智能体明确选中的服务可向其会话提供工具，空选择和旧全局开关均不授予权限。直接调用、延迟搜索和嵌套调用遵循同一边界。工作区级隔离另由 #7 跟踪。
+
+## 2026-12-16 · 通用端到端测试不绑定 Qwen
+
+验证通用模型行为时，使用真实 Provider，但不把单一供应商的凭据作为前置条件。可显式选择已配置的 SenseNova `sensenova-6.9-flash` 或 `sensenova-6.8-flash-lite`，仅在临时 Host 中设置，不改变产品默认模型或用户偏好。测试不静默切换模型；报告实际使用的模型。涉及特定 Provider、协议或模态时，必须验证目标能力，缺少条件时标记未验证。见 [真实模型测试](BOOTSTRAP.md#真实模型测试)。
+
+## BYOK
+
+2026-12-16 · 服务商选择与移除（#111、#112）
+
+用户自行选择服务商并管理密钥。DeepSeek Harness 的参考范围包括界面、主题和 Cordis 插槽。历史验收记录中的 DeepSeek 等模型只说明当时的测试环境。任何厂商都可以移除。
+
+- Pi AI 内置目录提供可添加的服务商。凭据可用、已添加到设置列表、已选为默认模型是三个独立状态。启动选项见 [启动与验收](BOOTSTRAP.md#本地启动)。
+- 设置中的「移除服务商」统一调用 `POST /api/models/provider/remove`。清除本应用保存的凭据、服务商配置和关联的默认及辅助模型选择。内置服务商仍可从目录重新添加。显式移除优先于启动默认值，重启后继续生效。环境变量和外部 Pi 配置由原来源管理。
+- 图像和决策页按模型类型显示服务商卡片。支持图片输入的对话模型仍属于对话类型。通过「添加自定义服务商」可复用已有服务商的地址与凭据。移除共享服务商会影响所有标签页。

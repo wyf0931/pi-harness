@@ -138,8 +138,11 @@ test('Unified registry: official discover, install, immediate availability, and 
     const mcpAfter = await apiJson(host.url, '/api/mcp')
     const installedFs = mcpAfter.json.servers.find(s => s.name === 'filesystem')
     assert.ok(installedFs)
-    assert.equal(installedFs.enabled, false, 'MCP server must not be auto-enabled on install')
-    assert.equal(installedFs.status, 'disconnected')
+    assert.equal(installedFs.source, 'harness')
+    assert.equal(installedFs.scope, 'global')
+    const profilesBeforeAgent = await apiJson(host.url, '/api/profiles')
+    assert.ok(profilesBeforeAgent.json.every(p => !p.mcpServers.includes('filesystem')),
+      'MCP server must not be auto-mounted onto any profile on install')
 
     const uninstMcp = await apiJson(host.url, '/api/registry/mcp/uninstall', { name: 'memory-graph' })
     assert.equal(uninstMcp.status, 200)

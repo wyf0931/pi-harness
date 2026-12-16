@@ -3,7 +3,7 @@ import type { ConversationId, LiveState, SubmissionRecord, Tx } from '@earendil-
 import type { BusyInputMode, ChatUpload, CommandRun, RunOutcome, TraceRun } from '../protocol/index.ts'
 
 export const BusyInputEntry = defineEntry<{ mode: BusyInputMode }>('app.busy-input')
-export const ChatUploadEntry = defineEntry<{ files: ChatUpload[]; mode?: BusyInputMode }>('app.chat-upload')
+export const ChatUploadEntry = defineEntry<{ files: ChatUpload[]; command?: CommandRun; mode?: BusyInputMode }>('app.chat-upload')
 
 export const AutomationSession = defineDocFamily<{ sessionId: ConversationId }, ConversationId>({
   kind: 'app.automation-session', scope: 'session', family: true, version: 1,

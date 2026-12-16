@@ -15,7 +15,7 @@
 
 - **F01 · 在授权工作区开始编程**：作为开发者，我选择工作区提交问题，看到流式回答与工具结果；可停止、去重，Host 异常重启后恢复。
 - **F02 · 浏览器工作台**：作为开发者，我在 Chrome 中发消息、展开工具结果、刷新恢复会话，窄屏下切换会话与工作区；Plugins/Skills 卡片网格，控制面按钮与弹窗一致。
-- **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、连接 MCP、创建自动化。
+- **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、配置 MCP、创建自动化。
 - **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills、MCP 范围与工具组合由会话持久保存。
 - **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。新建弹窗以串行管线或并行树显示成员，可插入、编辑和移除节点，切换形态保留成员与顺序。
 - **F07 · Library 交付物**：作为开发者，我在 Library 表格中搜索聊天交付、团队交接与文件快照，查看工作区、生成日期和大小，预览文本、下载文件并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。
@@ -46,7 +46,7 @@
 - **F18 · 文件导航工具**（[#20](https://github.com/wyf0931/pi-harness/issues/20)）在授权工作区搜索内容、查找文件和列目录。
 - **F19 · MCP 工具搜索**（[#21](https://github.com/wyf0931/pi-harness/issues/21)）在 Profile 范围内按需发现和加载 MCP 工具。
 
-- **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
+- **F20 · 回复操作与反馈**（[#28](https://github.com/wyf0931/pi-harness/issues/28)）：复制最新 AI 回复，查看时间、回合用量和服务商名称，切换或取消可跨 Host 重启保留的反馈。验收命令为 `npm run test:reply-actions`。
 
 - **F31 · 聊天运行过程**（[#57](https://github.com/wyf0931/pi-harness/issues/57)）：聊天按轮展示过程，成功答复后默认折叠，保留助手正文、异常状态、手动展开和 Trace。验收命令为 `npm run test:turn-process`。
 
@@ -113,7 +113,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F04",
     "stage": "delivered",
-    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并连接已有或新增的 MCP 工具。",
+    "behavior": "管理 Pi AI 内置及自定义供应商与默认模型。自定义端点支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages，Host 重启后恢复，设置响应省略凭据。聊天提供已启用且可用的模型。支持搜索和创建工作区、查看插件及技能、创建自动化、切换主题，并通过智能体选择已有或新增的 MCP 服务。",
     "verification": "npm run test:control",
     "state": "failing",
     "evidence": {
@@ -155,16 +155,13 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F07",
     "stage": "delivered",
-    "behavior": "在 Library 表格中搜索交付物，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。",
+    "behavior": "在 Library 表格中按工作区筛选和搜索交付物，刷新后保留筛选、搜索和分页，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。",
     "verification": "npm run test:artifacts",
     "state": "passing",
     "evidence": {
       "command": "npm run test:artifacts",
-      "verifiedAt": "2026-12-03T05:51:50.925Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-15T16:52:44.448Z",
+      "exitCode": 0
     }
   },
   {
@@ -315,27 +312,24 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F20",
     "stage": "active",
     "issue": 28,
-    "behavior": "复制最新 AI 回复，查看时间和回合用量，切换或取消可跨 Host 重启保留的反馈。",
+    "behavior": "复制最新 AI 回复，查看时间、回合用量和服务商名称，切换或取消可跨 Host 重启保留的反馈。",
     "verification": "npm run test:reply-actions",
     "state": "passing",
     "evidence": {
       "command": "npm run test:reply-actions",
-      "verifiedAt": "2026-12-03T03:58:01.976Z",
-      "exitCode": 0,
-      "tests": 1,
-      "pass": 1,
-      "fail": 0
+      "verifiedAt": "2026-12-15T17:33:03.690Z",
+      "exitCode": 0
     }
   },
   {
     "id": "F21",
-    "behavior": "在聊天中搜索并执行 Slash 命令，会话保留命令记录。",
+    "behavior": "在聊天中搜索并执行 Slash 命令，提示词和技能命令可携带附件，重启后保留命令记录和输入文件。",
     "stage": "active",
     "state": "passing",
     "verification": "npm run test:slash",
     "evidence": {
       "command": "npm run test:slash",
-      "verifiedAt": "2026-12-02T12:27:56.162Z",
+      "verifiedAt": "2026-12-15T16:38:52.794Z",
       "exitCode": 0
     }
   },
@@ -565,12 +559,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F37",
     "issue": 64,
     "stage": "active",
-    "behavior": "Plugins → MCP servers 卡片支持编辑与删除 ohmyagent（harness）配置的 stdio/http 服务，编辑不回传明文凭据并自动重连，删除关闭连接并清理工具，外部 Pi 配置保持只读。",
+    "behavior": "Plugins → MCP servers 仅展示配置目录与已发现工具，重载只重新发现配置，不显示连接状态或提供连接操作。默认和自定义智能体均仅挂载 MCP 标签页明确选中的服务。支持编辑与删除 ohmyagent 配置的 stdio/http 服务，编辑不回传明文凭据并刷新已有挂载，删除清理工具，外部 Pi 配置保持只读（#107）。",
     "verification": "npm run test:mcp-edit-delete",
     "state": "passing",
     "evidence": {
       "command": "npm run test:mcp-edit-delete",
-      "verifiedAt": "2026-12-08T09:16:32.715Z",
+      "verifiedAt": "2026-12-15T16:43:01.596Z",
       "exitCode": 0
     }
   },
@@ -670,7 +664,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profile-memory",
-      "verifiedAt": "2026-12-15T06:02:37.067Z",
+      "verifiedAt": "2026-12-15T10:32:20.835Z",
       "exitCode": 0
     }
   },
@@ -702,16 +696,51 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   },
   {
     "id": "F48",
-    "issue": 108,
+    "issue": 85,
     "stage": "active",
-    "behavior": "统一扩展注册中心：在项目根目录 registry/ 统一维护 Skills、Commands、MCP servers、Extensions、Agents 五类官方 JSON 索引并支持自定义 HTTP(S) JSON 索引源；Plugins 四标签页与 Profiles 页提供一致的 Installed / Discover 视图，支持安装前来源与内容预览确认、安全边界（MCP 默认断开）、版本记录与升级（检测本地改动与已安装更高版本不静默覆盖/降级）、按类卸载不影响同类型其他条目，以及网络失败/条目损坏/同名冲突的明确非阻塞提示。",
-    "verification": "npm run test:resource-registry",
+    "behavior": "提供可插拔的 OS 级 Sandbox（`SandboxBackend` / `SandboxedExecutionEnv`），首期支持 macOS Seatbelt（`macos-seatbelt`）并在 `Settings → Sandbox` 提供全局开关、文件系统模式（`workspace-write`/`workspace-strict`）、网络开关、敏感环境变量剥离、按 Workspace/Profile 覆盖策略与实时 `Test sandbox` 自检；启用后内置 `bash` 与文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`）允许活动工作区操作，内核级拒绝未授权路径写入与敏感/跨工作区/`PI_DATA_DIR` 读取，关闭网络时阻断出口与环回访问，后端不可用或启动失败时严格 fail-closed 报错且绝不静默回退到宿主执行。",
+    "verification": "npm run test:os-sandbox",
     "state": "passing",
     "evidence": {
-      "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-16T17:50:10.758Z",
+      "command": "npm run test:os-sandbox",
+      "verifiedAt": "2026-12-16T16:29:33.253Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F49",
+    "issue": 112,
+    "stage": "active",
+    "behavior": "三个模型标签页共享自定义服务商与凭据，按类型拉取、编辑和选择模型，重启后保留选择，删除后清理引用。",
+    "verification": "npm run test:custom-provider-models",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:custom-provider-models",
+      "verifiedAt": "2026-12-15T16:50:58.798Z",
+      "exitCode": 0
+    }
+  },
+  {
+    "id": "F50",
+    "issue": 86,
+    "stage": "active",
+    "behavior": "支持会话绑定 Git worktree（新建托管或挂载已有 worktree，Profile 可设默认新建），在 OS Sandbox 下自动放行关联 `.git` 公共目录并支持按全局/工作区/Profile 配置 Git/SSH 凭据模式（`off`/`ssh-agent`/`host`）；重启保留绑定，缺失/失效路径严格报错不静默回退主工作树，清理时保护未提交改动；在 Developer mode（Cordis 热开关）下提供新建对话 Worktree 选择器、顶栏分支标识与右侧抽屉 Git 面板（状态、改动文件、最近提交、宿主侧推送与安全清理）。",
+    "verification": "npm run test:git-worktree",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:git-worktree",
+      "verifiedAt": "2026-12-16T16:29:22.535Z",
+      "exitCode": 0
+    }
+  },
+  {
+    "id": "F51",
+    "issue": 108,
+    "stage": "active",
+    "behavior": "统一扩展注册中心：在项目根目录 registry/ 统一维护 Skills、Commands、MCP servers、Extensions、Agents 五类官方 JSON 索引并支持自定义 HTTP(S) JSON 索引源；Plugins 四标签页与 Profiles 页提供一致的 Installed / Discover 视图，支持安装前来源与内容预览确认、安全边界（MCP 默认全局注册不自动挂载 Profile）、版本记录与升级（检测本地改动与已安装更高版本不静默覆盖/降级）、按类卸载不影响同类型其他条目，以及网络失败/条目损坏/同名冲突的明确非阻塞提示。",
+    "verification": "npm run test:resource-registry",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

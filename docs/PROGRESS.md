@@ -1,18 +1,133 @@
 # 项目进度
 
-## 2026-12-17 · #108 统一扩展注册中心：Skills / Commands / MCP servers / Extensions / Agents 官方索引与安装/升级/卸载（F48）
+## 2026-12-17 · #108 统一扩展注册中心：Skills / Commands / MCP servers / Extensions / Agents 官方索引与安装/升级/卸载（F51）
 
-建立独立根目录 `registry/` 统一维护官方 JSON 索引，并将 Skills 的注册中心机制抽象为五类资源共用的注册中心引擎与前端发现体验：
+建立独立根目录 `registry/` 统一维护官方 JSON 索引，并将 Skills 的注册中心机制抽象为五类资源共用的注册中心引擎与双语前端发现体验：
 
 - **独立官方索引目录与校验**（`registry/skills.json`、`registry/commands.json`、`registry/mcp-servers.json`、`registry/extensions.json`、`registry/agents.json`、`registry/README.md`、`scripts/validate-registry.mjs`）：统一信封格式（`schemaVersion` / `kind` / `entries`）与条目字段（`name` / `description` / `maintainer` / `version` / `installRef` / `payload`），通过 ES JSON import 静态打包进 Bun 单文件 `oma` 产物离线可用；新增 `npm run validate:registry`。
 - **统一协议与服务端注册中心引擎**（`packages/protocol/index.ts`、`packages/pi-adapter/preferences.ts`、`apps/server/resource-registry.ts`、`apps/server/skill-registry.ts`、`apps/server/profiles.ts`、`apps/server/control.ts`、`apps/server/host.ts`）：
   - 新增 `/api/registry/:kind/{sources,catalog,install,upgrade,uninstall}` 与 `POST /api/profiles/:id/remove`，保留原 `/api/skills/registry*` 向后兼容。
-  - 在 `preferences.json` 的 `registryInstalls` 记录版本与 SHA-256 `contentHash`；升级自动校验 SemVer 版本与本地改动，拒绝静默覆盖本地编辑（`409 locally_modified`）或静默降级（`409 installed_newer`）；MCP server 默认断开（`enabled: false`）安装；自定义 HTTP(S) JSON 索引网络失败或条目损坏仅返回非阻塞 `warnings`，不影响已安装项。
+  - 在 `preferences.json` 的 `registryInstalls` 记录版本与 SHA-256 `contentHash`；升级自动校验 SemVer 版本与本地改动，拒绝静默覆盖本地编辑（`409 locally_modified`）或静默降级（`409 installed_newer`）；MCP server 安装到全局目录且默认不自动挂载到任何 Profile（契合 #107）；自定义 HTTP(S) JSON 索引网络失败或条目损坏仅返回非阻塞 `warnings`，不影响已安装项。
   - Agents 直接复用 `Profiles` 作为落点（安装即创建用户级 `AgentProfile`，立即可用于新建会话、Team 与动态委派，自动绑定已安装的推荐 Skills/MCP/Extensions 并提示缺失依赖；卸载受 Team 引用保护，已有会话保持可读）。
-- **共享前端发现与安装前确认界面**（`apps/web/src/RegistryDiscover.tsx`、`apps/web/src/LibraryPages.tsx`、`apps/web/src/CommandsPage.tsx`、`apps/web/src/McpPage.tsx`、`apps/web/src/ExtensionsPage.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/control-api.ts`、`apps/web/src/styles.css`）：`Plugins` 四个标签页（Extensions / Skills / MCP servers / Commands）与 `Profiles` 统一提供 `Installed` / `Discover` 视图切换、自定义索引管理弹窗、以及安装/升级前强制来源/目标路径/安全提示/内容预览确认弹窗。
-- **文档更新**：同步更新 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[registry/README.md](../registry/README.md) 与 [功能清单](features.md)（F48）。
+- **共享前端发现与安装前确认界面**（`apps/web/src/RegistryDiscover.tsx`、`apps/web/src/LibraryPages.tsx`、`apps/web/src/CommandsPage.tsx`、`apps/web/src/McpPage.tsx`、`apps/web/src/ExtensionsPage.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/control-api.ts`、`apps/web/src/i18n/{en,zh-CN}.ts`、`apps/web/src/styles.css`）：`Plugins` 四个标签页（Extensions / Skills / MCP servers / Commands）与 `Profiles` 统一提供 `Installed` / `Discover` 视图切换、自定义索引管理弹窗、安装/升级前强制来源/目标路径/安全提示/内容预览确认弹窗及完整 en/zh-CN 双语支持。
+- **文档更新**：同步更新 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[registry/README.md](../registry/README.md) 与 [功能清单](features.md)（F51）。
 
-当前位于任务分支 `wyf0931/commands-mcp-servers-extensions-agents-install-u`（待合入 `develop`）。已通过 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、功能验证器 `npm run verify:feature -- F48`（2/2）、`tests/skill-registry.test.mjs`（1/1）、`tests/pi-extensions.test.mjs` + `tests/profile-workspace.test.mjs` + `tests/mcp-edit-delete.test.mjs`（8/8），以及 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行）。未验证条件：公网真实第三方 HTTP(S) 注册中心与 `skills.sh` 在线搜索/安装待在 `develop` 进行人工 UAT。
+## 2026-12-17 · Omatelier 品牌与 favicon（#2）
+
+本地 develop 合入 `7f72a0d`。已替换侧栏、新对话、标签页、MCP 来源、CLI 显示名和 README，保留命令、安装及数据路径。见[品牌设计与预览](brand.md)。
+
+任务分支和 develop 均通过 check、lint、build、git diff --check、i18n / profile-tools-groups / release-system（15 项）和 test:cli（2 项）。任务分支另通过 distribution 安装升级卸载测试。Chrome 已检查 Meta 和 Pinterest 明暗背景与 16/32 px 图标。develop 额外运行 durable 开发入口用例，标题和 Vite 入口通过，随后因未配置 Qwen 在 configured 断言失败。未验证真实模型、Safari 或商标可用性。待人工 UAT。
+
+## 2026-12-17 · #86 Coder Git Worktree 并行开发、Sandbox Git 凭据策略、右侧 Git 面板与 Developer Mode（F50 / F48）
+
+任务提交 `7fda0d4` 已以 `git merge --no-ff` 合入本地 `develop`（`fdf6f3c`）：
+
+- **共享 Git Worktree 引擎与会话绑定**（`packages/pi-adapter/git-worktree.ts`、`packages/pi-adapter/eval-isolation.ts`、`packages/pi-adapter/index.ts`、`apps/server/host.ts`、`apps/server/profiles.ts`）：抽离共享 Git 原语并复用至 Eval 隔离；支持新建托管 worktree（`<PI_DATA_DIR>/worktrees/<workspaceId>/<slug>`）或挂载已有 worktree，重启后恢复绑定；检测分支已被占用返回 `409`；目录被外部移动/删除时拒绝静默回退主工作树；清理托管 worktree 及删除会话时保护未提交改动与未推送提交（已有 worktree 永不自动删除）；Profile 新增 `worktreeDefault`（`off` / `new`）。
+- **OS Sandbox 编码友好增强**（`packages/pi-adapter/sandbox.ts`、`packages/protocol/index.ts`、`apps/web/src/SandboxSettings.tsx`）：自动解析并放行 worktree 关联的 `git-common-dir`（仅 `.git` 元数据目录，主工作树源码与 `PI_DATA_DIR` 状态文件保持内核级隔离）；新增全局及 Workspace/Profile 级 `gitCredentials` 策略（`off` / `ssh-agent` 只读 `known_hosts`+`config`+`*.pub` 且不暴露私钥 / `host` 只读 `~/.ssh` 与 `gh`），并在 Sandbox 状态与自检中实时诊断宿主 `ssh-agent` 密钥加载情况。
+- **Cordis 开发者模式热开关与右侧 Git 抽屉**（`apps/web/src/GitPanel.tsx`、`apps/web/src/ChatFiles.tsx`、`apps/web/src/App.tsx`、`apps/web/src/SidebarPanels.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/plugins.tsx`、`apps/web/src/i18n/`）：基于 Cordis `developer-tools` 插件将 Chat Trace、新建对话 Worktree 选择器、顶栏分支标识与右侧抽屉 `Git` 标签页（模式/分支/基线/Ahead-Behind/路径复制、改动文件、最近提交、宿主侧推送含 `main`/`master` 二次确认与安全清理）统一纳入 **Developer mode** 热开关，支持关闭切换精简普通模式与完整 en/zh-CN 双语。
+
+在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；任务分支通过 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物）、`tests/i18n.test.mjs`（5/5）、`tests/pi-extensions.test.mjs`（3/3）与 `tests/session-files.test.mjs`（1/1）；在 `develop` 串行通过功能验证器 `npm run verify:feature -- F50`（3/3，覆盖 Seatbelt worktree `.git` 隔离与主仓库防护、双 Coder 并行修改同名文件互不覆盖、分支冲突 409、宿主侧推送与 `main` 守卫、Host 重启恢复、缺失目录拒回退、脏 worktree 保护，以及 Chrome Desktop/`390px` 与 Developer mode 热切换）与 `npm run verify:feature -- F48`（4/4）。未验证条件：连接真实 GitHub SSH 远端（需宿主已执行 `ssh-add --apple-use-keychain` 或启用 `host` 模式）及真实大模型自主编码并推送的端到端体验待在 `develop` 进行人工 UAT。
+
+## 2026-12-16 · 聊天用量显示服务商名称（F20）
+
+任务提交 `5e9acd2` 已合入本地 develop（`538479a`）。打开回复用量浮层时根据模型配置显示服务商名称。找不到配置或查询失败时显示原始 ID，便于识别历史回复。
+
+任务分支与 develop 均通过 check、lint、build 和 git diff --check。F20 浏览器验收 2/2，通过自定义服务商名称及删除后回退测试，并使用真实 Qwen 验证用量和反馈。待人工 UAT。
+
+## 2026-12-16 · #114 Library 工作区筛选（F07）
+
+任务提交 `a534e24` 已合入本地 develop（`be0d9ad`）。Library 可按工作区筛选交付物，并叠加关键词搜索。切换筛选回到第一页，刷新保留筛选、搜索和分页，失效的工作区链接回退到全部工作区并显示提示。
+
+任务分支与 develop 均通过 check、lint、build 和 git diff --check。F07 验收 3/3，通过 390 像素宽的 Chrome 布局与筛选回归，并用真实 Qwen 验证交付物生成、预览、下载和来源跳转。待在 develop 进行人工 UAT。
+
+## 2026-12-16 · BYOK 文档与交接
+
+已合入本地 develop（`cc9175a`）。AGENTS、项目参考、启动和设计文档统一指向 BYOK 决策，明确 DeepSeek Harness 的参考范围。任务分支通过 check、lint、build，合入后验证文档链接及 diff。仅修改文档，沿用上一轮服务商回归结果。
+
+## 2026-12-16 · 统一服务商移除与 BYOK 凭据清理（#111）
+
+已合入本地 `develop`（`fa21617`）。内置与自定义服务商使用同一确认框和移除入口，清除本应用保存的凭据及关联选择。内置服务商仍可主动重新添加，显式移除后不会被启动默认配置重新启用。移除仅影响本应用，外部环境变量及其他工具的凭据由其原有来源管理。
+
+任务分支及 develop 均通过 check、lint、构建、git diff --check、Bun CLI（2/2）和模型专项回归。develop 的 F49 验收通过。Chrome 覆盖 DeepSeek 和自定义服务商的统一确认及重启后的凭据清理。独立 Host 回归覆盖以 DeepSeek 启动、移除、重启和重新添加。实时 OpenRouter 调用未运行。
+
+## 2026-12-16 · #112 按模型类型筛选辅助服务商
+
+已合入本地 `develop`（`c92451d`）。图像与决策只展示含对应类型模型的服务商卡片，添加入口置于列表上方，并可在表单中复用已有服务商。任务分支与 develop 通过 check、lint、构建及模型回归，F49 在 develop 验收通过。Chrome 验证了图文对话服务商隐藏、入口顺序和已保存凭据复用。实时 OpenRouter 调用未运行。
+
+## 2026-12-16 · #107 MCP 目录与智能体授权（F37）
+
+已合入本地 `develop`（`6dd8d6d`）。MCP 目录保留来源、范围、工具信息及编辑、删除、重载，移除全局连接控制。智能体仅获得明确选中的服务，旧全局开关不授权。通用真实模型测试选项和命令见 [启动与验收](BOOTSTRAP.md#真实模型测试)。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check 和 test:cli（2/2）。任务分支 MCP、智能体与工作区回归 14/14；SenseNova 6.9 Flash 工具测试 3/3，6.8 Flash Lite 通过 MCP 延迟发现与越权拒绝测试。`develop` 通过 F37（2/2）及 6.9 Flash 同项 MCP 复测。Qwen 专项及 Chrome 加载技能完整流程未通过验收；工作区级 MCP 隔离另见 #7。待人工 UAT。
+
+## 2026-12-16 · #112 自定义生图与决策模型（F49）
+
+已合入本地 `develop`（`06482b6`）。三个标签页共用服务商编辑器、凭据和拉取流程，按当前标签页导入模型。同名且规范化地址相同的服务商需通过编辑复用。生图使用 OpenRouter Chat Images，决策使用 TypeSafe System One。移除模型或服务商时清理关联选择。
+
+任务分支与 develop 均通过 check、lint、build、git diff --check、test:cli（2/2）和模型回归（7/7）。develop 上 F49 验证通过，覆盖 Chrome 拉取与保存、跨标签复用密钥、重启恢复、模型类型隔离、删除清理及本地测试端点的鉴权与调用。未运行两项真实 OpenRouter 调用，待人工 UAT。
+
+## 2026-12-16 · #69 Slash 命令携带附件（F21）
+
+任务提交 `dd63800` 已合入本地 develop（`eeda965`）。提示词和技能命令复用聊天附件校验与模型输入。命令信息随上传记录保存，编辑队列中的展开文本后保留附件并显示新文本。
+
+任务分支与 develop 均通过 check、lint、build、git diff --check、Slash 浏览器测试及 slash-projection、session-files 回归。任务分支 test:cli 通过 2/2。develop 的 F21 验收通过，临时配置使用本机 Qwen qwen4-35b-a3b，模型按自定义命令返回了仅存在于附件中的短语。另验证技能命令气泡、重启后读取输入文件及队列编辑（本地测试端点）。未单独验证团队会话和技能的真实模型回复，待人工 UAT。
+
+## 2026-12-15 · #85 & #109 OS Sandbox 情境配置入口升级（Workspace / Agent / Settings 稀疏覆盖）与全量中英文 i18n（F48）
+
+围绕「全局基线在 Settings、情境配置回对象、例外稀疏收敛」优化 OS Sandbox 配置交互，并完成 #109 沙箱全量中英文 i18n：
+
+- **细粒度覆盖 API（单一事实来源）**（`apps/server/host.ts`、`apps/web/src/api.ts`）：新增 `POST /api/settings/sandbox/workspace/:id` 与 `POST /api/settings/sandbox/profile/:id`（传入 `override: null` 即清除覆盖恢复继承），统一读写 `preferences.json` 的 `sandboxPolicy`，三处配置入口实时联动不分裂。
+- **三入口协同与会话状态透明**（`apps/web/src/SidebarPanels.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/SandboxSettings.tsx`、`apps/web/src/App.tsx`、`apps/web/src/styles.css`）：
+  - **Sidebar 工作区 `…` 菜单 → `Workspace settings` 弹窗**：顶部展示继承的全局基线，就地配置该工作区的沙箱开关、文件系统边界、网络访问与额外读写路径，支持一键 `Reset to default`。
+  - **Agents 新建/编辑弹窗 → `Sandbox` 标签页**：与 `Memory` 标签页对齐，支持创建/编辑任意智能体时就地配置覆盖策略；存在自定义覆盖时在卡片元信息行轻展示摘要（继承默认时不增加视觉噪音）。
+  - **`Settings → Sandbox` 稀疏例外清单**：移除全量平铺工作区与智能体列表，改为仅展示偏离全局默认的 `Overrides (N)`（无例外时单行引导 + `+ Add override` 下拉添加，有例外时带来源徽标与一键恢复继承），兼顾全局安全审计总览与界面克制。
+  - **聊天顶栏轻盾牌提示**：当前会话有效沙箱策略为开启时，在顶栏工作区旁展示轻量盾牌图标与悬停策略/不可用提示。
+- **#109 全量中英文 i18n（`en` / `zh-CN`）**（`apps/web/src/i18n/en.ts`、`apps/web/src/i18n/zh-CN.ts`、`apps/web/src/SandboxSettings.tsx`）：覆盖沙箱标题、说明、状态徽章（就绪/不可用）、后端探针错误详情、策略选项、例外覆盖、在线自检各项检查名称与结果、Workspace/Agent 弹窗及聊天顶栏提示，切换语言即时生效无需刷新。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`27326df`）并推送远端。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过 `npm run verify:feature -- F48`（4/4，覆盖稀疏例外、Sidebar `Workspace settings`、Agents `Sandbox` 标签页、中英文实时切换无刷新、中文自检清单、后端不可用中英文状态与 `390px` 零溢出）、`tests/i18n.test.mjs`（5/5）及 `npm run test:cli`（2/2）。未验证条件：待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · #102 UAT 优化：评测页全量 i18n、Sidebar 术语升级（Agents / 文件库）与 Trace 布局修复
+
+- **评测页全量 i18n（含所有标签页与弹窗）**：补全 `apps/web/src/EvaluationsPage.tsx`、`EvalGradersTab.tsx`、`EvalCompareTab.tsx`、`EvalImportDialogs.tsx` 与 `apps/web/src/i18n/{en,zh-CN}.ts`，覆盖数据集、运行记录、对比（含 Pairwise Judge 与 Harness² 提案）、评分器预设，以及新建/编辑数据集、用例与 4 类评分器、反馈导入、发起运行、矩阵实验、HuggingFace Hub、JSONL/CSV、评测设置、只读追踪与删除确认等全部弹窗。
+- **Sidebar 菜单与术语对齐**：将 `Profiles` 升级为 `Agents`（英文）/ `智能体`（中文），同步更新页内标题、按钮、弹窗提示与关联 E2E 测试；中文 `Library` 由「产出库」调整为更直观的「文件库」（内部统一为「对话文件 / 文件」）；插件页「斜杠命令」标签与页内标题统一简化为「命令」。
+- **Trace 布局、状态文案与系统原生中文字体栈**：为 `apps/web/src/styles.css` 中 `.trace-run-picker` 增加 `white-space: nowrap` 与 `flex` 约束，修复「运行记录」四字折行；将状态徽章「已成功」统一简化为「成功」（与「失败」对齐）；通过 Tailwind v4 `@theme` 与 `:root` 统一系统原生 CJK 字体栈（macOS 优先 `SF Pro Text` + `PingFang SC` / `Hiragino Sans GB`，Windows 回退 `Segoe UI` + `Microsoft YaHei`，Linux 回退 `Noto Sans CJK SC` / `Source Han Sans SC`）、等宽字体 `--font-mono` 及 `-webkit-font-smoothing: antialiased`。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`f98aeec`、字体优化 `b690f55`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/i18n.test.mjs`（5/5，新增评测页 4 标签与核心弹窗、`智能体`、`文件库`、`插件 → 命令` 断言）、`tests/evaluations.test.mjs`（2/2）与 `tests/evaluations-lifecycle.test.mjs`（3/3），并经 Chrome DevTools MCP 实机截图核验。未验证条件：待在 `develop` 进行人工 UAT 终验。
+
+## 2026-12-15 · #106 Models 设置：自定义 Provider 拉取模型列表与模型输入能力（text / image）
+
+- **自定义 Provider 拉取模型列表**（`packages/protocol/index.ts`、`packages/pi-adapter/models.ts`、`apps/server/control.ts`、`apps/web/src/ModelsPage.tsx`、`apps/web/src/control-api.ts`）：新增 `POST /api/models/custom-provider/fetch-models`，覆盖 OpenAI 兼容 `GET /models`、Anthropic `GET /v1/models`（自动附带 `anthropic-version` 并支持 `has_more`/`last_id` 分页）以及 `Advanced settings` 下的同源自定义 `modelsPath`（拒绝跨源 URL、查询串与凭据）；编辑已有自定义 Provider 时由 Host 直接复用已保存凭据与请求头且不向前端泄露明文。严格仅自动填充接口真实返回的字段（`id`、显式名称/上下文窗口/最大输出），接口未提供的字段保持为空并标注 `Needs confirmation / 待确认`（绝不写入猜测值）；对接口元数据或模型 ID 推断出的输入能力仅作建议展示，必须经用户显式确认后才可保存；已存在模型自动禁用防重复添加，鉴权失败、网络失败、HTTP 异常与未知返回格式均给出明确提示且不破坏已有配置。
+- **模型输入类型（`text` / `text + image`）与对话图片附件生效**（`packages/pi-adapter/models.ts`、`packages/pi-adapter/chat-uploads.ts`、`packages/pi-adapter/index.ts`、`docs/DECISIONS.md`）：为自定义模型配置增加 `Input type`（`Text only` / `Text + Image`），持久化映射至 Pi 模型定义 `input: ["text"] | ["text", "image"]`；更新聊天上传管线为图片附件写入 Pi 原生 `{ type: "image", data, mimeType }` 块，由 Pi AI `transformMessages` 按当前模型 `model.input` 统一决定透传图片或降级省略（未声明图片的模型不接收图片）。同时在 [docs/DECISIONS.md](DECISIONS.md) 明确记录本期不暴露 `inputLimits.images.resize` 的工程取舍（当前 `MAX_CHAT_FILE_BYTES = 512 KiB` 且 `CodingTools` 未接入 `pi-images` 缩放器，继续沿用 Pi Durable 默认限制）。同步补齐中英文 i18n（`apps/web/src/i18n/{en,zh-CN}.ts`）与测试（`tests/custom-provider-models.test.mjs`），并修复 `tests/browser.test.mjs` 中等待已删除旧标题的竞态。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`2932033`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 跑通 `tests/custom-provider-models.test.mjs`（3/3，覆盖 OpenAI/Anthropic/自定义路径/分页/不猜测未提供字段/鉴权与格式及网络错误/凭据不泄露、重启后 OpenAI 与 Anthropic 实际聊天按 `input` 声明透传或省略图片附件，以及 Chrome 拉取勾选/待确认拦截/采纳推断/防重复/错误不破坏配置/重启持久化与 `390px` 零横向溢出）、`tests/session-files.test.mjs`（1/1）、`tests/i18n.test.mjs`（5/5）、`tests/browser.test.mjs` 自定义 Provider 用例（1/1）与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行）。未验证条件：连接公网真实第三方自定义 Provider（如 OpenAI / Anthropic / OpenRouter / 自建 vLLM / LiteLLM）拉取模型列表与真实视觉模型识图对话待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · #101 Sidebar 底部颜色模式快捷切换 & #102 WebUI 多语言（English / 简体中文）
+
+- **#101（Sidebar 底部颜色模式快捷切换）**：将 `apps/web/src/Appearance.tsx` 的外观偏好升级为共享响应式存储（`useSyncExternalStore` + `storage` 事件 + 单例 `matchMedia('(prefers-color-scheme: dark)')` 监听），并在 `SidebarPanels.tsx` 底部 `Settings` 右侧新增三图标切换组（`Light` / `Dark` / `System`，含当前状态高亮、动态反映系统明暗的 tooltip、键盘操作与 Light/Dark 对比度适配），与 `Settings → Appearance` 实时双向同步且互不覆盖其他偏好。
+- **#102（i18n 多语言支持）**：新增零外部依赖、类型安全的 `apps/web/src/i18n/`（`index.ts`、`en.ts`、`zh-CN.ts`），默认 English，缺失或空翻译自动回退 English，支持参数插值、单复数规则及 `Intl` 日期/时间/数字/货币格式；在 `Settings → General` 增加独立存储的 `Language` 配置（`ohmyagent.locale`，与 `ohmyagent.appearance` 相互独立，即时切换无需刷新并同步 `<html lang>`）。覆盖 Sidebar、New Chat、Chat detail（含 Trace、Chat files、Mermaid、QueueDock、ReplyActions）、Profiles、Teams、Plugins（Extensions / Skills / MCP servers / Commands）、Library、Automations 与 Settings（General / Conversation / Models / Skills / Memory / Sandbox 导航），并补充维护与扩展文档 [docs/i18n.md](i18n.md)。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`292679e`，UAT 样式微调移除侧栏颜色模式切换组多层边框改为纯 `--selected` 色阶底色合入 `d1c3ccd`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在任务分支与 `develop` 跑通新增 `npm run test:i18n`（5/5，覆盖词典键与占位符一致性、复数/插值/回退/`Intl` 格式、Chrome 侧栏 Light/Dark/System 切换与 `Settings → Appearance` 双向同步、`prefers-color-scheme` 动态响应、Light/Dark 对比度与 `390px` 窄屏防挤压、中英文即时切换与重启持久化、外观独立性及全主页面巡检），并在 `develop` 通过 `themes`、`sidebar-running-status`、`mcp-edit-delete`、`profile-memory` 回归（14/14），同时在任务分支通过 `os-sandbox`、`profile-tools-groups`、`profile-workspace`、`session-rename-actions`、`turn-limits` 回归及 Chrome DevTools MCP 实机 Light/Dark/桌面/`390px` 截图核验。未验证条件：帮助中心（#100）尚未合入，`EvaluationsPage` 与新建 `SandboxSettings` 正文及服务端错误原文保持英文；`tests/skill-discovery.test.mjs` 存在与此前新增技能源分组相关的旧断言未触及；待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · #85 OS 级 Sandbox 可插拔架构与 macOS Seatbelt 首期适配（F48）
+
+完成 macOS Seatbelt（`sandbox-exec`）、NVIDIA OpenShell 与 Gondolin MicroVM 的对比选型与权限边界文档（[os-sandbox.md](os-sandbox.md)），落地可插拔 `SandboxBackend` / `SandboxedExecutionEnv` 与 macOS 原生零依赖内核沙箱，并将后续多平台与虚拟化后端拆分为 [#104](https://github.com/wyf0931/pi-harness/issues/104)（Linux `bwrap`/Landlock & Windows/WSL2）与 [#105](https://github.com/wyf0931/pi-harness/issues/105)（Gondolin MicroVM & OpenShell/容器）：
+
+- **可插拔沙箱引擎与 macOS Seatbelt 后端**（`packages/pi-adapter/sandbox.ts`、`packages/pi-adapter/index.ts`、`packages/protocol/index.ts`）：通过 Pi Durable `HarnessOptions.env(target, context)` 统一拦截内置 `bash`（含全部子进程）与内置文件工具（`read`/`write`/`edit`/`ls`/`find`/`grep`，自动覆盖 Team、委派子代理与 CodeMode 嵌套调用）。支持 `workspace-write`（推荐默认）与 `workspace-strict` 两种文件系统边界、网络 `off`/`on` 开关（关闭时同时阻断公网与 `127.0.0.1` Host API）、敏感环境变量剥离（`sanitizeEnv`）、`realpath` 规范化防 symlink 越界、始终强保护 `PI_DATA_DIR` 与跨工作区读取，以及 `Global → Workspace → Profile` 三层覆盖策略；启用后若后端不可用或预检失败，严格抛出 `SandboxUnavailableError` fail-closed 报错，绝不静默回退到宿主执行。
+- **Host REST API 与 Settings → Sandbox 配置入口**（`apps/server/host.ts`、`apps/web/src/SandboxSettings.tsx`、`apps/web/src/ControlPage.tsx`、`apps/web/src/api.ts`、`apps/web/src/styles.css`）：新增 `GET/POST /api/settings/sandbox` 与 `POST /api/settings/sandbox/test`；在 `Settings → Sandbox` 展示实时后端就绪状态、总开关、文件系统/网络/额外读写路径配置、按 Workspace/Profile 覆盖策略与一键 `Test sandbox` 内核级 6 项自检清单，适配 Light/Dark 与 `390px` 窄屏。
+
+已以 `git merge --no-ff` 合入本地 `develop`（`8ab669b`）。在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`，在 `develop` 通过功能验证器 `npm run verify:feature -- F48`（4/4，覆盖三层覆盖/环境变量脱敏/多类 fail-closed 启动失败、macOS Seatbelt 真实内核写/读/symlink/`PI_DATA_DIR`/跨工作区/网络隔离、Host+Pi Durable 重启持久化与缺二进制 fail-closed 零宿主执行、以及 Chrome `Settings → Sandbox` 在线自检/保存刷新恢复与 `390px` 零横向溢出）与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物编译与运行），并完成 `tests/guardrails-and-trace-export.test.mjs`、`tests/agent-delegation.test.mjs`、`tests/themes.test.mjs` 回归（9/9）。未验证条件：真实外部大模型在开启 OS Sandbox 下的日常多轮编码体验，以及非 macOS 平台的后端实现（已拆至 #104、#105）；待在 `develop` 进行人工 UAT。
+
+## 2026-12-15 · 对齐 Profile 记忆弹窗控件（F45）
+
+Profile 记忆弹窗的 `Add memory` 按内容定宽，分类筛选复用 daisyUI 小尺寸下拉框，与搜索框同为 32px。Settings → Memory 的共享列表采用相同布局。
+
+已合入本地 `develop`（`6436214`）。任务分支与 `develop` 均通过类型检查、Lint、构建、`git diff --check` 和 Memory 专项测试（4/4）。`develop` 的 F45 覆盖按钮尺寸、筛选和清除筛选、390px 弹窗布局。待人工 UAT，远程 Memory 验证使用模拟服务。
+
+## 2026-12-15 · 简化 Settings → Memory 操作（F45）
+
+本地后端沿用加载时的健康状态，隐藏手动连接测试。Mem0 / OpenMemory 保留保存前测试，表单内显示 `Connected` 或失败原因，编辑配置即清除旧结果。保存按钮改为 `Save memory`。
+
+已合入本地 `develop`（`9d9e972`）。任务分支与 `develop` 均通过类型检查、Lint、构建、`git diff --check` 与 Memory 专项测试（4/4）。`develop` 已运行 `npm run verify:feature -- F45`，覆盖 Chrome 中本地测试入口隐藏、模拟 Mem0 认证失败及重试、结果清除、保存、密钥保护和 390px 布局。待人工 UAT，未连接真实 Mem0 / OpenMemory 服务。
 
 ## 2026-12-15 · 清理未发版前的历史兼容与迁移逻辑
 
