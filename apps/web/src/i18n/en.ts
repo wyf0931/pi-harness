@@ -255,7 +255,7 @@ export const en = {
   // Chat & New Chat
   'chat.conversationAria': 'Conversation',
   'chat.conversationViews': 'Conversation views',
-  'chat.heroTitle': 'What would you like to work on?',
+  'chat.heroTitle': 'What shall we work on?',
   'chat.heroSubtitle': 'Start a new chat or pick an agent and workspace below.',
   'chat.agentProfile': 'Agent',
   'chat.defaultProfile': 'Default',

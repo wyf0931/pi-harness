@@ -36,6 +36,26 @@ async function assertTrashTrigger(page, trigger, red) {
   assert.equal(focus.outlineOffset, '-2px')
 }
 
+test('Chrome keeps the sidebar and New chat logos at compact sizes', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url)
+    const logos = [['.brand img', 24], ['.welcome img', 32]]
+    for (const [selector, size] of logos) {
+      const logo = page.locator(selector)
+      await logo.waitFor()
+      const { width, height } = await logo.boundingBox()
+      assert.deepEqual([width, height], [size, size], selector)
+      assert.equal(await logo.getAttribute('width'), String(size))
+      assert.equal(await logo.getAttribute('height'), String(size))
+    }
+  } finally { await browser?.close(); await working.close() }
+})
+
 test('sidebar menus and icon buttons use a hover fill and retain an inset keyboard focus ring', { timeout: 25_000 }, async () => {
   const working = await fixture()
   let browser
@@ -854,7 +874,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     const wait = { timeout: 45_000 }
     await page.goto(host.url)
     await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
-    await page.getByRole('heading', { name: 'New chat' }).waitFor(wait)
+    await page.getByRole('heading', { name: 'What shall we work on?' }).waitFor(wait)
     assert.equal(await page.locator('.workspace-sessions').evaluate(element => getComputedStyle(element).rowGap), '4px')
     assert.equal(await page.locator('.sidebar').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(249, 250, 251)')
     assert.equal(await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().width), 280)
@@ -991,7 +1011,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     await actions.click()
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByRole('heading', { name: 'New chat' }).waitFor(wait)
+    await page.getByRole('heading', { name: 'What shall we work on?' }).waitFor(wait)
     assert.equal(new URL(page.url()).searchParams.has('session'), false)
     await page.reload()
     const remaining = await (await page.request.get(host.url + '/api/sessions')).json()

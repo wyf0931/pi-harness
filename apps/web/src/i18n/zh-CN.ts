@@ -257,7 +257,7 @@ export const zhCN: Record<MessageKey, string> = {
   // Chat & New Chat
   'chat.conversationAria': '对话区域',
   'chat.conversationViews': '对话视图',
-  'chat.heroTitle': '今天想处理什么任务？',
+  'chat.heroTitle': '今天想做点什么？',
   'chat.heroSubtitle': '开始新对话，或在下方选择智能体与工作区。',
   'chat.agentProfile': '智能体',
   'chat.defaultProfile': '默认',
