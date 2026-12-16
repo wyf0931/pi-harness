@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-17 · #88 免 Bash 日期、时间与时区上下文注入（F51）
+
+任务提交 `f3452f2` 已以 `git merge --no-ff` 合入本地 `develop`（`f61cbe6`）：
+
+- **最小权限 Per-Turn 不可变注入**（`packages/pi-adapter/runtime-context.ts`、`packages/pi-adapter/index.ts`、`packages/pi-adapter/delegation.ts`、`packages/pi-adapter/team.ts`）：新增 `buildRuntimeContextBlock`、`formatLocalIsoTimestamp`（whole-second UTC 算术计算偏移与 DST，非法/缺失时区回退 `UTC`）与无损剥离/编辑辅助函数。在每次用户消息（Chat / Automation）、`delegate_agent` 子代理与 Team 成员/Leader 任务提交尾部不可变注入 `<runtime_context>`（`Current local time: ISO-8601±offset (Weekday, IANA_TimeZone)`）；不修改 `PROFILE_TOOLS` 亦不新增 `get_current_time` 工具，不读取 `process.env` 或宿主路径/子进程，并保持系统提示词与历史轮次字节稳定以保护 Prompt / KV Cache。
+- **前端与队列无损隔离**（`packages/pi-adapter/project.ts`、`packages/pi-adapter/index.ts`）：通过 `userTextOf` 与 `replaceQueuedUserText` 从 UI 聊天记录、自动标题、QueueDock 预览/编辑、Team 对话摘要与 Eval 抽样中干净剥离尾部 `<runtime_context>` 标签，同时为模型保留完整的待发送时间上下文。
+
+在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check` 与 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物）；在 `develop` 通过功能验证器 `npm run verify:feature -- F51`（2/2 通过，1 条真模型用例按无凭据条件跳过）并显式使用真实模型 SenseNova `sensenova-6.9-flash` 通过 `PI_TEST_MODEL=sensenova-6.9-flash npm run test:runtime-time-context`（3/3，验证禁用 `bash` 的 Profile 零工具调用准确返回当前本地日期、星期与 IANA 时区且前端用户消息纯净）。任务分支另通过 mock 回归集（`slash-projection` 2/2、`agent-delegation` 2/2、`guardrails-and-trace-export` 2/2、`evaluations` 2/2、`session-files` 1/1、`turn-process` 2/2、`teams` UI 1/1、`profiles` MCP 1/1）；原依赖 `qwen-token-plan-cn` 凭据的专项旧用例及 `profiles.test.mjs:179`（旧默认工具集断言未含 `delegate_agent`）在本机未配置 Qwen 环境下跳过/失败。未验证条件：真实跨午夜长时间运行、Anthropic/OpenAI 线上 KV-Cache 计费命中率观测及 WebUI 人工 UAT 待在 `develop` 验证。
+
 ## 2026-12-17 · Omatelier 品牌与 favicon（#2）
 
 本地 develop 合入 `7f72a0d`。已替换侧栏、新对话、标签页、MCP 来源、CLI 显示名和 README，保留命令、安装及数据路径。见[品牌设计与预览](brand.md)。
