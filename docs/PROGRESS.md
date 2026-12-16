@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-17 · #116 Markdown 行内代码排版（F26）
+
+聊天回复、团队交接和 Library Markdown 预览共用行内代码样式。行内代码跟随所在文字的字号，使用主题底色，并在标识符或路径过长时换行。代码块沿用独立的代码字号。用户气泡、工具日志和 Evaluations 原始输出继续按纯文本或预格式化文本显示。
+
+已合入本地 `develop`（`aa5b8ed`）。任务分支和 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build` 和 `git diff --check`。任务分支的排版、Library 预览、工具过程和 Evaluations 回归共 7 项通过。在 `develop` 复跑 `npm run verify:feature -- F26`（1/1），覆盖深浅色、中英文混排的字号与行高、375px 窄屏长路径、代码块独立缩放和设置持久化。待在 `develop` 人工 UAT。浏览器验收使用受控会话和模型测试数据。
+
 ## 2026-12-17 · #108 统一扩展注册中心：Skills / Commands / MCP servers / Extensions / Agents 官方索引与安装/升级/卸载（F52）
 
 建立独立根目录 `registry/` 统一维护官方 JSON 索引，并将 Skills 的注册中心机制抽象为五类资源共用的注册中心引擎与双语前端发现体验：
