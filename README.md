@@ -53,6 +53,8 @@
 ## 使用
 
 - **Profiles / Teams / 动态子代理** · 为不同任务配置指令、工具、技能与可选 Memory；既可在 `Teams` 可视化编排串行/并行团队，也可在普通聊天中通过 `list_agents` / `delegate_agent` 动态拉起多个 Profile 协同执行。
+- **Git Worktree 与开发者模式** · 在 `Settings → General` 开启 **Developer mode**（Cordis 热开关，关闭即为精简普通模式）后，Git 仓库会话支持新建托管 worktree 或挂载已有 worktree 并行开发（可在 Profile 中设为默认自动隔离）、顶栏显示分支状态、右侧抽屉切换 `Files / Git` 查看改动文件/提交并执行宿主侧安全推送与防丢改动清理。
+- **OS Sandbox（macOS Seatbelt）** · 在 `Settings → Sandbox`、工作区设置与 Profile 中按需启用内核级文件与网络隔离，自动适配 Git worktree 的 `.git` 公共目录，并支持按需配置 `Git / SSH credentials`（`off` / `ssh-agent` 免私钥暴露 / `host` 只读 `~/.ssh` 与 `gh`）。详见 [OS 级 Sandbox 设计](docs/os-sandbox.md)。
 - **Plugins** · 管理 Pi Extensions、Skills（含官方 Index 与 `skills.sh` 安装）、MCP 服务与自定义 Slash 命令。
 - **Evaluations** · 管理评测数据集与多维度 Grader，执行持久化批量与矩阵回归对比。
 - **Guardrails & Observability** · 默认启用宽松自主的 Guardrails 护栏（防宿主破坏、防密钥泄漏、Doom-loop 自动纠偏与熔断），全部事件进入 **Trace**；支持一键导出脱敏 JSONL/JSON 及接入 **OpenTelemetry（OTLP/HTTP）**。详细操作见 [多 Agent 委派、自主 Guardrails 与可观测性使用手册](docs/guardrails-and-observability-guide.md)。

@@ -52,7 +52,13 @@
   - 在 `workspace-write` 基础上，额外拒绝读取整个 `$HOME`、`/private/tmp` 与宿主 `$TMPDIR`（仅放行活动工作区、隔离 `TMPDIR` 与显式配置的 `extraReadPaths`），并设置 `GIT_CONFIG_GLOBAL=/dev/null` 保证 `git` 可用。
 - **网络开关（`networkMode`）**：
   - `off`（默认）：内核强制 `(deny network-outbound)` 与 `(deny network-inbound)`，同时阻断公网访问与对本机 `127.0.0.1` Host API 的自篡改请求。
-  - `on`：允许沙箱内命令发起网络请求（例如 `npm install`、`git fetch`）。
+  - `on`：允许沙箱内命令发起网络请求（例如 `npm install`、`git fetch`、`git push`）。
+- **Git Worktree 关联 `.git` 目录与 `gitCredentials` 凭据模式（#86）**：
+  - **Worktree 公共 `.git` 自动放行**：当会话绑定在 Git worktree（含 `<PI_DATA_DIR>/worktrees/...` 托管目录）时，Seatbelt 仅自动放行该 worktree 目录及其关联的 `git-common-dir`（`.git` 元数据目录），主工作树源码、`PI_DATA_DIR` 中的 `preferences.json`/`sessions.sqlite`/`memories/` 以及其他 worktree 继续保持内核级隔离。
+  - **`gitCredentials` 三档策略**（支持全局、Workspace、Profile 覆盖）：
+    - `off`（默认）：完全屏蔽 `~/.ssh` 与 `~/.config/gh`；需要推送时可使用聊天右侧抽屉 `Git` 标签页的宿主侧 **Push branch** 按钮。
+    - `ssh-agent`（推荐）：仅只读放行 `~/.ssh/known_hosts`、`~/.ssh/config`、`~/.ssh/config.d`、`~/.ssh/*.pub` 与 Git 全局配置，通过宿主 `SSH_AUTH_SOCK` 完成签名，**私钥文件始终不可读**（需先在宿主终端执行 `ssh-add --apple-use-keychain` 加载密钥；`Settings → Sandbox` 与自检会实时提示已加载数量）。
+    - `host`：只读放行 `~/.ssh`、`~/.config/gh`、`~/.git-credentials` 与 `~/Library/Keychains`（写入仍严格限制在当前 worktree），适合希望 `git push` 与 `gh` CLI 零配置全自动运行的编码 Profile。
 
 ---
 
