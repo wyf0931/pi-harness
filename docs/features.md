@@ -425,7 +425,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F26",
     "issue": 48,
     "stage": "planned",
-    "behavior": "在 Appearance 配置正文和代码字号，聊天与 Markdown 标题按角色缩放，浏览器刷新后保留设置。",
+    "behavior": "在 Appearance 配置正文和代码块字号，聊天与 Markdown 标题按角色缩放，行内代码跟随所在文字并支持长内容换行，浏览器刷新后保留设置。",
     "verification": "npm run test:typography",
     "state": "passing",
     "evidence": {

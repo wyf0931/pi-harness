@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Markdown inline code follows the surrounding text size, uses a theme-aware background, and wraps long identifiers (#116).
+
 - Show the provider name in the chat reply usage popover.
 
 - Use one removal flow for built-in and custom providers. Removing a provider clears credentials saved in the app and prevents it from returning as the startup default.
