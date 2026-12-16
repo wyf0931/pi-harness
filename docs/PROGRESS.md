@@ -12,6 +12,12 @@
 - **共享前端发现与安装前确认界面**（`apps/web/src/RegistryDiscover.tsx`、`apps/web/src/LibraryPages.tsx`、`apps/web/src/CommandsPage.tsx`、`apps/web/src/McpPage.tsx`、`apps/web/src/ExtensionsPage.tsx`、`apps/web/src/ProfilesPage.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/control-api.ts`、`apps/web/src/i18n/{en,zh-CN}.ts`、`apps/web/src/styles.css`）：`Plugins` 四个标签页（Extensions / Skills / MCP servers / Commands）与 `Profiles` 统一提供 `Installed` / `Discover` 视图切换、自定义索引管理弹窗、安装/升级前强制来源/目标路径/安全提示/内容预览确认弹窗及完整 en/zh-CN 双语支持。
 - **文档更新**：同步更新 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[registry/README.md](../registry/README.md) 与 [功能清单](features.md)（F52）。
 
+任务分支 `a8aef88` 已合入本地 `develop`（`15fccfb`）。为避开 #88 已登记的 F51，合入时将 #108 的验收编号定为 F52。Agent 安装直接创建用户级 Profile，沿用现有 Agents 页面和会话选择入口。
+
+任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 和 Bun 单文件 CLI 测试（2/2）。`develop` 的 F52 通过（2/2），覆盖五类官方索引的安装与卸载、升级、本地修改保护、降级拒绝和自定义索引故障。语言、旧 Skills 注册中心与 MCP 管理回归通过（8/8）。Chrome 检查了五个 Discover 入口，并在 390px 宽度验证 Commands 的预览、取消、安装与卸载。Agents 入口验证了预览与取消。
+
+额外回归中的旧 Command 管理用例在工作区选择器上失败，Pi Extensions 工具作用域用例在测试模型请求断言上失败。两项均在合入前的 `dff52e8` 复现。待人工 UAT。第三方 MCP 和 Extension 的实际运行及真实模型使用已安装 Agent 的体验未验证。
+
 ## 2026-12-17 · #88 免 Bash 日期、时间与时区上下文注入（F51）
 
 任务提交 `f3452f2` 已以 `git merge --no-ff` 合入本地 `develop`（`f61cbe6`）：
