@@ -65,6 +65,7 @@
     "test:i18n": "npm run build && node --test tests/i18n.test.mjs",
     "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
     "test:git-worktree": "npm run build && node --test tests/git-worktree.test.mjs",
+    "test:runtime-time-context": "node --test tests/runtime-time-context.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {

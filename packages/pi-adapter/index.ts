@@ -46,6 +46,8 @@ import {
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
 import { describeUpload, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
+import { appendRuntimeContext, buildRuntimeContextBlock, isRuntimeContextBlock, replaceQueuedUserText } from './runtime-context.ts'
+import type { RuntimeClock } from './runtime-context.ts'
 
 export type HostWorkspace = WorkspaceDetails
 
@@ -54,6 +56,7 @@ export type PiRuntimeOptions = {
     wasm?: Promise<CodemodeWasmModule>
     workerUrl?: URL | string
   }
+  clock?: RuntimeClock
 }
 
 const ProfileScope = defineDoc<{ skillIds?: string[]; profileId?: string; memoryEnabled?: boolean }>({
@@ -254,7 +257,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(guardrails)
   const delegation = delegationExtension(listProfiles, configureChild, async profile => {
     await mcp.ensureForServers(profile.mcpServers)
-  })
+  }, runtime?.clock)
   registry.install(delegation)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
@@ -283,7 +286,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
-  const teamRunner = teamWorkflow(configureChild)
+  const teamRunner = teamWorkflow(configureChild, runtime?.clock)
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
@@ -519,8 +522,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const titleSource = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : content
       if (info.title === 'New session') info.title = Array.from(titleSource.replace(/\s+/g, ' ')).slice(0, 64).join('')
       await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
+      const runtimeBlock = buildRuntimeContextBlock(runtime?.clock)
       const modelInput: UserInput = files.length
-        ? [{ type: 'text', text: content }, ...uploadBlocks(files)] : content
+        ? [{ type: 'text', text: content }, ...uploadBlocks(files), { type: 'text', text: runtimeBlock }]
+        : appendRuntimeContext(content, runtimeBlock)
       await conversation.admit(tx, {
         type: 'input', content: modelInput, requestId, whenBusy,
         entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(command ? { command } : {}), ...(mode ? { mode } : {}) } }
@@ -1111,10 +1116,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (item.entry?.kind === ChatUploadEntry.kind && item.entry.data && typeof item.entry.data === 'object') {
             if ('command' in item.entry.data) delete item.entry.data.command
           }
-          item.content = typeof item.content === 'string' ? update.text : [
-            { type: 'text', text: update.text }, ...(item.entry?.kind === ChatUploadEntry.kind
-              ? item.content.slice(1) : item.content.filter(block => block.type !== 'text')),
-          ]
+          item.content = typeof item.content === 'string'
+            ? replaceQueuedUserText(item.content, update.text)
+            : [
+                { type: 'text', text: update.text },
+                ...(item.entry?.kind === ChatUploadEntry.kind
+                  ? item.content.slice(1)
+                  : item.content.filter(block => block.type !== 'text' || isRuntimeContextBlock(block.text))),
+              ]
         } else if (update.action === 'remove') {
           tx.settleSubmission(id as SubmissionId, { status: 'unanswered', reason: 'aborted' })
           inbox.items.splice(index, 1)

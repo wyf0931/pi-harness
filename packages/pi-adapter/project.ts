@@ -8,11 +8,19 @@ import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from 
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
 import { uploadedFiles } from './chat-uploads.ts'
+import { isRuntimeContextBlock, stripRuntimeContext } from './runtime-context.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
     ? content
     : content.flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
+}
+
+function userTextOf(content: string | readonly { type: string; text?: string }[], upload: boolean) {
+  if (typeof content === 'string') return stripRuntimeContext(content)
+  if (upload) return stripRuntimeContext(textOf(content.slice(0, 1)))
+  const visible = content.filter(block => block.type !== 'text' || !isRuntimeContextBlock(block.text ?? ''))
+  return stripRuntimeContext(textOf(visible))
 }
 
 const toolActions: Record<string, readonly [string, string?]> = {
@@ -71,7 +79,7 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         turnUsage = undefined
         const files = index === 0 ? uploadedFiles(entry).map(file => file.name) : []
         const upload = ChatUploadEntry.is(entry)
-        const rawText = textOf(upload && typeof message.content !== 'string' ? message.content.slice(0, 1) : message.content)
+        const rawText = userTextOf(message.content, upload)
         const command = (upload && index === 0 ? entry.data?.command : undefined) ?? pendingCommand?.command
         pendingCommand = undefined
         const text = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : rawText
@@ -144,8 +152,7 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   return (inbox?.items ?? []).flatMap(item => item.mode === 'write' ? [] : [{
     id: item.id,
     mode: item.mode,
-    text: textOf(item.entry?.kind === ChatUploadEntry.kind && typeof item.content !== 'string'
-      ? item.content.slice(0, 1) : item.content),
+    text: userTextOf(item.content, item.entry?.kind === ChatUploadEntry.kind),
     attachments: item.entry?.kind === ChatUploadEntry.kind
       ? (item.entry.data as { files?: { name: string }[] } | undefined)?.files?.map(({ name }) => ({ name })) ?? []
       : typeof item.content === 'string' ? [] : item.content.flatMap(block =>

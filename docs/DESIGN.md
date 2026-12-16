@@ -66,4 +66,5 @@ Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显
 - **Plugins → MCP servers** 只管理配置，重载只重新读取目录。全局配置不授予工具权限；在 **Agents → MCP** 中明确勾选后，新会话才挂载对应工具，默认智能体也不继承旧的全局启用列表。工具清单来自已发现的服务，挂载错误在智能体中显示。HTTP 使用 Streamable HTTP，stdio 以 Host 用户的权限启动本地程序。
 - Host 面向单用户环回访问，以工作区目录作为工具工作目录，执行权限取决于运行环境。工具审批、工作区工具策略及预算的产品范围见 [Issue 审查](issue-review.md)。
 - Profile 与 Team 独立于工作区配置，可在任意已允许的工作区复用；运行始终使用会话所选工作区。技能 ID 绑定规范化文件路径：用户级技能跨工作区可见（不静默加载工作区同名覆盖），工作区技能仅在对应工作区会话中加载。
+- 最小权限运行时时间上下文（#88 / F51）：系统提示词与工具声明保持绝对静态以保护 KV/Prompt Cache；Host 在每轮用户消息、Automation、`delegate_agent` 子代理与 Team 成员任务提交尾部不可变注入 `<runtime_context>`（`Current local time: ISO-8601±offset (Weekday, IANA_TimeZone)`），仅读取 Host 内存时钟与 `Intl` 时区（异常回退 `UTC`），不开放环境变量或宿主进程权限，并在投影层剥离标签以保持会话列表、标题与队列界面纯净。
 - 内置工具命名约定：核心编码与文件动词保留行业通用短词（`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、`codemode`）；应用层扩展工具统一采用 `snake_case` 动宾短语 `verb_noun`（`list_workspace_files`、`search_tools`、`list_skills`、`load_skill`、`list_agents`、`delegate_agent`、`publish_artifact`、`generate_image`、`classify_text`、`search_memory`、`read_memory`、`save_memory`、`delete_memory`）。
