@@ -203,6 +203,11 @@ test('Chrome Library Preview renders Markdown for extensionless published report
     await dialog.locator('.markdown').getByRole('heading', { level: 1, name: '总览' }).waitFor()
     await dialog.locator('.markdown').getByRole('heading', { level: 2, name: '改进项' }).waitFor()
     await dialog.locator('.markdown blockquote').getByText(/信息密度与视觉层级/).waitFor()
+    assert.deepEqual(await dialog.locator('.markdown li code').evaluate(element => [
+      getComputedStyle(element).fontSize,
+      getComputedStyle(element.parentElement).fontSize,
+      getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    ]), ['14px', '14px', true])
     await dialog.locator('.markdown table').getByRole('cell', { name: '已优化' }).waitFor()
     assert.equal(await dialog.locator('pre.skill-preview').count(), 0)
 

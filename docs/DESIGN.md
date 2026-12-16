@@ -52,7 +52,7 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、模型正文、工具调用摘要、子代理（Team 与 `delegate_agent`）展开步骤、Guardrail 事件与已记录的请求选项。模型工具调用的参数在对应工具步骤查看。详情按统一敏感字段与独立密钥前缀规则脱敏（`packages/pi-adapter/redaction.ts`），单字段最多显示 8,000 个字符，复制与 JSONL/JSON 导出使用同一份脱敏投影；可选通过 `@earendil-works/pi-telemetry` 适配器以 OTLP/HTTP 非阻塞上报 Span。
 
-Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。代码、预格式化文本、工具输出与预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
+Settings → General → Appearance 可用滑块分别调整正文字号（默认 14px，10–22px）和代码字号（默认 11px，10–16px），沿用本浏览器的外观偏好。聊天正文、气泡与编辑器以正文令牌为基准，默认行高 24px，并随正文字号等量增减。Markdown 四级标题默认依次为 21、19、18、14px，随正文等量缩放。Markdown 行内代码沿用所在文字的字号，保持正文行高，使用主题底色并允许长标识符换行。代码块、预格式化文本、原始工具输出与源码预览使用代码令牌。触屏编辑器保留 16px 下限，控制面标题和卡片沿用原字号。
 
 Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。Settings → Sandbox 提供 OS 级隔离总开关、后端状态与实时自检（`Test sandbox`）、文件系统与网络边界、环境变量脱敏以及稀疏例外覆盖清单（`Overrides (N)`）；同时可在侧栏工作区 `…` 菜单的 `Workspace settings` 弹窗与 `Profiles` 弹窗的 `Sandbox` 标签页就地配置覆盖，全部文案支持 English / 简体中文实时切换。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
