@@ -1,5 +1,15 @@
 # 项目进度
 
+## 2026-12-17 · #86 Coder Git Worktree 并行开发、Sandbox Git 凭据策略、右侧 Git 面板与 Developer Mode（F50 / F48）
+
+任务提交 `7fda0d4` 已以 `git merge --no-ff` 合入本地 `develop`（`fdf6f3c`）：
+
+- **共享 Git Worktree 引擎与会话绑定**（`packages/pi-adapter/git-worktree.ts`、`packages/pi-adapter/eval-isolation.ts`、`packages/pi-adapter/index.ts`、`apps/server/host.ts`、`apps/server/profiles.ts`）：抽离共享 Git 原语并复用至 Eval 隔离；支持新建托管 worktree（`<PI_DATA_DIR>/worktrees/<workspaceId>/<slug>`）或挂载已有 worktree，重启后恢复绑定；检测分支已被占用返回 `409`；目录被外部移动/删除时拒绝静默回退主工作树；清理托管 worktree 及删除会话时保护未提交改动与未推送提交（已有 worktree 永不自动删除）；Profile 新增 `worktreeDefault`（`off` / `new`）。
+- **OS Sandbox 编码友好增强**（`packages/pi-adapter/sandbox.ts`、`packages/protocol/index.ts`、`apps/web/src/SandboxSettings.tsx`）：自动解析并放行 worktree 关联的 `git-common-dir`（仅 `.git` 元数据目录，主工作树源码与 `PI_DATA_DIR` 状态文件保持内核级隔离）；新增全局及 Workspace/Profile 级 `gitCredentials` 策略（`off` / `ssh-agent` 只读 `known_hosts`+`config`+`*.pub` 且不暴露私钥 / `host` 只读 `~/.ssh` 与 `gh`），并在 Sandbox 状态与自检中实时诊断宿主 `ssh-agent` 密钥加载情况。
+- **Cordis 开发者模式热开关与右侧 Git 抽屉**（`apps/web/src/GitPanel.tsx`、`apps/web/src/ChatFiles.tsx`、`apps/web/src/App.tsx`、`apps/web/src/SidebarPanels.tsx`、`apps/web/src/builtins.tsx`、`apps/web/src/plugins.tsx`、`apps/web/src/i18n/`）：基于 Cordis `developer-tools` 插件将 Chat Trace、新建对话 Worktree 选择器、顶栏分支标识与右侧抽屉 `Git` 标签页（模式/分支/基线/Ahead-Behind/路径复制、改动文件、最近提交、宿主侧推送含 `main`/`master` 二次确认与安全清理）统一纳入 **Developer mode** 热开关，支持关闭切换精简普通模式与完整 en/zh-CN 双语。
+
+在任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；任务分支通过 `npm run test:cli`（2/2，Bun 单文件 `oma` 产物）、`tests/i18n.test.mjs`（5/5）、`tests/pi-extensions.test.mjs`（3/3）与 `tests/session-files.test.mjs`（1/1）；在 `develop` 串行通过功能验证器 `npm run verify:feature -- F50`（3/3，覆盖 Seatbelt worktree `.git` 隔离与主仓库防护、双 Coder 并行修改同名文件互不覆盖、分支冲突 409、宿主侧推送与 `main` 守卫、Host 重启恢复、缺失目录拒回退、脏 worktree 保护，以及 Chrome Desktop/`390px` 与 Developer mode 热切换）与 `npm run verify:feature -- F48`（4/4）。未验证条件：连接真实 GitHub SSH 远端（需宿主已执行 `ssh-add --apple-use-keychain` 或启用 `host` 模式）及真实大模型自主编码并推送的端到端体验待在 `develop` 进行人工 UAT。
+
 ## 2026-12-16 · 聊天用量显示服务商名称（F20）
 
 任务提交 `5e9acd2` 已合入本地 develop（`538479a`）。打开回复用量浮层时根据模型配置显示服务商名称。找不到配置或查询失败时显示原始 ID，便于识别历史回复。
