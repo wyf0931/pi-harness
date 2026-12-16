@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { EvalGraderResult, EvalIsolationMode, EvalOutcomeGrader } from '../protocol/index.ts'
+import { isGitRepo } from './git-worktree.ts'
 
 const execFileAsync = promisify(execFile)
 const SKIP_COPY_NAMES = new Set(['.git', 'node_modules', '.next', 'dist', '.turbo'])
@@ -12,15 +13,6 @@ export type IsolatedWorkspaceHandle = {
   cwd: string
   mode: EvalIsolationMode
   cleanup: () => Promise<void>
-}
-
-async function isGitRepo(dir: string): Promise<boolean> {
-  try {
-    await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir, timeout: 5_000 })
-    return true
-  } catch {
-    return false
-  }
 }
 
 export async function prepareIsolatedWorkspace(

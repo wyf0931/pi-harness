@@ -719,6 +719,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-15T16:50:58.798Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F50",
+    "issue": 86,
+    "stage": "active",
+    "behavior": "支持会话绑定 Git worktree（新建托管或挂载已有 worktree，Profile 可设默认新建），在 OS Sandbox 下自动放行关联 `.git` 公共目录并支持按全局/工作区/Profile 配置 Git/SSH 凭据模式（`off`/`ssh-agent`/`host`）；重启保留绑定，缺失/失效路径严格报错不静默回退主工作树，清理时保护未提交改动；在 Developer mode（Cordis 热开关）下提供新建对话 Worktree 选择器、顶栏分支标识与右侧抽屉 Git 面板（状态、改动文件、最近提交、宿主侧推送与安全清理）。",
+    "verification": "npm run test:git-worktree",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

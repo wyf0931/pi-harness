@@ -64,6 +64,7 @@
     "test:custom-provider-models": "npm run build && node --test tests/custom-provider-models.test.mjs && node --test --test-name-pattern=custom tests/auxiliary-models.test.mjs",
     "test:i18n": "npm run build && node --test tests/i18n.test.mjs",
     "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
+    "test:git-worktree": "npm run build && node --test tests/git-worktree.test.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"
   },
   "dependencies": {

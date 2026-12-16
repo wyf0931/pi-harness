@@ -8,7 +8,7 @@ import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, LiveRetry, Message, ModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, ModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -166,15 +166,21 @@ export function App() {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
-  async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID) {
+  async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
     const team = selection.startsWith('team:') ? selection.slice(5) : undefined
-    const session = await api.create(workspace, choice, team ? undefined : selection, team)
+    const session = await api.create(
+      workspace,
+      choice,
+      team ? undefined : selection,
+      team,
+      worktree && worktree.mode !== 'main' ? worktree : undefined,
+    )
     setSessions(current => [session, ...current])
     return session
   }
 
-  async function deleteSession(id: number) {
-    await api.deleteSession(id)
+  async function deleteSession(id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) {
+    await api.deleteSession(id, options)
     setSessions(items => items.filter(item => item.id !== id))
     setCompletedSessions(current => {
       if (!current.has(id)) return current
@@ -343,7 +349,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: ModelChoice, profile?: string) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: ModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -352,6 +358,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [draft, setDraft] = useState(initialDraft)
   const slash = useSlashMenu(workspace, draft, setDraft, visible, session?.originalWorkspace ? session.id : undefined)
   const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
+  const [worktreeChoice, setWorktreeChoice] = useState<CreateSessionWorktreeInput>({ mode: 'main' })
+  const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: ModelChoice; label: string }>()
@@ -508,7 +516,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     setPosting(true)
     setError('')
     try {
-      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId)
+      const requestedWorktree = developerTools && worktreeChoice.mode !== 'main' ? worktreeChoice : undefined
+      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId, requestedWorktree)
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
       const mode = target.team ? undefined : busyPreference
@@ -605,6 +614,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
         </span>
+        <Slot name="conversation.git-badge" props={{
+          session,
+          onOpenGit: () => {
+            setDrawerTab('git')
+            setFilesOpen(true)
+          },
+        }} />
         {(() => {
           const effective = resolveClientEffectiveSandbox(settings.sandboxPolicy, {
             workspaceId: session.workspace,
@@ -640,7 +656,10 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         </div>}
         {!tracing && <button ref={filesToggle} className="btn btn-ghost icon-button chat-files-toggle" type="button"
           aria-label={t('chat.files')} title={t('chat.files')} aria-expanded={filesOpen} aria-controls={filesOpen ? tabsId + '-files' : undefined}
-          onClick={() => filesOpen ? closeFiles() : setFilesOpen(true)}><PanelRight size={18} aria-hidden="true" /></button>}
+          onClick={() => {
+            if (filesOpen) closeFiles()
+            else { setDrawerTab('files'); setFilesOpen(true) }
+          }}><PanelRight size={18} aria-hidden="true" /></button>}
       </>}
     </header>
     <div className="chat-detail" hidden={tracing}>
@@ -683,6 +702,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             ]}
             onSelect={setProfileId} />
           {workspacePicker}
+          {!session && <Slot name="workspace.worktree-picker" props={{
+            workspace,
+            disabled: Boolean(session || createdSession.current || posting),
+            value: worktreeChoice,
+            onChange: setWorktreeChoice,
+            defaultNew: !profileId.startsWith('team:') && profiles.find(item => item.id === profileId)?.worktreeDefault === 'new',
+          }} />}
         </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
@@ -754,7 +780,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     </div>
     </div>
     {session && visible && !tracing && filesOpen && <ChatFiles id={tabsId + '-files'} session={session.id}
-      revision={filesRevision} close={closeFiles} showSource={showFileSource} />}
+      revision={filesRevision} close={closeFiles} showSource={showFileSource}
+      developerTools={developerTools} sessionWorktree={session.worktree} initialTab={drawerTab}
+      onWorktreeChanged={refresh} />}
     </div>
     {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}
       aria-labelledby={tabsId + '-trace'} hidden={!tracing}>

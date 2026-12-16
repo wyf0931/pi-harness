@@ -18,6 +18,9 @@ const EvaluationsPage = lazy(() => import('./EvaluationsPage.tsx').then(module =
 const ArtifactsPage = lazy(() => import('./ArtifactsPage.tsx').then(module => ({ default: module.ArtifactsPage })))
 const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
+const WorktreePicker = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.WorktreePicker })))
+const TopbarGitBadge = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.TopbarGitBadge })))
+const GitPanel = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.GitPanel })))
 
 const toolStatusKey: Record<ToolMessage['status'], MessageKey> = {
   queued: 'chat.toolQueued',
@@ -63,6 +66,19 @@ function TraceSlot(props: Parameters<typeof TracePanel>[0]) {
   return <Suspense fallback={<p className="control-muted">{t('plugins.loadingTrace')}</p>}><TracePanel {...props} /></Suspense>
 }
 
+function WorktreePickerSlot(props: Parameters<typeof WorktreePicker>[0]) {
+  return <Suspense fallback={null}><WorktreePicker {...props} /></Suspense>
+}
+
+function TopbarGitBadgeSlot(props: Parameters<typeof TopbarGitBadge>[0]) {
+  return <Suspense fallback={null}><TopbarGitBadge {...props} /></Suspense>
+}
+
+function GitPanelSlot(props: Parameters<typeof GitPanel>[0]) {
+  const { t } = useI18n()
+  return <Suspense fallback={<div className="chat-files-body"><p className="control-muted">{t('git.loading')}</p></div>}><GitPanel {...props} /></Suspense>
+}
+
 function workspacePlugin(ctx: Context) {
   ctx.effect(() => ctx.uiSlots.register('workspace.picker', 'Workspaces', WorkspacePicker))
 }
@@ -84,9 +100,12 @@ function controlsPlugin(ctx: Context) {
 }
 
 export const builtins: UiPluginDefinition[] = [
-  { id: 'developer-tools', name: 'Developer tools', description: 'Inspect model requests, tools, and team handoffs in chat Trace.',
+  { id: 'developer-tools', name: 'Developer mode', description: 'Show chat Trace, Git worktree controls, and the Git side panel for coding workflows.',
     optional: true, apply(ctx) {
       ctx.effect(() => ctx.uiSlots.register('conversation.trace', 'Trace', TraceSlot))
+      ctx.effect(() => ctx.uiSlots.register('workspace.worktree-picker', 'Git worktree picker', WorktreePickerSlot))
+      ctx.effect(() => ctx.uiSlots.register('conversation.git-badge', 'Git worktree badge', TopbarGitBadgeSlot))
+      ctx.effect(() => ctx.uiSlots.register('conversation.git-panel', 'Git side panel', GitPanelSlot))
     } },
   { id: 'management', name: 'Management pages', description: 'Settings, plugin management, and sidebar navigation.', apply: controlsPlugin },
   { id: 'workspaces', name: 'Workspaces', description: 'Create workspaces and browse their sessions.', apply: workspacePlugin },

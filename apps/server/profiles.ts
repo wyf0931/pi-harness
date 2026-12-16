@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_MEMORY, MEMORY_DISCOVERY_MODES, PROFILE_TOOLS } from '../../packages/protocol/index.ts'
+import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_MEMORY, MEMORY_DISCOVERY_MODES, PROFILE_TOOLS, PROFILE_WORKTREE_DEFAULTS } from '../../packages/protocol/index.ts'
 import type { AgentProfile, DefaultProfileInput, ProfileInput, ProfileMemoryConfig } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
@@ -24,6 +24,7 @@ export const profileInput = z.object({
   tools: profileToolsInput.optional(),
   mcpServers: z.array(z.string().trim().min(1).max(64)).max(50),
   memory: profileMemoryInput.optional(),
+  worktreeDefault: z.enum(PROFILE_WORKTREE_DEFAULTS).optional(),
 })
 
 export const defaultProfileInput = profileInput.omit({ name: true }).extend({
@@ -49,6 +50,7 @@ function customProfile(input: ProfileInput, id: string): AgentProfile {
     extensionIds: [...new Set(input.extensionIds ?? [])],
     mcpServers: [...new Set(input.mcpServers)],
     memory: normalizeMemory(input.memory),
+    worktreeDefault: input.worktreeDefault === 'new' ? 'new' : 'off',
   }
 }
 
@@ -90,7 +92,12 @@ export function manageProfiles(store: PreferenceStore) {
       if ([defaultProfile, ...profiles].some(item => item.id !== id && item.name.toLowerCase() === input.name.toLowerCase())) {
         return { status: 'duplicate' as const }
       }
-      const profile = customProfile({ ...input, tools: input.tools ?? current.tools, memory: input.memory ?? current.memory }, id)
+      const profile = customProfile({
+        ...input,
+        tools: input.tools ?? current.tools,
+        memory: input.memory ?? current.memory,
+        worktreeDefault: input.worktreeDefault ?? current.worktreeDefault,
+      }, id)
       draft.profiles = profiles.map(item => item.id === id ? profile : item)
       return { profile }
     }),

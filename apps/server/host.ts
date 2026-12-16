@@ -1,6 +1,7 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_NETWORK_MODES } from '../../packages/protocol/index.ts'
+import type { CreateSessionWorktreeInput, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES } from '../../packages/protocol/index.ts'
+import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
 import { manageTeams } from './teams.ts'
@@ -114,6 +115,7 @@ server.addHook('onRequest', async (request, reply) => {
 })
 server.setErrorHandler((error, request, reply) => {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: error.issues[0]?.message ?? 'Invalid request' })
+  if (error instanceof GitWorktreeError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
   const code = typeof error === 'object' && error !== null && 'statusCode' in error ? Number(error.statusCode) : 500
   if (code >= 400 && code < 500) return reply.code(code).send({ error: 'Invalid request' })
   request.log.error(error)
@@ -145,6 +147,7 @@ const sandboxScopeOverrideInput = z.object({
   enabled: z.boolean().optional(),
   filesystemMode: z.enum(SANDBOX_FILESYSTEM_MODES).optional(),
   networkMode: z.enum(SANDBOX_NETWORK_MODES).optional(),
+  gitCredentials: z.enum(SANDBOX_GIT_CREDENTIALS_MODES).optional(),
   extraReadPaths: z.array(sandboxPath).max(32).optional(),
   extraWritePaths: z.array(sandboxPath).max(32).optional(),
 }) satisfies z.ZodType<SandboxScopeOverride>
@@ -154,12 +157,13 @@ const sandboxPolicyInput = z.object({
   backend: z.enum(SANDBOX_BACKENDS),
   filesystemMode: z.enum(SANDBOX_FILESYSTEM_MODES),
   networkMode: z.enum(SANDBOX_NETWORK_MODES),
+  gitCredentials: z.enum(SANDBOX_GIT_CREDENTIALS_MODES).optional().default('off'),
   extraReadPaths: z.array(sandboxPath).max(32),
   extraWritePaths: z.array(sandboxPath).max(32),
   sanitizeEnv: z.boolean(),
   workspaceOverrides: z.record(sandboxScopeKey, sandboxScopeOverrideInput),
   profileOverrides: z.record(sandboxScopeKey, sandboxScopeOverrideInput),
-}) satisfies z.ZodType<SandboxPolicy>
+})
 const telemetryInput = z.object({
   otlpEnabled: z.boolean(),
   otlpEndpoint: z.string().trim().max(500).refine(
@@ -273,10 +277,35 @@ registerEvals(server, {
   feedbackCandidates: pi.feedbackCandidates,
   extractCaseFromSession: pi.extractCaseFromSession,
 })
+server.get('/api/workspaces/:id/git', async (request, reply) => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  reply.header('Cache-Control', 'no-store')
+  return pi.workspaceGit(workspace)
+})
 server.get('/api/sessions', async () => pi.list())
 const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
+const sessionWorktreeInput = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('main') }),
+  z.object({
+    mode: z.literal('new'),
+    branch: z.string().trim().min(1).max(120).optional(),
+    baseBranch: z.string().trim().min(1).max(120).optional(),
+  }),
+  z.object({
+    mode: z.literal('existing'),
+    path: z.string().trim().min(1).max(4096),
+  }),
+]) satisfies z.ZodType<CreateSessionWorktreeInput>
 server.post('/api/sessions', async (request, reply) => {
-  const body = z.object({ workspace: z.string().optional(), model: modelChoice.optional(), profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID), team: z.uuid().optional() }).parse(request.body)
+  const body = z.object({
+    workspace: z.string().optional(),
+    model: modelChoice.optional(),
+    profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID),
+    team: z.uuid().optional(),
+    worktree: sessionWorktreeInput.optional(),
+  }).parse(request.body)
   const workspace = body.workspace === undefined ? workspaces.currentDefault() : workspaces.list().find(item => item.id === body.workspace)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
   if (body.model && !await models.available(body.model)) return reply.code(400).send({ error: 'This model is unavailable.' })
@@ -288,13 +317,13 @@ server.post('/api/sessions', async (request, reply) => {
     }
     return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
       id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
-    }))
+    }, undefined, body.worktree))
   }
   const profile = profiles.find(body.profile)
   if (!profile) {
     return reply.code(400).send({ error: 'This profile is unavailable.' })
   }
-  return reply.code(201).send(await pi.create(workspace, profile, body.model))
+  return reply.code(201).send(await pi.create(workspace, profile, body.model, undefined, undefined, body.worktree))
 })
 
 const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -362,14 +391,36 @@ server.get('/api/sessions/:id/files/:file/download', async (request, reply) => {
   if (!download) return reply.code(404).send({ error: 'File is unavailable for download' })
   return sendFileDownload(reply, download)
 })
+server.get('/api/sessions/:id/git', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  reply.header('Cache-Control', 'no-store')
+  return pi.sessionGit(conversation)
+})
+server.post('/api/sessions/:id/git/push', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const body = z.object({ allowMain: z.boolean().optional() }).parse(request.body ?? {})
+  return pi.pushSessionGit(conversation, body)
+})
+server.post('/api/sessions/:id/worktree/remove', async (request, reply) => {
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const body = z.object({ force: z.boolean().optional() }).parse(request.body ?? {})
+  return pi.removeSessionWorktree(conversation, body)
+})
 server.post('/api/sessions/:id/delete', async (request, reply) => {
   const sessionId = params.parse(request.params).id
   const conversation = await pi.find(sessionId)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
-  await pi.remove(conversation)
+  const body = z.object({
+    removeWorktree: z.boolean().optional(),
+    forceRemoveWorktree: z.boolean().optional(),
+  }).parse(request.body ?? {})
+  const outcome = await pi.remove(conversation, body)
   for (const [close, watched] of streams) if (watched === sessionId) close()
   await pi.stop(conversation).catch(error => request.log.error(error))
-  return { deleted: true }
+  return outcome
 })
 
 server.post('/api/sessions/:id/pin', async (request, reply) => {

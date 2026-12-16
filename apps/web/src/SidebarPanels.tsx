@@ -7,7 +7,7 @@ import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
-import type { SandboxSettingsResponse, Session, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
+import type { SandboxSettingsResponse, Session, SessionGitStatus, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { draftFromOverride, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
@@ -162,9 +162,7 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
       </div>
     })}
     {renaming && <RenameSessionDialog session={renaming} close={() => setRenaming(undefined)} rename={renameSession} />}
-    {deleting && <DeleteDialog title={t('sidebar.deleteChatTitle')}
-      description={t('sidebar.deleteChatDesc', { title: deleting.title })}
-      close={() => setDeleting(undefined)} remove={() => deleteSession(deleting.id)} />}
+    {deleting && <DeleteSessionDialog session={deleting} close={() => setDeleting(undefined)} remove={deleteSession} />}
     {adding && <WorkspaceDialog canChooseFolder={canChooseWorkspaceFolder} close={() => setAdding(false)} saved={id => { setAdding(false); added(id) }} />}
     {editing?.action === 'rename' && <RenameWorkspaceDialog workspace={editing.item} close={() => setEditing(undefined)}
       renamed={() => workspaceChanged()} />}
@@ -223,6 +221,105 @@ function RenameSessionDialog({ session, close, rename }: { session: Session; clo
       {error && <p role="alert">{error}</p>}
       <DialogActions action="Save" close={close} busy={busy} />
     </form>
+  </Overlay>
+}
+
+function DeleteSessionDialog({ session, close, remove }: {
+  session: Session
+  close: () => void
+  remove: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) => Promise<void>
+}) {
+  const { t } = useI18n()
+  const isManagedWorktree = session.worktree?.mode === 'managed'
+  const [gitInfo, setGitInfo] = useState<SessionGitStatus>()
+  const [removeWorktree, setRemoveWorktree] = useState(false)
+  const [forceRemove, setForceRemove] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!isManagedWorktree) return
+    const controller = new AbortController()
+    api.sessionGit(session.id, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) setGitInfo(result)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [isManagedWorktree, session.id])
+
+  if (!isManagedWorktree) {
+    return <DeleteDialog
+      title={t('sidebar.deleteChatTitle')}
+      description={t('sidebar.deleteChatDesc', { title: session.title })}
+      close={close}
+      remove={() => remove(session.id)}
+    />
+  }
+
+  const uncommitted = gitInfo?.uncommittedCount ?? 0
+  const isDirty = gitInfo?.status === 'ok' && uncommitted > 0
+
+  return <Overlay title={t('sidebar.deleteChatTitle')} close={close} busy={busy}>
+    <div className="control-form">
+      <p>{t('sidebar.deleteChatDesc', { title: session.title })}</p>
+      {isDirty && (
+        <p className="sandbox-warning" role="status">
+          {t('git.deleteDirtyWarning', { uncommitted })}
+        </p>
+      )}
+      {isDirty ? (
+        <label className="check-field">
+          <input
+            className="checkbox checkbox-sm"
+            type="checkbox"
+            checked={forceRemove}
+            disabled={busy}
+            onChange={event => {
+              setForceRemove(event.target.checked)
+              setRemoveWorktree(event.target.checked)
+            }}
+          />
+          <span>{t('git.deleteForceRemoveWorktree', { count: uncommitted })}</span>
+        </label>
+      ) : (
+        <label className="check-field">
+          <input
+            className="checkbox checkbox-sm"
+            type="checkbox"
+            checked={removeWorktree}
+            disabled={busy}
+            onChange={event => setRemoveWorktree(event.target.checked)}
+          />
+          <span>{t('git.deleteRemoveWorktree', { branch: session.worktree!.branch })}</span>
+        </label>
+      )}
+      {!removeWorktree && session.worktree && (
+        <p className="control-muted">{t('git.deleteKeepWorktree', { path: session.worktree.path })}</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="control-actions">
+        <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
+        <button
+          className="btn btn-error"
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setError('')
+            try {
+              await remove(session.id, removeWorktree ? { removeWorktree: true, forceRemoveWorktree: forceRemove } : undefined)
+              close()
+            } catch (cause) {
+              setError(errorText(cause))
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? t('common.deleting') : t('common.delete')}
+        </button>
+      </div>
+    </div>
   </Overlay>
 }
 
