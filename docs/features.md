@@ -707,11 +707,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "三个模型标签页共享自定义服务商与凭据，按类型拉取、编辑和选择模型，重启后保留选择，删除后清理引用。",
     "verification": "npm run test:custom-provider-models",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:custom-provider-models",
-      "verifiedAt": "2026-12-15T16:50:58.798Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-18T16:44:33.135Z",
+      "exitCode": 1
     }
   },
   {
@@ -759,8 +759,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "聊天模型选择器按模型声明展示推理深度，支持会话持久化、模型切换纠正提示、自定义模型声明档位、Provider 请求和 Trace 一致。",
     "verification": "npm run test:thinking-level",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:thinking-level",
+      "verifiedAt": "2026-12-18T16:44:08.879Z",
+      "exitCode": 0
+    }
   }
 ]
 ```

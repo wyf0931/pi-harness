@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-19 · #118 Chat 会话推理深度（F53）
+
+任务提交 `0c39214` 已合入本地 `develop`（`a9e0f4b`）。Composer 模型选择器按模型 `thinkingLevelMap` 展示可用档位。新会话默认最低合法档位，Model 切换保留或纠正等级并提示，等距时优先较低档。Profile 使用会话级设置，Team 与委派子会话继承当前等级。自定义 Chat 模型可在 Settings → Models 的模型高级项填写推理深度映射。SessionInfo 与 Pi Durable Agent 配置在同一提交中更新，运行期间拒绝模型及等级变更。Trace 保留 Pi 记录的请求等级，并从真实请求 effort 字段补足 Provider 等级。
+
+任务分支和 `develop` 均通过 check、lint、build、git diff --check、Bun 单文件 CLI（2/2）。`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek npm run verify:feature -- F53`（3/3），覆盖 390px Chrome 的档位筛选、最近合法档纠正、提示、重启恢复、设置映射编辑和 Trace 参数展示，以及真实 DeepSeek V4.1 Flash（`deepseek-flash`）Low/Max 两档请求成功并记录实际 Provider effort。未修改真实用户会话，推理验证使用临时 Host 数据目录。
+
+`develop` 的委派、运行时上下文、Guardrails/Trace、i18n 与会话重命名回归 13 项通过、1 项真实通用模型用例按未显式启用条件跳过。F49 自定义 Provider 浏览器/API 5/5 通过，其辅助模型旧用例在解析含运行时上下文的 JSON 输入时失败，同一异常在合入前 `3fde7b2` 复现。任务分支中 Pi 扩展工具作用域断言和 Trace 运行列表旧选择器超时也均在合入前基线复现。真实推理验证覆盖 DeepSeek，不同 Provider 的实际档位组合待扩展验证。待人工 UAT，现有开发 Host 需重启加载新 Host 代码。
+
+
 ## 2026-12-19 · 长会话标题导致顶部栏溢出和聊天内容偏移（F02）
 
 任务提交 `1a29475` 已合入本地 `develop`（`6e63855`）。在 1280px Chrome 视口展开侧栏时复现长标题将会话容器撑出主面板的问题。允许会话容器按主面板收缩，顶部元信息按容器宽度省略，保留右侧操作按钮。聊天内容继续使用共享的 960px 最大宽度，并在主面板内居中。
