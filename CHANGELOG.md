@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep chat content centered and header controls visible with long session titles and an expanded sidebar.
+
 ## [0.4.1] - 2026-12-18
 
 ### Changed
