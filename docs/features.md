@@ -94,7 +94,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-16T19:23:45.941Z",
+      "verifiedAt": "2026-12-18T16:16:39.663Z",
       "exitCode": 1
     }
   },
