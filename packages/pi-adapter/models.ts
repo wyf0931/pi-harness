@@ -8,10 +8,11 @@ import { typesafeSystemOneApi } from '@earendil-works/pi-ai/api/typesafe-system-
 import { createProvider } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { THINKING_LEVELS, nearestThinkingLevel } from '../protocol/index.ts'
 import type {
   AuxiliaryModelKind, AuxiliaryModelInput, AuxiliaryModelSettings, CustomProviderApi, CustomProviderInput,
   FetchCustomModelsInput, FetchCustomModelsResult, FetchedCustomModel, ModelChoice, ModelInputModality,
-  ModelSettings, ProviderField,
+  ModelSettings, ProviderField, ThinkingLevel,
 } from '../protocol/index.ts'
 import type { Preferences, PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
@@ -262,7 +263,7 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
         ? { type: 'image' as const, api: 'openrouter-chat-images', output: ['image' as const] }
         : model.type === 'classifier'
           ? { type: 'classifier' as const, api: 'typesafe-system-one' }
-          : { api, reasoning: false }),
+          : { api, reasoning: Boolean(model.thinkingLevelMap && Object.values(model.thinkingLevelMap).some(mapped => mapped != null)), thinkingLevelMap: model.thinkingLevelMap }),
       input: normalizeModelInput(model.input),
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     })),
@@ -338,6 +339,15 @@ export async function configureModels(store: PreferenceStore) {
     const choice = store.read().defaultModel ?? initial
     return removed(choice.provider) ? { provider: '', modelId: '' } : choice
   }
+  function thinkingLevels(choice: ModelChoice): ThinkingLevel[] {
+    const model = models.getModel(choice.provider, choice.modelId)
+    if (!model?.reasoning) return ['off']
+    const declared = THINKING_LEVELS.filter(level => typeof model.thinkingLevelMap?.[level] === 'string')
+    return declared.length ? declared : ['off']
+  }
+  function thinkingLevel(choice: ModelChoice, requested?: ThinkingLevel) {
+    return nearestThinkingLevel(thinkingLevels(choice), requested)
+  }
   function auxiliaryCatalog(kind: AuxiliaryModelKind) {
     return models.getModelsOfType(kind).filter(model =>
       model.input.includes('text') && !removed(model.provider) && !/^openrouter\/auto(?:-|$)/.test(model.id))
@@ -352,7 +362,7 @@ export async function configureModels(store: PreferenceStore) {
     return { ...input, status, options: auxiliaryCatalog(kind).map(({ provider, id, name }) => ({ provider, modelId: id, name })) }
   }
   return {
-    models, current, available,
+    models, current, available, thinkingLevel,
     auxiliary: (kind: AuxiliaryModelKind) => store.read().auxiliaryModels?.[kind],
     auxiliaryChoice,
     async saveAuxiliary(kind: AuxiliaryModelKind, input: AuxiliaryModelInput) {
@@ -376,6 +386,7 @@ export async function configureModels(store: PreferenceStore) {
           id: model.id,
           name: model.name,
           input: normalizeModelInput(model.input),
+          thinkingLevels: thinkingLevels({ provider: provider.id, modelId: model.id }),
         })),
       })))
       const configuredProviders = new Set(providers.filter(provider => provider.configured).map(provider => provider.id))

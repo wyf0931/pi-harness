@@ -377,6 +377,10 @@ export const en = {
   'chat.configureProviderHint': 'Configure a provider in Settings to select a model.',
   'chat.thinkingLevel': 'Reasoning',
   'chat.thinkingOff': 'Off',
+  'chat.thinkingMinimal': 'Minimal',
+  'chat.thinkingXhigh': 'Extra high',
+  'chat.thinkingMax': 'Maximum',
+  'chat.thinkingAdjusted': 'Reasoning adjusted from {from} to {to} for this model.',
   'chat.thinkingLow': 'Low',
   'chat.thinkingMedium': 'Medium',
   'chat.thinkingHigh': 'High',
@@ -795,6 +799,10 @@ export const en = {
   'automations.olderRuns': 'Older runs',
 
   // Models
+  'models.thinkingMap': 'Reasoning levels',
+  'models.thinkingMapJson': 'Reasoning level map (JSON)',
+  'models.thinkingMapHint': 'Declare only supported levels and their provider values. Leave empty for models without declared levels.',
+  'models.thinkingMapError': 'Enter a valid reasoning level map with supported keys and string or null values.',
   'models.title': 'Models',
   'models.modelTypesAria': 'Model types',
   'models.tabChat': 'Chat',

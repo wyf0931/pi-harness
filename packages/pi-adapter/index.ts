@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, ModelChoice, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionGitPushResult, SessionGitStatus, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -31,6 +31,7 @@ import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
+import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
 import { normalizeSandboxPolicy, SandboxManager } from './sandbox.ts'
 import {
@@ -208,6 +209,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return sessionWorkspaces().find(item => item.id === info?.workspace)?.path
   })
   registry.install(artifacts)
+  const thinkingTrace = thinkingTraceExtension()
+  registry.install(thinkingTrace)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
   registry.install(teamFiles)
   const listProfiles = (): AgentProfile[] => {
@@ -226,6 +229,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
+    const parentAgent = await tx.doc(AgentDoc, parent)
+    const thinkingLevel = model ? modelManager.thinkingLevel(model, parentInfo.thinkingLevel ?? parentAgent.thinkingLevel) : 'off'
     const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     Object.assign(childInfo, {
       workspace: parentInfo.workspace,
@@ -244,7 +249,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
       : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
     await configure(tx, child, {
-      model,
+      model, thinkingLevel,
       extensions: extensionsFor(profile, workspacePath, { allowDelegation: false }).map(extension =>
         extension.name === artifacts.name ? teamFiles : extension),
       instructions: [profile.instructions, roleGuidance, memoryHintFor(profile)].filter(Boolean).join('\n\n'),
@@ -273,7 +278,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(needsToolSearch ? [toolSearch] : []),
       ...(memoryEnabled ? [memoryDeferred ? memory.deferredExtension : memory.directExtension] : []),
       ...mcp.forServers(profile.mcpServers, deferred),
-      ...piExtensions.forProfile(profile, workspacePath)]
+      ...piExtensions.forProfile(profile, workspacePath), thinkingTrace]
   }
   const instructionsFor = (profile: AgentProfile) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
@@ -486,7 +491,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }
     }
     const agent = await conversation.agent(ctx)
-    const replacement = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
+    const fallbackModel = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
     return conversation.commit(async tx => {
       const info = await tx.doc(SessionInfo, conversation.id)
       if (info.deleted) return 'missing' as const
@@ -497,10 +502,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (!files.length) await tx.appendEntry(CommandEntry, conversation.id, { data: command })
         receipt.accepted = true
       }
-      if (info.team) {
-        const state = await teamState(tx, conversation.id)
-        if (state.requests.includes(requestId)) return 'accepted' as const
-        if (state.active) return 'busy' as const
+      // Existing sessions and catalog changes resolve to a legal level before admission.
+      const agentConfig = await tx.doc(AgentDoc, conversation.id)
+      const replacement = agentConfig.model?.provider === 'faux' ? fallbackModel : undefined
+      const currentModel = replacement ?? agentConfig.model
+      const live = await tx.doc(LiveDoc, conversation.id)
+      const team = info.team ? await teamState(tx, conversation.id) : undefined
+      if (team ? team.requests.includes(requestId) : await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
+      if (team?.active) return 'busy' as const
+      if (!live.run && currentModel) {
+        const thinkingLevel = modelManager.thinkingLevel(currentModel, info.thinkingLevel ?? agentConfig.thinkingLevel)
+        if (thinkingLevel !== agentConfig.thinkingLevel) await configure(tx, conversation.id, { thinkingLevel })
+        info.thinkingLevel = thinkingLevel
+      }
+      if (team) {
+        const state = team
         const recentEntries = await tx.scanEntries({ conversationId: conversation.id, order: 'descending' }, 30)
         const recent = projectEntries([...recentEntries.items].reverse()).flatMap(message =>
           message.kind === 'user' || message.kind === 'assistant' ? [`${message.kind}: ${message.text.slice(0, 2_000)}`] : []
@@ -508,14 +524,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await record()
         const prompt = [content, ...uploadContext(files)].join('\n\n')
-        return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agent.model }, content, files, command)
+        return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agentConfig.model }, content, files, command)
       }
-      if (await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
-      const live = await tx.doc(LiveDoc, conversation.id)
       const mode = live.run ? whenBusy ?? 'followUp' : undefined
-      const agentConfig = await tx.doc(AgentDoc, conversation.id)
       const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-      const required = [artifacts.name, runLimits.name]
+      const required = [artifacts.name, runLimits.name, thinkingTrace.name]
       if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
       if (replacement) await configure(tx, conversation.id, { model: replacement })
       if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
@@ -722,7 +735,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     async settings() {
       const choice = await modelManager.current()
-      return { configured: await modelManager.available(choice), modelChoice: choice, model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
+      return { configured: await modelManager.available(choice), modelChoice: choice, thinkingLevel: modelManager.thinkingLevel(choice), model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
     },
     async list() {
       const result: Session[] = []
@@ -744,6 +757,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             id: record.id,
             ...info,
             modelChoice,
+            thinkingLevel: info.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, agent?.thinkingLevel) : 'off'),
             ...(worktreeValidity ? { worktreeStatus: worktreeValidity.status } : {}),
             ...(busy ? { busy: true } : {}),
           }
@@ -927,12 +941,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async create(
       workspace: HostWorkspace,
       profile: AgentProfile,
-      choice?: ModelChoice,
+      choice?: SessionModelChoice,
       team?: TeamConfiguration,
       automationRunId?: string,
       worktreeInput?: CreateSessionWorktreeInput,
     ) {
-      const ref = choice ?? await modelManager.current()
+      const selected = choice ?? await modelManager.current()
+      const ref = { provider: selected.provider, modelId: selected.modelId }
+      const thinkingLevel = modelManager.thinkingLevel(ref, choice?.thinkingLevel)
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
@@ -962,7 +978,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const conversation = await harness.createConversation({
         ownership: { kind: 'ownerless' },
         agent: {
-          model: ref, cwd: effectiveCwd,
+          model: ref, thinkingLevel, cwd: effectiveCwd,
           extensions,
           instructions: instructionsFor(profile),
         },
@@ -973,6 +989,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             ...(boundWorktree ? { worktree: boundWorktree } : {}),
             model,
             modelChoice: ref,
+            thinkingLevel,
             profile: selectedProfile,
           })
           if (team && teamRef) {
@@ -993,6 +1010,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ...(boundWorktree ? { worktree: boundWorktree, worktreeStatus: 'ok' as const } : {}),
         model,
         modelChoice: ref,
+        thinkingLevel,
         profile: selectedProfile,
         team: teamRef,
       }
@@ -1054,7 +1072,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const worktree = info.worktree ? { ...info.worktree } : undefined
         return {
           id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
-          modelChoice, profile, pinnedAt: info.pinnedAt, team, ...(worktree ? { worktree } : {}),
+          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt, team, ...(worktree ? { worktree } : {}),
         }
       }, ctx)
       return session && groupedSession(session)
@@ -1073,17 +1091,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return { feedback: doc.record ? { ...doc.record } : null }
       }, ctx)
     },
-    async setModel(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, choice: ModelChoice) {
+    async setModel(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, choice: SessionModelChoice) {
       const session = await conversation.commit(async tx => {
         const info = await tx.doc(SessionInfo, conversation.id)
         if (info.deleted || (await tx.doc(LiveDoc, conversation.id)).run || (info.team && (await teamState(tx, conversation.id)).active)) return
-        await configure(tx, conversation.id, { model: choice })
-        info.model = modelManager.label(choice)
-        info.modelChoice = choice
+        const previous = await tx.doc(AgentDoc, conversation.id)
+        const model = { provider: choice.provider, modelId: choice.modelId }
+        const thinkingLevel = modelManager.thinkingLevel(model, choice.thinkingLevel ?? info.thinkingLevel ?? previous.thinkingLevel)
+        await configure(tx, conversation.id, { model, thinkingLevel })
+        info.model = modelManager.label(model)
+        info.modelChoice = model
+        info.thinkingLevel = thinkingLevel
         delete info.demo
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: choice, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(worktree ? { worktree } : {}) }
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(worktree ? { worktree } : {}) }
       }, ctx)
       return session && groupedSession(session)
     },

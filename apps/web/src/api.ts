@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, GuardrailPolicy, Message, ModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -38,7 +38,7 @@ export const api = {
   workspaceGit: (workspaceId: string, signal?: AbortSignal) =>
     request<WorkspaceGitInfo>(`/workspaces/${encodeURIComponent(workspaceId)}/git`, undefined, signal),
   sessions: () => request<Session[]>('/sessions'),
-  create: (workspace: string, model?: ModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput) =>
+  create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput) =>
     request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}) }),
   deleteSession: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) =>
     request<{ deleted: boolean; worktree?: WorktreeRemovalResult }>(`/sessions/${id}/delete`, options ?? {}),
@@ -51,7 +51,7 @@ export const api = {
   renameSession: (id: number, body: SessionRename) => request<Session>(`/sessions/${id}/rename`, body),
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
-  setModel: (id: number, choice: ModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
+  setModel: (id: number, choice: SessionModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
   send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode, files?: ChatUpload[]) =>
     request(`/sessions/${id}/messages`, { text, requestId, whenBusy, files }),
   chatFiles: (id: number, signal?: AbortSignal) => request<ChatFile[]>(`/sessions/${id}/files`, undefined, signal),

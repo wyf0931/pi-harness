@@ -162,12 +162,14 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .composer-toolbar > .model-picker + .send { margin-left: 0; }
 .model-trigger.btn { min-height: 28px; height: auto; max-width: min(320px, 65vw); padding: 4px 6px; font-weight: 400; color: var(--muted); }
 .model-trigger span, .model-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-trigger svg, .model-option svg { flex: none; }
+.model-trigger svg, .model-option svg, .model-current-effort { flex: none; }
 .model-trigger[aria-expanded="true"] svg:last-child { rotate: 180deg; }
 .model-options { position: absolute; z-index: 5; bottom: calc(100% + 8px); right: 0; width: min(270px, 70vw);
   padding: 6px; border: 1px solid var(--stroke); border-radius: 14px; background: var(--canvas); box-shadow: 0 5px 24px rgb(0 0 0 / 8%); }
 .model-search.input { width: 100%; min-height: 32px; height: 32px; background: var(--canvas); border: 1px solid var(--field-border); border-radius: 8px; font-size: 13px; }
 .model-search.input:is(:focus, :focus-within) { border-color: var(--accent); outline: none; box-shadow: none; }
+.model-effort { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 4px; font-size: 13px; color: var(--muted); }
+.model-effort .select { min-height: 28px; height: 28px; width: auto; font-size: 13px; }
 .model-groups { max-height: min(300px, 39dvh); overflow-y: auto; margin-top: 3px; overscroll-behavior: contain; }
 .model-groups :is(h3, p) { padding: 7px 8px; color: var(--muted); font-size: 12px; }
 .model-groups h3 { position: sticky; top: 0; background: var(--canvas); z-index: 1; }

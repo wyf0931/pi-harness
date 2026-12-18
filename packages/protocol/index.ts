@@ -140,6 +140,7 @@ export type Settings = {
   configured: boolean
   model: string
   modelChoice: ModelChoice
+  thinkingLevel?: ThinkingLevel
   coding: boolean
   workspaces: Workspace[]
   defaultWorkspace: string
@@ -242,6 +243,7 @@ export type Session = {
   worktreeStatus?: SessionWorktreeStatus
   model?: string
   modelChoice?: ModelChoice
+  thinkingLevel?: ThinkingLevel
   demo?: boolean
   pinnedAt?: number
   busy?: boolean
@@ -282,6 +284,25 @@ export type Snapshot = {
 }
 
 export type ModelChoice = { provider: string; modelId: string }
+export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ThinkingLevel = typeof THINKING_LEVELS[number]
+export type ThinkingLevelMap = Partial<Record<ThinkingLevel, string | null>>
+export type SessionModelChoice = ModelChoice & { thinkingLevel?: ThinkingLevel }
+
+// Choose the nearest declared level, preferring the lower level on a tie.
+export function nearestThinkingLevel(levels: readonly ThinkingLevel[], requested: ThinkingLevel = 'off'): ThinkingLevel {
+  const requestedIndex = THINKING_LEVELS.indexOf(requested)
+  let best: ThinkingLevel = 'off'
+  let nearestDistance = Infinity
+  for (const [index, level] of THINKING_LEVELS.entries()) {
+    const distance = Math.abs(index - requestedIndex)
+    if (levels.includes(level) && distance < nearestDistance) {
+      best = level
+      nearestDistance = distance
+    }
+  }
+  return best
+}
 export const CUSTOM_PROVIDER_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
 export type CustomProviderApi = typeof CUSTOM_PROVIDER_APIS[number]
 export const MODEL_INPUT_MODALITIES = ['text', 'image'] as const
@@ -293,6 +314,7 @@ export type CustomProviderModel = {
   contextWindow: number
   maxTokens: number
   input?: ModelInputModality[]
+  thinkingLevelMap?: ThinkingLevelMap
 }
 export type CustomProviderInput = {
   name: string
@@ -332,7 +354,7 @@ export type ProviderSummary = {
   custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
-  models: { id: string; name: string; input?: ModelInputModality[] }[]
+  models: { id: string; name: string; input?: ModelInputModality[]; thinkingLevels?: ThinkingLevel[] }[]
 }
 export const AUXILIARY_MODEL_KINDS = ['image', 'classifier'] as const
 export type AuxiliaryModelKind = typeof AUXILIARY_MODEL_KINDS[number]

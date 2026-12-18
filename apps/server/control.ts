@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
@@ -43,6 +43,7 @@ const customProviderInput = z.object({
     contextWindow: z.number().int().positive(),
     maxTokens: z.number().int().positive(),
     input: modelInputModalities.optional(),
+    thinkingLevelMap: z.partialRecord(z.enum(THINKING_LEVELS), z.string().trim().min(1).max(64).nullable()).optional(),
   }).refine(model => model.maxTokens <= model.contextWindow, 'Max output tokens must fit in the context window.'))
     .min(1).max(100).refine(models => new Set(models.map(model => model.id)).size === models.length, 'Model IDs must be unique.'),
   key: z.string().trim().max(8192).optional(),

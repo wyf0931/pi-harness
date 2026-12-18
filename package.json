@@ -66,6 +66,7 @@
     "test:os-sandbox": "npm run build && node --test tests/os-sandbox.test.mjs",
     "test:git-worktree": "npm run build && node --test tests/git-worktree.test.mjs",
     "test:runtime-time-context": "node --test tests/runtime-time-context.test.mjs",
+    "test:thinking-level": "npm run build && node --test tests/thinking-level.test.mjs",
     "test:resource-registry": "npm run validate:registry && npm run build && node --test tests/resource-registry.test.mjs",
     "validate:registry": "node scripts/validate-registry.mjs",
     "validate:themes": "node scripts/validate-themes.mjs"

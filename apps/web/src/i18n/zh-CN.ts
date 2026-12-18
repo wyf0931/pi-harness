@@ -379,6 +379,10 @@ export const zhCN: Record<MessageKey, string> = {
   'chat.configureProviderHint': '请先在设置中配置模型服务商。',
   'chat.thinkingLevel': '推理深度',
   'chat.thinkingOff': '关闭',
+  'chat.thinkingMinimal': '极低',
+  'chat.thinkingXhigh': '极高',
+  'chat.thinkingMax': '最高',
+  'chat.thinkingAdjusted': '当前模型的推理深度已从 {from} 调整为 {to}。',
   'chat.thinkingLow': '低',
   'chat.thinkingMedium': '中',
   'chat.thinkingHigh': '高',
@@ -797,6 +801,10 @@ export const zhCN: Record<MessageKey, string> = {
   'automations.olderRuns': '更早记录',
 
   // Models
+  'models.thinkingMap': '推理深度',
+  'models.thinkingMapJson': '推理深度映射（JSON）',
+  'models.thinkingMapHint': '填写模型支持的档位及服务商对应值。模型未声明档位时留空。',
+  'models.thinkingMapError': '请输入有效的推理深度映射，使用支持的等级键以及字符串或 null 值。',
   'models.title': '模型',
   'models.modelTypesAria': '模型类型',
   'models.tabChat': '对话',

@@ -6,6 +6,7 @@ import { envApiKeyAuth } from '@earendil-works/pi-ai'
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { createProvider } from '@earendil-works/pi-ai/models'
+import { THINKING_LEVELS } from '../protocol/index.ts'
 import type { Model } from '@earendil-works/pi-ai'
 
 export const qwenLocalId = 'cc-switch-qianwenai-token-plan'
@@ -17,6 +18,7 @@ const profile = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   models: z.array(z.object({
     id: z.string().min(1), name: z.string().min(1), reasoning: z.boolean().default(false),
+    thinkingLevelMap: z.partialRecord(z.enum(THINKING_LEVELS), z.string().nullable()).optional(),
     input: z.array(z.enum(['text', 'image'])).default(['text']),
     contextWindow: z.number().positive(), maxTokens: z.number().positive(),
     cost: z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() }).optional(),

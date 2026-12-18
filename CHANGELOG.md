@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Select model-supported reasoning levels in Chat, persist the level per session, display adjustments when switching models, and record requested and provider effort in Trace (#118).
+
 ### Fixed
 
 - Keep chat content centered and header controls visible with long session titles and an expanded sidebar.

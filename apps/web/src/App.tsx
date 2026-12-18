@@ -8,7 +8,7 @@ import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, ModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, ThinkingLevel, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -19,7 +19,7 @@ import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
-import { useI18n } from './i18n/index.ts'
+import { THINKING_LEVEL_LABELS, useI18n } from './i18n/index.ts'
 
 export function App() {
   const { t } = useI18n()
@@ -166,7 +166,7 @@ export function App() {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
-  async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
+  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
     const team = selection.startsWith('team:') ? selection.slice(5) : undefined
     const session = await api.create(
       workspace,
@@ -349,7 +349,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: ModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -362,8 +362,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
-  const [draftModel, setDraftModel] = useState<{ choice: ModelChoice; label: string }>()
+  const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
   const [changingModel, setChangingModel] = useState(false)
+  const [thinkingAdjustment, setThinkingAdjustment] = useState<{ from: ThinkingLevel; to: ThinkingLevel }>()
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
@@ -492,14 +493,21 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     setAttachments([...attachments, ...selected])
   }
 
-  async function chooseModel(choice: ModelChoice, label: string) {
+  async function chooseModel(choice: SessionModelChoice, label: string, adjustedFrom?: ThinkingLevel) {
     setError('')
     const target = session ?? createdSession.current
-    if (!target) { setDraftModel({ choice, label }); return }
+    if (!target) {
+      setDraftModel({ choice, label })
+      setThinkingAdjustment(adjustedFrom && choice.thinkingLevel ? { from: adjustedFrom, to: choice.thinkingLevel } : undefined)
+      return
+    }
     setChangingModel(true)
     try {
       const updated = await api.setModel(target.id, choice)
-      if (!session) { createdSession.current = updated; setDraftModel({ choice, label }) }
+      if (!session) { createdSession.current = updated; setDraftModel({ choice: { ...choice, thinkingLevel: updated.thinkingLevel }, label }) }
+      const from = adjustedFrom ?? choice.thinkingLevel
+      setThinkingAdjustment(from && updated.thinkingLevel && from !== updated.thinkingLevel
+        ? { from, to: updated.thinkingLevel } : undefined)
       modelChanged(updated)
     } catch (cause) { setError(errorText(cause)) }
     finally { setChangingModel(false) }
@@ -713,6 +721,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       </>}
       {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
+      {thinkingAdjustment && <div role="status" className="composer-status">{t('chat.thinkingAdjusted', {
+        from: t(THINKING_LEVEL_LABELS[thinkingAdjustment.from]), to: t(THINKING_LEVEL_LABELS[thinkingAdjustment.to]),
+      })}</div>}
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
         {slash.menu}
@@ -764,6 +775,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
+            thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? settings.thinkingLevel,
             disabled: busy || posting || changingModel,
             onSelect: chooseModel,
           }} />

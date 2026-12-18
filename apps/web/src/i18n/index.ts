@@ -1,10 +1,16 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { en } from './en.ts'
 import { zhCN } from './zh-CN.ts'
+import type { ThinkingLevel } from '../../../../packages/protocol/index.ts'
 
 export type Locale = 'en' | 'zh-CN'
 export type MessageKey = keyof typeof en
 export type MessageParams = Record<string, string | number>
+
+export const THINKING_LEVEL_LABELS: Record<ThinkingLevel, MessageKey> = {
+  off: 'chat.thinkingOff', minimal: 'chat.thinkingMinimal', low: 'chat.thinkingLow',
+  medium: 'chat.thinkingMedium', high: 'chat.thinkingHigh', xhigh: 'chat.thinkingXhigh', max: 'chat.thinkingMax',
+}
 
 export const DEFAULT_LOCALE: Locale = 'en'
 export const LOCALE_STORAGE_KEY = 'ohmyagent.locale'
