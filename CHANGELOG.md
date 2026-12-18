@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
 ### Changed
 
 - Give the New chat page a conversational welcome in English and Simplified Chinese.
@@ -106,7 +108,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/wyf0931/pi-harness/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wyf0931/pi-harness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.30...v0.3.0
 [0.2.0]: https://github.com/wyf0931/pi-harness/compare/v0.1.12...v0.2.0
