@@ -1,6 +1,6 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { CreateSessionWorktreeInput, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
@@ -296,6 +296,7 @@ server.get('/api/workspaces/:id/git', async (request, reply) => {
 })
 server.get('/api/sessions', async () => pi.list())
 const modelChoice = z.object({ provider: z.string().min(1).max(64), modelId: z.string().min(1).max(240) })
+const sessionModelChoice = modelChoice.extend({ thinkingLevel: z.enum(THINKING_LEVELS).optional() })
 const sessionWorktreeInput = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('main') }),
   z.object({
@@ -311,7 +312,7 @@ const sessionWorktreeInput = z.discriminatedUnion('mode', [
 server.post('/api/sessions', async (request, reply) => {
   const body = z.object({
     workspace: z.string().optional(),
-    model: modelChoice.optional(),
+    model: sessionModelChoice.optional(),
     profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID),
     team: z.uuid().optional(),
     worktree: sessionWorktreeInput.optional(),
@@ -463,7 +464,7 @@ server.route({
 })
 
 server.post('/api/sessions/:id/model', async (request, reply) => {
-  const choice = modelChoice.parse(request.body)
+  const choice = sessionModelChoice.parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   if (!await models.available(choice)) return reply.code(400).send({ error: 'This model is unavailable.' })

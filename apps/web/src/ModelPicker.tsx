@@ -1,18 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
-import type { ModelChoice } from '../../../packages/protocol/index.ts'
+import { nearestThinkingLevel, type ModelChoice, type SessionModelChoice, type ThinkingLevel } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { useLoad } from './control-ui.tsx'
-import { useI18n } from './i18n/index.ts'
+import { THINKING_LEVEL_LABELS, useI18n } from './i18n/index.ts'
 
 export type ModelPickerProps = {
   label: string
   choice?: ModelChoice
+  thinkingLevel?: ThinkingLevel
   disabled: boolean
-  onSelect: (choice: ModelChoice, label: string) => void
+  onSelect: (choice: SessionModelChoice, label: string, adjustedFrom?: ThinkingLevel) => void
 }
 
-export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerProps) {
+export function ModelPicker({ label, choice, thinkingLevel, disabled, onSelect }: ModelPickerProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -32,28 +33,33 @@ export function ModelPicker({ label, choice, disabled, onSelect }: ModelPickerPr
     setOpen(false)
   }
   const visible = open && !disabled
+  const effortLabel = thinkingLevel && thinkingLevel !== 'off' ? t(THINKING_LEVEL_LABELS[thinkingLevel]) : undefined
   return <div className="dropdown dropdown-top dropdown-end model-picker" ref={root}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
     onKeyDown={event => {
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
     <button className="btn btn-ghost model-trigger" type="button" ref={trigger} disabled={disabled}
-      aria-label={t('chat.selectModelCurrent', { label })} aria-expanded={visible} aria-controls={visible ? id : undefined}
+      aria-label={t('chat.selectModelCurrent', { label: effortLabel ? label + ' · ' + effortLabel : label })} aria-expanded={visible} aria-controls={visible ? id : undefined}
       onClick={() => setOpen(value => !value)}>
-      <Cpu size={15} /><span>{label}</span><ChevronDown size={13} />
+      <Cpu size={15} /><span>{label}</span>{effortLabel && <span className="model-current-effort">· {effortLabel}</span>}<ChevronDown size={13} />
     </button>
-    {visible && <ModelOptions id={id} choice={choice} select={(next, name) => { close(); onSelect(next, name) }} />}
+    {visible && <ModelOptions id={id} choice={choice} thinkingLevel={thinkingLevel} select={(next, name, adjustedFrom) => { close(); onSelect(next, name, adjustedFrom) }} />}
   </div>
 }
 
-function ModelOptions({ id, choice, select }: {
-  id: string; choice?: ModelChoice; select: (choice: ModelChoice, name: string) => void
+function ModelOptions({ id, choice, thinkingLevel, select }: {
+  id: string; choice?: ModelChoice; thinkingLevel?: ThinkingLevel; select: (choice: SessionModelChoice, name: string, adjustedFrom?: ThinkingLevel) => void
 }) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const { data, error } = useLoad(controls.models)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { input.current?.focus() }, [])
+  const currentModel = data?.providers.find(provider => provider.id === choice?.provider)?.models.find(model => model.id === choice?.modelId)
+  const levels = currentModel?.thinkingLevels ?? ['off']
+  const currentLevel = nearestThinkingLevel(levels, thinkingLevel)
+  const preferredLevel = thinkingLevel ?? currentLevel
   const needle = query.trim().toLowerCase()
   const groups = data?.providers.filter(provider => provider.enabled && provider.configured).flatMap(provider => {
     const models = (provider.name + ' ' + provider.id).toLowerCase().includes(needle) ? provider.models
@@ -63,7 +69,7 @@ function ModelOptions({ id, choice, select }: {
   return <div id={id} className="model-options" role="region" aria-label={t('chat.availableModels')}
     onKeyDown={event => {
       if (event.key === 'Enter' && event.target === input.current) event.preventDefault()
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      if (event.target instanceof HTMLSelectElement || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
       const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.model-option'))
       if (!buttons.length) return
       event.preventDefault()
@@ -74,6 +80,13 @@ function ModelOptions({ id, choice, select }: {
     }}>
     <input ref={input} className="input model-search" type="search" aria-label={t('chat.searchModels')}
       placeholder={t('chat.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+    {levels.length > 1 && choice && currentModel && <label className="model-effort">
+      <span>{t('chat.thinkingLevel')}</span>
+      <select className="select" value={currentLevel} onChange={event =>
+        select({ ...choice, thinkingLevel: event.target.value as ThinkingLevel }, currentModel.name)}>
+        {levels.map(level => <option key={level} value={level}>{t(THINKING_LEVEL_LABELS[level])}</option>)}
+      </select>
+    </label>}
     <div className="model-groups">
       {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
       {error && <p role="alert">{error}</p>}
@@ -83,7 +96,11 @@ function ModelOptions({ id, choice, select }: {
         {provider.models.map(model => {
           const selected = choice?.provider === provider.id && choice.modelId === model.id
           return <button key={model.id} className="btn btn-ghost model-option" type="button" aria-pressed={selected}
-            onClick={() => select({ provider: provider.id, modelId: model.id }, model.name)}>
+            onClick={() => {
+              const nextLevel = nearestThinkingLevel(model.thinkingLevels ?? ['off'], preferredLevel)
+              select({ provider: provider.id, modelId: model.id, thinkingLevel: nextLevel }, model.name,
+                nextLevel !== preferredLevel ? preferredLevel : undefined)
+            }}>
             <span>{model.name}</span>{selected && <Check size={15} />}
           </button>
         })}

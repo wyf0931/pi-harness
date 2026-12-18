@@ -752,6 +752,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-16T18:56:06.558Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F53",
+    "issue": 118,
+    "stage": "active",
+    "behavior": "聊天模型选择器按模型声明展示推理深度，支持会话持久化、模型切换纠正提示、自定义模型声明档位、Provider 请求和 Trace 一致。",
+    "verification": "npm run test:thinking-level",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

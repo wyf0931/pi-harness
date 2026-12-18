@@ -1,9 +1,9 @@
 import { useId, useState } from 'react'
 import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import {
-  AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
+  AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, THINKING_LEVELS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
   type CustomProviderApi, type CustomProviderInput, type FetchCustomModelsResult, type ModelChoice,
-  type ModelInputModality, type ModelSettings, type ProviderSummary,
+  type ModelInputModality, type ModelSettings, type ProviderSummary, type ThinkingLevelMap,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control-ui.tsx'
@@ -265,6 +265,7 @@ type ModelDraft = {
   contextWindow: string
   maxTokens: string
   input: InputChoice
+  thinkingMapText?: string
   fromFetch?: boolean
   inferredInput?: ModelInputModality[]
   inferredInputSource?: 'metadata' | 'heuristic'
@@ -278,6 +279,7 @@ function modelDraftFromSaved(model: CustomProviderInput['models'][number]): Mode
     contextWindow: String(model.contextWindow),
     maxTokens: String(model.maxTokens),
     input: model.input?.includes('image') ? 'text+image' : 'text',
+    thinkingMapText: model.thinkingLevelMap ? JSON.stringify(model.thinkingLevelMap) : undefined,
   }
 }
 
@@ -451,6 +453,19 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
         setError(t('models.duplicateModelIdsError'))
         return
       }
+      let thinkingLevelMap: ThinkingLevelMap | undefined
+      if (kind === 'chat' && row.thinkingMapText?.trim()) {
+        try {
+          const parsed: unknown = JSON.parse(row.thinkingMapText)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+            Object.entries(parsed).some(([key, value]) => !THINKING_LEVELS.some(level => level === key) ||
+              (value !== null && (typeof value !== 'string' || !value.trim() || value.length > 64)))) throw new Error()
+          thinkingLevelMap = parsed as ThinkingLevelMap
+        } catch {
+          setError(t('models.thinkingMapError'))
+          return
+        }
+      }
       seenIds.add(modelId)
       models.push({
         type: kind,
@@ -459,6 +474,7 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
         contextWindow,
         maxTokens,
         input: row.input === 'text+image' ? ['text', 'image'] : ['text'],
+        ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
       })
     }
     setError('')
@@ -591,6 +607,14 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
             <option value="text">{t('models.inputTextOnly')}</option>
             <option value="text+image">{t('models.inputTextImage')}</option>
           </select></label>
+          {kind === 'chat' && <details className="provider-advanced">
+            <summary><ChevronRight size={14} /> {t('models.thinkingMap')}</summary>
+            <label>{t('models.thinkingMapJson')}<textarea className="textarea" rows={2}
+              value={row.thinkingMapText ?? ''} onChange={event => updateRow(row.rowId, { thinkingMapText: event.target.value })}
+              placeholder={'{"low":"low","high":"high","max":"max"}'} />
+              <span className="control-muted model-field-hint">{t('models.thinkingMapHint')}</span>
+            </label>
+          </details>}
           {row.inferredInput && row.input === '' && <div className="model-inferred-hint">
             <span>{t(row.inferredInput.includes('image') ? 'models.inferredTextImageHint' : 'models.inferredTextOnlyHint', {
               source: t(row.inferredInputSource === 'metadata' ? 'models.inferredSourceMetadata' : 'models.inferredSourceHeuristic'),
