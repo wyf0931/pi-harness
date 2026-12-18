@@ -56,6 +56,60 @@ test('Chrome keeps the sidebar and New chat logos at compact sizes', { timeout: 
   } finally { await browser?.close(); await working.close() }
 })
 
+test('Chrome keeps chat header controls inside the available pane with long names', { timeout: 25_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const [workspace] = await json(host, '/workspaces')
+    await json(host, `/workspaces/${workspace.id}/rename`, { body: { label: 'Long research workspace ' + 'W'.repeat(45) } })
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name: 'Standardization Researcher ' + 'P'.repeat(40), description: '', instructions: 'Review changes.', skillIds: [], mcpServers: [],
+    } })
+    const { sandboxPolicy } = await json(host, '/settings')
+    await json(host, '/settings/sandbox', { body: { ...sandboxPolicy, enabled: true } })
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, profile: profile.id } })
+    await json(host, `/sessions/${session.id}/rename`, { body: { title: '研究论文修改与优化'.repeat(12) } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url + '?session=' + session.id)
+    const header = page.locator('.conversation > header')
+    await header.locator('.chat-files-toggle').waitFor()
+    await header.getByRole('tab', { name: 'Trace' }).waitFor()
+    await header.locator('.topbar-sandbox').waitFor()
+    const assertFits = async () => {
+      const result = await header.evaluate(element => {
+        const pane = element.closest('.main-pane').getBoundingClientRect()
+        const bounds = element.getBoundingClientRect()
+        const controls = [...element.querySelectorAll('button')].map(button => {
+          const rect = button.getBoundingClientRect()
+          return { name: button.getAttribute('aria-label') || button.textContent, left: rect.left, right: rect.right, width: rect.width }
+        })
+        const composer = element.parentElement.querySelector('.composer-area').getBoundingClientRect()
+        return { paneLeft: pane.left, paneRight: pane.right, headerRight: bounds.right,
+          composerCenter: (composer.left + composer.right) / 2, composerWidth: composer.width, controls }
+      })
+      assert.ok(result.headerRight <= result.paneRight + 1, JSON.stringify(result))
+      assert.ok(result.composerWidth <= 960, JSON.stringify(result))
+      assert.ok(Math.abs(result.composerCenter - (result.paneLeft + result.paneRight) / 2) <= 1, JSON.stringify(result))
+      for (const control of result.controls) {
+        assert.ok(control.left >= result.paneLeft && control.right <= result.paneRight && control.width >= 28, JSON.stringify(result))
+      }
+    }
+    for (const width of [1440, 1280, 1024, 800, 711]) {
+      await page.setViewportSize({ width, height: 800 })
+      await assertFits()
+      await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+      await assertFits()
+      await page.getByRole('button', { name: 'Expand sidebar' }).click()
+    }
+    await page.setViewportSize({ width: 390, height: 800 })
+    await assertFits()
+    await header.locator('.chat-files-toggle').click()
+    assert.equal(await header.locator('.chat-files-toggle').getAttribute('aria-expanded'), 'true')
+  } finally { await browser?.close(); await working.close() }
+})
+
 test('sidebar menus and icon buttons use a hover fill and retain an inset keyboard focus ring', { timeout: 25_000 }, async () => {
   const working = await fixture()
   let browser
