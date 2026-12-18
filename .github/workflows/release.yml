@@ -127,9 +127,10 @@ jobs:
             fi
             exit 0
           fi
+          # Pass the tag's commit SHA: GitHub rejects a tag name as target_commitish (HTTP 422).
           gh release create "$TAG" "$archive" "$sha" "$sums" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$TAG" \
+            --target "$(git rev-parse "$TAG^{commit}")" \
             --title "$TAG" \
             "$channel_flag" \
             "${notes_args[@]}"
