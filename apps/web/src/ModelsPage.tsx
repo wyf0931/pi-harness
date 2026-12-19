@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import {
   AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, THINKING_LEVELS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
@@ -18,14 +18,14 @@ const modelTabLabelKeys: Record<ModelTab, MessageKey> = {
   classifier: 'models.tabDecision',
 }
 
-export function ModelsPage({ changed }: { changed: () => void }) {
+export function ModelsPage({ changed, initialTarget }: { changed: () => void; initialTarget?: ModelChoice }) {
   const { t } = useI18n()
   const tabsId = useId()
   const [tab, setTab] = useState<ModelTab>('chat')
   const { data, setData, error, setError } = useLoad(controls.models)
   const [removing, setRemoving] = useState<ProviderSummary>()
   const [deleting, setDeleting] = useState<ProviderSummary>()
-  const [editing, setEditing] = useState<string>()
+  const [editing, setEditing] = useState<string | undefined>(initialTarget?.provider)
   const [adding, setAdding] = useState<'builtin' | 'custom'>()
   const [candidate, setCandidate] = useState('')
   const [busy, setBusy] = useState(false)
@@ -122,7 +122,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           </div>
         </div>
         {isEditing && <div className="provider-entry-body">
-          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initialModelId={initialTarget?.provider === provider.id ? initialTarget.modelId : undefined} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
             busy={busy} close={() => setEditing(undefined)} submit={async input => {
               if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
             }} />}
@@ -291,11 +291,13 @@ function rowNeedsConfirm(row: ModelDraft) {
   return Boolean(row.fromFetch && (!row.contextWindow.trim() || !row.maxTokens.trim() || !row.input))
 }
 
-function CustomProviderForm({ kind, providerId, initial, stored, busy, close, submit, embedded = false }: {
-  kind: ModelTab; providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
+function CustomProviderForm({ kind, providerId, initialModelId, initial, stored, busy, close, submit, embedded = false }: {
+  kind: ModelTab; providerId?: string; initialModelId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
   const { t } = useI18n()
+  const targetMap = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { if (initialModelId) targetMap.current?.focus() }, [initialModelId])
   const [name, setName] = useState(initial?.name ?? '')
   const [api, setApi] = useState<CustomProviderApi>(initial?.api ?? CUSTOM_PROVIDER_APIS[0])
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? '')
@@ -607,9 +609,9 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
             <option value="text">{t('models.inputTextOnly')}</option>
             <option value="text+image">{t('models.inputTextImage')}</option>
           </select></label>
-          {kind === 'chat' && <details className="provider-advanced">
+          {kind === 'chat' && <details className="provider-advanced" open={row.id === initialModelId || undefined}>
             <summary><ChevronRight size={14} /> {t('models.thinkingMap')}</summary>
-            <label>{t('models.thinkingMapJson')}<textarea className="textarea" rows={2}
+            <label>{t('models.thinkingMapJson')}<textarea className="textarea" rows={2} ref={row.id === initialModelId ? targetMap : undefined}
               value={row.thinkingMapText ?? ''} onChange={event => updateRow(row.rowId, { thinkingMapText: event.target.value })}
               placeholder={'{"low":"low","high":"high","max":"max"}'} />
               <span className="control-muted model-field-hint">{t('models.thinkingMapHint')}</span>

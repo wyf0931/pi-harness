@@ -8,7 +8,7 @@ import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, ThinkingLevel, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, ModelChoice, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -19,7 +19,7 @@ import type { ControlPage, PluginTab } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
-import { THINKING_LEVEL_LABELS, useI18n } from './i18n/index.ts'
+import { useI18n } from './i18n/index.ts'
 
 export function App() {
   const { t } = useI18n()
@@ -316,9 +316,9 @@ export function App() {
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
         }} />}
-        refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
+        openModelSettings={choice => navigate({ kind: 'settings' }, { chat, settingsFrom: control, settingsModel: choice })} refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
+    {settings && showSettings && <Slot name="settings.dialog" props={{ modelTarget: navigation.settingsModel, profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -346,8 +346,9 @@ function RetryNotice({ retry }: { retry: LiveRetry }) {
 }
 
 function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
-  trace, developerTools, chooseTrace, visible, workspace }: {
+  trace, developerTools, chooseTrace, visible, workspace, openModelSettings }: {
   workspace: string
+  openModelSettings: (choice: ModelChoice) => void
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
@@ -364,7 +365,6 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
   const [changingModel, setChangingModel] = useState(false)
-  const [thinkingAdjustment, setThinkingAdjustment] = useState<{ from: ThinkingLevel; to: ThinkingLevel }>()
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
@@ -493,21 +493,17 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     setAttachments([...attachments, ...selected])
   }
 
-  async function chooseModel(choice: SessionModelChoice, label: string, adjustedFrom?: ThinkingLevel) {
+  async function chooseModel(choice: SessionModelChoice, label: string) {
     setError('')
     const target = session ?? createdSession.current
     if (!target) {
       setDraftModel({ choice, label })
-      setThinkingAdjustment(adjustedFrom && choice.thinkingLevel ? { from: adjustedFrom, to: choice.thinkingLevel } : undefined)
       return
     }
     setChangingModel(true)
     try {
       const updated = await api.setModel(target.id, choice)
       if (!session) { createdSession.current = updated; setDraftModel({ choice: { ...choice, thinkingLevel: updated.thinkingLevel }, label }) }
-      const from = adjustedFrom ?? choice.thinkingLevel
-      setThinkingAdjustment(from && updated.thinkingLevel && from !== updated.thinkingLevel
-        ? { from, to: updated.thinkingLevel } : undefined)
       modelChanged(updated)
     } catch (cause) { setError(errorText(cause)) }
     finally { setChangingModel(false) }
@@ -721,9 +717,6 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
       </>}
       {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
-      {thinkingAdjustment && <div role="status" className="composer-status">{t('chat.thinkingAdjusted', {
-        from: t(THINKING_LEVEL_LABELS[thinkingAdjustment.from]), to: t(THINKING_LEVEL_LABELS[thinkingAdjustment.to]),
-      })}</div>}
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
         {slash.menu}
@@ -777,6 +770,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
             thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? settings.thinkingLevel,
             disabled: busy || posting || changingModel,
+            catalogRevision: settings,
+            onConfigure: openModelSettings,
             onSelect: chooseModel,
           }} />
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
