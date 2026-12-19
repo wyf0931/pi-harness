@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-19 · #118 UAT effort 滑块重做（F53）
+
+任务提交 `21565d7` 已合入本地 `develop`（`76be0a5`）。选模型弹层内增加离散推理深度滑块及可点选档位，选择模型后保持弹层打开，拖动实时预览、松手保存，键盘可切换。当前档位显示在模型按钮内。移除 Settings → Models 的推理深度 JSON 编辑及跳转入口，保留旧数据已声明的映射。未声明档位的自定义模型使用 Pi 的完整 off/minimal/low/medium/high/xhigh/max 枚举，off 通过 Pi 适配器保持原请求格式，非 off 档位由 Pi 发送对应 effort。已声明能力的模型仍按其合法档位选择。无 Composer 上方调整提示。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check 和 CLI（2/2）。`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek PI_TEST_MODEL=sensenova-6.9-flash npm run verify:feature -- F53`（4/4），覆盖 390px 滑块拖动、键盘、切换模型、默认七档、off 不下发 effort、恢复和 Trace；真实 DeepSeek V4.1 Flash 内置 Low/Max、自定义 High、真实 SenseNova 6.9 Flash Low/High 均通过。真实测试使用临时 Host 数据目录；其他自定义模型的 Provider 具体接受范围未逐一实测。任务分支 21 条相关回归通过、1 条可选真实模型用例跳过；`develop` 18 条相关回归通过、1 条同样跳过。
+
+确认用户 4317 开发 Host 无运行中会话后，以原工作目录、端口和 SQLite 数据目录重启。重启前后的已启用且已配置 Provider、默认模型一致。新 Host 的当前 SenseNova 6.9 Flash 提供七档，在隔离 Chrome 草稿中验证实际中文模型弹层的滑块从关闭拖到高档，无 Settings 弹窗及调整提示。未发送用户实际会话消息。待人工 UAT。
+
+
 ## 2026-12-19 · #118 UAT 推理深度入口（F53）
 
 任务提交 `1a07440` 已合入本地 `develop`（`e3829cc`）。Composer 工具栏直接显示模型支持的推理深度选择器，模型切换后控件显示纠正后的合法等级，按用户要求移除 Composer 上方的等级调整提示。未声明档位的自定义模型显示「配置推理深度」，点击后打开 Settings → Models 中对应 Provider 的模型映射字段。保存映射后返回聊天，即可选择新声明的档位。修复窄屏下模型按钮和等级选择器挤压发送按钮的问题。
