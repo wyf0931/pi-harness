@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-19 · #118 UAT 推理深度入口（F53）
+
+任务提交 `1a07440` 已合入本地 `develop`（`e3829cc`）。Composer 工具栏直接显示模型支持的推理深度选择器，模型切换后控件显示纠正后的合法等级，按用户要求移除 Composer 上方的等级调整提示。未声明档位的自定义模型显示「配置推理深度」，点击后打开 Settings → Models 中对应 Provider 的模型映射字段。保存映射后返回聊天，即可选择新声明的档位。修复窄屏下模型按钮和等级选择器挤压发送按钮的问题。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check；`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek npm run verify:feature -- F53`（3/3），覆盖 390px 工具栏、模型切换和快捷配置、无调整提示、会话恢复、Trace 与真实 DeepSeek Low/Max。两分支的自定义 Provider、i18n、会话重命名 12 项均通过（合入后两条异常耗时超时用例单独重跑通过）。4317 Vite 实例已提供新 UI 代码。待人工 UAT。
+
+
 ## 2026-12-19 · #118 Chat 会话推理深度（F53）
 
 任务提交 `0c39214` 已合入本地 `develop`（`a9e0f4b`）。Composer 模型选择器按模型 `thinkingLevelMap` 展示可用档位。新会话默认最低合法档位，Model 切换保留或纠正等级并提示，等距时优先较低档。Profile 使用会话级设置，Team 与委派子会话继承当前等级。自定义 Chat 模型可在 Settings → Models 的模型高级项填写推理深度映射。SessionInfo 与 Pi Durable Agent 配置在同一提交中更新，运行期间拒绝模型及等级变更。Trace 保留 Pi 记录的请求等级，并从真实请求 effort 字段补足 Provider 等级。
