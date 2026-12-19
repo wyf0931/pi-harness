@@ -1,4 +1,4 @@
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, ModelChoice, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useId, useState } from 'react'
@@ -31,7 +31,6 @@ const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
 }
 
 type SettingsProps = {
-  modelTarget?: ModelChoice
   changed: () => void
   skillDiscoveryChanged: () => void
   profiles: AgentProfile[]
@@ -109,7 +108,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ modelTarget, changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry }: SettingsProps) {
   const { t } = useI18n()
   const [section, setSection] = useState<'models' | 'general' | 'conversation' | 'sandbox' | 'skills' | 'memory'>('models')
   return <div className="settings-layout">
@@ -123,7 +122,7 @@ function SettingsPage({ modelTarget, changed, skillDiscoveryChanged, profiles, w
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
     </nav>
-    {section === 'models' ? <ModelsPage changed={changed} initialTarget={modelTarget} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingDirectories')}</p>}>
+    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingDirectories')}</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
     </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingMemory')}</p>}>
       <MemorySettingsSection profiles={profiles} />

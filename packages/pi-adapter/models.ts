@@ -5,7 +5,7 @@ import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
 import { openrouterChatImagesApi } from '@earendil-works/pi-ai/api/openrouter-chat-images.lazy'
 import { typesafeSystemOneApi } from '@earendil-works/pi-ai/api/typesafe-system-one.lazy'
-import { createProvider } from '@earendil-works/pi-ai/models'
+import { createProvider, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { THINKING_LEVELS, nearestThinkingLevel } from '../protocol/index.ts'
@@ -232,9 +232,22 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
   const adapter = customAdapters[api]
   const baseUrl = normalizeCustomBaseUrl(config.baseUrl, api)
   const keyAuth = envApiKeyAuth('API key', [])
+  const streams = adapter.api()
+  const genericModels = new Set(config.models.filter(model =>
+    (model.type ?? 'chat') === 'chat' && model.thinkingLevelMap === undefined).map(model => model.id))
   return createProvider({
     id, name, baseUrl,
-    api: adapter.api(),
+    api: {
+      ...streams,
+      streamSimple(model, context, options) {
+        // Generic models opt into reasoning for the selected session. Preserve
+        // the original request format when the user leaves effort off.
+        const requestModel = genericModels.has(model.id) && !options?.reasoning
+          ? { ...model, reasoning: false, thinkingLevelMap: undefined }
+          : model
+        return streams.streamSimple(requestModel, context, options)
+      },
+    },
     images: { 'openrouter-chat-images': openrouterChatImagesApi() },
     classifiers: { 'typesafe-system-one': typesafeSystemOneApi() },
     auth: {
@@ -263,7 +276,13 @@ function customProvider(id: string, config: Omit<CustomProviderInput, 'key'>) {
         ? { type: 'image' as const, api: 'openrouter-chat-images', output: ['image' as const] }
         : model.type === 'classifier'
           ? { type: 'classifier' as const, api: 'typesafe-system-one' }
-          : { api, reasoning: Boolean(model.thinkingLevelMap && Object.values(model.thinkingLevelMap).some(mapped => mapped != null)), thinkingLevelMap: model.thinkingLevelMap }),
+          : {
+            api,
+            reasoning: model.thinkingLevelMap === undefined || Object.values(model.thinkingLevelMap).some(mapped => mapped != null),
+            // Pi accepts the standard levels implicitly and extended levels
+            // when the model declares them. Generic BYOK models pass them through.
+            thinkingLevelMap: model.thinkingLevelMap ?? { xhigh: 'xhigh', max: 'max' },
+          }),
       input: normalizeModelInput(model.input),
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     })),
@@ -342,6 +361,8 @@ export async function configureModels(store: PreferenceStore) {
   function thinkingLevels(choice: ModelChoice): ThinkingLevel[] {
     const model = models.getModel(choice.provider, choice.modelId)
     if (!model?.reasoning) return ['off']
+    const custom = store.read().customProviders?.[choice.provider]?.models.find(item => item.id === choice.modelId)
+    if (!model.thinkingLevelMap || (custom && !custom.thinkingLevelMap)) return getSupportedThinkingLevels(model)
     const declared = THINKING_LEVELS.filter(level => typeof model.thinkingLevelMap?.[level] === 'string')
     return declared.length ? declared : ['off']
   }

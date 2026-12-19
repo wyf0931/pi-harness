@@ -757,7 +757,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F53",
     "issue": 118,
     "stage": "active",
-    "behavior": "聊天 Composer 模型旁按模型声明直接展示推理深度，支持会话持久化、模型切换后显示实际合法等级、自定义模型配置入口、Provider 请求和 Trace 一致。",
+    "behavior": "聊天 Composer 模型选择弹层提供离散推理深度滑块，已声明能力的模型使用其档位，未声明的自定义模型默认使用 Pi 枚举；支持会话持久化、模型切换后显示实际合法等级、Provider 请求和 Trace 一致。",
     "verification": "npm run test:thinking-level",
     "state": "passing",
     "evidence": {
