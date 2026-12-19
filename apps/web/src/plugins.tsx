@@ -1,4 +1,4 @@
-import type { BusyInputMode, GuardrailPolicy, ModelChoice, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
 import type { ModelPickerProps } from './ModelPicker.tsx'
 import type { GitPanelProps, TopbarGitBadgeProps, WorktreePickerProps } from './GitPanel.tsx'
 import { Context } from '@deepseek-ai/cordis'
@@ -52,7 +52,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { modelTarget?: ModelChoice; profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }

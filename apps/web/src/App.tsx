@@ -8,7 +8,7 @@ import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, ModelChoice, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -316,9 +316,9 @@ export function App() {
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
         }} />}
-        openModelSettings={choice => navigate({ kind: 'settings' }, { chat, settingsFrom: control, settingsModel: choice })} refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
+        refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
-    {settings && showSettings && <Slot name="settings.dialog" props={{ modelTarget: navigation.settingsModel, profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
+    {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
@@ -346,9 +346,8 @@ function RetryNotice({ retry }: { retry: LiveRetry }) {
 }
 
 function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
-  trace, developerTools, chooseTrace, visible, workspace, openModelSettings }: {
+  trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
-  openModelSettings: (choice: ModelChoice) => void
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
@@ -769,9 +768,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
             thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? settings.thinkingLevel,
-            disabled: busy || posting || changingModel,
+            disabled: busy || posting,
+            saving: changingModel,
             catalogRevision: settings,
-            onConfigure: openModelSettings,
             onSelect: chooseModel,
           }} />
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}

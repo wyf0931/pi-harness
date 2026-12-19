@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import type { ModelChoice } from '../../../packages/protocol/index.ts'
 import type { ContentPage, PluginTab } from './plugins.tsx'
 
 const contentPages: readonly ContentPage[] = ['plugins', 'profiles', 'teams', 'evaluations', 'library', 'automations']
@@ -9,7 +8,7 @@ const navigationParams = ['page', 'tab', 'session', 'trace'] as const
 type ChatRoute = { kind: 'chat'; session?: number; trace?: string }
 type ContentRoute = { kind: 'control'; page: ContentPage; tab?: PluginTab }
 type Route = ChatRoute | ContentRoute | { kind: 'settings' }
-type NavigationContext = { chat?: ChatRoute; settingsFrom?: ContentRoute; settingsModel?: ModelChoice }
+type NavigationContext = { chat?: ChatRoute; settingsFrom?: ContentRoute }
 
 export const draftRoute: ChatRoute = { kind: 'chat' }
 

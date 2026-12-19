@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import {
-  AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, THINKING_LEVELS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
+  AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
   type CustomProviderApi, type CustomProviderInput, type FetchCustomModelsResult, type ModelChoice,
   type ModelInputModality, type ModelSettings, type ProviderSummary, type ThinkingLevelMap,
 } from '../../../packages/protocol/index.ts'
@@ -18,14 +18,14 @@ const modelTabLabelKeys: Record<ModelTab, MessageKey> = {
   classifier: 'models.tabDecision',
 }
 
-export function ModelsPage({ changed, initialTarget }: { changed: () => void; initialTarget?: ModelChoice }) {
+export function ModelsPage({ changed }: { changed: () => void }) {
   const { t } = useI18n()
   const tabsId = useId()
   const [tab, setTab] = useState<ModelTab>('chat')
   const { data, setData, error, setError } = useLoad(controls.models)
   const [removing, setRemoving] = useState<ProviderSummary>()
   const [deleting, setDeleting] = useState<ProviderSummary>()
-  const [editing, setEditing] = useState<string | undefined>(initialTarget?.provider)
+  const [editing, setEditing] = useState<string>()
   const [adding, setAdding] = useState<'builtin' | 'custom'>()
   const [candidate, setCandidate] = useState('')
   const [busy, setBusy] = useState(false)
@@ -122,7 +122,7 @@ export function ModelsPage({ changed, initialTarget }: { changed: () => void; in
           </div>
         </div>
         {isEditing && <div className="provider-entry-body">
-          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initialModelId={initialTarget?.provider === provider.id ? initialTarget.modelId : undefined} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
             busy={busy} close={() => setEditing(undefined)} submit={async input => {
               if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
             }} />}
@@ -265,7 +265,7 @@ type ModelDraft = {
   contextWindow: string
   maxTokens: string
   input: InputChoice
-  thinkingMapText?: string
+  thinkingLevelMap?: ThinkingLevelMap
   fromFetch?: boolean
   inferredInput?: ModelInputModality[]
   inferredInputSource?: 'metadata' | 'heuristic'
@@ -279,7 +279,7 @@ function modelDraftFromSaved(model: CustomProviderInput['models'][number]): Mode
     contextWindow: String(model.contextWindow),
     maxTokens: String(model.maxTokens),
     input: model.input?.includes('image') ? 'text+image' : 'text',
-    thinkingMapText: model.thinkingLevelMap ? JSON.stringify(model.thinkingLevelMap) : undefined,
+    thinkingLevelMap: model.thinkingLevelMap,
   }
 }
 
@@ -291,13 +291,11 @@ function rowNeedsConfirm(row: ModelDraft) {
   return Boolean(row.fromFetch && (!row.contextWindow.trim() || !row.maxTokens.trim() || !row.input))
 }
 
-function CustomProviderForm({ kind, providerId, initialModelId, initial, stored, busy, close, submit, embedded = false }: {
-  kind: ModelTab; providerId?: string; initialModelId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
+function CustomProviderForm({ kind, providerId, initial, stored, busy, close, submit, embedded = false }: {
+  kind: ModelTab; providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
   const { t } = useI18n()
-  const targetMap = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (initialModelId) targetMap.current?.focus() }, [initialModelId])
   const [name, setName] = useState(initial?.name ?? '')
   const [api, setApi] = useState<CustomProviderApi>(initial?.api ?? CUSTOM_PROVIDER_APIS[0])
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? '')
@@ -455,19 +453,6 @@ function CustomProviderForm({ kind, providerId, initialModelId, initial, stored,
         setError(t('models.duplicateModelIdsError'))
         return
       }
-      let thinkingLevelMap: ThinkingLevelMap | undefined
-      if (kind === 'chat' && row.thinkingMapText?.trim()) {
-        try {
-          const parsed: unknown = JSON.parse(row.thinkingMapText)
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
-            Object.entries(parsed).some(([key, value]) => !THINKING_LEVELS.some(level => level === key) ||
-              (value !== null && (typeof value !== 'string' || !value.trim() || value.length > 64)))) throw new Error()
-          thinkingLevelMap = parsed as ThinkingLevelMap
-        } catch {
-          setError(t('models.thinkingMapError'))
-          return
-        }
-      }
       seenIds.add(modelId)
       models.push({
         type: kind,
@@ -476,7 +461,7 @@ function CustomProviderForm({ kind, providerId, initialModelId, initial, stored,
         contextWindow,
         maxTokens,
         input: row.input === 'text+image' ? ['text', 'image'] : ['text'],
-        ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+        ...(row.id === row.rowId && row.thinkingLevelMap ? { thinkingLevelMap: row.thinkingLevelMap } : {}),
       })
     }
     setError('')
@@ -609,14 +594,6 @@ function CustomProviderForm({ kind, providerId, initialModelId, initial, stored,
             <option value="text">{t('models.inputTextOnly')}</option>
             <option value="text+image">{t('models.inputTextImage')}</option>
           </select></label>
-          {kind === 'chat' && <details className="provider-advanced" open={row.id === initialModelId || undefined}>
-            <summary><ChevronRight size={14} /> {t('models.thinkingMap')}</summary>
-            <label>{t('models.thinkingMapJson')}<textarea className="textarea" rows={2} ref={row.id === initialModelId ? targetMap : undefined}
-              value={row.thinkingMapText ?? ''} onChange={event => updateRow(row.rowId, { thinkingMapText: event.target.value })}
-              placeholder={'{"low":"low","high":"high","max":"max"}'} />
-              <span className="control-muted model-field-hint">{t('models.thinkingMapHint')}</span>
-            </label>
-          </details>}
           {row.inferredInput && row.input === '' && <div className="model-inferred-hint">
             <span>{t(row.inferredInput.includes('image') ? 'models.inferredTextImageHint' : 'models.inferredTextOnlyHint', {
               source: t(row.inferredInputSource === 'metadata' ? 'models.inferredSourceMetadata' : 'models.inferredSourceHeuristic'),
