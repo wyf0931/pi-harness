@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Select model-supported reasoning levels in Chat, persist the level per session, display adjustments when switching models, and record requested and provider effort in Trace (#118).
+- Select model-supported reasoning levels in Chat, persist the level per session, show the selected valid level in the composer toolbar, and record requested and provider effort in Trace (#118). Custom models without an effort mapping link directly to their configuration.
 
 ### Fixed
 

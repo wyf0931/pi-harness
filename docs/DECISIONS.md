@@ -167,7 +167,7 @@ MCP 页面负责配置目录，展示来源、范围和已发现的工具，保�
 
 ## 2026-12-19 · 会话级推理深度（#118）
 
-Composer 模型选择器使用模型 `thinkingLevelMap` 中明确声明的非空档位，未声明档位的模型使用默认关闭；内置模型沿用 Pi AI 的模型声明，自定义模型可在 Settings → Models 的模型高级项填写等级到 Provider 值的映射。新会话使用最低合法档位，Profile 不包含独立的推理深度默认设置。切换模型保留原等级或按 off / minimal / low / medium / high / xhigh / max 顺序选择距离最近的合法档位，等距优先较低档位，并在 Composer 提示调整。
+Composer 模型选择器使用模型 `thinkingLevelMap` 中明确声明的非空档位，未声明档位的模型使用默认关闭；内置模型沿用 Pi AI 的模型声明，自定义模型可在 Settings → Models 的模型高级项填写等级到 Provider 值的映射。新会话使用最低合法档位，Profile 不包含独立的推理深度默认设置。切换模型保留原等级或按 off / minimal / low / medium / high / xhigh / max 顺序选择距离最近的合法档位，等距优先较低档位，Composer 工具栏直接显示实际等级。未配置档位的自定义模型提供快捷入口，打开对应服务商和模型的映射字段。
 
 会话通过 SQLite 中的 Pi Durable Agent 配置持久保存等级，同时更新会话投影。运行中沿用模型切换的拒绝规则，Team 和委派子会话继承当前等级。Pi AI 负责 Provider 请求映射和采样参数，Trace 使用实际出站请求中的 effort 字段补足 Pi AI 未记录的 Provider 等级。扩展上下文读取当前 Agent 的推理深度，会话设置通过 Composer 进行调整。
 
