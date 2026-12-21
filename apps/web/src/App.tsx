@@ -785,6 +785,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         <Slot name="composer.stats" props={{
           usage: snapshot?.usage,
           contextUsage: snapshot?.contextUsage,
+          stats: snapshot?.stats,
           choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
           catalogRevision: settings,
         }} />

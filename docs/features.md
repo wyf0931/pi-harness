@@ -70,6 +70,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。
 - **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物、缓存与已注册 git worktree 的历史构建副本并反注册 LaunchServices 记录，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`；构建输出写入 `.metadata_never_index`，只保留已安装应用可被 Launchpad / Spotlight 索引（#132）。验收命令为 `npm run test:ops`。
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
+- **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
 
 ```json
 [
@@ -827,6 +828,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 3,
       "fail": 0
     }
+  },
+  {
+    "id": "F57",
+    "issue": 126,
+    "stage": "active",
+    "behavior": "Chat Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口（会话统计图标）；点击打开 Session stats 弹层，展示当前会话累计的轮次/步数、模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）。Host 从会话条目与模型消息记录聚合统计，并在真实流式事件到达时持久化首 token 延迟；TTFT/TPS 无数据时显示 N/A 而非 0，空会话隐藏入口，刷新、Host 重启与切换会话保持一致，支持中英文、键盘可达、Escape/点击外部关闭与 390px 窄屏布局。",
+    "verification": "npm run test:session-stats",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```
