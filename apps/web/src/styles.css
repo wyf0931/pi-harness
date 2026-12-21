@@ -119,7 +119,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .session-item.btn.active { background: var(--selected); color: var(--ink); }
 .none { color: var(--muted); font-size: 13px; padding-left: 8px; }
 .main-pane { display: flex; flex-direction: column; min-height: 0; background: var(--canvas); container-type: inline-size; }
-.topbar { min-height: 50px; border-bottom: .5px solid var(--line); padding: 10px 28px 10px 20px; display: flex; flex: none; gap: 10px; align-items: center; }
+.topbar { min-height: 50px; border-bottom: .5px solid var(--line); padding: 7px 28px 7px 20px; display: flex; flex: none; gap: 10px; align-items: center; }
 .topbar-blank { min-height: 40px; border: 0; padding-bottom: 0; }
 .topbar-title-group { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 36px; }
 .topbar-title { min-width: 0; font-size: 14px; font-weight: 500; }
@@ -491,7 +491,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .delete-dialog-summary { overflow-wrap: anywhere; }
 .delete-dialog-confirm.btn { background: var(--error); color: var(--canvas); }
 .control-page { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
-.control-header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; min-height: 54px; border-bottom: .5px solid var(--line); }
+.control-header { display: flex; align-items: center; gap: 10px; padding: 7px 20px; min-height: 50px; border-bottom: .5px solid var(--line); }
 .control-header h1 { font-size: 16px; font-weight: 600; }
 .control-list { margin-block: 22px; display: grid; gap: 10px; align-content: start; }
 .control-heading, .control-row { display: flex; gap: 10px; align-items: center; }

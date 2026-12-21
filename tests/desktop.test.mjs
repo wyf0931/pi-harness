@@ -340,6 +340,8 @@ test('desktop shell can query native fullscreen state from the local WebUI', asy
   assert.ok(capability.permissions.includes('core:window:allow-is-fullscreen'))
   const script = await readFile(resolve('apps/desktop/ui/desktop-shell.js'), 'utf8')
   assert.match(script, /plugin:window\|is_fullscreen/)
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  assert.match(source, /traffic_light_position\(tauri::LogicalPosition::new\(16\.0, 27\.0\)\)/)
 })
 
 test('WebKit smoke covers load, attachment upload, SSE streaming, download, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
@@ -438,32 +440,40 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     })
     const expandedCollapse = await page.evaluate(() => {
       const collapse = document.querySelector('.brand .collapse-sidebar')
+      const brand = document.querySelector('.brand')
       return {
-        left: getComputedStyle(collapse).left,
-        x: Math.round(collapse.getBoundingClientRect().left),
+        right: getComputedStyle(collapse).right,
+        gap: Math.round(brand.getBoundingClientRect().right - collapse.getBoundingClientRect().right),
       }
     })
-    assert.deepEqual(expandedCollapse, { left: '80px', x: 88 })
+    assert.deepEqual(expandedCollapse, { right: '4px', gap: 4 })
     await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
     await page.locator('.app-shell[data-sidebar-collapsed="true"]').waitFor()
     const collapsedLayout = await page.evaluate(() => {
       const actions = document.querySelector('.shell-actions')
       const topbar = document.querySelector('.topbar')
+      const title = document.querySelector('.topbar-title')
+      const centerY = element => Math.round(element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2)
       return {
         actionsLeft: getComputedStyle(actions).left,
         actionsTop: getComputedStyle(actions).top,
         topbarPaddingLeft: getComputedStyle(topbar).paddingLeft,
+        actionsCenterY: centerY(actions),
+        titleCenterY: centerY(title),
       }
     })
     assert.deepEqual(collapsedLayout, {
       actionsLeft: '88px',
       actionsTop: '9px',
       topbarPaddingLeft: '172px',
+      actionsCenterY: 25,
+      titleCenterY: 25,
     })
     await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter')
     await page.locator('.app-shell[data-sidebar-collapsed="false"]').waitFor()
 
-    // In native fullscreen the traffic lights are hidden, so both sidebar controls align to the left edge.
+    // In native fullscreen the traffic lights are hidden, so the collapsed controls align to the left edge;
+    // the open-sidebar collapse button stays on the right in every window mode.
     const fullscreen = await browser.newPage({ viewport: { width: 1280, height: 860 } })
     fullscreen.setDefaultTimeout(15_000)
     await fullscreen.addInitScript(() => {
@@ -478,29 +488,36 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     await fullscreen.locator('html.omatelier-desktop-fullscreen').waitFor()
     const fullscreenExpanded = await fullscreen.evaluate(() => {
       const collapse = document.querySelector('.brand .collapse-sidebar')
+      const brand = document.querySelector('.brand')
       return {
-        left: getComputedStyle(collapse).left,
-        x: Math.round(collapse.getBoundingClientRect().left),
+        right: getComputedStyle(collapse).right,
+        gap: Math.round(brand.getBoundingClientRect().right - collapse.getBoundingClientRect().right),
       }
     })
-    assert.deepEqual(fullscreenExpanded, { left: '5px', x: 13 })
+    assert.deepEqual(fullscreenExpanded, { right: '4px', gap: 4 })
     await fullscreen.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
     await fullscreen.locator('.app-shell[data-sidebar-collapsed="true"]').waitFor()
     const fullscreenCollapsed = await fullscreen.evaluate(() => {
       const actions = document.querySelector('.shell-actions')
       const topbar = document.querySelector('.topbar')
+      const title = document.querySelector('.topbar-title')
+      const centerY = element => Math.round(element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2)
       return {
         actionsLeft: getComputedStyle(actions).left,
         actionsTop: getComputedStyle(actions).top,
         actionsX: Math.round(actions.getBoundingClientRect().left),
         topbarPaddingLeft: getComputedStyle(topbar).paddingLeft,
+        actionsCenterY: centerY(actions),
+        titleCenterY: centerY(title),
       }
     })
     assert.deepEqual(fullscreenCollapsed, {
       actionsLeft: '13px',
-      actionsTop: '8px',
+      actionsTop: '9px',
       actionsX: 13,
       topbarPaddingLeft: '90px',
+      actionsCenterY: 25,
+      titleCenterY: 25,
     })
     await fullscreen.evaluate(() => {
       window.__mockFullscreen = false
