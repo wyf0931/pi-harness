@@ -68,6 +68,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
 - **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
 - **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。
+- **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物与缓存，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`。验收命令为 `npm run test:ops`。
 
 ```json
 [
@@ -793,6 +794,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 7,
       "fail": 0
     }
+  },
+  {
+    "id": "F55",
+    "issue": 134,
+    "stage": "active",
+    "behavior": "提供仓库内 ops.sh 开发运维脚本：ops.sh build 从当前分支/工作树构建 macOS 应用并在构建前默认清理历史构建产物与缓存（支持 --no-clean）；ops.sh clean 清理 dist、Tauri target、binaries、生成目录与 Vite 缓存且保留源码、node_modules、用户数据与已安装应用（--installed 才卸载已安装应用）；ops.sh install 在 macOS 上校验签名后将 dist/release/Omatelier.app 一键替换安装到 /Applications/Omatelier.app，并拒绝覆盖正在运行或缺失的构建。",
+    "verification": "npm run test:ops",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```
