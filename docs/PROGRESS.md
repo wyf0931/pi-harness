@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-21 · #119 UAT 全屏双指滚动拉扯感（F54）
+
+任务提交 `e62a2d6` 已合入本地 `develop`。确认并非滚动条样式问题：macOS WKWebView 默认启用弹性回弹（rubber-banding），全屏下双指上下/左右扫动在内容边界出现浏览器式橡皮筋拉伸，并可能触发内部滚动容器的 overscroll 链。修复分两层：`apps/desktop/src-tauri/src/main.rs` 在窗口创建后通过 `with_webview` 对 `WKWebView` 关闭前进/后退手势，并在运行时检测 `_setRubberBandingEnabled:` 选择器后关闭两轴橡皮筋回弹（私有 WebKit 行为，selector 不存在时安全跳过）；`apps/web/src/styles.css` 为 `html, body` 与 `.timeline`、`.sessions`、`.control-page`、`.trace-host`、`.chat-files-body`、`.settings-body` 等主滚动容器设置 `overscroll-behavior: none`。另修复排查中发现的启动阻塞：此前异常退出后 macOS 的 persistent UI restore 弹窗会在 `NSApplication run` 阶段阻塞 setup（无日志、无 sidecar），现在在 AppKit 启动前设置 `ApplePersistenceIgnoreState = true` 与 `NSQuitAlwaysKeepsWindows = false`。
+
+`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F54`（4/4，桌面壳、WebKit 冒烟与启动清理回归）。未验证条件：真实 MacBook 触控板全屏双指上下/左右滚动的体感需人工 UAT；`_setRubberBandingEnabled:` 为 WebKit 私有行为，未来 macOS 若移除该 selector 会退回 CSS 抑制。另：从 Finder 启动时若 macOS 因工作区位于 Documents/Downloads 弹出文件访问授权，属于 ad-hoc 重签后 TCC 重新确认，点击允许即可。
+
 ## 2026-12-21 · #119 UAT Chat 宽度与详情视图对齐（F02 / F54）
 
 任务提交 `5883787` 已合入本地 `develop`（`870a78d`）。对照 DeepSeek Harness 尺寸参考完成 review：当前原实现聊天正文、输入卡与控制页共用 `--page-width` 960px，导致 1280 窗口下输入卡比 DeepSeek 的 712px 宽 248px、消息列比 680px 宽 280px；同时保留差异包括侧栏固定 280px（未做 264–420 拖拽与 1024 自动收起）、窗口最小宽 860（参考 520）、Chat 头部最小高 50（参考 76）、右侧 Chat files 固定停靠/960 以下浮层（参考 348 gutter 与 300–360 停靠）、未实现消息列拖拽宽度偏好。此次不逐一照抄，按 Codex / ChatGPT 类 768px 输入卡节奏微调：`apps/web/src/styles.css` 拆分 `--chat-column-width = min(100cqw - 64px, clamp(736px, 64cqw, 880px))` 与 `--composer-width = min(100cqw - 32px, chat + 32px)`，默认 1280 窗口（中栏 1000）消息列 736px、输入卡 768px（原 960px），1600 窗口为 844.8px / 876.8px，上限 880px / 912px；输入卡单侧比消息列宽 16px、两者外缘同在 800px / 944px 轴上对齐，用户气泡上限同步改为 `min(82%, chat × 0.702)`。控制页继续保留 `--page-width` 960px（与 DeepSeek Plugins/Scheduled tasks 一致并满足六列表格）；桌面默认窗口高度从 860 调为 820 对齐参考。同步更新 DESIGN、内容宽度调研与 CHANGELOG。
