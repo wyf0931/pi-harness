@@ -57,6 +57,7 @@
     "test:profile-tools-groups": "npm run build && node --test tests/profile-tools-groups.test.mjs",
     "test:profile-memory": "npm run build && node --test tests/profile-memory.test.mjs",
     "test:artifact-markdown": "npm run build && node --test tests/artifact-markdown-preview.test.mjs",
+    "test:markdown-table": "npm run build && node --test tests/markdown-table.test.mjs",
     "test:agent-delegation": "node --test tests/agent-delegation.test.mjs",
     "test:guardrails-trace": "node --test tests/guardrails-and-trace-export.test.mjs",
     "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",

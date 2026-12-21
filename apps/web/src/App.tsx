@@ -1,12 +1,11 @@
 import { fileSource, isProcess, transcriptTurns, TurnProcess } from './TurnProcess.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
+import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -821,7 +820,7 @@ function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thi
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ` · ${t('common.failed')}` : ''}</span></summary>
     {Boolean(message.upstream?.length) && <p className="control-muted">{t('chat.handoffFrom', { names: message.upstream?.join(', ') ?? '' })}</p>}
-    <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{message.text}</Markdown></div>
+    <div className="markdown"><MarkdownContent text={message.text} /></div>
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
   if (message.kind === 'command') return <p className="control-muted slash-record">
