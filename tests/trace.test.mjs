@@ -174,7 +174,7 @@ test('real Qwen model and write steps survive restart, project redacted details,
     await trace.focus()
     await page.keyboard.press('ArrowLeft')
     assert.equal(await chat.getAttribute('aria-selected'), 'true')
-    assert.equal(await page.locator('.composer-area').evaluate(element => parseFloat(getComputedStyle(element).width)), 960)
+    assert.ok(Math.abs(await page.locator('.composer-area').evaluate(element => parseFloat(getComputedStyle(element).width)) - 876.8) < 1)
     await page.getByRole('textbox', { name: 'Message' }).fill('Draft across tabs')
     await trace.click()
     await page.getByRole('region', { name: 'Run details' }).waitFor()

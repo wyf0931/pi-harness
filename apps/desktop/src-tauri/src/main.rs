@@ -612,7 +612,7 @@ fn main() {
                 WebviewUrl::App("index.html".into()),
             )
             .title("Omatelier")
-            .inner_size(1280.0, 860.0)
+            .inner_size(1280.0, 820.0)
             .min_inner_size(860.0, 600.0)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
