@@ -1,3 +1,15 @@
+## 2026-12-21 · #129 Chat detail 回复时间格式：当天仅显示 24 小时制时间（F20）
+
+任务提交 `c1c0da0` 已以 `git merge --no-ff` 合入本地 `develop`（`0fc1749`）。实现期间 #128 已将 Token 用量从 `ReplyActions` 移至 `ChatTokenUsage`，任务分支先合入 `develop`（`d03ec52`）并保留时间改造，与 #128 无行为冲突。
+
+- `apps/web/src/i18n/index.ts` 新增 `isSameLocalDay()` 与 `formatReplyTimestampForLocale(locale, value, now)`：按本地时区年月日判断当天，当天仅输出补零 `HH:mm`（24 小时制，如 `09:05`、`22:39`）；非当天输出 `Intl.DateTimeFormat(locale, { dateStyle: 'medium' })` 的本地化日期 + `HH:mm`（如 `Dec 20, 2026 22:39`、`2026年12月20日 22:39`），不产生 `at` / AM / PM；`useI18n()` 增加 `formatReplyTimestamp`。
+- `apps/web/src/ReplyActions.tsx` 改用 `formatReplyTimestamp`，保留 `<time dateTime>` ISO 值与 `data-locale`；通过本地午夜定时器及 `visibilitychange` / `focus` 重新同步当前时刻，页面长时间打开跨过本地午夜后由仅时间切换为日期 + 时间。
+- 回归：`tests/i18n.test.mjs` 覆盖中英文当天、昨天、跨月、跨年、`09:05` 补零与本地午夜边界（另在 `TZ=Asia/Shanghai` 下复跑通过）；`tests/browser.test.mjs` 新增 Chrome 回归，覆盖中英文当天/昨天/跨年、`datetime`/`data-locale`、无 AM/PM/at，以及 Playwright 时钟推进跨过本地午夜后的动态更新。`docs/i18n.md`、`docs/features.md`（F20）与 `CHANGELOG.md` 同步。
+
+任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`；`develop` 通过 `npm run verify:feature -- F20`（`test:reply-actions` 的 token-usage 3/3 与 Chrome reply actions 3/3 全部通过，验证器记录最后 TAP 块 3/3）与 `npm run test:i18n`（6/6）。另用 Playwright WebKit 对同一回复时间快照验证中英文当天/昨天显示为 `22:39`、`Dec 20, 2026 09:05`、`2026年12月20日 09:05`。
+
+未验证条件：真实 Omatelier.app WKWebView 窗口与用户实际会话的人工视觉 UAT 待确认（自动化使用 Chrome 与 Playwright WebKit/时钟，未触碰用户真实会话）；本次仅改 Web 前端与测试文档，未重新构建桌面 App。
+
 ## 2026-12-21 · #128 Chat Token 用量统计：缓存命中率、缓存读取与未缓存输入（F20）
 
 任务提交 `a7331e9` 已以 `git merge --no-ff` 合入本地 `develop`（`ba34b1c`）。核实 Pi 引擎已具备所需数据：Pi AI `Usage` 包含 `input/output/cacheRead/cacheWrite/totalTokens`，Pi Durable 在每个会话持久化 `pi.usage` 文档（按模型与工具累计），不需要改引擎或新增平行统计通路。
