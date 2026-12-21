@@ -10,7 +10,7 @@ Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使�
 
 1. 运行 `git status --short --branch`，核对当前工作树和发布基线。读 [项目进度](docs/PROGRESS.md) 获取交接状态，再从 [任务清单](docs/TASKS.md) 选择一个功能项。
 2. 按 [启动与验收](docs/BOOTSTRAP.md) 启动和验证。修改前在受控工作区复现目标流程。已存在的本地改动按当前任务范围处理。
-3. 结束前在任务分支完成静态检查（`npm run check`、`npm run lint`、`npm run build`、`git diff --check`）与对应功能自测；改动 `apps/server`、`packages/pi-adapter`、`release` 或构建依赖时，同步执行 `npm run test:cli` 验证 Bun 单文件产物。自测全部通过后，自动以 `git merge --no-ff` 合入 `develop`，在 `develop` 复跑必要检查与功能验证器，并更新 [项目进度](docs/PROGRESS.md)（写清合入 SHA、已验证范围与未验证条件），交付用户在 `develop` 做 UAT。
+3. 结束前在任务分支完成静态检查（`npm run check`、`npm run lint`、`npm run build`、`git diff --check`）与对应功能自测；改动 `apps/server`、`packages/pi-adapter`、`release`、`apps/desktop` 或构建依赖时，同步执行 `npm run test:cli` 验证 Bun 单文件产物；改动桌面壳再加 `npm run test:desktop`，改动分发产物或 tap 脚本再加 `npm run test:distribution`。自测全部通过后，自动以 `git merge --no-ff` 合入 `develop`，在 `develop` 复跑必要检查与功能验证器，并更新 [项目进度](docs/PROGRESS.md)（写清合入 SHA、已验证范围与未验证条件），交付用户在 `develop` 做 UAT。
 
 ## 实现约定
 
@@ -20,6 +20,21 @@ Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使�
 - 通用真实推理测试可选已配置的 SenseNova `sensenova-6.9-flash` 或 `sensenova-6.8-flash-lite`，无需等待 Qwen 凭据。按 [真实模型测试](docs/BOOTSTRAP.md#真实模型测试) 显式选择，记录实际模型；指定 Provider 或模型能力的验收不得用其他模型替代。
 - 模型服务商遵循 [BYOK 决策](docs/DECISIONS.md#byok)。禁止按厂商写死必选、常驻或不可移除的服务商。DeepSeek Harness 是界面与架构参考，历史测试使用的模型也不决定产品默认值。
 - UI 复用 Cordis 插槽、共享 React 控件和 DeepSeek Harness 主题令牌。标签页使用统一的共享样式。新增页面按 [视觉布局约定](docs/DESIGN.md#视觉) 使用共享内容宽度。用户名称与行为含义统一使用 [能力术语表](docs/capability-terminology.md) 和 [界面文案指南](docs/ui-copy.md)。
+
+## 分发与桌面应用
+
+三条安装通道共用同一份用户数据（macOS：`~/Library/Application Support/ohmyagent`）。同一数据目录同时只允许一个 Host 运行。
+
+| 通道 | 产物 | 载体 |
+| --- | --- | --- |
+| CLI | `ohmyagent-<version>-<platform>.tar.gz`（Bun 单文件 `oma`） | `scripts/install.sh`、`oma update` |
+| macOS App | `ohmyagent-<version>-darwin-arm64.dmg`（Tauri v2 壳 `apps/desktop/` + 内置 sidecar） | `npm run build:desktop`（`scripts/build-desktop.mjs`） |
+| Homebrew | cask 引用同名 dmg，formula 引用同名 tar.gz | tap 仓库（[#120](https://github.com/wyf0931/pi-harness/issues/120)，待落地） |
+
+- 桌面壳只做包装：运行时仍是 `scripts/build-distribution.mjs` 产出的单文件二进制，壳不得复制或绕过 Guardrails、Sandbox（Seatbelt）与工作区边界。**禁止启用 App Sandbox**：Host 需要执行 `sandbox-exec`、`git`、worktree 与 `ssh-agent`。
+- 资产命名是跨仓库契约（`ohmyagent-<version>-<platform>.tar.gz` / `.dmg`）。改名必须同步 `install.sh`、`oma update`、cask/formula 与发版 workflow。
+- **当前没有 Apple Developer ID**：默认走 ad-hoc 签名（`codesign -s -`）与 Hardened Runtime，不发布公证版本。dmg/README 必须写明 Gatekeeper 处理（右键 → 打开，或 `xattr -dr com.apple.quarantine`），文档与 Release Notes 不得声称已公证；Homebrew 通道落地时说明 `--no-quarantine` 的风险。签名与公证已预留 `APPLE_SIGNING_IDENTITY` 与公证凭据环境变量（见 [apps/desktop/README.md](apps/desktop/README.md)），取得 Developer ID 后改用签名路径并同步本节。
+- 升级与卸载不得删除用户数据：`oma uninstall`、`brew uninstall` 均保留数据目录，`brew uninstall --zap` 才清理。
 
 ## 功能验收
 
@@ -32,3 +47,4 @@ Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使�
 - 遵循 [版本管理与发布规范](docs/RELEASE.md)（SemVer 2.0.0 + Keep a Changelog + Tag 驱动发布）。`package.json`（与 `package-lock.json`）是唯一版本事实来源，与发布 Tag `vX.Y.Z` 严格一致。
 - 普通功能与缺陷任务**禁止修改 `package.json` 版本号**；提交信息遵循 Conventional Commits（`feat` / `fix` / `perf` / `refactor` / `docs` / `test` / `ci` / `chore`），面向用户的显著变更同步记入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。
 - 仅在人工确认 UAT 并推进 `main` 后，通过 `npm run release -- <patch|minor|major|preminor|prerelease|graduate|X.Y.Z>` 统一执行升版、冻结日志、打标与发布，随后将 release 提交同步回 `develop`。
+- 发布资产由 Tag 驱动：`tar.gz`、`dmg`、`.sha256`、`SHA256SUMS.txt` 必须来自同一 Tag。Homebrew tap 落地后（[#120](https://github.com/wyf0931/pi-harness/issues/120)），其版本与校验和也须同源，并由 workflow 自动提交，不手工改版本号。
