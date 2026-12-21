@@ -112,7 +112,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .new-session.btn:hover { background: var(--selected); }
 .sessions { flex: 1; overflow: auto; margin-top: 14px; padding: 0 3px; }
 .sessions h2 { color: var(--muted); margin: 0 0 5px; padding-left: 8px; font-size: 13px; font-weight: 500; }
-.session-item.btn { display: flex; justify-content: flex-start; width: 100%; min-width: 0; min-height: 34px; height: 34px; color: var(--muted); font-size: 14px; font-weight: 400; padding-inline: 9px; gap: 6px; border-radius: 8px; }
+.session-item.btn { display: flex; justify-content: flex-start; width: 100%; min-width: 0; min-height: 34px; height: 34px; color: var(--ink); font-size: 14px; font-weight: 400; padding-inline: 9px; gap: 6px; border-radius: 8px; }
+.session-item.btn:hover { color: var(--ink); }
 .session-item svg { flex: none; }
 .session-item > span:not(.session-status-slot), .topbar-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .session-item.btn.active { background: var(--selected); color: var(--ink); }
@@ -352,8 +353,8 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
   display: inline-flex; align-items: center; gap: 2px; flex: none;
 }
 .sidebar-color-mode.icon-button {
-  width: 28px; height: 28px; min-height: 28px; border: 0; border-radius: 7px; color: var(--muted);
-  transition: background-color .14s ease, color .14s ease;
+  width: 28px; height: 28px; min-height: 28px; border: 0; border-radius: 7px; color: var(--ink);
+  transition: background-color .14s ease;
 }
 .sidebar-color-mode.icon-button:hover { color: var(--ink); background: var(--hover); }
 .sidebar-color-mode.icon-button[aria-pressed="true"] {
