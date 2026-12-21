@@ -54,6 +54,10 @@ test('translate interpolates, pluralizes, formats numbers/dates/currency, and fa
   assert.equal(translate('en', 'sidebar.chatsRunning', { count: 3 }), '3 chats running')
   assert.equal(translate('zh-CN', 'sidebar.chatsRunning', { count: 3 }), '3 个对话运行中')
   assert.equal(translate('zh-CN', 'common.cancel'), '取消')
+  assert.equal(translate('en', 'common.openFolder'), 'Open Folder')
+  assert.equal(translate('zh-CN', 'common.openFolder'), '打开所在文件夹')
+  assert.equal(translate('en', 'library.openFolderAria', { title: 'report.md' }), 'Open folder for report.md')
+  assert.equal(translate('zh-CN', 'library.openFolderAria', { title: 'report.md' }), '打开 report.md 所在文件夹')
   // Unknown locale safely falls back to English
   assert.equal(translate(/** @type {any} */ ('fr'), 'common.cancel'), 'Cancel')
 

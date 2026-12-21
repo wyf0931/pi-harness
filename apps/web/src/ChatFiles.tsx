@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Download, Eye, File } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Download, Eye, File, FolderOpen } from 'lucide-react'
 import type { ChatFile, ChatFilePreview, Session, SessionGitStatus } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 import { errorText } from './control-ui.tsx'
+import { revealInFinder, useDesktopApp } from './desktop.ts'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Slot } from './plugins.tsx'
@@ -34,6 +35,7 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
   onWorktreeChanged?: () => void
 }) {
   const { t } = useI18n()
+  const desktop = useDesktopApp()
   const panel = useRef<HTMLDialogElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
   const returnTo = useRef<string>(null)
@@ -130,6 +132,12 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
 
   const current = selected && (files?.find(file => file.id === selected.id) ?? preview ?? selected)
   const download = (file: ChatFile) => api.chatFileDownload(session, file.id)
+  const diskBacked = (file: ChatFile) => file.group === 'output' && Boolean(file.path)
+  async function openFolder(file: ChatFile) {
+    setActionError('')
+    try { await revealInFinder(await api.chatFileLocation(session, file.id)) }
+    catch (cause) { setActionError(errorText(cause)) }
+  }
   const groups = fileGroups.map(group => ({ ...group, items: files?.filter(file => file.group === group.key) }))
   const showGitTab = Boolean(developerTools && (gitStatus?.isGitRepo || sessionWorktree))
   const effectiveTab: 'files' | 'git' = showGitTab ? activeTab : 'files'
@@ -175,8 +183,11 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
               : <p>{t('chat.filesPreviewUnavailable')}</p>}
         </> : !actionError && <p role="status">{t('chat.filesLoadingPreview')}</p>}
         <div className="chat-file-actions">
-          {current.available && <a className="btn btn-ghost btn-sm" href={download(current)} download>
-            <Download size={15} aria-hidden="true" />{selected.path ? t('chat.filesDownloadCurrent') : t('common.download')}</a>}
+          {current.available && (desktop && diskBacked(current)
+            ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => void openFolder(current)}>
+              <FolderOpen size={15} aria-hidden="true" />{t('chat.filesOpenFolderCurrent')}</button>
+            : <a className="btn btn-ghost btn-sm" href={download(current)} download>
+              <Download size={15} aria-hidden="true" />{selected.path ? t('chat.filesDownloadCurrent') : t('common.download')}</a>)}
           {selected.messageId && <button type="button" className="btn btn-ghost btn-sm" disabled={locating}
             onClick={() => void locate(selected)}>{t('chat.filesGoToSource')}</button>}
         </div>
@@ -221,8 +232,11 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
               setActionError('')
               setSelected(file)
             }}><Eye size={16} aria-hidden="true" /></button>
-          {file.available && <a href={download(file)} download className="btn btn-ghost icon-button"
-            aria-label={t('library.downloadAria', { title: file.title })} title={file.path ? t('chat.filesDownloadCurrent') : t('common.download')}><Download size={16} aria-hidden="true" /></a>}
+          {file.available && (desktop && diskBacked(file)
+            ? <button type="button" className="btn btn-ghost icon-button" aria-label={t('library.openFolderAria', { title: file.title })}
+              title={t('chat.filesOpenFolderCurrent')} onClick={() => void openFolder(file)}><FolderOpen size={16} aria-hidden="true" /></button>
+            : <a href={download(file)} download className="btn btn-ghost icon-button"
+              aria-label={t('library.downloadAria', { title: file.title })} title={file.path ? t('chat.filesDownloadCurrent') : t('common.download')}><Download size={16} aria-hidden="true" /></a>)}
           {file.messageId && <button type="button" className="btn btn-ghost icon-button" title={t('chat.filesGoToSource')}
             disabled={locating} aria-label={t('chat.filesGoToSourceAria', { title: file.title })}
             onClick={() => void locate(file)}><ArrowUpRight size={16} aria-hidden="true" /></button>}

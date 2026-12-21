@@ -88,6 +88,19 @@ async function workspaceFile(workspace: string, path: string) {
   } catch { return undefined }
 }
 
+export async function locateArtifactFile(workspace: string, path: string) {
+  if (!workspace || isAbsolute(path)) return
+  try {
+    const root = await realpath(workspace)
+    if (root !== workspace) return
+    const canonical = await workspaceFile(root, path)
+    if (!canonical) return
+    const info = await stat(canonical)
+    if (!info.isFile() || await workspaceFile(root, path) !== canonical) return
+    return { root, path: canonical }
+  } catch { return undefined }
+}
+
 export async function openArtifactFile(workspace: string, path: string) {
   if (isAbsolute(path)) return
   const canonical = await workspaceFile(workspace, path)

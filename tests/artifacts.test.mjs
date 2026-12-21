@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, symlink, unlink, writeFile } from 'node:fs/promises'
+import { readFile, realpath, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -72,12 +72,16 @@ test('Library registers real text deliverables and file snapshots with a source 
     await unlink(report)
     await symlink(outside, report)
     assert.equal((await fetch(host.url + '/api/artifacts/' + file.id + '/download')).status, 404)
+    await json(host, '/artifacts/' + file.id + '/location', { status: 404 })
     assert.equal((await json(host, '/artifacts')).find(item => item.id === file.id).size, undefined)
     await unlink(report)
     await writeFile(report, 'CURRENT_FILE_MARKER')
     const fileResponse = await fetch(host.url + '/api/artifacts/' + file.id + '/download')
     assert.equal(await fileResponse.text(), 'CURRENT_FILE_MARKER')
     assert.match(fileResponse.headers.get('content-disposition'), /^attachment; filename="?library-report\.txt"?$/)
+    assert.deepEqual(await json(host, '/artifacts/' + file.id + '/location'),
+      { root: await realpath(temporary.paths[0]), path: await realpath(report) })
+    await json(host, '/artifacts/' + text.id + '/location', { status: 404 })
 
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] })

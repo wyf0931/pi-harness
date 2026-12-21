@@ -102,6 +102,10 @@ OpenRouter 泄漏根因：`OPENROUTER_API_KEY` 在环境中，`envApiKeyAuth` �
 
 文件预览使用写入时保存的快照。下载和文件大小使用工作区内的当前文件，Host 检查实际路径和已打开文件，并以附件流式发送。文件移动、删除或指向工作区之外时下载不可用。具名文本和团队交接从已保存的记录下载。旧版记录如果只保存了文本摘录，下载也只包含该摘录。
 
+## 2026-12-21 · macOS 桌面 App 文件改为 Open Folder（#130 / F54）
+
+macOS 桌面 App（`html.omatelier-desktop` / Tauri）中，Library 列表与预览、Chat files 列表与预览对有工作区磁盘路径的文件改为 **Open Folder**，调用系统 Finder 并尽量选中文件（`/usr/bin/open -R`）。路径解析不开放任意路径参数：Host 按 artifact ID 或会话文件 ID 通过现有 realpath 边界校验解析当前工作区/worktree 内的真实文件，返回 `{ root, path }`；桌面壳 `reveal_path` 命令再次规范化并校验 `path` 位于 `root` 内且为常规文件，再固定执行 `open -R`，不经过 shell 或终端。文件缺失、符号链接越界或非磁盘条目返回可读的 404/错误提示。上传（数据库字节）、具名文本、团队交接和生成图片没有工作区文件路径，桌面 App 中保留 Download 作为另存入口；浏览器 WebUI 保持全部 Download 行为。中英文文案同步（Open Folder / Open containing folder / 打开所在文件夹 / Open folder for {title} / 打开 {title} 所在文件夹）。
+
 ## #45 默认工作区目录
 
 每个 Host 自动创建 `<PI_DATA_DIR>/workspaces/default`，无默认路径偏好的旧配置也使用该目录。Settings → Workspaces 保存新的默认路径，已选项目工作区和已有会话继续绑定原目录。全局 New chat 使用当前默认目录，从工作区选择器或侧栏进入的草稿使用用户显式选择的目录。
