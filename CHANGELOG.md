@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Unify the Plugins resource page headings (#137): MCP servers and Commands now show **Available MCP servers** / **Available commands** (**可用 MCP 服务器** / **可用命令**) by default, matching Extensions and Skills and their Discover headings while leaving the outer Plugins tab labels unchanged.
+
 - Prevent macOS Launchpad / Spotlight from indexing multiple `Omatelier.app` copies (#132): `npm run build:desktop` writes `.metadata_never_index` markers into `dist` and the Tauri `target` directory and removes the intermediate Tauri bundle after producing the signed app; `./ops.sh clean` / `./ops.sh build` also remove stale `dist/release` and Tauri release bundle copies from all registered git worktrees and unregister those copies from LaunchServices while preserving `/Applications/Omatelier.app`, source, dependencies, and user data.
 
 - Restyle Markdown tables in Chat replies, Library and Chat files previews, and team artifacts after the DeepSeek Harness table scheme (#131): rule-only 0.5px hairlines, secondary 13/22px typography that follows the content font size, 10×16px cells with flush first/last columns, tabular numbers, empty-cell em dash placeholders, non-breaking inline code, fill/wide column dispatch with blockquote fallback, scrollable wide tables with a right-edge fade, discoverable 5px scrollbars, keyboard-focusable regions with theme focus rings, safe row hover, accessible header scopes/labels, and print rules.
