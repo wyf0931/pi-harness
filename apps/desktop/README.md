@@ -14,9 +14,16 @@ Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does
 ## Build and verify
 
 ```sh
+./ops.sh build          # cleans build outputs first, then builds dist/release/oma, Tauri app, and final dmg
+./ops.sh clean          # cleans dist/, Tauri target/, binaries/, generated files, and Vite cache
+./ops.sh install        # verifies and replaces /Applications/Omatelier.app with dist/release/Omatelier.app
+./ops.sh clean --installed  # additionally removes /Applications/Omatelier.app
 npm run build:desktop   # builds dist/release/oma, Tauri app, and final dmg
 npm run test:desktop    # handshake, app lifecycle, bundle/signature/dmg, WebKit smoke
+npm run test:ops        # ops.sh clean/build/install behavior in isolated fixtures
 ```
+
+`./ops.sh build` runs `clean` by default; pass `--no-clean` (or `OPS_SKIP_CLEAN=1`) to keep build caches. `./ops.sh install` replaces `/Applications/Omatelier.app` only after verifying the staged app's code signature, and refuses to overwrite while Omatelier is running. It does not delete user data (`~/Library/Application Support/ohmyagent`) or the CLI installation.
 
 Outputs:
 
