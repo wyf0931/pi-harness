@@ -314,7 +314,10 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
         name: 'WebKit fixture',
         api: 'openai-completions',
         baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
-        models: [{ id: 'webkit-model', name: 'WebKit model', contextWindow: 8192, maxTokens: 512 }],
+        models: [
+          { id: 'webkit-model', name: 'WebKit model', contextWindow: 8192, maxTokens: 512 },
+          { id: 'glm-5-4', name: 'glm-5-4', contextWindow: 8192, maxTokens: 512 },
+        ],
       }),
     })
     assert.equal(providerResponse.status, 200)
@@ -377,6 +380,16 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     })
     await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter')
     await page.locator('.app-shell[data-sidebar-collapsed="false"]').waitFor()
+    // WebKit blurs the search input with a null relatedTarget when a button is clicked; the bottom model must still select.
+    await page.locator('.model-trigger').click()
+    const modelRegion = page.getByRole('region', { name: 'Available models' })
+    await modelRegion.getByRole('button', { name: 'glm-5-4', exact: true }).waitFor()
+    await page.locator('.model-groups').evaluate(element => { element.scrollTop = element.scrollHeight })
+    await modelRegion.getByRole('button', { name: 'glm-5-4', exact: true }).click()
+    await page.getByRole('button', { name: 'Select model, current model glm-5-4' }).waitFor()
+    assert.equal(await modelRegion.count(), 1, 'Model popover should stay open after selecting a model in WebKit')
+    await page.keyboard.press('Escape')
+    assert.equal(await modelRegion.count(), 0)
 
     const upload = Buffer.from('webkit upload payload')
     await page.locator('input[type=file][multiple]').setInputFiles({

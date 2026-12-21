@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - macOS desktop app (`Omatelier.app` / `ohmyagent-<version>-darwin-arm64.dmg`, #119, F54): a Tauri v2 shell bundling the existing `oma` Bun sidecar, with an overlay macOS titlebar and traffic-light row aligned to the sidebar, automatic local Host startup, `--print-json` startup handshake, single-instance focus, window-close / `Cmd+Q` sidecar cleanup, shared `~/Library/Application Support/ohmyagent` data with the CLI, minimal menu actions, and ad-hoc hardened-runtime signing with DMG first-launch instructions.
 
+
+### Fixed
+
+- Keep the Chat model picker open and selectable in WebKit / WKWebView when clicking a model option; previously the search input blurred with a null `relatedTarget` and closed the popover before the option click ran (#119).
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
