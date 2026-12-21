@@ -19,6 +19,7 @@ const desktopRoot = join(root, 'apps/desktop/src-tauri')
 const sidecarDir = join(desktopRoot, 'binaries')
 const sidecar = join(sidecarDir, `oma-${targetTriple}`)
 const outDir = join(root, 'dist/release')
+const entitlementsPath = join(desktopRoot, 'entitlements.plist')
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: 'inherit', ...options })
 
 if (!process.env.OHMYAGENT_SKIP_CLI_BUILD) {
@@ -79,7 +80,7 @@ if (identity === '-') {
 } else {
   console.log(`Signing Omatelier.app with identity ${identity}.`)
 }
-run('codesign', ['--force', '--deep', '--options', 'runtime', '--sign', identity, deliveredApp])
+run('codesign', ['--force', '--deep', '--options', 'runtime', '--entitlements', entitlementsPath, '--sign', identity, deliveredApp])
 execFileSync('codesign', ['--verify', '--deep', '--strict', deliveredApp], { stdio: 'inherit' })
 
 const dmgName = `ohmyagent-${version}-${platformKey}.dmg`

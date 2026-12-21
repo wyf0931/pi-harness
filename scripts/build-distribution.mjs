@@ -145,7 +145,6 @@ await runCli({
     `--target=${bunTarget}`,
     '--external=node:sqlite',
     '--external=vite',
-    '--external=jiti',
     entryPath,
     workerPath,
     '--outfile',

@@ -175,7 +175,7 @@ test('Pi extensions discover safely, bridge tools/hooks/appendEntry, enforce pro
 
     // Profile without extension does NOT see note_tool
     await runPrompt(sessionWithout.id, 'CHECK_NO_TOOL')
-    const withoutOffer = offeredTools.find(item => item.prompt === 'CHECK_NO_TOOL')
+    const withoutOffer = offeredTools.find(item => item.prompt.startsWith('CHECK_NO_TOOL'))
     assert.ok(withoutOffer && !withoutOffer.toolNames.includes('note_tool'))
 
     // Profile with extension invokes note_tool, persists via appendEntry, and reads back

@@ -1,8 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { createJiti } from 'jiti'
+import type { JitiOptions, TransformOptions, TransformResult } from 'jiti'
 import {
   AgentDoc, CompactionTask, defineEntry, defineExtension, defineTool, GenerationTask, hook, ToolTask,
 } from '@earendil-works/pi-durable'
@@ -127,116 +130,126 @@ function buildModuleAliases(): Record<string, string> {
   }
 }
 
-interface BunPluginBuilder {
-  module(specifier: string, callback: () => { exports: Record<string, unknown>; loader: 'object' }): void
+type BunBabelTransform = (options: TransformOptions) => TransformResult
+
+let bunVirtualModules: Promise<Record<string, unknown>> | undefined
+let bunBabelTransform: Promise<BunBabelTransform> | undefined
+
+function loadBunVirtualModules(): Promise<Record<string, unknown>> {
+  if (!bunVirtualModules) {
+    bunVirtualModules = (async () => {
+      const [
+        piCodingAgentShim,
+        piTuiShim,
+        piAgentCoreShim,
+        piAiShim,
+        piAiProviders,
+        piAiModels,
+        piAiOauth,
+        piAiOverflow,
+        piAiRetry,
+        piAiTranscript,
+        piAiSessionResources,
+        piAiCompat,
+        typeboxEntry,
+        typeboxCompile,
+        typeboxValue,
+      ] = await Promise.all([
+        import('./shims/pi-coding-agent.ts'),
+        import('./shims/pi-tui.ts'),
+        import('./shims/pi-agent-core.ts'),
+        import('./shims/pi-ai.ts'),
+        import('@earendil-works/pi-ai/providers/all'),
+        import('@earendil-works/pi-ai/models'),
+        import('@earendil-works/pi-ai/oauth'),
+        import('@earendil-works/pi-ai/utils/overflow'),
+        import('@earendil-works/pi-ai/utils/retry'),
+        import('@earendil-works/pi-ai/utils/transcript'),
+        import('@earendil-works/pi-ai/session-resources'),
+        import('@earendil-works/pi-ai/compat'),
+        import('typebox'),
+        import('typebox/compile'),
+        import('typebox/value'),
+      ])
+      return {
+        '@earendil-works/pi-coding-agent': piCodingAgentShim,
+        '@mariozechner/pi-coding-agent': piCodingAgentShim,
+        '@earendil-works/pi-tui': piTuiShim,
+        '@mariozechner/pi-tui': piTuiShim,
+        '@earendil-works/pi-agent-core': piAgentCoreShim,
+        '@mariozechner/pi-agent-core': piAgentCoreShim,
+        '@earendil-works/pi-ai/providers/all': piAiProviders,
+        '@mariozechner/pi-ai/providers/all': piAiProviders,
+        '@earendil-works/pi-ai/models': piAiModels,
+        '@mariozechner/pi-ai/models': piAiModels,
+        '@earendil-works/pi-ai/oauth': piAiOauth,
+        '@mariozechner/pi-ai/oauth': piAiOauth,
+        '@earendil-works/pi-ai/utils/overflow': piAiOverflow,
+        '@mariozechner/pi-ai/utils/overflow': piAiOverflow,
+        '@earendil-works/pi-ai/utils/retry': piAiRetry,
+        '@mariozechner/pi-ai/utils/retry': piAiRetry,
+        '@earendil-works/pi-ai/utils/transcript': piAiTranscript,
+        '@mariozechner/pi-ai/utils/transcript': piAiTranscript,
+        '@earendil-works/pi-ai/session-resources': piAiSessionResources,
+        '@mariozechner/pi-ai/session-resources': piAiSessionResources,
+        '@earendil-works/pi-ai/compat': piAiCompat,
+        '@mariozechner/pi-ai/compat': piAiCompat,
+        '@earendil-works/pi-ai': piAiShim,
+        '@mariozechner/pi-ai': piAiShim,
+        'typebox/compile': typeboxCompile,
+        'typebox/value': typeboxValue,
+        typebox: typeboxEntry,
+        '@sinclair/typebox/compile': typeboxCompile,
+        '@sinclair/typebox/value': typeboxValue,
+        '@sinclair/typebox': typeboxEntry,
+      }
+    })()
+  }
+  return bunVirtualModules
 }
 
-interface BunGlobal {
-  plugin(definition: { name: string; setup: (build: BunPluginBuilder) => void | Promise<void> }): void | Promise<void>
-}
-
-let bunShimsRegistered: Promise<void> | undefined
-let bunReloadNonce = 0
-
-function ensureBunShimPlugin(): Promise<void> {
-  if (bunShimsRegistered) return bunShimsRegistered
-  bunShimsRegistered = (async () => {
-    const bunGlobal = (globalThis as { Bun?: BunGlobal }).Bun
-    if (!bunGlobal?.plugin) return
-    const [
-      piCodingAgentShim,
-      piTuiShim,
-      piAgentCoreShim,
-      piAiShim,
-      piAiProviders,
-      piAiModels,
-      piAiOauth,
-      piAiOverflow,
-      piAiRetry,
-      piAiTranscript,
-      piAiSessionResources,
-      piAiCompat,
-      typeboxEntry,
-      typeboxCompile,
-      typeboxValue,
-    ] = await Promise.all([
-      import('./shims/pi-coding-agent.ts'),
-      import('./shims/pi-tui.ts'),
-      import('./shims/pi-agent-core.ts'),
-      import('./shims/pi-ai.ts'),
-      import('@earendil-works/pi-ai/providers/all'),
-      import('@earendil-works/pi-ai/models'),
-      import('@earendil-works/pi-ai/oauth'),
-      import('@earendil-works/pi-ai/utils/overflow'),
-      import('@earendil-works/pi-ai/utils/retry'),
-      import('@earendil-works/pi-ai/utils/transcript'),
-      import('@earendil-works/pi-ai/session-resources'),
-      import('@earendil-works/pi-ai/compat'),
-      import('typebox'),
-      import('typebox/compile'),
-      import('typebox/value'),
-    ])
-    const modules: Record<string, Record<string, unknown>> = {
-      '@earendil-works/pi-coding-agent': piCodingAgentShim,
-      '@mariozechner/pi-coding-agent': piCodingAgentShim,
-      '@earendil-works/pi-tui': piTuiShim,
-      '@mariozechner/pi-tui': piTuiShim,
-      '@earendil-works/pi-agent-core': piAgentCoreShim,
-      '@mariozechner/pi-agent-core': piAgentCoreShim,
-      '@earendil-works/pi-ai/providers/all': piAiProviders,
-      '@mariozechner/pi-ai/providers/all': piAiProviders,
-      '@earendil-works/pi-ai/models': piAiModels,
-      '@mariozechner/pi-ai/models': piAiModels,
-      '@earendil-works/pi-ai/oauth': piAiOauth,
-      '@mariozechner/pi-ai/oauth': piAiOauth,
-      '@earendil-works/pi-ai/utils/overflow': piAiOverflow,
-      '@mariozechner/pi-ai/utils/overflow': piAiOverflow,
-      '@earendil-works/pi-ai/utils/retry': piAiRetry,
-      '@mariozechner/pi-ai/utils/retry': piAiRetry,
-      '@earendil-works/pi-ai/utils/transcript': piAiTranscript,
-      '@mariozechner/pi-ai/utils/transcript': piAiTranscript,
-      '@earendil-works/pi-ai/session-resources': piAiSessionResources,
-      '@mariozechner/pi-ai/session-resources': piAiSessionResources,
-      '@earendil-works/pi-ai/compat': piAiCompat,
-      '@mariozechner/pi-ai/compat': piAiCompat,
-      '@earendil-works/pi-ai': piAiShim,
-      '@mariozechner/pi-ai': piAiShim,
-      'typebox/compile': typeboxCompile,
-      'typebox/value': typeboxValue,
-      typebox: typeboxEntry,
-      '@sinclair/typebox/compile': typeboxCompile,
-      '@sinclair/typebox/value': typeboxValue,
-      '@sinclair/typebox': typeboxEntry,
-    }
-    await bunGlobal.plugin({
-      name: 'ohmyagent-pi-extension-shims',
-      setup(build) {
-        for (const [specifier, exports] of Object.entries(modules)) {
-          build.module(specifier, () => ({ exports, loader: 'object' }))
-        }
-      },
-    })
-  })()
-  return bunShimsRegistered
+function loadBunBabelTransform(): Promise<BunBabelTransform> {
+  if (!bunBabelTransform) {
+    bunBabelTransform = (async () => {
+      // @ts-expect-error jiti ships the bundled Babel transform as a plain CommonJS asset without declarations.
+      const babelModule = await import('../../node_modules/jiti/dist/babel.cjs', { with: { type: 'text' } }) as { default?: string }
+      const babelText = typeof babelModule.default === 'string' ? babelModule.default : String(babelModule)
+      const loaded: { exports: unknown } = { exports: {} }
+      const factory = new Function('module', 'exports', 'require', '__filename', '__dirname', babelText)
+      factory(loaded, loaded.exports, createRequire(import.meta.url), 'babel.cjs', '/')
+      if (typeof loaded.exports !== 'function') {
+        throw new Error('Failed to initialize the embedded Pi extension transform.')
+      }
+      return loaded.exports as BunBabelTransform
+    })()
+  }
+  return bunBabelTransform
 }
 
 async function importExtensionModule(filePath: string): Promise<unknown> {
   if (isBunRuntime) {
-    await ensureBunShimPlugin()
-    const specifier = `${pathToFileURL(filePath).href}?v=${++bunReloadNonce}`
-    return await import(specifier) as unknown
-  }
-  const jitiSpecifier = 'jiti'
-  const { createJiti } = await import(jitiSpecifier) as {
-    createJiti: (base: string, options: { alias: Record<string, string>; interopDefault: boolean; moduleCache: boolean }) => {
-      import: (id: string) => Promise<unknown>
+    const [virtualModules, babel] = await Promise.all([loadBunVirtualModules(), loadBunBabelTransform()])
+    const options: JitiOptions = {
+      interopDefault: true,
+      moduleCache: false,
+      fsCache: false,
+      tryNative: false,
+      virtualModules,
+      transform: (input: TransformOptions): TransformResult => {
+        const result = babel(input)
+        if (result.error) throw result.error
+        return { code: String(result.code ?? '') }
+      },
     }
+    const jiti = createJiti(import.meta.url, options)
+    return await jiti.import(filePath)
   }
-  const jiti = createJiti(import.meta.url, {
+  const options: JitiOptions = {
     alias: buildModuleAliases(),
     interopDefault: true,
     moduleCache: false,
-  })
+  }
+  const jiti = createJiti(import.meta.url, options)
   return await jiti.import(filePath)
 }
 
