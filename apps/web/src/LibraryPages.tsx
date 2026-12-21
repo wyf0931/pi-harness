@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, Eye, EyeOff, History, Pause, Play, PlayCircle, RefreshCw, Search, Trash2 } from 'lucide-react'
-import type { Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
+import { BookOpen, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
+import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { SelectMenu } from './SelectMenu.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
@@ -166,15 +168,21 @@ function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: bo
   </div>
 }
 
-export function AutomationsPage({ workspace, workspaces, openSession, changed }: {
-  workspace: string; workspaces: Workspace[]; openSession: (id: number, trace?: string) => void; changed: () => void
+export function AutomationsPage({ workspace, workspaces, profiles, openSession, changed }: {
+  workspace: string; workspaces: Workspace[]; profiles: AgentProfile[]; openSession: (id: number, trace?: string) => void; changed: () => void
 }) {
   const { t, formatDateTime } = useI18n()
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<Automation>()
   const [busy, setBusy] = useState('')
   const [deleting, setDeleting] = useState<Automation>()
   const [history, setHistory] = useState<Automation>()
-  const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || deleting ? 0 : 5000)
+  const profileLoad = useLoad(controls.profiles)
+  const availableProfiles = profileLoad.data ?? profiles
+  const profileError = profileLoad.error
+    ? t('automations.profilesLoadFailed')
+    : availableProfiles.length === 0 ? t('automations.noProfiles') : ''
+  const { data, setData, error, setError } = useLoad(controls.automations, busy || adding || editing || deleting ? 0 : 5000)
   return <div className="control-list">
     <div className="control-heading"><h2>{t('automations.title')}</h2><CollectionAction item="automation" ariaLabel={t('automations.newTask')} onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
@@ -182,12 +190,14 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
     {Boolean(data?.length) && <div className="collection-table-scroll" role="region" aria-label={t('automations.scrollAria')} tabIndex={0}>
       <table className="table collection-table" aria-label={t('automations.title')}>
         <thead><tr>
-          <th scope="col">{t('common.name')}</th><th scope="col">{t('sidebar.workspaceLabel')}</th><th scope="col">{t('automations.colSchedule')}</th>
+          <th scope="col">{t('common.name')}</th><th scope="col">{t('sidebar.workspaceLabel')}</th><th scope="col">{t('chat.agentProfile')}</th>
+          <th scope="col">{t('automations.colSchedule')}</th>
           <th scope="col">{t('common.status')}</th><th scope="col">{t('automations.colNextRun')}</th><th scope="col">{t('common.actions')}</th>
         </tr></thead>
         <tbody>{data?.map(item => <tr key={item.id}>
           <th scope="row"><span>{item.name}</span>{item.lastError && <p className="automation-error" role="alert">{item.lastError}</p>}</th>
           <td>{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? t('sidebar.unavailableWorkspace')}</td>
+          <td>{availableProfiles.find(profile => profile.id === item.profileId)?.name ?? t('teams.unavailableProfile')}</td>
           <td>{t('automations.everyMinutes', { minutes: item.intervalMinutes })}</td>
           <td><span className="status-label" data-status={item.enabled ? 'active' : 'paused'}>
             <span className="status status-dot" aria-hidden="true" />{item.enabled ? t('automations.active') : t('automations.paused')}
@@ -204,6 +214,9 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
               {item.enabled ? <Pause size={15} aria-hidden="true" /> : <PlayCircle size={15} aria-hidden="true" />}</button>
             <button className="btn btn-ghost icon-button" type="button" aria-label={t('automations.historyAria', { name: item.name })}
               title={t('automations.history')} onClick={() => setHistory(item)}><History size={15} aria-hidden="true" /></button>
+            <button className="btn btn-ghost icon-button" type="button" disabled={Boolean(busy)}
+              aria-label={t('automations.editTaskAria', { name: item.name })} title={t('automations.editTask')} onClick={() => setEditing(item)}>
+              <Pencil size={15} aria-hidden="true" /></button>
             {!item.enabled && <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={Boolean(busy)}
               aria-label={t('automations.deleteTaskAria', { name: item.name })} title={t('automations.deleteTask')} onClick={() => setDeleting(item)}><Trash2 size={15} aria-hidden="true" /></button>}
           </div></td>
@@ -214,8 +227,19 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
       description={t('automations.deleteTaskDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
       remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
-    {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} close={() => setAdding(false)}
-      saved={item => { setData(current => [...(current ?? []), item]); setAdding(false) }} />}
+    {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} profiles={availableProfiles} profilesError={profileError}
+      close={() => setAdding(false)}
+      saved={result => {
+        if (!Array.isArray(result)) setData(current => [...(current ?? []), result])
+        setAdding(false)
+      }} />}
+    {editing && <AutomationDialog key={editing.id} initial={editing} workspace={workspace} workspaces={workspaces}
+      profiles={availableProfiles} profilesError={profileError} close={() => setEditing(undefined)}
+      saved={result => {
+        if (Array.isArray(result)) setData(result)
+        setEditing(undefined)
+        changed()
+      }} />}
     {history && <Suspense fallback={<Overlay title={t('automations.history')} close={() => setHistory(undefined)}>
       <p className="control-muted">{t('automations.loadingRuns')}</p>
     </Overlay>}>
@@ -231,30 +255,48 @@ export function AutomationsPage({ workspace, workspaces, openSession, changed }:
   }
 }
 
-function AutomationDialog({ workspace, workspaces, close, saved }: {
-  workspace: string; workspaces: Workspace[]; close: () => void; saved: (item: Awaited<ReturnType<typeof controls.addAutomation>>) => void
+function AutomationDialog({ workspace, workspaces, profiles, profilesError, initial, close, saved }: {
+  workspace: string; workspaces: Workspace[]; profiles: AgentProfile[]; profilesError?: string
+  initial?: Automation; close: () => void; saved: (result: Automation | Automation[]) => void
 }) {
   const { t } = useI18n()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <Overlay title={t('automations.newTask')} close={close} busy={busy}>
+  const [profileId, setProfileId] = useState(initial?.profileId ?? DEFAULT_PROFILE_ID)
+  const profilesUnavailable = Boolean(profilesError) || profiles.length === 0
+  return <Overlay title={initial ? t('automations.editTask') : t('automations.newTask')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
+      if (profilesUnavailable) { setError(profilesError || t('automations.noProfiles')); return }
       setBusy(true); setError('')
       try {
-        saved(await controls.addAutomation({ name: fieldValue(form, 'name'), workspace: fieldValue(form, 'workspace'),
-          intervalMinutes: Number(form.get('interval')), prompt: fieldValue(form, 'prompt') }))
+        const input = {
+          name: fieldValue(form, 'name'), workspace: fieldValue(form, 'workspace'),
+          intervalMinutes: Number(form.get('interval')), prompt: fieldValue(form, 'prompt'), profileId,
+        }
+        saved(initial
+          ? await controls.automation(initial.id, { action: 'update', ...input })
+          : await controls.addAutomation(input))
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <label>{t('common.name')}<input className="input" name="name" required /></label>
-      <label>{t('sidebar.workspaceLabel')}<select className="select" name="workspace" defaultValue={workspace} required>
+      <label>{t('common.name')}<input className="input" name="name" defaultValue={initial?.name} autoFocus required /></label>
+      <label>{t('sidebar.workspaceLabel')}<select className="select" name="workspace" defaultValue={initial?.workspace ?? workspace} required>
         {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <label>{t('automations.repeatEvery')}<input className="input" type="number" name="interval" min="1" max="43200" defaultValue="60" required /></label>
-      <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} required /></label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('chat.agentProfile')}</span>
+        <SelectMenu className="automation-agent-picker" ariaLabel={t('chat.agentProfile')}
+          icon={<UserRound size={16} aria-hidden="true" />} value={profileId}
+          fallbackLabel={t('teams.unavailableProfile')} disabled={profilesUnavailable || busy}
+          groups={[{ label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) }]}
+          onSelect={setProfileId} />
+      </div>
+      {profilesError && <p role="alert">{profilesError}</p>}
+      <label>{t('automations.repeatEvery')}<input className="input" type="number" name="interval" min="1" max="43200" defaultValue={initial?.intervalMinutes ?? 60} required /></label>
+      <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} defaultValue={initial?.prompt} required /></label>
       <p className="control-muted">{t('automations.localHostHint')}</p>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action="Create" close={close} busy={busy} />
+      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={profilesUnavailable} />
     </form>
   </Overlay>
 }

@@ -93,7 +93,9 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
     async dispatch(item, runId) {
       const workspace = workspaces.list().find(entry => entry.id === item.workspace)
       if (!workspace) return 'workspace-unavailable'
-      const session = await pi.create(workspace, profiles.list()[0], undefined, undefined, runId)
+      const profile = profiles.find(item.profileId ?? DEFAULT_PROFILE_ID)
+      if (!profile) return 'profile-unavailable'
+      const session = await pi.create(workspace, profile, undefined, undefined, runId)
       const conversation = await pi.find(session.id)
       if (!conversation || await pi.send(conversation, item.prompt, runId, 'automation') !== 'accepted') return 'dispatch-failed'
     },

@@ -9,7 +9,7 @@ export const controls = {
   artifactLocation: (id: number) => request<FileRevealTarget>(`/artifacts/${id}/location`),
   teams: () => request<AgentTeam[]>('/teams'),
   addTeam: (team: TeamInput) => request<AgentTeam>('/teams', team),
-  profiles: () => request<AgentProfile[]>('/profiles'),
+  profiles: () => request<AgentProfile[]>('/profiles', undefined, undefined, { cache: 'no-store' }),
   addProfile: (profile: ProfileInput) => request<AgentProfile>('/profiles', profile),
   saveProfile: (id: string, profile: ProfileInput) => request<AgentProfile>(`/profiles/${encodeURIComponent(id)}`, profile),
   saveDefaultProfile: (profile: DefaultProfileInput) => request<AgentProfile>('/profiles/default', profile),
@@ -70,7 +70,7 @@ export const controls = {
     return request<{ runs: AutomationRun[]; next?: string }>(`/automations/runs?${query}`)
   },
   addAutomation: (input: AutomationInput) => request<Automation>('/automations', input),
-  automation: (id: string, command: { action: 'run' | 'delete' } | { action: 'enable'; enabled: boolean }) =>
+  automation: (id: string, command: { action: 'run' | 'delete' } | { action: 'enable'; enabled: boolean } | ({ action: 'update' } & AutomationInput)) =>
     request<Automation[]>(`/automations/${id}`, command),
   memorySettings: () => request<MemorySettingsResponse>('/memory/settings'),
   saveMemorySettings: (input: MemoryBackendSettingsInput) => request<MemorySettingsResponse>('/memory/settings', input),

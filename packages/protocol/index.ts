@@ -509,7 +509,7 @@ export type McpServer = {
   issue?: string
 }
 export type Skill = { id: string; name: string; description: string; source: string; hidden?: boolean }
-export type AutomationInput = { name: string; workspace: string; prompt: string; intervalMinutes: number }
+export type AutomationInput = { name: string; workspace: string; prompt: string; intervalMinutes: number; profileId: string }
 export type Automation = AutomationInput & {
   id: string
   enabled: boolean
@@ -523,7 +523,7 @@ export type RunOutcome = {
   status: RunStatus
   startedAt?: number
   endedAt?: number
-  reason?: 'workspace-unavailable' | 'dispatch-failed' | 'not-admitted' | 'model-unavailable' | 'model-failed'
+  reason?: 'workspace-unavailable' | 'profile-unavailable' | 'dispatch-failed' | 'not-admitted' | 'model-unavailable' | 'model-failed'
     | 'turn-limit' | 'context-reset' | 'runtime-failed' | 'restart' | 'no-answer'
   answerCommitted?: boolean
 }
@@ -532,6 +532,7 @@ export type AutomationRun = RunOutcome & {
   automationId: string
   name: string
   workspace: string
+  profileId?: string
   trigger: 'manual' | 'scheduled'
   scheduledFor?: number
   acceptedAt?: number

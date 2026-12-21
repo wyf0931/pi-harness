@@ -1630,18 +1630,19 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     const scrollRegion = page.getByRole('region', { name: 'Scroll scheduled tasks' })
     assert.equal(await scrollRegion.evaluate(element => element.scrollWidth), await scrollRegion.evaluate(element => element.clientWidth))
     assert.deepEqual(await schedules.getByRole('columnheader').allTextContents(),
-      ['Name', 'Workspace', 'Schedule', 'Status', 'Next run', 'Actions'])
+      ['Name', 'Workspace', 'Agent', 'Schedule', 'Status', 'Next run', 'Actions'])
     assert.equal(await page.getByRole('button', { name: 'All runs', exact: true }).count(), 0)
     const taskRow = schedules.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Chromium task' }) })
     const taskActions = taskRow.getByRole('cell').last()
     const taskButtons = taskActions.getByRole('button')
-    assert.deepEqual(await taskButtons.allTextContents(), ['', '', ''])
+    assert.deepEqual(await taskButtons.allTextContents(), ['', '', '', ''])
     assert.deepEqual(await taskButtons.evaluateAll(buttons => buttons.map(button => ({
       name: button.getAttribute('aria-label'), title: button.title, width: button.offsetWidth, height: button.offsetHeight,
     }))), [
       { name: 'Run now: Chromium task', title: 'Run now', width: 32, height: 32 },
       { name: 'Pause: Chromium task', title: 'Pause', width: 32, height: 32 },
       { name: 'Run history for Chromium task', title: 'Run history', width: 32, height: 32 },
+      { name: 'Edit scheduled task: Chromium task', title: 'Edit scheduled task', width: 32, height: 32 },
     ])
     await scrollRegion.focus()
     await page.keyboard.press('Tab')
