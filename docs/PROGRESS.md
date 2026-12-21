@@ -1,3 +1,11 @@
+## 2026-12-22 · #137 Plugins MCP / Commands 默认标题统一 Available / 可用 前缀
+
+任务分支 `wyf0931/plugins-mcp-commands-available` 提交 `101831f` 已以 `git merge --no-ff` 合入本地 `develop`（`89f4817`）。`apps/web/src/i18n/en.ts` 与 `zh-CN.ts` 新增 `mcp.availableHeading`（`Available MCP servers` / `可用 MCP 服务器`）与 `commands.availableHeading`（`Available commands` / `可用命令`），`apps/web/src/McpPage.tsx` 与 `CommandsPage.tsx` 的 Installed 默认标题改用新 key；Discover 标题继续使用 `registry.discoverMcp` / `registry.discoverCommands`，外层 Plugins 子标签（`Extensions` / `Skills` / `MCP servers` / `Commands` 与 `扩展` / `技能` / `MCP 服务器` / `命令`）保持不变。四个资源页统一为默认 `可用…` / `Available …`、发现 `发现…` / `Discover …`。`docs/i18n.md` 记录标题前缀约定，`CHANGELOG.md` 同步 Fixed 条目。
+
+`tests/i18n.test.mjs` 新增中英文标题与顶层子标签文案断言，并将 Chrome 语言切换回归扩展到 Plugins 四个资源页的中文与英文 Installed / Discover 标题及子标签断言；`tests/browser.test.mjs` 既有插件控制页断言同步更新为 `Available MCP servers` / `Available commands`。任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:i18n`（7/7）与 `node --test --test-name-pattern="Chrome Plugins" tests/catalog-visibility.test.mjs tests/mcp-edit-delete.test.mjs tests/pi-extensions.test.mjs`（3/3）。
+
+未验证条件：真实 Omatelier.app 窗口中的中英文 Plugins 四页标题视觉待人工 UAT；`tests/browser.test.mjs` 中 `Chrome opens control plugins...` 用例在基线 `tests/browser.test.mjs:1383` 因现有 Workspace 控件已为 SelectMenu 按钮仍调用 `selectOption` 提前失败，未执行到本次更新的标题断言，四页双视图标题已由 `tests/i18n.test.mjs` 的 Chrome 回归直接覆盖。本次未重新构建/安装桌面 App 与 dmg；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动仍保留未纳入提交。
+
 ## 2026-12-22 · #120 Homebrew 仅发布 App cask（F58）
 
 任务分支 `wyf0931/homebrew-tap-formula-cask-omatelier-app-cli-e` 提交 `0707795` 已以 `git merge --no-ff` 合入本地 `develop`（`60fb095`，期间先合入 `develop` `5437aa3` 解决 F57 占用冲突并将本功能重编号为 F58）。按“只发布 App、不发布 CLI”的口径，Homebrew tap `wyf0931/homebrew-omatelier` 仅提供 `Casks/omatelier.rb`（无 CLI formula），cask 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，`depends_on arch: :arm64` / `:macos`，`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理 App 数据、缓存与日志，caveats 说明 ad-hoc 未公证、Gatekeeper 处理与 `--no-quarantine` 风险。
