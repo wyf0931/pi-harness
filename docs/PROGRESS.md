@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-21 · #119 UAT 模型列表底部无法选择（F53 / F54）
+
+任务提交 `84adb9c` 已合入本地 `develop`（`1c8302b`）。在 Playwright WebKit 中复现：打开模型弹层并滚动到底部点击 `glm-5-4` 后弹层关闭，但触发按钮仍停留在 `SenseNova 6.9 Flash`；`elementFromPoint` 检查目标按钮命中正常，排除 z-index/遮挡。根因是 WKWebView 点击按钮不会聚焦按钮，搜索输入触发 `blur` 时 `relatedTarget` 为 `null`，`ModelPicker` 的 `onBlur` 在选项 `click` 前执行 `setOpen(false)` 卸载弹层；Chrome 因按钮获得焦点未触发该问题。修复 `apps/web/src/ModelPicker.tsx`：指针在弹层内按下时抑制 blur 关闭，`pointerup`/`pointercancel` 后复位；同时补充 document 级 `Escape` 关闭处理，保证 WebKit 下选中模型后弹层保持打开以继续调整 Reasoning，且 Esc 可正常关闭。新增 WebKit 回归覆盖滚动到底部选择最后一个模型并保持弹层打开。
+
+`develop` 通过 `npm run check`、`npm run lint`、`git diff --check`、`npm run test:cli`（2/2）、`npm run verify:feature -- F54`（4/4）与 `npm run verify:feature -- F53`（2/2；2 条真实模型用例按未显式启用跳过）。旧运行实例已退出清理，最新 App 已重新构建于 `dist/release/Omatelier.app`。未验证条件：用户真实数据下人工复验模型切换；WKWebView 中其他弹层的按钮点击未逐一回归。
+
 ## 2026-12-21 · #119 UAT 顶部标题栏对齐（F54）
 
 任务提交 `d25509b` 已合入本地 `develop`（`5c5934f`）。按 DeepSeek Harness 的 macOS 窗口形态移除独立标准标题栏：Tauri 窗口改为 `TitleBarStyle::Overlay`、`hiddenTitle(true)`，交通灯位置设为逻辑坐标 `(16, 18)`；通过 `apps/desktop/ui/desktop-shell.js` 初始化脚本仅在本地 WebUI 注入桌面样式，为侧栏预留顶部安全区并将折叠按钮移到交通灯同一行，侧栏折叠时把操作按钮与顶栏/控制页标题右移避开交通灯，同时给侧栏、品牌行、顶栏与控制页头标记 `data-tauri-drag-region` 拖拽区域；新增最小远程 capability `remote-drag.json` 仅放行 `http://127.0.0.1:*` 的窗口拖拽/最大化 IPC，不暴露文件系统。未改动 `apps/web` 浏览器布局。
