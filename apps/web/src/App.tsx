@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -19,6 +19,14 @@ import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
 import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
+import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
+import type { ModelPickerStageRouting } from './ModelPicker.tsx'
+
+const stageActionLabelKeys: Record<StageAction, MessageKey> = {
+  enter: 'stage.action.enter', plan: 'stage.action.plan', replan: 'stage.action.replan',
+  verify: 'stage.action.verify', fix: 'stage.action.fix', approve: 'stage.action.approve',
+}
 
 export function App() {
   const { t } = useI18n()
@@ -165,7 +173,7 @@ export function App() {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
-  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
+  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) {
     const team = selection.startsWith('team:') ? selection.slice(5) : undefined
     const session = await api.create(
       workspace,
@@ -173,6 +181,7 @@ export function App() {
       team ? undefined : selection,
       team,
       worktree && worktree.mode !== 'main' ? worktree : undefined,
+      team ? undefined : stageRouting,
     )
     setSessions(current => [session, ...current])
     return session
@@ -348,7 +357,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -362,6 +371,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
+  const [draftStageOverride, setDraftStageOverride] = useState<boolean>()
   const [changingModel, setChangingModel] = useState(false)
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
@@ -439,6 +449,30 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }, [active])
 
   const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
+  const draftStage = resolveStageRoutingClient(settings.stageRouting, profiles.find(item => item.id === profileId))
+  const draftStageEnabled = draftStage.ready && (draftStageOverride ?? draftStage.enabled)
+  const sessionProfile = session?.profile ? profiles.find(item => item.id === session.profile?.id) : undefined
+  const sessionStageFallback = resolveStageRoutingClient(settings.stageRouting, sessionProfile)
+  const activeStage = session?.stageRouting
+    ? snapshot?.stageRouting
+      ? { ...session.stageRouting, stage: snapshot.stageRouting.stage, replans: snapshot.stageRouting.replans }
+      : session.stageRouting
+    : snapshot?.stageRouting
+  const stageRoutingPicker: ModelPickerStageRouting = session || createdSession.current
+    ? {
+      enabled: Boolean(activeStage?.enabled),
+      ready: activeStage ? true : sessionStageFallback.ready,
+      stage: activeStage?.stage ?? 'plan',
+      plan: activeStage?.plan ?? sessionStageFallback.plan,
+      execute: activeStage?.execute ?? sessionStageFallback.execute,
+      verify: activeStage?.verify ?? sessionStageFallback.verify,
+      onToggle: enabled => void toggleStageRouting(enabled),
+    }
+    : {
+      enabled: draftStageEnabled, ready: draftStage.ready, stage: 'plan',
+      plan: draftStage.plan, execute: draftStage.execute, verify: draftStage.verify,
+      onToggle: enabled => setDraftStageOverride(enabled),
+    }
   const hasMessage = Boolean(draft.trim() || attachments.length)
   const showStop = busy && (!whenBusy || !hasMessage)
 
@@ -507,6 +541,22 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setChangingModel(false) }
   }
 
+  async function toggleStageRouting(enabled: boolean) {
+    setError('')
+    const target = session ?? createdSession.current
+    if (!target) {
+      setDraftStageOverride(enabled)
+      return
+    }
+    setChangingModel(true)
+    try {
+      const updated = await api.setStageRouting(target.id, enabled)
+      if (!session) createdSession.current = updated
+      modelChanged(updated)
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setChangingModel(false) }
+  }
+
   async function send(event?: FormEvent) {
     event?.preventDefault()
     const draftText = draft.trim()
@@ -519,7 +569,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     setError('')
     try {
       const requestedWorktree = developerTools && worktreeChoice.mode !== 'main' ? worktreeChoice : undefined
-      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId, requestedWorktree)
+      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId, requestedWorktree,
+        draftStage.ready ? { enabled: draftStageEnabled } : undefined)
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
       const mode = target.team ? undefined : busyPreference
@@ -702,7 +753,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
               { label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) },
               ...(teams.length > 0 ? [{ label: t('nav.teams'), options: teams.map(team => ({ value: 'team:' + team.id, label: team.name })) }] : []),
             ]}
-            onSelect={setProfileId} />
+            onSelect={value => { setProfileId(value); setDraftStageOverride(undefined) }} />
           {workspacePicker}
           {!session && <Slot name="workspace.worktree-picker" props={{
             workspace,
@@ -770,6 +821,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             disabled: busy || posting,
             saving: changingModel,
             catalogRevision: settings,
+            stageRouting: stageRoutingPicker,
             onSelect: chooseModel,
           }} />
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
@@ -824,6 +876,24 @@ function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thi
       <img className="max-h-96 max-w-full rounded-box object-contain" src={url + '/image'} alt={message.title} loading="lazy" />
       <figcaption><a className="btn btn-ghost btn-sm" href={url + '/download'} download>{t('chat.downloadArtifact', { title: message.title })}</a></figcaption>
     </figure>
+  }
+  if (message.kind === 'stage') {
+    return <div className="stage-message" data-stage={message.stage} data-action={message.action}>
+      <div className="stage-message-head">
+        <span className="stage-message-badge">{t(`stage.${message.stage}` as MessageKey)}</span>
+        <span className="stage-message-action">{t(stageActionLabelKeys[message.action])}</span>
+        <span className="stage-message-model">{message.model}</span>
+      </div>
+      {message.summary && <p className="stage-message-summary">{message.summary}</p>}
+      {message.reason && <p className="stage-message-reason"><strong>{t('stage.reason')}:</strong> {message.reason}</p>}
+      {message.plan && <details className="stage-message-plan">
+        <summary>{message.plan.goal}</summary>
+        <p className="stage-plan-label">{t('stage.planSteps')}</p>
+        <ol>{message.plan.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+        <p className="stage-plan-label">{t('stage.planAcceptance')}</p>
+        <ul>{message.plan.acceptance.map((item, index) => <li key={index}>{item}</li>)}</ul>
+      </details>}
+    </div>
   }
   if (message.kind === 'team-artifact') return <details className="control-card team-artifact">
     <summary>{message.label} <span className="control-muted">{message.role}{message.failed ? ` · ${t('common.failed')}` : ''}</span></summary>

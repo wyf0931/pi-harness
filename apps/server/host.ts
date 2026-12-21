@@ -184,6 +184,7 @@ server.get('/api/settings', async () => {
     sandboxPolicy,
     sandboxStatus: await pi.osSandbox.status(sandboxPolicy.backend),
     telemetry: publicTelemetrySettings(preferences.read().telemetry),
+    stageRouting: await models.stageRoutingSettings(),
   }
 })
 server.get('/api/settings/sandbox', async (_request, reply) => {
@@ -316,6 +317,7 @@ server.post('/api/sessions', async (request, reply) => {
     profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID),
     team: z.uuid().optional(),
     worktree: sessionWorktreeInput.optional(),
+    stageRouting: z.object({ enabled: z.boolean() }).optional(),
   }).parse(request.body)
   const workspace = body.workspace === undefined ? workspaces.currentDefault() : workspaces.list().find(item => item.id === body.workspace)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
@@ -334,7 +336,13 @@ server.post('/api/sessions', async (request, reply) => {
   if (!profile) {
     return reply.code(400).send({ error: 'This profile is unavailable.' })
   }
-  return reply.code(201).send(await pi.create(workspace, profile, body.model, undefined, undefined, body.worktree))
+  if (body.stageRouting?.enabled) {
+    const resolved = await models.resolveStageRouting(profile)
+    if (!resolved.enabled) {
+      return reply.code(400).send({ error: 'Choose planner and executor models in Settings → Models → Orchestration.' })
+    }
+  }
+  return reply.code(201).send(await pi.create(workspace, profile, body.model, undefined, undefined, body.worktree, body.stageRouting))
 })
 
 const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -484,6 +492,17 @@ server.post('/api/sessions/:id/model', async (request, reply) => {
   if (!await models.available(choice)) return reply.code(400).send({ error: 'This model is unavailable.' })
   const session = await pi.setModel(conversation, choice)
   return session ?? reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
+})
+server.post('/api/sessions/:id/stage-routing', async (request, reply) => {
+  const { enabled } = z.object({ enabled: z.boolean() }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const result = await pi.setStageRouting(conversation, enabled)
+  if (!result) return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'unsupported') return reply.code(400).send({ error: 'Stage routing is unavailable for teams.' })
+  if (result === 'busy') return reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
+  if (result === 'not-ready') return reply.code(400).send({ error: 'Choose planner and executor models in Settings → Models → Orchestration.' })
+  return result
 })
 server.get('/api/commands', async (request, reply) => {
   const { workspace } = z.object({ workspace: z.string() }).parse(request.query)

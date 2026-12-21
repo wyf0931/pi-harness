@@ -3,19 +3,22 @@ import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, X } from 'luci
 import {
   AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
   type CustomProviderApi, type CustomProviderInput, type FetchCustomModelsResult, type ModelChoice,
-  type ModelInputModality, type ModelSettings, type ProviderSummary, type ThinkingLevelMap,
+  type ModelInputModality, type ModelSettings, type ProviderSummary, type StageRoutingSettings, type ThinkingLevelMap,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { StageRoutingFields } from './StageRoutingFields.tsx'
+import type { StageRoleValues } from './StageRoutingFields.tsx'
 
-const modelTabs = ['chat', ...AUXILIARY_MODEL_KINDS] as const
+const modelTabs = ['chat', ...AUXILIARY_MODEL_KINDS, 'stage'] as const
 type ModelTab = typeof modelTabs[number]
 const modelTabLabelKeys: Record<ModelTab, MessageKey> = {
   chat: 'models.tabChat',
   image: 'models.tabImage',
   classifier: 'models.tabDecision',
+  stage: 'models.tabStage',
 }
 
 export function ModelsPage({ changed }: { changed: () => void }) {
@@ -62,8 +65,9 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     setTab(next)
   }
 
-  const reusableProviders = tab === 'chat' ? [] : managed.filter(provider =>
-    provider.custom && !provider.custom.models.some(model => model.type === tab))
+  const reusableProviders = tab === 'image' || tab === 'classifier'
+    ? managed.filter(provider => provider.custom && !provider.custom.models.some(model => model.type === tab))
+    : []
   const reuseProvider = reusableProviders.find(provider => provider.id === candidate)
   const addProviderRow = !adding && <div className="provider-add-row">
     {tab === 'chat' && <button className="settings-action provider-add" type="button" disabled={!available.length}
@@ -72,7 +76,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       onClick={() => { setEditing(undefined); setCandidate(''); setAdding('custom') }}><Plus size={15} aria-hidden="true" /> {t('models.addCustomProvider')}</button>
   </div>
 
-  const customEditor = adding === 'custom' && <>
+  const customEditor = adding === 'custom' && tab !== 'stage' && <>
     {reusableProviders.length > 0 && <label className="control-form">{t('models.customProvider')}
       <select className="select" aria-label={t('models.customProvider')} disabled={busy} value={candidate}
         onChange={event => setCandidate(event.target.value)}>
@@ -122,7 +126,7 @@ export function ModelsPage({ changed }: { changed: () => void }) {
           </div>
         </div>
         {isEditing && <div className="provider-entry-body">
-          {provider.custom && <CustomProviderForm kind={tab} embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
+          {provider.custom && <CustomProviderForm kind={tab === 'stage' ? 'chat' : tab} embedded providerId={provider.id} initial={{ ...provider.custom, name: provider.name }} stored={provider.stored}
             busy={busy} close={() => setEditing(undefined)} submit={async input => {
               if (await save(() => controls.updateCustomProvider(provider.id, input))) setEditing(undefined)
             }} />}
@@ -179,6 +183,10 @@ export function ModelsPage({ changed }: { changed: () => void }) {
         {tab === kind && cards}
       </div>
     })}
+    <div role="tabpanel" id={panelId('stage')} aria-labelledby={tabId('stage')} tabIndex={0} hidden={tab !== 'stage'}>
+      {data && <StageRoutingForm settings={data.stageRouting} busy={busy}
+        submit={input => save(() => controls.saveStageRouting(input))} />}
+    </div>
     {deleting && <DeleteDialog title={t('models.removeProviderTitle')} action="Remove"
       description={t('models.removeProviderDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
@@ -192,6 +200,64 @@ export function ModelsPage({ changed }: { changed: () => void }) {
       close={() => setRemoving(undefined)}
       remove={async () => { setData(await controls.provider(removing.id)); changed() }} />}
   </section>
+}
+
+function StageRoutingForm({ settings, busy, submit }: {
+  settings: StageRoutingSettings; busy: boolean
+  submit: (input: { enabled: boolean; plan?: ModelChoice; execute?: ModelChoice; verify?: ModelChoice; maxReplans: number }) => Promise<boolean>
+}) {
+  const { t } = useI18n()
+  const [enabled, setEnabled] = useState(settings.enabled)
+  const [roles, setRoles] = useState<StageRoleValues>({ plan: settings.plan, execute: settings.execute, verify: settings.verify })
+  const [maxReplans, setMaxReplans] = useState(String(settings.maxReplans))
+  const [saved, setSaved] = useState(false)
+  const parsedReplans = Number(maxReplans)
+  const replansValid = maxReplans.trim() !== '' && Number.isInteger(parsedReplans) && parsedReplans >= 0 && parsedReplans <= 10
+  const changed = enabled !== settings.enabled || maxReplans !== String(settings.maxReplans) ||
+    JSON.stringify({ plan: roles.plan, execute: roles.execute, verify: roles.verify }) !==
+    JSON.stringify({ plan: settings.plan, execute: settings.execute, verify: settings.verify })
+  const canSave = !busy && changed && replansValid && (!enabled || Boolean(roles.plan && roles.execute))
+  const status = {
+    disabled: t('models.statusOff'), unconfigured: t('models.statusChooseModel'), unavailable: t('models.statusUnavailable'),
+    'needs-credentials': t('models.needsCredentials'), ready: t('common.ready'),
+  }[settings.status]
+  return <form className="aux-model-card stage-routing-form" aria-label={t('models.stageTitle')} onSubmit={async event => {
+    event.preventDefault()
+    if (!canSave) return
+    setSaved(false)
+    const ok = await submit({
+      enabled, maxReplans: parsedReplans,
+      ...(roles.plan ? { plan: { provider: roles.plan.provider, modelId: roles.plan.modelId, ...(roles.plan.thinkingLevel ? { thinkingLevel: roles.plan.thinkingLevel } : {}) } } : {}),
+      ...(roles.execute ? { execute: { provider: roles.execute.provider, modelId: roles.execute.modelId, ...(roles.execute.thinkingLevel ? { thinkingLevel: roles.execute.thinkingLevel } : {}) } } : {}),
+      ...(roles.verify && typeof roles.verify === 'object' ? { verify: { provider: roles.verify.provider, modelId: roles.verify.modelId, ...(roles.verify.thinkingLevel ? { thinkingLevel: roles.verify.thinkingLevel } : {}) } } : {}),
+    })
+    if (ok) setSaved(true)
+  }}>
+    <div className="aux-model-header">
+      <div className="aux-model-title">
+        <h4>{t('models.stageTitle')}</h4>
+        <span role="status" className="aux-status-pill" data-status={settings.status}>{status}</span>
+      </div>
+      <label className="aux-toggle-label">
+        <span className="sr-only">{t('models.stageEnabled')}</span>
+        <input className="toggle toggle-sm" type="checkbox" role="switch" checked={enabled} disabled={busy}
+          aria-label={t('models.stageEnabled')} onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
+      </label>
+    </div>
+    <p className="control-muted">{t('models.stageHint')}</p>
+    <StageRoutingFields options={settings.options} value={roles} disabled={busy} onChange={next => { setRoles(next); setSaved(false) }} />
+    <label className="control-form">{t('models.stageMaxReplans')}
+      <input className="input" type="number" min={0} max={10} step={1} value={maxReplans} disabled={busy}
+        aria-label={t('models.stageMaxReplans')} onChange={event => { setMaxReplans(event.target.value); setSaved(false) }} />
+      <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
+    </label>
+    <div className="control-actions">
+      <span role="status">{saved ? t('common.saved') : ''}</span>
+      <button className="btn btn-primary" type="submit" disabled={!canSave}>
+        {busy ? t('common.saving') : t('models.saveStageRouting')}
+      </button>
+    </div>
+  </form>
 }
 
 function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, submit }: {
@@ -292,7 +358,7 @@ function rowNeedsConfirm(row: ModelDraft) {
 }
 
 function CustomProviderForm({ kind, providerId, initial, stored, busy, close, submit, embedded = false }: {
-  kind: ModelTab; providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
+  kind: Exclude<ModelTab, 'stage'>; providerId?: string; initial?: Omit<CustomProviderInput, 'key' | 'headers'>; stored?: boolean; embedded?: boolean
   busy: boolean; close: () => void; submit: (input: CustomProviderInput) => Promise<void>
 }) {
   const { t } = useI18n()

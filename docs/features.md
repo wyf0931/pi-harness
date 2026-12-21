@@ -71,6 +71,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物、缓存与已注册 git worktree 的历史构建副本并反注册 LaunchServices 记录，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`；构建输出写入 `.metadata_never_index`，只保留已安装应用可被 Launchpad / Spotlight 索引（#132）。验收命令为 `npm run test:ops`。
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
 - **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
+- **F58 · 阶段模型编排**（[#115](https://github.com/wyf0931/pi-harness/issues/115)）：在 Settings → Models → Orchestration 配置规划 / 执行 / 可选验证模型、思考深度与最大重规划次数，在 Agent 编辑器 Routing 标签页按智能体继承、关闭或覆盖角色，并在 Chat 模型弹层按对话开关分阶段模型。规划阶段只读摸底并提交含步骤与验收标准的计划，执行阶段使用完整工具实现，验证阶段按验收标准复核并在失败时回退执行；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与失败证据，内部 handoff 不污染聊天气泡。禁用或配置不完整时保持单一模型与零额外调用；Trace 标注阶段/动作并按时段聚合 Token 用量，聊天显示阶段卡片，设置与会话配置跨重启保留。验收命令为 `npm run test:stage-routing`。
 
 ```json
 [
@@ -842,6 +843,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "exitCode": 0,
       "tests": 5,
       "pass": 5,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F58",
+    "issue": 115,
+    "stage": "active",
+    "behavior": "分阶段模型编排（pi durable + extension + Cordis UI）：Settings → Models → Orchestration 配置规划/执行/可选验证模型与推理深度及最大重规划次数，Agent Profile 的 Routing 覆盖模式继承/关闭/自定义角色，Chat Composer 模型弹层按对话开关并使用角色配置；规划阶段使用只读工具与 submit_plan 产出含步骤和验收标准的计划，执行阶段使用完整工具并通过 request_replan 在预算内升级重规划，可选验证模型通过 submit_for_verification/request_fix/approve_result 复核并回到执行修复；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与证据且内部 handoff 不显示为用户气泡；未配置或禁用时回退单一模型且不新增调用；Trace 标注阶段与所用模型并按时段汇总 Token，聊天显示阶段卡片，重启保留配置。",
+    "verification": "npm run test:stage-routing",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:stage-routing",
+      "verifiedAt": "2026-12-21T17:02:00.346Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
       "fail": 0
     }
   }

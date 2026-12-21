@@ -3,12 +3,13 @@ import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStats, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
 import { uploadedFiles } from './chat-uploads.ts'
 import { isRuntimeContextBlock, stripRuntimeContext } from './runtime-context.ts'
+import { StageEntry, isOrchestratorHandoff } from './orchestrator.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -157,6 +158,10 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
     if (TeamArtifactEntry.is(entry) && entry.data) {
       messages.push({ id: String(entry.id), kind: 'team-artifact', ...entry.data })
     }
+    if (StageEntry.is(entry) && entry.data) {
+      const { at, ...stage } = entry.data
+      messages.push({ id: String(entry.id), kind: 'stage', createdAt: at, ...stage })
+    }
     for (const [index, message] of (entry.model ?? []).entries()) {
       const id = `${entry.id}:${index}`
       if (message.role === 'user') {
@@ -167,7 +172,8 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
         const command = (upload && index === 0 ? entry.data?.command : undefined) ?? pendingCommand?.command
         pendingCommand = undefined
         const text = command ? `/${command.name}${command.args ? ' ' + command.args : ''}` : rawText
-        if (text || files.length) messages.push({
+        const handoff = !command && isOrchestratorHandoff(rawText)
+        if (!handoff && (text || files.length)) messages.push({
           id, kind: 'user', text, createdAt: message.timestamp, files: files.length ? files : undefined,
           ...(command ? { command } : {}),
           delivery: upload || BusyInputEntry.is(entry) ? entry.data?.mode : undefined,
@@ -246,7 +252,7 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries, contextUsage?: ContextUsage, stats?: SessionStats): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries, contextUsage?: ContextUsage, stats?: SessionStats, stageRouting?: SessionStageRouting): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
@@ -257,6 +263,7 @@ export function projectView(view: ConversationView, privateCode: boolean, maxRet
     ...(usage ? { usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stats ? { stats } : {}),
+    ...(stageRouting ? { stageRouting } : {}),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',

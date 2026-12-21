@@ -29,6 +29,10 @@ import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
+import {
+  ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
+  ensureOrchestratorExtension, sessionStageRouting,
+} from './orchestrator.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
@@ -267,6 +271,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     await mcp.ensureForServers(profile.mcpServers)
   }, runtime?.clock)
   registry.install(delegation)
+  const orchestrator = createOrchestratorExtension(runtime?.clock)
+  registry.install(orchestrator)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const deferred = selection.has('search_tools')
@@ -511,9 +517,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const currentModel = replacement ?? agentConfig.model
       const live = await tx.doc(LiveDoc, conversation.id)
       const team = info.team ? await teamState(tx, conversation.id) : undefined
+      const stageState = await tx.doc(StageRoutingDoc, conversation.id)
+      const stageReset = !team && Boolean(stageState.enabled && stageState.plan && stageState.execute && !live.run)
       if (team ? team.requests.includes(requestId) : await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
       if (team?.active) return 'busy' as const
-      if (!live.run && currentModel) {
+      if (!live.run && currentModel && !stageReset) {
         const thinkingLevel = modelManager.thinkingLevel(currentModel, info.thinkingLevel ?? agentConfig.thinkingLevel)
         if (thinkingLevel !== agentConfig.thinkingLevel) await configure(tx, conversation.id, { thinkingLevel })
         info.thinkingLevel = thinkingLevel
@@ -529,9 +537,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const prompt = [content, ...uploadContext(files)].join('\n\n')
         return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agentConfig.model }, content, files, command)
       }
+      let stageStarted: { provider: string; modelId: string } | undefined
+      if (stageReset && stageState.plan && stageState.execute) {
+        stageState.stage = 'plan'
+        stageState.replans = 0
+        delete stageState.currentPlan
+        delete stageState.currentSummary
+        delete stageState.approved
+        applyStageAgent(agentConfig, 'plan', stageState.plan, Boolean(stageState.verify))
+        ensureOrchestratorExtension(agentConfig, true)
+        stageStarted = { provider: stageState.plan.provider, modelId: stageState.plan.modelId }
+      }
       const mode = live.run ? whenBusy ?? 'followUp' : undefined
       const extensions = Array.isArray(agentConfig.extensions) ? agentConfig.extensions : agent.extensions.map(extension => extension.name)
-      const required = [artifacts.name, runLimits.name, thinkingTrace.name]
+      const required = [artifacts.name, runLimits.name, thinkingTrace.name,
+        ...(stageState.enabled ? [ORCHESTRATOR_EXTENSION] : [])]
       if (required.some(name => !extensions.includes(name))) agentConfig.extensions = [...new Set([...extensions, ...required])]
       if (replacement) await configure(tx, conversation.id, { model: replacement })
       if (replacement) { info.model = modelManager.label(replacement); info.modelChoice = replacement; delete info.demo }
@@ -547,6 +567,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         entry: files.length ? { kind: ChatUploadEntry.kind, data: { files, ...(command ? { command } : {}), ...(mode ? { mode } : {}) } }
           : mode ? { kind: BusyInputEntry.kind, data: { mode } } : undefined,
       })
+      if (stageStarted) {
+        await tx.appendEntry(StageEntry, conversation.id, {
+          data: {
+            stage: 'plan', action: 'enter', provider: stageStarted.provider, modelId: stageStarted.modelId,
+            model: modelManager.label(stageStarted), summary: '', at: Date.now(),
+          },
+        })
+      }
       await record()
       return 'accepted' as const
     }, ctx)
@@ -748,19 +776,22 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const items = await Promise.all(page.items.map(async record => {
           const info = await harness.snapshot(SessionInfo, record.id, ctx)
           if (!info?.workspace || info.deleted || info.internal) return
-          const [agent, live, team, worktreeValidity] = await Promise.all([
+          const [agent, live, team, worktreeValidity, stage] = await Promise.all([
             info.modelChoice ? undefined : harness.snapshot(AgentDoc, record.id, ctx),
             harness.snapshot(LiveDoc, record.id, ctx),
             info.team ? harness.snapshot(TeamState, record.id, ctx) : undefined,
             info.worktree ? validateSessionWorktree(info.worktree) : undefined,
+            harness.snapshot(StageRoutingDoc, record.id, ctx),
           ])
           const modelChoice = info.modelChoice ?? agent?.model
           const busy = Boolean(live?.run || team?.active)
+          const stageRouting = sessionStageRouting(stage)
           return {
             id: record.id,
             ...info,
             modelChoice,
             thinkingLevel: info.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, agent?.thinkingLevel) : 'off'),
+            ...(stageRouting ? { stageRouting } : {}),
             ...(worktreeValidity ? { worktreeStatus: worktreeValidity.status } : {}),
             ...(busy ? { busy: true } : {}),
           }
@@ -960,6 +991,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       team?: TeamConfiguration,
       automationRunId?: string,
       worktreeInput?: CreateSessionWorktreeInput,
+      stageRoutingInput?: { enabled?: boolean },
     ) {
       const selected = choice ?? await modelManager.current()
       const ref = { provider: selected.provider, modelId: selected.modelId }
@@ -967,6 +999,12 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID
+      const resolvedStage = team ? { enabled: false as const, status: 'disabled' as const } : await modelManager.resolveStageRouting(profile)
+      const stageEnabled = !team && resolvedStage.enabled && (stageRoutingInput?.enabled ?? true)
+      const stageConfig = stageEnabled && resolvedStage.enabled ? resolvedStage.config : undefined
+      const stageModel = stageConfig?.plan ?? undefined
+      const stageRef = stageModel ? { provider: stageModel.provider, modelId: stageModel.modelId } : ref
+      const stageThinking = stageModel ? stageModel.thinkingLevel ?? 'off' : thinkingLevel
       let boundWorktree: Session['worktree']
       if (worktreeInput?.mode === 'new') {
         boundWorktree = await createManagedWorktree({
@@ -990,10 +1028,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const extensions = extensionsFor(profile, effectiveCwd)
       const teamRef = team ? { id: team.id, name: team.name } : undefined
       if (team) extensions.push(teamRunner.extension)
+      if (stageConfig) extensions.push(orchestrator)
       const conversation = await harness.createConversation({
         ownership: { kind: 'ownerless' },
         agent: {
-          model: ref, thinkingLevel, cwd: effectiveCwd,
+          model: stageRef, thinkingLevel: stageThinking, cwd: effectiveCwd,
           extensions,
           instructions: instructionsFor(profile),
         },
@@ -1007,6 +1046,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             thinkingLevel,
             profile: selectedProfile,
           })
+          if (stageConfig) {
+            const stageState = await tx.doc(StageRoutingDoc, id)
+            Object.assign(stageState, {
+              enabled: true, stage: 'plan' as const, plan: stageConfig.plan, execute: stageConfig.execute,
+              ...(stageConfig.verify ? { verify: stageConfig.verify } : {}),
+              maxReplans: stageConfig.maxReplans, replans: 0,
+            })
+            const agent = await tx.doc(AgentDoc, id)
+            applyStageAgent(agent, 'plan', stageConfig.plan, Boolean(stageConfig.verify))
+            ensureOrchestratorExtension(agent, true)
+          }
           if (team && teamRef) {
             (await tx.doc(SessionInfo, id)).team = teamRef
             const state = await teamState(tx, id)
@@ -1018,6 +1068,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (!isDefault || profile.inheritSkills === false) scope.skillIds = [...profile.skillIds]
         },
       }, ctx)
+      const stageRouting = stageConfig
+        ? sessionStageRouting({ enabled: true, stage: 'plan', plan: stageConfig.plan, execute: stageConfig.execute,
+          ...(stageConfig.verify ? { verify: stageConfig.verify } : {}), maxReplans: stageConfig.maxReplans, replans: 0 })
+        : undefined
       return {
         id: conversation.id,
         title: 'New session',
@@ -1026,6 +1080,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         model,
         modelChoice: ref,
         thinkingLevel,
+        ...(stageRouting ? { stageRouting } : {}),
         profile: selectedProfile,
         team: teamRef,
       }
@@ -1085,9 +1140,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
         const team = info.team ? { id: info.team.id, name: info.team.name } : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
+        const stageRouting = sessionStageRouting(await tx.doc(StageRoutingDoc, conversation.id))
         return {
           id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
-          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt, team, ...(worktree ? { worktree } : {}),
+          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt, team,
+          ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
       }, ctx)
       return session && groupedSession(session)
@@ -1111,6 +1168,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const info = await tx.doc(SessionInfo, conversation.id)
         if (info.deleted || (await tx.doc(LiveDoc, conversation.id)).run || (info.team && (await teamState(tx, conversation.id)).active)) return
         const previous = await tx.doc(AgentDoc, conversation.id)
+        const stage = await tx.doc(StageRoutingDoc, conversation.id)
+        if (stage.enabled || stage.plan) {
+          stage.enabled = false
+          stage.stage = 'plan'
+          stage.replans = 0
+          delete stage.currentPlan
+          delete stage.currentSummary
+          delete stage.approved
+          delete previous.modelTools
+          ensureOrchestratorExtension(previous, false)
+        }
         const model = { provider: choice.provider, modelId: choice.modelId }
         const thinkingLevel = modelManager.thinkingLevel(model, choice.thinkingLevel ?? info.thinkingLevel ?? previous.thinkingLevel)
         await configure(tx, conversation.id, { model, thinkingLevel })
@@ -1120,9 +1188,75 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         delete info.demo
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(worktree ? { worktree } : {}) }
+        const stageRouting = sessionStageRouting(stage)
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}) }
       }, ctx)
       return session && groupedSession(session)
+    },
+    async setStageRouting(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, enabled: boolean) {
+      const result = await conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return undefined
+        if (info.team) return 'unsupported' as const
+        const live = await tx.doc(LiveDoc, conversation.id)
+        if (live.run) return 'busy' as const
+        const stage = await tx.doc(StageRoutingDoc, conversation.id)
+        const agentConfig = await tx.doc(AgentDoc, conversation.id)
+        if (!enabled) {
+          stage.enabled = false
+          stage.stage = 'plan'
+          stage.replans = 0
+          delete stage.currentPlan
+          delete stage.currentSummary
+          delete stage.approved
+          delete agentConfig.modelTools
+          ensureOrchestratorExtension(agentConfig, false)
+          if (info.modelChoice) {
+            agentConfig.model = { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId }
+            agentConfig.thinkingLevel = info.thinkingLevel ?? 'off'
+          }
+        } else {
+          let plan = stage.plan, execute = stage.execute, verify = stage.verify, maxReplans = stage.maxReplans
+          if (!plan || !execute || !modelManager.stageChoice(plan) || !modelManager.stageChoice(execute) ||
+              (plan && !await modelManager.available(plan)) || (execute && !await modelManager.available(execute))) {
+            const profile = info.profile ? listProfiles().find(item => item.id === info.profile?.id) : undefined
+            const resolved = await modelManager.resolveStageRouting(profile)
+            if (!resolved.enabled) return 'not-ready' as const
+            plan = resolved.config.plan
+            execute = resolved.config.execute
+            verify = resolved.config.verify
+            maxReplans = resolved.config.maxReplans
+          } else if (verify && !await modelManager.available(verify)) {
+            verify = undefined
+          }
+          stage.enabled = true
+          stage.stage = 'plan'
+          stage.plan = { ...plan }
+          stage.execute = { ...execute }
+          if (verify) stage.verify = { ...verify }
+          else delete stage.verify
+          stage.maxReplans = maxReplans ?? 1
+          stage.replans = 0
+          delete stage.currentPlan
+          delete stage.currentSummary
+          delete stage.approved
+          applyStageAgent(agentConfig, 'plan', plan, Boolean(stage.verify))
+          ensureOrchestratorExtension(agentConfig, true)
+        }
+        const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
+        const worktree = info.worktree ? { ...info.worktree } : undefined
+        const stageRouting = sessionStageRouting(stage)
+        const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
+        const session = {
+          id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
+          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt,
+          ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
+        }
+        return session
+      }, ctx)
+      if (!result) return undefined
+      if (typeof result === 'string') return result
+      return groupedSession(result)
     },
     async sessionWorkspace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>) {
       const info = await harness.snapshot(SessionInfo, conversation.id, ctx)
@@ -1196,11 +1330,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const projectRevision = async (value: typeof watch.value) => {
         const current = ++revision
         let contextUsage
+        let stageRouting
         try {
           const state = value.docs['pi.agent'] as { model?: { provider: string; modelId: string } } | undefined
           const model = state?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
           const context = await conversation.context(ctx)
           contextUsage = estimateContextUsage(context.messages, models.getModel(model.provider, model.modelId)?.contextWindow, model)
+          stageRouting = sessionStageRouting(await harness.snapshot(StageRoutingDoc, conversation.id, ctx))
         } catch {
           contextUsage = undefined
         }
@@ -1216,7 +1352,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (current === revision) statsCache = { tail, stats }
         }
         if (current !== revision) return
-        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats))
+        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting))
       }
       await projectRevision(watch.value)
       watch.start(async call => {

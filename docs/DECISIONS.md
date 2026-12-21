@@ -175,6 +175,25 @@ Composer 模型选择弹层内使用离散滑块选择推理深度，选择模�
 
 会话通过 SQLite 中的 Pi Durable Agent 配置持久保存等级，同时更新会话投影。运行中沿用模型切换的拒绝规则，Team 和委派子会话继承当前等级。Pi AI 负责 Provider 请求映射和采样参数，Trace 使用实际出站请求中的 effort 字段补足 Pi AI 未记录的 Provider 等级。扩展上下文读取当前 Agent 的推理深度，会话设置通过 Composer 进行调整。
 
+## 2026-12-21 · 分阶段模型编排（plan / execute / verify）（#115 / F58）
+
+### 调研结论（一手资料与原理）
+
+- **Google Antigravity Orchestrator 是 harness 侧的模型配对/路由，不是新模型**：官方文档说明 Orchestrator 只是模型选择器选项，在同一会话内把更大的 **orchestrator (planner) 模型**（探索代码、写计划、审核进度）与更快的 **executor 模型**（搜索、改文件、构建、测试）配对，控制权随任务推进来回交接；planner 先做只读摸底，能直接回答的问题不进入执行；可在 **Settings → Models → Orchestrator Settings** 配置角色与思考深度，或在模型选择器悬停覆盖单会话 planner；同一模型不同思考深度也可交接。Antigravity 同时明确 Claude 模型直接运行时由其执行主要推理/工具编排，后台轻量 Gemini 模型只做上下文摘要等客户端协调。来源：[Models and hybrid execution](https://antigravity.google/docs/business/models.md)、[Choose a model](https://antigravity.google/docs/models.md)、[Pairing reasoning models with Flash subagents](https://cloud.google.com/blog/products/ai-machine-learning/claude-opus-55-and-claude-sonnet-55-available-in-antigravity)。
+- **Claude Code 在既有模型目录内做模式边界路由**：`opusplan` 别名在 plan mode 用 `opus` 做架构推理，退出计划进入执行时自动切换到 `sonnet`，不需要独立模型；支持通过 `/model opusplan`、`--model` 或设置配置，并受组织模型 allowlist 约束。子代理模型默认继承当前会话模型，可在定义里设置 `model`；会话切换模型也会影响继承型子代理。另有 fallback model chain 处理过载/不可用，不改变会话模型。来源：[Model configuration · `opusplan` model setting](https://code.claude.com/docs/en/model-config#opusplan-model-setting)、[Create custom sub-agents · model](https://code.claude.com/docs/en/sub-agents)。
+- **学术/工程侧**：FrugalGPT 用“便宜模型先行、置信/质量不足再升级”的级联降低 LLM 成本（<https://arxiv.org/abs/2305.05176>）；RouteLLM 用偏好数据训练事前路由器在强弱模型间选择（<https://arxiv.org/abs/2406.18665>）。这些工作论证了按查询/阶段分配模型的价值，但也提示：路由误判、级联延迟和只覆盖单轮路由的静态分类器在长轨迹上会失真。Plan-and-Execute 类实践把计划作为可检查/交接的中间产物（LangChain, <https://blog.langchain.com/plan-and-execute-agents/>），Reflexion 说明失败反馈回传对后续改进重要（<https://arxiv.org/abs/2303.11366>）。结合本 issue 的关键难点：任务初期的摸底本身就是 execute，阶段边界不可能靠一次性线性切分保持干净，因此需要**显式、可回溯、预算有界的阶段协议**，而不是训练一个不可解释的阶段分类器。
+
+### 架构可行性（Pi Durable + extension + Cordis UI）
+
+- **可行，无需改 Pi 引擎，更无需新发布模型**。Pi Durable 的 `AgentDoc` 为会话级持久配置，`model`、`thinkingLevel`、`modelTools`、`extensions` 可在工具执行或自定义任务提交的同一个 Transaction 中更新，并在下一个 generation / tool-round 边界生效；`ToolControl.handoff` 会写入 `reset` 上下文并携带交接文本；`GenerationTask.afterRun` hook 可在 run 收尾、排队输入落位前运行自定义任务。现有 `extensionsFor`、Trace 条目投影、Cordis `uiSlots` 和 i18n 体系都可直接复用。
+- **落地为内置 Pi Durable 扩展** `stage-orchestration`（`packages/pi-adapter/orchestrator.ts`）：持久化 `app.stage-routing` 文档与 `app.stage` 条目，提供 `submit_plan` / `request_replan` / `submit_for_verification` / `request_fix` / `approve_result` 工具和阶段系统段落；阶段通过工具与 `modelTools` 白名单切换：规划阶段只暴露只读工具 + `submit_plan`，执行阶段恢复完整 Profile 工具并暴露 `request_replan`（配置验证时暴露 `submit_for_verification`），验证阶段只暴露只读工具 + `bash` + `approve_result` / `request_fix`。
+- **阶段划分与动态边界**：把 survey 合并进 planning（规划模型使用只读工具摸底、写计划，问题型请求可直接答复而不调用工具），显式阶段为 `plan → execute → verify(optional) → plan`；执行受阻或计划不可行时用 `request_replan` 回到规划，验证失败时用 `request_fix` 回到执行，形成有界回环。阶段判定不依赖额外分类模型或隐藏启发式，而由结构化工具调用与可用工具集决定，收益是零额外路由调用、可测试、可在 Trace 还原；代价是模型需遵循扩展指令，若跳过工具则按正常单阶段答复结束（fail-open，不伪造阶段）。
+- **阶段交接与上下文**：`submit_plan` / `request_replan` / `submit_for_verification` / `request_fix` 通过 reset + handoff 把「原始请求 + 计划目标/步骤/验收标准 + 升级证据或执行摘要」作为新上下文起点，并附现有 `<runtime_context>`；规划探索的长上下文不原样带入执行，降低执行阶段 token 与漂移风险，同时保证计划与验收标准不丢失。内部 handoff 带 `<orchestrator_handoff>` 标记，`projectEntries` 在 UI 投影中剥离，仅保留结构化 `app.stage` 阶段卡片与 Trace 事件。
+- **升级、验证与回退规则**：全局默认 `maxReplans = 1`（0–10），同时限制 `request_replan` 与 `request_fix` 循环；预算耗尽时工具返回明确错误，不静默再调用更强模型或无限循环。传输/Provider 错误继续由既有 Pi retry policy 处理。未配置、缺角色、Provider 凭据不可用或禁用时，会话解析失败即回退单一模型且不挂载阶段工具、不增加任何调用；在 Chat 中选择普通模型也会自动退出分阶段模式。跨阶段后的下一次用户输入重置为 plan，`afterRun` 自定义任务确保排队 follow-up 也在新 run 开始前恢复 plan 配置。
+- **阶段模型配置的分层交互**：全局默认放 **Settings → Models → Orchestration**（角色模型、推理深度、可选验证与预算；只列显式添加/默认 Provider 的模型，延续 #52 心智）；复用场景放 **Agents → 编辑 → Routing**（继承 / 关闭 / 自定义角色，验证可继承、关闭或选模型；未指定角色回退全局）；单次任务放 **Chat Composer 模型弹层**（显示解析后的 `规划模型 → 执行模型` 摘要与开关，当前会话按对话启停，触发器显示当前阶段模型徽章）。
+- **可观测性与对比**：`app.stage` 条目投影为聊天阶段卡片与 Trace `stage` 步骤（含 `stageAction`）；Trace 的模型/工具步骤标记所属 `stage`，选中的运行汇总 `stageUsage`（阶段、模型、步数、Token），可直接与单一模型基线对比。阶段配置写入 `preferences.json`/Profile/会话文档，重启保留。
+- **适用与不适用**：适合长任务、多文件实现与希望用强模型规划 + 快模型执行/复核的场景；简单问答、单步小改或团队/委派子会话不启用分阶段（Team 子会话继续按 Profile 与 Team 配置运行，不继承阶段编排）。不实现独立的自动模型 fallback 链与分类器路由，避免增加额外调用和不可解释行为。
+
 ## BYOK
 
 2026-12-16 · 服务商选择与移除（#111、#112）
