@@ -262,20 +262,24 @@ async function runMain() {
     const platformKey = `${process.platform}-${process.arch}`
     const releaseEnv = { ...process.env, OHMYAGENT_BUILD_VERSION: nextVersion }
     runInherited(cwd, 'npm', ['run', 'build:distribution'], releaseEnv)
+    runInherited(cwd, 'npm', ['run', 'build:desktop'], { ...releaseEnv, OHMYAGENT_SKIP_CLI_BUILD: '1' })
     if (parsed.verify) {
       const verifyEnv = { ...releaseEnv, OHMYAGENT_TEST_PREBUILT: '1' }
       runInherited(cwd, 'npm', ['run', 'test:cli'], verifyEnv)
       runInherited(cwd, 'npm', ['run', 'test:distribution'], verifyEnv)
+      runInherited(cwd, 'npm', ['run', 'test:desktop'], verifyEnv)
     }
     git(cwd, ['push', 'origin', branch], { stdio: 'inherit' })
     git(cwd, ['push', 'origin', tag], { stdio: 'inherit' })
 
     const archive = join(cwd, 'dist', 'release', `ohmyagent-${nextVersion}-${platformKey}.tar.gz`)
     const shaFile = `${archive}.sha256`
+    const dmg = join(cwd, 'dist', 'release', `ohmyagent-${nextVersion}-${platformKey}.dmg`)
+    const dmgShaFile = `${dmg}.sha256`
     const sumsFile = join(cwd, 'dist', 'release', 'SHA256SUMS.txt')
     const ghArgs = [
       'release', 'create', tag,
-      archive, shaFile, sumsFile,
+      archive, shaFile, dmg, dmgShaFile, sumsFile,
       '--repo', REPO_SLUG,
       '--target', releaseSha,
       '--title', tag,
@@ -284,6 +288,20 @@ async function runMain() {
     ]
     runInherited(cwd, 'gh', ghArgs)
     console.log(`Published GitHub Release ${tag} (${prerelease ? 'pre-release' : 'latest'}).`)
+    if (!prerelease) {
+      try {
+        runInherited(cwd, 'gh', [
+          'api', 'repos/wyf0931/homebrew-omatelier/dispatches',
+          '--method', 'POST',
+          '-f', 'event_type=release-published',
+          '-f', `client_payload[tag]=${tag}`,
+          '-f', `client_payload[version]=${nextVersion}`,
+        ])
+        console.log('Dispatched Homebrew cask update workflow.')
+      } catch {
+        console.warn('Homebrew tap not dispatched; run update-cask.yml manually or wait for its scheduled sync.')
+      }
+    }
   } else if (parsed.push) {
     git(cwd, ['push', 'origin', branch], { stdio: 'inherit' })
     git(cwd, ['push', 'origin', tag], { stdio: 'inherit' })

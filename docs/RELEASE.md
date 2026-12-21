@@ -40,8 +40,8 @@ ohmyagent 遵循 **[Semantic Versioning 2.0.0](https://semver.org/)** 与 **[Kee
 
 | 工作流 | 文件 | 触发条件 | 职责 |
 | --- | --- | --- | --- |
-| **CI 验证** | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | `push` / `pull_request`（`develop`、`main`） | 在 `ubuntu-latest` 快速执行 `check`、`lint`、`validate:themes`、`build`、`test:release-system`；**绝不发版** |
-| **Tag 发布** | [.github/workflows/release.yml](../.github/workflows/release.yml) | **仅** `push: tags: ['v*.*.*']` 或 `workflow_dispatch` | 校验 `tag === v${package.json.version}` → 构建单文件 Bun CLI → 运行 `test:release-system` / `test:cli` / `test:distribution` → 生成 `.sha256` 与 `SHA256SUMS.txt` → 提取 `CHANGELOG.md` 对应章节发布 GitHub Release（自动区分 `--prerelease` 与 `--latest`） |
+| **CI 验证** | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | `push` / `pull_request`（`develop`、`main`） | 在 `ubuntu-latest` 快速执行 `check`、`lint`、`validate:themes`、`build`、`test:release-system`、`test:homebrew`；**绝不发版** |
+| **Tag 发布** | [.github/workflows/release.yml](../.github/workflows/release.yml) | **仅** `push: tags: ['v*.*.*']` 或 `workflow_dispatch` | 校验 `tag === v${package.json.version}` → 构建单文件 Bun CLI 与 macOS App/dmg → 运行 `test:release-system` / `test:homebrew` / `test:cli` / `test:distribution` → 生成 `.sha256` 与 `SHA256SUMS.txt` → 提取 `CHANGELOG.md` 对应章节发布 GitHub Release（自动区分 `--prerelease` 与 `--latest`）→ 稳定版派发 Homebrew cask 更新 |
 
 ## 4. 标准发版 SOP（在 UAT 确认且 `main` 已对齐后执行）
 
@@ -61,6 +61,16 @@ npm run release -- patch --push
 ```sh
 npm run release -- patch --local-publish
 ```
+
+本地发布会同时构建并上传 `tar.gz` 与 `dmg`（含各自 `.sha256`），稳定版发布后尝试派发 tap 的 `release-published` 事件。
+
+### Homebrew tap（App cask）
+
+Homebrew 通道只发布 macOS App cask（`wyf0931/homebrew-omatelier` 的 `Casks/omatelier.rb`），不提供 CLI formula；CLI 继续由 `scripts/install.sh` 与 `oma update` 分发。cask 的 `version` 与 `sha256` 必须来自同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256` 资产，由 tap 仓库 `.github/workflows/update-cask.yml` 调用 `scripts/update-homebrew-cask.mjs` 自动生成并提交，禁止手工修改。
+
+- 立即更新：在 `wyf0931/pi-harness` 配置 repository secret `HOMEBREW_TAP_TOKEN`（对 `wyf0931/homebrew-omatelier` 有 `Contents: write` 权限），稳定版 `release.yml` 发布成功后会派发 `repository_dispatch`。
+- 兑底同步：tap workflow 每小时检查最新稳定版 Release，缺少 dmg 资产时跳过，不产生失败或手工提交。
+- 预发布版本不会更新 cask；本地可用 `node scripts/update-homebrew-cask.mjs --tap-dir <tap 仓库> --tag vX.Y.Z` 手动重跑。
 
 ### 预发布典型生命周期示例
 

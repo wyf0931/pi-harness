@@ -71,6 +71,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物、缓存与已注册 git worktree 的历史构建副本并反注册 LaunchServices 记录，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`；构建输出写入 `.metadata_never_index`，只保留已安装应用可被 Launchpad / Spotlight 索引（#132）。验收命令为 `npm run test:ops`。
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
 - **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
+- **F58 · Homebrew App cask**（[#120](https://github.com/wyf0931/pi-harness/issues/120)）：Homebrew tap `wyf0931/homebrew-omatelier` 只发布 App cask，不提供 CLI formula；`Casks/omatelier.rb` 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 从最新稳定版自动更新，预发布不更新；cask caveats 说明未公证、Gatekeeper 处理与 `--no-quarantine` 风险；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理。验收命令为 `npm run test:homebrew`。
 
 ```json
 [
@@ -844,6 +845,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 5,
       "fail": 0
     }
+  },
+  {
+    "id": "F58",
+    "issue": 120,
+    "stage": "active",
+    "behavior": "Homebrew tap wyf0931/homebrew-omatelier 只发布 Omatelier App cask（不提供 CLI formula）；Casks/omatelier.rb 引用同一 Tag Release 的 ohmyagent-<version>-darwin-arm64.dmg 与 .dmg.sha256，版本与校验和由 tap workflow 从最新稳定版 Release 自动更新并拒绝校验不一致或预发布，缺少 dmg 的临时 Release 在定时同步时跳过；cask caveats 说明 ad-hoc 未公证签名、Gatekeeper 处理与 --no-quarantine 风险；brew uninstall --cask 保留 ~/Library/Application Support/ohmyagent，--zap 才清理 App 数据、缓存与日志；发布 workflow 与本地 --local-publish 产出 dmg 并在稳定版发布后派发 tap 更新。",
+    "verification": "npm run test:homebrew",
+    "state": "pending"
   }
 ]
 ```
