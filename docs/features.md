@@ -835,8 +835,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Chat Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口（会话统计图标）；点击打开 Session stats 弹层，展示当前会话累计的轮次/步数、模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）。Host 从会话条目与模型消息记录聚合统计，并在真实流式事件到达时持久化首 token 延迟；TTFT/TPS 无数据时显示 N/A 而非 0，空会话隐藏入口，刷新、Host 重启与切换会话保持一致，支持中英文、键盘可达、Escape/点击外部关闭与 390px 窄屏布局。",
     "verification": "npm run test:session-stats",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-stats",
+      "verifiedAt": "2026-12-21T16:44:11.869Z",
+      "exitCode": 0,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0
+    }
   }
 ]
 ```
