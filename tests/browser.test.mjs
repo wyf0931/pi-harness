@@ -120,6 +120,21 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     await page.goto(host.url)
     const menu = page.getByRole('button', { name: 'Automations', exact: true })
     const icon = page.getByRole('button', { name: 'Search workspaces and sessions' })
+    const tokens = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+      document.body.append(probe)
+      probe.style.color = 'var(--accent)'
+      const accent = getComputedStyle(probe).color
+      probe.style.color = 'var(--muted)'
+      const muted = getComputedStyle(probe).color
+      probe.style.backgroundColor = 'var(--hover)'
+      const hover = getComputedStyle(probe).backgroundColor
+      probe.style.backgroundColor = 'var(--selected)'
+      const selected = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { accent, muted, hover, selected }
+    })
     const paint = locator => locator.evaluate(async element => {
       await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
       const { backgroundColor, borderTopColor, boxShadow, outlineStyle, outlineOffset, outlineColor } = getComputedStyle(element)
@@ -129,7 +144,7 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     for (const target of [menu, icon]) {
       await target.hover()
       const hover = await paint(target)
-      assert.equal(hover.backgroundColor, 'rgba(38, 49, 72, 0.06)')
+      assert.equal(hover.backgroundColor, tokens.hover)
       assert.equal(hover.borderTopColor, transparent)
       assert.equal(hover.outlineStyle, 'none')
       assert.equal(hover.boxShadow, 'none')
@@ -137,7 +152,7 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     await menu.click()
     await page.mouse.move(700, 300)
     assert.equal(await menu.getAttribute('aria-current'), 'page')
-    assert.equal((await paint(menu)).backgroundColor, 'rgb(235, 238, 242)')
+    assert.equal((await paint(menu)).backgroundColor, tokens.selected)
     assert.equal((await paint(menu)).borderTopColor, transparent)
     assert.equal((await paint(menu)).outlineStyle, 'none')
 
@@ -147,7 +162,7 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
     assert.equal(focus.borderTopColor, transparent)
     assert.equal(focus.outlineStyle, 'solid')
     assert.equal(focus.outlineOffset, '-2px')
-    assert.equal(focus.outlineColor, 'rgb(65, 118, 230)')
+    assert.equal(focus.outlineColor, tokens.accent)
 
     const [workspace] = await json(host, '/workspaces')
     const profile = await json(host, '/profiles', { status: 201, body: {
@@ -162,12 +177,103 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
       const style = getComputedStyle(element)
       return [element.textContent, style.color, style.fontSize, style.gap, style.cursor,
         element.querySelector('svg')?.getAttribute('aria-hidden')]
-    })), [[profile.name, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true'],
-      [workspace.label, 'rgb(97, 102, 107)', '13px', '6px', 'auto', 'true']])
+    })), [[profile.name, tokens.muted, '13px', '6px', 'auto', 'true'],
+      [workspace.label, tokens.muted, '13px', '6px', 'auto', 'true']])
     assert.equal(await topbar.locator('.topbar-profile svg.lucide-user-round').count(), 1)
     assert.equal(await topbar.getByRole('button', { name: profile.name, exact: true }).count(), 0)
     assert.equal(await topbar.locator('select').count(), 0)
 
+  } finally { await browser?.close(); await working.close() }
+})
+
+test('Chrome sidebar items keep one text color on hover across themes', { timeout: 90_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const [workspace] = await json(host, '/workspaces')
+    const selected = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    await json(host, `/sessions/${selected.id}/rename`, { body: { title: 'Selected session' } })
+    await json(host, `/sessions/${other.id}/rename`, { body: { title: 'Other session' } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ colorScheme: 'light', reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } })
+    await page.goto(host.url + '?session=' + selected.id)
+    await page.locator('.session-record .session-item.active').waitFor()
+
+    const inspect = locator => locator.evaluate(async element => {
+      await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+      const probe = document.createElement('span')
+      probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+      document.body.append(probe)
+      probe.style.color = 'var(--ink)'
+      const ink = getComputedStyle(probe).color
+      probe.style.color = 'var(--muted)'
+      const muted = getComputedStyle(probe).color
+      probe.style.backgroundColor = 'var(--hover)'
+      const hover = getComputedStyle(probe).backgroundColor
+      probe.style.backgroundColor = 'var(--selected)'
+      const selectedBackground = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      const style = getComputedStyle(element)
+      const svg = element.querySelector('svg')
+      return {
+        color: style.color,
+        backgroundColor: style.backgroundColor,
+        svgColor: svg ? getComputedStyle(svg).color : null,
+        ink,
+        muted,
+        hover,
+        selectedBackground,
+        selected: element.matches('.active, [aria-current="page"], [aria-pressed="true"]'),
+      }
+    })
+
+    for (const theme of ['meta', 'pinterest', 'apple']) {
+      for (const mode of ['light', 'dark']) {
+        await page.evaluate(({ theme, mode }) => {
+          localStorage.setItem('ohmyagent.appearance', JSON.stringify({ theme, appearance: mode }))
+        }, { theme, mode })
+        await page.reload()
+        await page.waitForFunction(({ theme, mode }) =>
+          document.documentElement.dataset.palette === theme &&
+          document.documentElement.dataset.appearance === mode, { theme, mode })
+        await page.locator('.session-record .session-item.active').waitFor()
+
+        const targets = [
+          ['panel link', page.getByRole('button', { name: 'Automations', exact: true })],
+          ['settings entry', page.locator('.sidebar-footer .sidebar-settings-link')],
+          ['light mode button', page.locator('.sidebar-color-mode[data-mode="light"]')],
+          ['dark mode button', page.locator('.sidebar-color-mode[data-mode="dark"]')],
+          ['system mode button', page.locator('.sidebar-color-mode[data-mode="system"]')],
+          ['workspace row', page.locator('.workspace-row > .session-item').first()],
+          ['session row', page.getByRole('button', { name: 'Other session', exact: true })],
+          ['selected session row', page.locator('.session-record .session-item.active')],
+        ]
+
+        const heading = await inspect(page.locator('.workspace-section h2').first())
+        assert.equal(heading.color, heading.muted, `${theme} ${mode} workspace heading should stay muted`)
+        assert.notEqual(heading.muted, heading.ink, `${theme} ${mode} muted token should differ from ink`)
+
+        for (const [label, target] of targets) {
+          const context = `${theme} ${mode} ${label}`
+          await page.mouse.move(900, 400)
+          const idle = await inspect(target)
+          assert.equal(idle.color, idle.ink, `${context} idle color`)
+          if (idle.svgColor !== null) assert.equal(idle.svgColor, idle.ink, `${context} idle icon color`)
+          if (idle.selected) assert.equal(idle.backgroundColor, idle.selectedBackground, `${context} idle selected background`)
+          else assert.equal(idle.backgroundColor, 'rgba(0, 0, 0, 0)', `${context} idle background`)
+
+          await target.hover()
+          const hover = await inspect(target)
+          assert.equal(hover.color, idle.color, `${context} hover must keep text color`)
+          if (hover.svgColor !== null) assert.equal(hover.svgColor, idle.svgColor, `${context} hover must keep icon color`)
+          assert.equal(hover.backgroundColor,
+            idle.selected ? idle.selectedBackground : hover.hover,
+            `${context} hover background`)
+        }
+      }
+    }
   } finally { await browser?.close(); await working.close() }
 })
 
