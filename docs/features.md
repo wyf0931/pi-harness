@@ -789,10 +789,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:desktop",
-      "verifiedAt": "2026-12-21T15:12:50.132Z",
+      "verifiedAt": "2026-12-21T16:30:40.528Z",
       "exitCode": 0,
-      "tests": 7,
-      "pass": 7,
+      "tests": 8,
+      "pass": 8,
       "fail": 0
     }
   },
@@ -805,10 +805,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:ops",
-      "verifiedAt": "2026-12-21T15:40:02.831Z",
+      "verifiedAt": "2026-12-21T16:04:53.840Z",
       "exitCode": 0,
-      "tests": 6,
-      "pass": 6,
+      "tests": 7,
+      "pass": 7,
       "fail": 0
     }
   },
