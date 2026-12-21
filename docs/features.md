@@ -818,8 +818,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Chat Composer 下方底部统计栏显示当前会话上下文占用百分比（环形图标）；点击打开 Context usage 弹层，展示 Context used 百分比、紧凑格式的已用 / 上下文窗口、进度条及系统提示词 / 工具定义 / 对话消息分解。Host 从 Pi Durable 活跃上下文、系统和工具声明与消息估算投影并按三项之和计算总量，随消息、模型切换、Provider 上下文配置和 Host 重启更新；缺少上下文窗口显示 N/A，无估算数据隐藏入口，超过 100% 显示实际百分比并钳制进度条，支持中英文、键盘可达、Escape/点击外部关闭与 390px 窄屏布局。",
     "verification": "npm run test:context-usage",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:context-usage",
+      "verifiedAt": "2026-12-21T15:45:11.256Z",
+      "exitCode": 0,
+      "tests": 3,
+      "pass": 3,
+      "fail": 0
+    }
   }
 ]
 ```
