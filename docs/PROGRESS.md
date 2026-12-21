@@ -1,3 +1,9 @@
+## 2026-12-21 · 桌面交通灯与标题行垂直对齐（F54）
+
+任务提交 `ec3df63` 已以 `git merge --no-ff` 合入本地 `develop`（`1512c20`）。按 UAT 反馈恢复展开态折叠按钮在侧栏右上角（`right: 4px`），不再左移；折叠态图标仍按窗口模式避让交通灯（`left: 88px`）、原生全屏时回到 `left: 13px`，但纵向统一与标题行居中在 `25px`。`apps/desktop/src-tauri/src/main.rs` 将 `traffic_light_position` 调整为 `LogicalPosition::new(16.0, 27.0)`，实测 macOS 交通灯中心从旧值 `15.75px` 移到 `24.75px`，与展开/折叠按钮中心 `25px` 对齐；`apps/web/src/styles.css` 将 `.topbar` 与 `.control-header` 内边距调为 `7px`、最小高度统一 `50px`，使带 Chat/Trace 标签的标题行也稳定居中在 `25px`，修复之前 56px 高导致标题偏低 3px 的问题。
+
+`tests/desktop.test.mjs` 新增展开态按钮右侧位置与 4px 间距、折叠态按钮与标题中心 `25px` 对齐（窗口与全屏）、`traffic_light_position` 坐标断言。按用户要求清理历史旧构建：删除旧 `/Applications/Omatelier.app`、`dist/`、`apps/desktop/src-tauri/target/` 与 `binaries/` 后全新构建，并将 `dist/release/Omatelier.app` 重新安装到 `/Applications/Omatelier.app`（ad-hoc + Hardened Runtime 签名校验通过）。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:cli`（2/2）与清理后全新构建的 `npm run verify:feature -- F54`（6/6）；实际启动临时窗口截图核对交通灯与折叠态按钮中心均为 `24.75px`。未验证条件：展开态真实会话标题行与窗口/全屏切换需用户在重装后的 App 中人工 UAT；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动仍保留未纳入提交。注意：清理重装后 ad-hoc 签名 cdhash 变化会触发 macOS 重新确认 `kTCCServiceSystemPolicyAllFiles`（工作区位于 `~/Documents`、`~/Downloads`），首次启动需在系统弹窗点击允许，否则 Host sidecar 会阻塞在文件访问直至 30 秒启动超时。
+
 ## 2026-12-21 · 桌面侧栏折叠/展开按钮左侧对齐（F54）
 
 任务提交 `73aae2e` 已以 `git merge --no-ff` 合入本地 `develop`（`20d992b`）。桌面壳注入脚本 `apps/desktop/ui/desktop-shell.js` 将侧栏展开时的折叠按钮从右上角移到交通灯同行左侧，并让侧栏折叠后的展开 / 新建按钮在原生全屏（macOS 隐藏交通灯）时回到浏览器布局的左侧 13px / 8px 偏移与顶栏 90px 左侧留白，不再保留 88px 交通灯 gap；窗口模式下继续避开交通灯（折叠按钮 x=88px、折叠后 shell-actions 88px / 顶栏 172px）。全屏状态通过新增的只读 `core:window:allow-is-fullscreen` 远程权限调用 `plugin:window|is_fullscreen` 查询，并在 `resize` / `visibilitychange` 时同步 `omatelier-desktop-fullscreen` 类。
