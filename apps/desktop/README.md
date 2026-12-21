@@ -8,7 +8,7 @@ Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does
 - `src-tauri/tauri.conf.json`: `bundle.externalBin` (`binaries/oma`), `bundle.targets` (`app`, `dmg`), and hardened-runtime macOS config.
 - `src-tauri/capabilities/`: local error-page capability plus a minimal remote capability (`remote-drag.json`) that only allows window dragging/maximize and a read-only fullscreen query from the local `http://127.0.0.1:*` WebUI.
 - `ui/index.html`: loading/error page shown while the sidecar starts; on failure it displays the error, log path, and a **View Logs** button.
-- `ui/desktop-shell.js`: injected into the local WebUI to add desktop-only overlay titlebar spacing, traffic-light row alignment, left-aligned sidebar collapse/expand controls (dropping the traffic-light gap in native fullscreen), and `data-tauri-drag-region` markers.
+- `ui/desktop-shell.js`: injected into the local WebUI to add desktop-only overlay titlebar spacing, traffic-light row alignment, collapsed-sidebar control offsets (dropping the traffic-light gap in native fullscreen while keeping the open-sidebar collapse button on the right), and `data-tauri-drag-region` markers.
 - `src-tauri/icons/`: committed 1024px PNG and `.icns` generated from `apps/web/public/omatelier.svg`.
 
 ## Build and verify
@@ -27,7 +27,7 @@ The build copies the Bun binary to `Contents/MacOS/oma-aarch64-apple-darwin` (th
 
 ## Runtime behavior
 
-- Uses an overlay macOS titlebar (`titleBarStyle: Overlay`, hidden title, traffic lights at logical `16, 18`) so the WebUI fills the window like a native studio app. An initialization script adds a desktop-only class, reserves the sidebar top safe area, moves the sidebar collapse button to the left of the traffic-light row, left-aligns collapsed-sidebar controls, queries the native fullscreen state to remove the traffic-light gap in fullscreen, and marks sidebar/brand/topbar/control-header as drag regions without changing the browser layout.
+- Uses an overlay macOS titlebar (`titleBarStyle: Overlay`, hidden title, traffic lights at logical `16, 27`, vertically centered in the 50px header row) so the WebUI fills the window like a native studio app. The 50px topbar/control headers and the sidebar collapse/expand controls share that center line. An initialization script adds a desktop-only class, reserves the sidebar top safe area, moves the sidebar collapse button into the traffic-light row on the right, offsets collapsed-sidebar controls, queries the native fullscreen state to remove the traffic-light gap in fullscreen, and marks sidebar/brand/topbar/control-header as drag regions without changing the browser layout.
 - Chooses port `4317` when free, otherwise a system-assigned loopback port.
 - Runs `oma webui --port <p> --no-open --host 127.0.0.1 --print-json` and waits for the `{"url":"http://127.0.0.1:<p>"}` handshake plus an HTTP `200` probe before navigating the hidden window and showing it.
 - Does not pass `--data-dir`; the sidecar resolves `PI_DATA_DIR` or `~/Library/Application Support/ohmyagent`, shared with the CLI.

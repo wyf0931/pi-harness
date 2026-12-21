@@ -9,9 +9,6 @@
       position: absolute; top: -37px; right: 4px; margin-left: 0;
     }
     @media (min-width: 711px) {
-      html.omatelier-desktop .brand .collapse-sidebar {
-        left: 80px; right: auto;
-      }
       html.omatelier-desktop .app-shell[data-sidebar-collapsed="true"] .shell-actions {
         left: 88px; top: 9px;
       }
@@ -19,12 +16,10 @@
         padding-left: 172px;
       }
       /* In native fullscreen macOS hides the traffic lights, so drop the reserved gap
-         and align both sidebar controls with the left content edge. */
-      html.omatelier-desktop.${FULLSCREEN_CLASS} .brand .collapse-sidebar {
-        left: 5px;
-      }
+         and align the collapsed controls with the left content edge. The open-sidebar
+         collapse button stays on the right in every window mode. */
       html.omatelier-desktop.${FULLSCREEN_CLASS} .app-shell[data-sidebar-collapsed="true"] .shell-actions {
-        left: 13px; top: 8px;
+        left: 13px; top: 9px;
       }
       html.omatelier-desktop.${FULLSCREEN_CLASS} .app-shell[data-sidebar-collapsed="true"] :is(.topbar, .control-header) {
         padding-left: 90px;

@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Left-align the desktop sidebar collapse/expand controls and drop the traffic-light gap in native macOS fullscreen, where the traffic lights are hidden.
+- Align the macOS traffic lights, the desktop sidebar controls, and the 50px topbar/control headers on one horizontal center line; keep the open-sidebar collapse button on the right, and drop the collapsed-sidebar traffic-light gap in native fullscreen.
 
 - Unify sidebar interactive items (panel links, Settings, Workspace rows, expanded session rows, and color-mode quick switch) on the theme `--ink` text color so hover only changes the background, while group headings and empty states stay muted (#122).
 

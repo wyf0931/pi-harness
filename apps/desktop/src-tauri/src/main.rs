@@ -658,7 +658,7 @@ fn main() {
             .min_inner_size(860.0, 600.0)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(16.0, 18.0))
+            .traffic_light_position(tauri::LogicalPosition::new(16.0, 27.0))
             .initialization_script(DESKTOP_SHELL_SCRIPT)
             .visible(false)
             .build()?;
