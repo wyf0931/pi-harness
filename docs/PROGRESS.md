@@ -12,6 +12,14 @@
 
 # 项目进度
 
+## 2026-12-21 · #121 macOS App Agent Profile 下拉点击无反应（F54）
+
+任务提交 `7743234` 已以 `git merge --no-ff` 合入本地 `develop`（`2ab2b65`）。在 Playwright WebKit 中复现：新建聊天页 Chat Composer 上方的 Agent Profile 下拉可以打开，点击 `WebKit profile` 等非默认选项后按钮仍显示 `Default`，即选项点击未生效。根因与 #119 的模型弹层一致：WKWebView 点击按钮不会把焦点移到按钮上，`SelectMenu` 打开时脚本把焦点放在已选项（`[aria-selected="true"]`），`pointerdown` 让该选项以 `relatedTarget = null` 失焦，根的 `onBlur` 立即 `setOpen(false)` 卸载弹层，选项的 `click` 随之丢失；Chrome 会聚焦被点按钮，`relatedTarget` 仍在根内，因此不触发。点击已选中的默认项不会失焦，所以该路径看起来“偶尔可用”。
+
+修复将 #119 在 `ModelPicker` 中内联的指针守卫抽为共享 Hook `apps/web/src/popover-guard.ts`（`usePointerBlurGuard`：弹层根 `pointerdown` 标记手势、`pointerup`/`pointercancel` 复位，`closes()` 判断是否应关闭），`ModelPicker` 与 `SelectMenu` 同时复用；`SelectMenu` 同时覆盖 Agent Profile、Workspace 选择器、Git 面板与 Library 页的所有下拉。回归在 `tests/desktop.test.mjs` 的 WebKit 冒烟中新增：通过 `/api/profiles` 创建第二个 Profile，在草稿页打开 Agent 下拉并点击非默认项，断言触发器切换为 `WebKit profile` 且弹层关闭。先在未修复代码上确认该断言超时失败，修复后通过。
+
+`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F54`（4/4，含新增 WebKit Agent Profile 选择断言）。未验证条件：真实 Omatelier.app 窗口中人工点击复验（自动化使用 Playwright WebKit，与 WKWebView 同引擎但非同一壳）；Workspace / Git / Library 下拉仅靠共享组件覆盖，未逐项在 WebKit 中点击回归。待人工 UAT。
+
 ## 2026-12-21 · #119 UAT 全屏双指滚动拉扯感（F54）
 
 任务提交 `e62a2d6` 已合入本地 `develop`。确认并非滚动条样式问题：macOS WKWebView 默认启用弹性回弹（rubber-banding），全屏下双指上下/左右扫动在内容边界出现浏览器式橡皮筋拉伸，并可能触发内部滚动容器的 overscroll 链。修复分两层：`apps/desktop/src-tauri/src/main.rs` 在窗口创建后通过 `with_webview` 对 `WKWebView` 关闭前进/后退手势，并在运行时检测 `_setRubberBandingEnabled:` 选择器后关闭两轴橡皮筋回弹（私有 WebKit 行为，selector 不存在时安全跳过）；`apps/web/src/styles.css` 为 `html, body` 与 `.timeline`、`.sessions`、`.control-page`、`.trace-host`、`.chat-files-body`、`.settings-body` 等主滚动容器设置 `overscroll-behavior: none`。另修复排查中发现的启动阻塞：此前异常退出后 macOS 的 persistent UI restore 弹窗会在 `NSApplication run` 阶段阻塞 setup（无日志、无 sidecar），现在在 AppKit 启动前设置 `ApplePersistenceIgnoreState = true` 与 `NSQuitAlwaysKeepsWindows = false`。
