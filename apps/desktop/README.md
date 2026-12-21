@@ -15,7 +15,7 @@ Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does
 
 ```sh
 ./ops.sh build          # cleans build outputs first, then builds dist/release/oma, Tauri app, and final dmg
-./ops.sh clean          # cleans dist/, Tauri target/, binaries/, generated files, and Vite cache
+./ops.sh clean          # cleans local outputs, caches, and stale build copies in registered git worktrees
 ./ops.sh install        # verifies and replaces /Applications/Omatelier.app with dist/release/Omatelier.app
 ./ops.sh clean --installed  # additionally removes /Applications/Omatelier.app
 npm run build:desktop   # builds dist/release/oma, Tauri app, and final dmg
@@ -23,7 +23,9 @@ npm run test:desktop    # handshake, app lifecycle, bundle/signature/dmg, WebKit
 npm run test:ops        # ops.sh clean/build/install behavior in isolated fixtures
 ```
 
-`./ops.sh build` runs `clean` by default; pass `--no-clean` (or `OPS_SKIP_CLEAN=1`) to keep build caches. `./ops.sh install` replaces `/Applications/Omatelier.app` only after verifying the staged app's code signature, and refuses to overwrite while Omatelier is running. It does not delete user data (`~/Library/Application Support/ohmyagent`) or the CLI installation.
+`./ops.sh build` runs `clean` by default; pass `--no-clean` (or `OPS_SKIP_CLEAN=1`) to keep build caches. `./ops.sh clean` also removes stale `dist/release` and Tauri release bundle copies from other registered git worktrees and unregisters those copies from LaunchServices; it refuses to delete a copy that is running. `./ops.sh install` replaces `/Applications/Omatelier.app` only after verifying the staged app's code signature, and refuses to overwrite while Omatelier is running. None of these commands delete user data (`~/Library/Application Support/ohmyagent`) or the CLI installation.
+
+Only `/Applications/Omatelier.app` should be indexed by Launchpad / Spotlight. `scripts/build-desktop.mjs` writes `.metadata_never_index` into `dist/` and `apps/desktop/src-tauri/target/` before building and removes the intermediate `target/release/bundle/macos/Omatelier.app` after copying/signing `dist/release/Omatelier.app`, so a build leaves a single app bundle. If Launchpad still shows a stale icon after cleaning external worktrees, run `./ops.sh clean` (safe to repeat) and remove any non-installed copies reported by `mdfind "kMDItemCFBundleIdentifier == 'ai.ohmyagent.omatelier'"`.
 
 Outputs:
 

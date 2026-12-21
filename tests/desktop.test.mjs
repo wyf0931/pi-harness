@@ -231,6 +231,13 @@ test('Omatelier.app shares CLI data, enforces single instance, and cleans up the
   }
 })
 
+test('desktop build excludes build outputs from Spotlight and removes the intermediate Tauri app', { skip: !isMac, timeout: 60_000 }, async () => {
+  ensureBuilt()
+  assert.ok(existsSync(resolve('dist/.metadata_never_index')), 'Missing Spotlight exclusion marker in dist')
+  assert.ok(existsSync(resolve('apps/desktop/src-tauri/target/.metadata_never_index')), 'Missing Spotlight exclusion marker in Tauri target')
+  assert.equal(existsSync(resolve('apps/desktop/src-tauri/target/release/bundle/macos/Omatelier.app')), false, 'Intermediate Tauri app should be removed after delivery')
+})
+
 test('desktop bundle layout, ad-hoc hardened-runtime signature, and dmg instructions', { skip: !isMac, timeout: 60_000 }, async () => {
   ensureBuilt()
   const version = packageJson.version

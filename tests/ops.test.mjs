@@ -96,6 +96,48 @@ test('ops.sh clean removes build outputs and caches but preserves source, depend
   }
 })
 
+test('ops.sh clean removes stale build copies in registered git worktrees and is repeatable', { skip: !isMac, timeout: 30_000 }, async () => {
+  const root = await makeRepo('ops-clean-worktrees-')
+  const sibling = root + '-other'
+  try {
+    await write(join(root, 'keep.txt'), 'source')
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0)
+    assert.equal(spawnSync('git', ['config', 'user.email', 'ops-test@example.com'], { cwd: root }).status, 0)
+    assert.equal(spawnSync('git', ['config', 'user.name', 'Ops Test'], { cwd: root }).status, 0)
+    assert.equal(spawnSync('git', ['add', '.'], { cwd: root }).status, 0)
+    assert.equal(spawnSync('git', ['commit', '-q', '-m', 'init'], { cwd: root }).status, 0)
+    const worktree = spawnSync('git', ['worktree', 'add', '-q', '-b', 'stale-worktree', sibling], { cwd: root, encoding: 'utf8' })
+    assert.equal(worktree.status, 0, worktree.stderr)
+    await write(join(sibling, 'src/keep.txt'), 'worktree-source')
+
+    await write(join(root, 'dist/legacy.txt'), 'old')
+    await write(join(root, 'apps/desktop/src-tauri/target/old'), 'old')
+    await write(join(sibling, 'dist/release/Omatelier.app/Contents/MacOS/oma'), 'stale')
+    await write(join(sibling, 'apps/desktop/src-tauri/target/release/bundle/macos/Omatelier.app/Contents/MacOS/oma'), 'stale')
+    await write(join(sibling, 'apps/desktop/src-tauri/src/main.rs'), 'keep')
+
+    const pgrep = await makeStubBin(root, 'pgrep', '#!/bin/sh\nexit 1\n')
+    const env = { PATH: `${pgrep}:${process.env.PATH}` }
+    const first = runOps(root, ['clean'], env)
+    assert.equal(first.status, 0, first.stderr)
+    assert.match(first.stdout, /Removed stale build outputs: .*dist\/release/)
+    assert.equal(existsSync(join(root, 'dist')), false)
+    assert.equal(existsSync(join(root, 'apps/desktop/src-tauri/target')), false)
+    assert.equal(existsSync(join(sibling, 'dist/release')), false)
+    assert.equal(existsSync(join(sibling, 'apps/desktop/src-tauri/target/release/bundle')), false)
+    assert.equal(await readFile(join(root, 'keep.txt'), 'utf8'), 'source')
+    assert.equal(await readFile(join(sibling, 'src/keep.txt'), 'utf8'), 'worktree-source')
+    assert.equal(await readFile(join(sibling, 'apps/desktop/src-tauri/src/main.rs'), 'utf8'), 'keep')
+
+    const second = runOps(root, ['clean'], env)
+    assert.equal(second.status, 0, second.stderr)
+    assert.doesNotMatch(second.stdout, /Removed stale build outputs/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(sibling, { recursive: true, force: true })
+  }
+})
+
 test('ops.sh clean --installed refuses to remove a running app', { skip: !isMac, timeout: 30_000 }, async () => {
   const root = await makeRepo('ops-clean-running-')
   const applications = join(root, 'Applications')
