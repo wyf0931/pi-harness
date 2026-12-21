@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-21 · #119 UAT 顶部标题栏对齐（F54）
+
+任务提交 `d25509b` 已合入本地 `develop`（`5c5934f`）。按 DeepSeek Harness 的 macOS 窗口形态移除独立标准标题栏：Tauri 窗口改为 `TitleBarStyle::Overlay`、`hiddenTitle(true)`，交通灯位置设为逻辑坐标 `(16, 18)`；通过 `apps/desktop/ui/desktop-shell.js` 初始化脚本仅在本地 WebUI 注入桌面样式，为侧栏预留顶部安全区并将折叠按钮移到交通灯同一行，侧栏折叠时把操作按钮与顶栏/控制页标题右移避开交通灯，同时给侧栏、品牌行、顶栏与控制页头标记 `data-tauri-drag-region` 拖拽区域；新增最小远程 capability `remote-drag.json` 仅放行 `http://127.0.0.1:*` 的窗口拖拽/最大化 IPC，不暴露文件系统。未改动 `apps/web` 浏览器布局。
+
+`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F54`（4/4，`npm run test:desktop`）；WebKit 冒烟新增断言桌面注入脚本生效（侧栏 46px 顶部安全区、折叠按钮绝对定位、拖拽标记、折叠后 shell-actions `left: 88px`/`top: 9px` 与顶栏 `padding-left: 172px`），并生成 1280×860 桌面布局截图核对侧栏顶部留白与折叠按钮位置。未验证条件：真机窗口交通灯原生叠加位置与鼠标拖拽体验待人工 UAT；实际 App 窗口截图因本机屏幕录制权限未能自动采集。
+
 ## 2026-12-21 · 分发与桌面应用约定（AGENTS.md，文档）
 
 `AGENTS.md` 新增「分发与桌面应用」小节，记录 #119 已落地后的实际形态：三条安装通道（CLI / macOS App / Homebrew）共用同一数据目录，资产命名 `ohmyagent-<version>-<platform>.tar.gz` 与 `.dmg` 是跨仓库契约，桌面壳限于 `apps/desktop/` 且只做包装，**禁止 App Sandbox**，升级与卸载保留用户数据。「接手」补充 `npm run test:desktop`（桌面壳）与 `npm run test:distribution`（分发产物/tap），「版本与发布」补充发布资产与 Homebrew tap 必须同源于同一 Tag。
