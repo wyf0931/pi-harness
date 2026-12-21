@@ -1177,7 +1177,9 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .trace-runs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 12px; }
 .trace-runs-left, .trace-runs-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .trace-run-picker { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 13px; font-weight: 550; color: var(--muted); white-space: nowrap; }
-.trace-run-picker select { min-width: 0; flex: 0 1 320px; width: min(320px, 100%); font-weight: 450; color: var(--ink); }
+.trace-run-picker .select-menu { min-width: 0; flex: 0 1 320px; max-width: 100%; }
+.trace-run-picker .select-menu-trigger.btn { width: 100%; max-width: 100%; font-weight: 450; }
+.trace-run-picker .select-menu-popover { max-width: min(340px, 75vw); }
 .trace-run-id-btn.btn { gap: 5px; height: 26px; min-height: 26px; padding-inline: 8px; border-radius: 6px; color: var(--muted); font-weight: 450; }
 .trace-run-id-btn code { font-size: 11px; }
 .trace-subtle-tag { font-size: 11px; color: var(--muted); border: 0; background: var(--surface-control); border-radius: var(--radius-selector); padding: 2px 8px; }

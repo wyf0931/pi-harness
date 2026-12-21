@@ -50,7 +50,7 @@ Sidebar 的顶部菜单、Settings 入口、颜色模式按钮、Workspace 文�
 - **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
 - **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · Omatelier`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
 
-控制面卡片与表单操作共用尺寸和样式。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
+控制面卡片与表单操作共用尺寸和样式。工具栏选择器统一复用共享 `SelectMenu`（按钮触发、`role="listbox"` 弹层、主题令牌与 Escape 关闭），包括工作区、Agent Profile、Worktree、Library 筛选与 Trace 运行选择，不再直接使用浏览器原生 `<select>`。React 标签页通过 `.app-tabs` 共用 DeepSeek Harness 主题令牌，以填充底色表示选中，并用主题焦点环提示键盘焦点。列表页按钮、图标和弹窗文字遵循 [界面文案与操作指南](ui-copy.md)。复制等就地操作使用 [操作反馈约定](ui-copy.md#操作反馈)。
 
 Trace 详情从 Durable 已保存的记录投影工具参数与文本输出、模型正文、工具调用摘要、子代理（Team 与 `delegate_agent`）展开步骤、Guardrail 事件与已记录的请求选项。模型工具调用的参数在对应工具步骤查看。详情按统一敏感字段与独立密钥前缀规则脱敏（`packages/pi-adapter/redaction.ts`），单字段最多显示 8,000 个字符，复制与 JSONL/JSON 导出使用同一份脱敏投影；可选通过 `@earendil-works/pi-telemetry` 适配器以 OTLP/HTTP 非阻塞上报 Span。
 
