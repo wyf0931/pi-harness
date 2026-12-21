@@ -1,8 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { ComponentProps } from 'react'
-import Markdown from 'react-markdown'
 import type { ExtraProps } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { MarkdownContent } from './MarkdownContent.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
 
 type Generation = 'streaming' | 'interrupted' | 'complete'
@@ -27,7 +26,7 @@ export function AssistantMarkdown({ text, generation }: { text: string; generati
   return <article className="assistant-message">
     <div className="markdown">
       <GenerationState.Provider value={generation}>
-        <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']} components={components}>{text}</Markdown>
+        <MarkdownContent text={text} components={components} />
       </GenerationState.Provider>
     </div>
   </article>

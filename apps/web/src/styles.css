@@ -68,6 +68,21 @@
   --code-size: var(--code-font-size);
   --content-font-delta: calc(var(--content-font-size) - 14px);
   --content-line-height: calc(24px + var(--content-font-delta));
+  /* Markdown tables: rule-only editorial table following DeepSeek Harness (#131). */
+  --table-rule: light-dark(color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 8%, transparent));
+  --table-rule-head: light-dark(color-mix(in srgb, var(--ink) 14%, transparent), color-mix(in srgb, var(--ink) 12%, transparent));
+  --table-head-fill: transparent;
+  --table-row-hover: var(--hover);
+  --table-thumb: color-mix(in srgb, var(--ink) 32%, transparent);
+  --table-fade: 44px;
+  --table-min-col: 120px;
+  --table-max-col: min(34vw, 360px);
+  --table-pad-y: 10px;
+  --table-pad-x: 16px;
+  --table-radius: 8px;
+  --table-surface: var(--canvas);
+  --table-font-size: min(calc(var(--content-font-size) - 1px), max(13px, calc(var(--content-font-size) - 2px)));
+  --table-line-height: calc(var(--table-font-size) + 9px);
   --chat-column-width: min(100cqw - 64px, clamp(736px, 64cqw, 880px));
   --composer-width: min(100cqw - 32px, calc(var(--chat-column-width) + 32px));
   --page-width: min(100cqw - 40px, 960px);
@@ -205,7 +220,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .transcript { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; }
 .user-message-row { align-self: end; max-width: min(82%, calc(var(--chat-column-width) * 0.702)); }
 .user-message { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bubble); padding: 8px 12px; border-radius: 14px; font-size: var(--content-font-size); line-height: var(--content-line-height); }
-.markdown { min-width: 0; overflow-wrap: anywhere; font-size: var(--content-font-size); line-height: var(--content-line-height); }
+.markdown { min-width: 0; overflow-wrap: anywhere; font-size: var(--content-font-size); line-height: var(--content-line-height); container-type: inline-size; }
 .markdown > * + * { margin-top: .7em; }
 .markdown ul, .markdown ol { padding-left: 1.45em; }
 .markdown ul { list-style: disc; }
@@ -229,8 +244,62 @@ pre, code { font-family: var(--font-mono); font-size: var(--code-font-size); }
 }
 pre { line-height: calc(var(--code-font-size) + 7px); }
 .markdown pre, .tool-card pre { white-space: pre; overflow: auto; background: var(--rail); padding: 10px; border-radius: 8px; }
-.markdown table { display: block; max-width: 100%; overflow: auto; }
-.markdown td, .markdown th { padding: 4px 8px; border: 1px solid var(--line); }
+/* Markdown tables (#131): no outer frame, vertical rules, head fill or zebra rows. */
+.control-dialog .markdown, .team-artifact .markdown { --table-surface: var(--input); }
+.markdown .md-table { position: relative; min-width: 0; max-width: 100%; margin: 0; }
+.markdown .md-table__scroll {
+  max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: thin; scrollbar-color: var(--table-thumb) transparent;
+}
+.markdown .md-table__scroll:focus { outline: none; }
+.markdown .md-table__scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.markdown .md-table__scroll::-webkit-scrollbar { height: 5px; }
+.markdown .md-table__scroll::-webkit-scrollbar-track { background: transparent; }
+.markdown .md-table__scroll::-webkit-scrollbar-thumb { background: var(--table-thumb); border-radius: 999px; }
+.markdown .md-table table { width: 100%; max-width: none; margin: 0; border-collapse: collapse; }
+.markdown .md-table--wide > .md-table__scroll { padding-bottom: 0; }
+.markdown .md-table--wide > .md-table__scroll > table { width: max-content; min-width: 100%; max-width: none; }
+.markdown .md-table :is(th, td) {
+  min-width: var(--table-min-col); max-width: var(--table-max-col);
+  padding: var(--table-pad-y) var(--table-pad-x); vertical-align: top;
+  color: var(--ink); font-family: inherit; font-size: var(--table-font-size); line-height: var(--table-line-height);
+  font-variant-numeric: tabular-nums; overflow-wrap: normal; word-break: normal;
+}
+.markdown .md-table th {
+  font-weight: 500; text-align: start; white-space: nowrap;
+  border: 0; border-bottom: .5px solid var(--table-rule-head);
+}
+.markdown .md-table td { font-weight: 400; border: 0; border-bottom: .5px solid var(--table-rule); }
+.markdown .md-table :is(th:first-child, td:first-child) { padding-inline-start: 0; }
+.markdown .md-table :is(th:last-child, td:last-child) { padding-inline-end: 0; }
+.markdown .md-table td:empty::after { content: "—"; color: var(--muted); }
+.markdown .md-table code:not(pre code) { font-size: .875em; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.md-table__fade {
+  position: absolute; inset-block: 0; inset-inline-end: 0; width: var(--table-fade);
+  background: linear-gradient(to right, transparent, var(--table-surface) 84%);
+  opacity: 0; pointer-events: none; transition: opacity .15s ease;
+}
+.md-table[data-overflow="right"] .md-table__fade, .md-table[data-overflow="both"] .md-table__fade { opacity: 1; }
+@media (hover: hover) {
+  .markdown .md-table tbody tr:hover { background: var(--table-row-hover); }
+  .markdown .md-table tbody tr:hover td:first-child { border-start-start-radius: 6px; border-end-start-radius: 6px; }
+  .markdown .md-table tbody tr:hover td:last-child { border-start-end-radius: 6px; border-end-end-radius: 6px; }
+}
+@media (max-width: 640px) {
+  .markdown .md-table { --table-pad-y: 8px; --table-pad-x: 12px; --table-min-col: 0px; }
+  .markdown .md-table :is(th, td) { min-width: 0; }
+}
+@container (max-width: 640px) {
+  .markdown .md-table { --table-pad-y: 8px; --table-pad-x: 12px; --table-min-col: 0px; }
+  .markdown .md-table :is(th, td) { min-width: 0; }
+}
+@media print {
+  .markdown .md-table, .markdown .md-table__scroll { overflow: visible !important; }
+  .markdown .md-table table { width: 100% !important; min-width: 0 !important; max-width: none; }
+  .markdown .md-table :is(th, td) { min-width: 0; max-width: none; }
+  .markdown .md-table tr { break-inside: avoid; }
+  .markdown .md-table__fade { display: none; }
+}
 .tool-card { min-width: 0; color: var(--muted); }
 .tool-card summary, .turn-thought { font-size: 13px; }
 .tool-card summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 3px 4px; border-radius: 6px; cursor: pointer; }

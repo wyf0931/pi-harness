@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Restyle Markdown tables in Chat replies, Library and Chat files previews, and team artifacts after the DeepSeek Harness table scheme (#131): rule-only 0.5px hairlines, secondary 13/22px typography that follows the content font size, 10×16px cells with flush first/last columns, tabular numbers, empty-cell em dash placeholders, non-breaking inline code, fill/wide column dispatch with blockquote fallback, scrollable wide tables with a right-edge fade, discoverable 5px scrollbars, keyboard-focusable regions with theme focus rings, safe row hover, accessible header scopes/labels, and print rules.
+
 - Replace the Trace page's native run `<select>` with the shared `SelectMenu` popover (icon, truncated label, listbox options, Escape to close, and a fallback label when the selected run is on another page) so Trace run switching matches the workspace, Agent Profile, worktree, and Library pickers.
 
 - Format Chat detail reply timestamps in 24-hour time: same-day replies show only `HH:mm`, while other local days show the localized date plus `HH:mm` without AM/PM or `at`, refreshing when the page crosses local midnight (#129).

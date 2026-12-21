@@ -1,9 +1,8 @@
 import { lazy, Suspense } from 'react'
 import type { ComponentProps } from 'react'
-import Markdown from 'react-markdown'
 import type { ExtraProps } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { ArtifactKind } from '../../../packages/protocol/index.ts'
+import { MarkdownContent } from './MarkdownContent.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
 import { parseMarkdownFrontmatter } from './markdown-frontmatter.ts'
 
@@ -54,9 +53,7 @@ function MarkdownArtifact({ text }: { text: string }) {
       </>}
     </section>}
     {body && <div className="markdown">
-      <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']} components={markdownComponents}>
-        {body}
-      </Markdown>
+      <MarkdownContent text={body} components={markdownComponents} />
     </div>}
   </>
 }
