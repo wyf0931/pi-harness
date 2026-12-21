@@ -8,6 +8,7 @@ import {
   formatCurrencyForLocale,
   formatDateTimeForLocale,
   formatNumberForLocale,
+  formatReplyTimestampForLocale,
   translate,
 } from '../apps/web/src/i18n/index.ts'
 import { fixture } from './host.mjs'
@@ -63,6 +64,31 @@ test('translate interpolates, pluralizes, formats numbers/dates/currency, and fa
   const sampleDate = new Date('2026-12-15T10:30:00Z')
   assert.ok(formatDateTimeForLocale('en', sampleDate, { dateStyle: 'medium' }).includes('2026'))
   assert.ok(formatDateTimeForLocale('zh-CN', sampleDate, { dateStyle: 'medium' }).includes('2026年'))
+})
+
+test('reply timestamps show 24-hour time today and localized date plus 24-hour time on other local days (#129)', () => {
+  const now = new Date(2026, 11, 21, 0, 0, 1)
+  const today = new Date(2026, 11, 21, 9, 5)
+  const yesterday = new Date(2026, 11, 20, 22, 39)
+  const crossMonth = new Date(2026, 10, 30, 23, 59)
+  const crossYear = new Date(2025, 11, 31, 0, 0)
+
+  for (const locale of ['en', 'zh-CN']) {
+    assert.equal(formatReplyTimestampForLocale(locale, today, now), '09:05')
+    assert.equal(formatReplyTimestampForLocale(locale, new Date(2026, 11, 21, 22, 39), now), '22:39')
+  }
+  assert.equal(formatReplyTimestampForLocale('en', yesterday, now), 'Dec 20, 2026 22:39')
+  assert.equal(formatReplyTimestampForLocale('zh-CN', yesterday, now), '2026年12月20日 22:39')
+  assert.equal(formatReplyTimestampForLocale('en', crossMonth, new Date(2026, 11, 1, 8, 0)), 'Nov 30, 2026 23:59')
+  assert.equal(formatReplyTimestampForLocale('zh-CN', crossYear, now), '2025年12月31日 00:00')
+
+  const beforeMidnight = new Date(2026, 11, 20, 23, 59, 59)
+  const afterMidnight = new Date(2026, 11, 21, 0, 0)
+  assert.equal(formatReplyTimestampForLocale('en', beforeMidnight, beforeMidnight), '23:59')
+  assert.equal(formatReplyTimestampForLocale('en', beforeMidnight, afterMidnight), 'Dec 20, 2026 23:59')
+  for (const value of ['en', 'zh-CN'].map(locale => formatReplyTimestampForLocale(locale, yesterday, now))) {
+    assert.doesNotMatch(value, /AM|PM|\bat\b/i)
+  }
 })
 
 test('Chrome sidebar color mode quick switch syncs with Settings, reflects system scheme, and persists (#101)', { timeout: 60_000 }, async () => {

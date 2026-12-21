@@ -9,7 +9,7 @@ import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 export function ReplyActions({ sessionId, message }: { sessionId: number; message: AssistantMessage }) {
-  const { locale, t, formatNumber, formatDateTime } = useI18n()
+  const { locale, t, formatNumber, formatReplyTimestamp } = useI18n()
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -22,9 +22,30 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const usageId = useId()
   const usageTrigger = useRef<HTMLButtonElement>(null)
   const usagePanel = useRef<HTMLDivElement>(null)
+  const [now, setNow] = useState(() => new Date())
   const { id, text, usage, createdAt } = message
   const provider = usage?.provider
   const providerLabel = providerName ?? t('common.loading')
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      const current = new Date()
+      setNow(current)
+      const nextMidnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1, 0, 0, 0, 50)
+      timer = setTimeout(schedule, Math.max(1000, nextMidnight.getTime() - current.getTime()))
+    }
+    schedule()
+    const resync = () => { if (document.visibilityState !== 'hidden') schedule() }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
+    }
+  }, [])
 
   useEffect(() => {
     if (!usageOpen || !provider) return
@@ -107,7 +128,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
         {t('chat.tokensUsage', { total: compactTokenText })}
       </button>}
       <time dateTime={new Date(createdAt).toISOString()} data-locale={locale}>
-        {formatDateTime(createdAt, { dateStyle: 'medium', timeStyle: 'short' })}
+        {formatReplyTimestamp(createdAt, now)}
       </time>
     </div>
     {usage && <div id={usageId} ref={usagePanel} popover="auto" className="card card-border card-sm reply-usage"
