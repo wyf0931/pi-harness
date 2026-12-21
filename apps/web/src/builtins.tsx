@@ -18,6 +18,7 @@ const EvaluationsPage = lazy(() => import('./EvaluationsPage.tsx').then(module =
 const ArtifactsPage = lazy(() => import('./ArtifactsPage.tsx').then(module => ({ default: module.ArtifactsPage })))
 const ReplyActions = lazy(() => import('./ReplyActions.tsx').then(module => ({ default: module.ReplyActions })))
 const ChatTokenUsage = lazy(() => import('./ChatTokenUsage.tsx').then(module => ({ default: module.ChatTokenUsage })))
+const ChatContextUsage = lazy(() => import('./ChatContextUsage.tsx').then(module => ({ default: module.ChatContextUsage })))
 const TracePanel = lazy(() => import('./TracePanel.tsx').then(module => ({ default: module.TracePanel })))
 const WorktreePicker = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.WorktreePicker })))
 const TopbarGitBadge = lazy(() => import('./GitPanel.tsx').then(module => ({ default: module.TopbarGitBadge })))
@@ -117,6 +118,8 @@ export const builtins: UiPluginDefinition[] = [
       <Suspense fallback={null}><ReplyActions {...props} /></Suspense>))
     ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Token usage', props =>
       <Suspense fallback={null}><ChatTokenUsage {...props} /></Suspense>))
+    ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Context usage', props =>
+      <Suspense fallback={null}><ChatContextUsage {...props} /></Suspense>))
   } },
   { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'

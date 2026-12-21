@@ -40,6 +40,8 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 Sidebar 的顶部菜单、Settings 入口、颜色模式按钮、Workspace 文件夹行与展开后的会话行统一使用主题 `--ink` 文字色，图标跟随 `currentColor`；hover 只切换 `--hover` / `--selected` 背景而不改变文字颜色，选中态继续靠背景区分。工作区分组标题与空态说明等非交互文字保留 `--muted` 次级层级。
 
+底部 `composer.stats` 统计栏在 Composer 下方居中展示 Token 用量与上下文占用入口。上下文占用由 Host 在 SSE 快照中投影：基于 Pi Durable 当前活跃上下文的系统消息（回放系统提示词与工具声明）和非系统消息，用 Pi AI 的文本/消息估算函数分别计算系统提示词、工具定义、对话消息，总量为三项之和；`contextWindow` 取会话当前模型声明，缺少时显示 N/A，超过 100% 保留实际百分比并钳制进度条。
+
 聊天正文使用 `--chat-column-width`：`min(100cqw - 64px, clamp(736px, 64cqw, 880px))`，默认 1280px 窗口（中栏 1000px）为 736px；输入区使用 `--composer-width`：`min(100cqw - 32px, chat + 32px)`，默认 768px、最宽 912px，输入卡比消息列每侧宽 16px，两者外缘在 800px / 944px 同一轴上对齐。控制页继续使用 `--page-width` 共享令牌（桌面上限 960px，两侧共留至少 40px 横向边距），不随聊天列收窄。Trace 详情页采用独立的 1360px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
 
 ### 色调极简与组件约定（Tonal Minimalism）

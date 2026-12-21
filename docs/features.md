@@ -69,6 +69,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
 - **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。
 - **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物与缓存，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`。验收命令为 `npm run test:ops`。
+- **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
 
 ```json
 [
@@ -810,6 +811,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 6,
       "fail": 0
     }
+  },
+  {
+    "id": "F56",
+    "issue": 127,
+    "stage": "active",
+    "behavior": "Chat Composer 下方底部统计栏显示当前会话上下文占用百分比（环形图标）；点击打开 Context usage 弹层，展示 Context used 百分比、紧凑格式的已用 / 上下文窗口、进度条及系统提示词 / 工具定义 / 对话消息分解。Host 从 Pi Durable 活跃上下文、系统和工具声明与消息估算投影并按三项之和计算总量，随消息、模型切换、Provider 上下文配置和 Host 重启更新；缺少上下文窗口显示 N/A，无估算数据隐藏入口，超过 100% 显示实际百分比并钳制进度条，支持中英文、键盘可达、Escape/点击外部关闭与 390px 窄屏布局。",
+    "verification": "npm run test:context-usage",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```
