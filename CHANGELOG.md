@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Remove the browser-like rubber-band overscroll in the macOS desktop WebView on both axes by disabling WKWebView rubber-banding and applying `overscroll-behavior: none`, and suppress macOS's persistent-UI restore prompt when relaunching after an abrupt exit.
+
 - Keep the Chat model picker open and selectable in WebKit / WKWebView when clicking a model option; previously the search input blurred with a null `relatedTarget` and closed the popover before the option click ran (#119).
 
 ## [0.5.0] - 2026-12-21

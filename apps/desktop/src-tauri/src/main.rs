@@ -571,7 +571,37 @@ fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) {
     app.exit(0);
 }
 
+
+#[cfg(target_os = "macos")]
+fn disable_persistent_ui_restoration() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    defaults.setBool_forKey(true, &NSString::from_str("ApplePersistenceIgnoreState"));
+    defaults.setBool_forKey(false, &NSString::from_str("NSQuitAlwaysKeepsWindows"));
+}
+
+#[cfg(target_os = "macos")]
+fn configure_native_scroll(window: &tauri::WebviewWindow) {
+    let result = window.with_webview(|webview| unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+
+        let webview_object = webview.inner().cast::<AnyObject>();
+        let _: () = msg_send![webview_object, setAllowsBackForwardNavigationGestures: false];
+        let selector = objc2::sel!(_setRubberBandingEnabled:);
+        let responds: bool = msg_send![webview_object, respondsToSelector: selector];
+        if responds {
+            let _: () = msg_send![webview_object, _setRubberBandingEnabled: false];
+        }
+    });
+    if let Err(error) = result {
+        eprintln!("Omatelier: could not configure native scroll behavior: {error}");
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "macos")]
+    disable_persistent_ui_restoration();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
@@ -620,6 +650,8 @@ fn main() {
             .initialization_script(DESKTOP_SHELL_SCRIPT)
             .visible(false)
             .build()?;
+            #[cfg(target_os = "macos")]
+            configure_native_scroll(&window);
             if let Err(error) = spawn_sidecar(handle.clone(), Arc::clone(&state)) {
                 fail_startup(
                     &handle,
