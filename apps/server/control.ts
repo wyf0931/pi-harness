@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, DEFAULT_PROFILE_ID, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
@@ -71,9 +71,11 @@ const mcpUpdateInput = z.discriminatedUnion('transport', [
     args: z.array(z.string().max(4096)).max(100), env: values.optional() }),
   z.object({ transport: z.literal('http'), url: z.url({ protocol: /^https?$/ }).max(4096), headers: values.optional() }),
 ]) satisfies z.ZodType<McpUpdateInput>
-const automationInput = z.object({
+const automationFields = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
+  profileId: token,
 })
+const automationInput = automationFields.extend({ profileId: token.default(DEFAULT_PROFILE_ID) })
 const memorySettingsInput = z.object({
   backend: z.enum(MEMORY_BACKENDS),
   mem0BaseUrl: z.string().trim().min(1).max(4096).optional(),
@@ -442,6 +444,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.post('/api/automations', async (request, reply) => {
     const input = automationInput.parse(request.body)
     if (!workspaces.list().some(item => item.id === input.workspace)) return reply.code(404).send({ error: 'Workspace not found' })
+    if (!profiles.find(input.profileId)) return reply.code(400).send({ error: 'Profile not found.' })
     return reply.code(201).send(await automations.add(input))
   })
   server.post('/api/automations/:id', async (request, reply) => {
@@ -449,6 +452,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const command = z.discriminatedUnion('action', [
       z.object({ action: z.literal('run') }), z.object({ action: z.literal('enable'), enabled: z.boolean() }),
       z.object({ action: z.literal('delete') }),
+      automationFields.extend({ action: z.literal('update') }),
     ]).parse(request.body)
     if (command.action === 'delete') {
       const result = await automations.remove(id)
@@ -457,6 +461,16 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       return automations.list()
     }
     if (!automations.list().some(item => item.id === id)) return reply.code(404).send({ error: 'Automation not found' })
+    if (command.action === 'update') {
+      if (!workspaces.list().some(item => item.id === command.workspace)) return reply.code(404).send({ error: 'Workspace not found' })
+      if (!profiles.find(command.profileId)) return reply.code(400).send({ error: 'Profile not found.' })
+      const result = await automations.update(id, {
+        name: command.name, workspace: command.workspace, prompt: command.prompt,
+        intervalMinutes: command.intervalMinutes, profileId: command.profileId,
+      })
+      if (result.status === 'missing') return reply.code(404).send({ error: 'Automation not found' })
+      return automations.list()
+    }
     if (command.action === 'run') await automations.run(id)
     else await automations.enable(id, command.enabled)
     return automations.list()

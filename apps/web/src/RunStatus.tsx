@@ -14,6 +14,7 @@ const statusInfo: Record<RunOutcome['status'], [MessageKey, string]> = {
 
 const reasonKeys: Record<NonNullable<RunOutcome['reason']>, MessageKey> = {
   'workspace-unavailable': 'run.reason.workspace-unavailable',
+  'profile-unavailable': 'run.reason.profile-unavailable',
   'dispatch-failed': 'run.reason.dispatch-failed',
   'not-admitted': 'run.reason.not-admitted',
   'model-unavailable': 'run.reason.model-unavailable',

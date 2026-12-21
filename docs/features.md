@@ -72,6 +72,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
 - **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
 - **F58 · Homebrew App cask**（[#120](https://github.com/wyf0931/pi-harness/issues/120)）：Homebrew tap `wyf0931/homebrew-omatelier` 只发布 App cask，不提供 CLI formula；`Casks/omatelier.rb` 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 从最新稳定版自动更新，预发布不更新；cask caveats 说明未公证、Gatekeeper 处理与 `--no-quarantine` 风险；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理。验收命令为 `npm run test:homebrew`。
+- **F60 · 定时任务编辑与 Agent**（[#136](https://github.com/wyf0931/pi-harness/issues/136)）：Scheduled tasks 支持编辑已创建任务（名称、Workspace、重复间隔、Prompt 与 Agent Profile），预填当前值并在保存后即时更新且跨重启持久化；保留任务 ID、启用状态与运行记录，启用任务修改间隔时按当前时间重算 `nextAt`，未修改间隔及暂停任务保留原 `nextAt`；进行中的 Run 使用派发时配置快照，编辑不创建会话；Host 按任务指定 Profile 创建自动化会话，缺失 Profile 返回可读错误并记录失败，旧任务缺少 `profileId` 时迁移为 Default；新建/编辑弹窗使用共享 `SelectMenu` 选择 Agent，列表展示 Agent 列，Profile 加载失败时显示错误并禁用提交。验收命令为 `npm run test:automation-edit`。
 
 ```json
 [
@@ -859,6 +860,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F60",
+    "issue": 136,
+    "stage": "active",
+    "behavior": "Scheduled tasks 支持编辑已创建任务（名称、Workspace、重复间隔、Prompt 与 Agent Profile），弹窗预填当前值，保存后列表与持久化数据更新并跨 Host 重启保留；保留任务 ID、启用状态与 lastSession/lastError 运行记录，启用的任务仅在间隔变更时按当前时间重算 nextAt，未变更间隔及暂停任务保留原 nextAt；进行中的 Run 使用派发时配置快照，编辑不创建会话、不触发运行；Host 按任务指定 Profile 解析并创建自动化会话（instructions/tools/skills/memory/MCP 按该 Agent 生效），Profile 缺失时保存返回可读 4xx 且调度失败记录到失败原因与 lastError，不静默回退其它 Agent；旧任务缺少 profileId 迁移为 Default；列表展示 Agent 列，新建/编辑弹窗使用共享 SelectMenu 选择 Agent，Profile 加载失败显示错误并禁用提交；支持中英文、焦点恢复、重复提交 busy 防护、390px 布局与 Chrome/WebKit 回归。",
+    "verification": "npm run test:automation-edit",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:automation-edit",
+      "verifiedAt": "2026-12-21T17:04:43.614Z",
+      "exitCode": 0,
+      "tests": 6,
+      "pass": 6,
       "fail": 0
     }
   }

@@ -59,6 +59,10 @@ test('translate interpolates, pluralizes, formats numbers/dates/currency, and fa
   assert.equal(translate('zh-CN', 'common.openFolder'), '打开所在文件夹')
   assert.equal(translate('en', 'library.openFolderAria', { title: 'report.md' }), 'Open folder for report.md')
   assert.equal(translate('zh-CN', 'library.openFolderAria', { title: 'report.md' }), '打开 report.md 所在文件夹')
+  assert.equal(translate('en', 'automations.editTaskAria', { name: 'Task' }), 'Edit scheduled task: Task')
+  assert.equal(translate('zh-CN', 'automations.editTaskAria', { name: '任务' }), '编辑定时任务：任务')
+  assert.equal(translate('en', 'run.reason.profile-unavailable'), 'The selected agent was unavailable.')
+  assert.equal(translate('zh-CN', 'automations.profilesLoadFailed'), '无法加载智能体列表，请关闭弹窗后重试。')
   // Unknown locale safely falls back to English
   assert.equal(translate(/** @type {any} */ ('fr'), 'common.cancel'), 'Cancel')
 

@@ -1,9 +1,27 @@
 import { randomUUID } from 'node:crypto'
+import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
 import type { Automation, AutomationInput, AutomationRun, RunOutcome } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
 const retainedRuns = 100
 const active = (run: AutomationRun) => run.status === 'starting' || run.status === 'running'
+
+function failureMessage(reason: RunOutcome['reason']) {
+  switch (reason) {
+    case 'workspace-unavailable': return 'Workspace unavailable.'
+    case 'profile-unavailable': return 'Agent unavailable: profile not found.'
+    case 'dispatch-failed': return 'The Host could not submit the task.'
+    case 'model-unavailable': return 'Model unavailable.'
+    case 'model-failed': return 'The model request failed.'
+    case 'turn-limit': return 'The run reached its tool round limit.'
+    case 'context-reset': return 'The conversation context was reset.'
+    case 'runtime-failed': return 'The durable task failed.'
+    case 'restart': return 'The Host interrupted this run.'
+    case 'no-answer': return 'The run ended without an answer.'
+    case 'not-admitted': return 'Pi has no recorded submission for this run.'
+    default: return reason ? `Run failed: ${reason}.` : undefined
+  }
+}
 
 function trimHistory(runs: AutomationRun[]) {
   const completed = new Map<string, number>()
@@ -40,10 +58,20 @@ export async function manageAutomations(store: PreferenceStore, {
       Object.assign(current, next)
       const item = draft.automations.find(entry => entry.id === run.automationId)
       if (item && draft.automationRuns?.find(entry => entry.automationId === item.id)?.id === run.id) {
-        if (record?.sessionId) item.lastSession = record.sessionId
-        delete item.lastError
+        if (record?.sessionId) {
+          item.lastSession = record.sessionId
+          delete item.lastError
+        } else if (next.status === 'failed' && next.reason) {
+          item.lastError = failureMessage(next.reason)
+        }
       }
       draft.automationRuns = trimHistory(draft.automationRuns ?? [])
+    })
+  }
+
+  if (store.read().automations.some(item => !item.profileId)) {
+    await store.update(draft => {
+      for (const item of draft.automations) item.profileId ||= DEFAULT_PROFILE_ID
     })
   }
 
@@ -60,7 +88,8 @@ export async function manageAutomations(store: PreferenceStore, {
         const now = Date.now()
         if (!item || (due && (!item.enabled || item.nextAt > now))) return
         const record: AutomationRun = {
-          id: runId, automationId: id, name: item.name, workspace: item.workspace, trigger: due ? 'scheduled' : 'manual',
+          id: runId, automationId: id, name: item.name, workspace: item.workspace, profileId: item.profileId ?? DEFAULT_PROFILE_ID,
+          trigger: due ? 'scheduled' : 'manual',
           status: 'starting', acceptedAt: now, scheduledFor: due ? item.nextAt : undefined,
         }
         // The schedule and its recorded occurrence have the same commit boundary.
@@ -109,9 +138,23 @@ export async function manageAutomations(store: PreferenceStore, {
       }
     },
     add: (input: AutomationInput) => store.update(draft => {
-      const item = { ...input, id: randomUUID(), enabled: true, nextAt: schedule(input.intervalMinutes) }
+      const item = { ...input, profileId: input.profileId ?? DEFAULT_PROFILE_ID, id: randomUUID(), enabled: true, nextAt: schedule(input.intervalMinutes) }
       draft.automations.push(item)
       return item
+    }),
+    update: (id: string, input: AutomationInput) => store.update(draft => {
+      const item = draft.automations.find(entry => entry.id === id)
+      if (!item) return { status: 'missing' as const }
+      const intervalChanged = item.intervalMinutes !== input.intervalMinutes
+      item.name = input.name
+      item.workspace = input.workspace
+      item.prompt = input.prompt
+      item.intervalMinutes = input.intervalMinutes
+      item.profileId = input.profileId ?? DEFAULT_PROFILE_ID
+      // Keep the existing schedule when the interval is unchanged; only an enabled
+      // task whose interval changed recomputes its next run from now.
+      if (item.enabled && intervalChanged) item.nextAt = schedule(item.intervalMinutes)
+      return { status: 'updated' as const, item }
     }),
     enable: (id: string, enabled: boolean) => store.update(draft => {
       const item = draft.automations.find(entry => entry.id === id)

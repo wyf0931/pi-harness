@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Edit scheduled tasks and choose the executing Agent Profile (#136, F60): the Automations table and dialog support editing name, workspace, interval, prompt, and Agent; edits persist across restarts while preserving task identity, enabled state, and run records, recompute `nextAt` only for enabled tasks whose interval changed, and leave in-flight runs on their dispatched configuration snapshot. Host dispatch resolves and runs the selected Agent Profile (migrating legacy tasks without `profileId` to Default) and reports a readable failure when the selected profile was deleted; the dialog uses the shared `SelectMenu` with profile load error handling.
+
 - Homebrew distribution for the macOS app (#120, F58): `brew tap wyf0931/omatelier && brew install --cask omatelier` installs/upgrades `Omatelier.app` from the release dmg only (no CLI formula), with the tap workflow auto-updating `Casks/omatelier.rb` from the same Tag's dmg and `.sha256`; uninstalling keeps shared user data while `--zap` removes it, and caveats document the ad-hoc signature, Gatekeeper handling, and `--no-quarantine` risk.
 
 - Show session-cumulative statistics below the Chat composer with turn/step counts and output speed in the entry, plus a Session stats popover with model time, tool time, average first-token latency (TTFT), and output speed (TPS); TTFT is measured from real streaming first-content events and persisted, missing measurements show N/A, and empty sessions hide the entry (#126, F57).
