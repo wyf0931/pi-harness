@@ -1,3 +1,9 @@
+## 2026-12-21 · 桌面侧栏折叠/展开按钮左侧对齐（F54）
+
+任务提交 `73aae2e` 已以 `git merge --no-ff` 合入本地 `develop`（`20d992b`）。桌面壳注入脚本 `apps/desktop/ui/desktop-shell.js` 将侧栏展开时的折叠按钮从右上角移到交通灯同行左侧，并让侧栏折叠后的展开 / 新建按钮在原生全屏（macOS 隐藏交通灯）时回到浏览器布局的左侧 13px / 8px 偏移与顶栏 90px 左侧留白，不再保留 88px 交通灯 gap；窗口模式下继续避开交通灯（折叠按钮 x=88px、折叠后 shell-actions 88px / 顶栏 172px）。全屏状态通过新增的只读 `core:window:allow-is-fullscreen` 远程权限调用 `plugin:window|is_fullscreen` 查询，并在 `resize` / `visibilitychange` 时同步 `omatelier-desktop-fullscreen` 类。
+
+`tests/desktop.test.mjs` 新增窗口模式展开态折叠按钮位置断言、全屏模拟（stub `__TAURI_INTERNALS__` 并触发 resize）下的展开/折叠对齐断言，以及远程 capability 权限与脚本调用检查。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:cli`（2/2）与 `npm run verify:feature -- F54`（6/6），并重新构建 `dist/release/Omatelier.app` 与 dmg。未验证条件：真实 macOS 全屏/窗口切换下的真机视觉与交通灯悬停叠加需人工 UAT；工作区 `apps/desktop/src-tauri/src/main.rs` 的既有未提交格式改动未纳入本次提交。
+
 ## 2026-12-21 · #122 Sidebar 交互项悬停文字颜色统一（F02）
 
 任务提交 `432ddaf` 已以 `git merge --no-ff` 合入本地 `develop`（`e956d6e`）。侧栏顶部菜单、Settings 入口、颜色模式快捷按钮、Workspace 文件夹行与展开后的 Session 行统一使用主题 `--ink` 文字色，图标跟随 `currentColor`；hover 只切换 `--hover` / `--selected` 背景，不再由 daisyUI `.btn:hover` 把文字从 `--muted` 跳到 `--ink`。工作区分组标题与空态说明继续保留 `--muted`。`apps/web/src/styles.css` 调整 `.session-item.btn` 默认/悬停文字色与 `.sidebar-color-mode.icon-button` 默认/悬停样式，并移除颜色模式按钮的文字 color 过渡；`docs/DESIGN.md` 同步记录该约定。
