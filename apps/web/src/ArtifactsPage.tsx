@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Eye, Folder, MessageSquare, Search } from 'lucide-react'
+import { Download, Eye, Folder, FolderOpen, MessageSquare, Search } from 'lucide-react'
 import type { ArtifactPreview, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
+import { revealInFinder, useDesktopApp } from './desktop.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { SelectMenu } from './SelectMenu.tsx'
@@ -48,6 +49,7 @@ function writeLibraryFilters(filters: ReturnType<typeof readLibraryFilters>) {
 
 export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: number) => void; workspaces: Workspace[] }) {
   const { t, formatDateTime } = useI18n()
+  const desktop = useDesktopApp()
   const { data, error, setError } = useLoad(controls.artifacts)
   const [filters, setFilters] = useState(readLibraryFilters)
   const [missingWorkspaceNotice, setMissingWorkspaceNotice] = useState(false)
@@ -104,6 +106,12 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
     finally { setLoading(false) }
   }
 
+  async function openFolder(id: number) {
+    setError('')
+    try { await revealInFinder(await controls.artifactLocation(id)) }
+    catch (cause) { setError(errorText(cause)) }
+  }
+
   return <div ref={topRef} className="control-list">
     <div className="control-heading library-heading">
       <h2>{t('library.heading')}</h2>
@@ -142,8 +150,11 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
             <td><div className="control-actions collection-actions">
               <button className="btn btn-ghost icon-button" type="button" aria-label={t('library.previewAria', { title: item.title })}
                 title={t('common.preview')} disabled={loading} onClick={() => void view(item.id)}><Eye size={15} aria-hidden="true" /></button>
-              <a className="btn btn-ghost icon-button" href={downloadUrl(item.id)} download
-                aria-label={t('library.downloadAria', { title: item.title })} title={t('common.download')}><Download size={15} aria-hidden="true" /></a>
+              {desktop && item.source === 'file' && item.path
+                ? <button className="btn btn-ghost icon-button" type="button" aria-label={t('library.openFolderAria', { title: item.title })}
+                  title={t('common.openFolder')} onClick={() => void openFolder(item.id)}><FolderOpen size={15} aria-hidden="true" /></button>
+                : <a className="btn btn-ghost icon-button" href={downloadUrl(item.id)} download
+                  aria-label={t('library.downloadAria', { title: item.title })} title={t('common.download')}><Download size={15} aria-hidden="true" /></a>}
               <button className="btn btn-ghost icon-button" type="button" aria-label={t('library.openSourceChatAria', { title: item.title })}
                 title={t('library.openSourceChat')} onClick={() => openSession(item.sessionId)}><MessageSquare size={15} aria-hidden="true" /></button>
             </div></td>
@@ -176,8 +187,15 @@ export function ArtifactDialog({ preview, close, openSession }: {
   preview: ArtifactPreview; close: () => void; openSession?: (id: number) => void
 }) {
   const { t } = useI18n()
+  const desktop = useDesktopApp()
   const { copy, status } = useClipboardFeedback()
+  const [actionError, setActionError] = useState('')
   const { text } = preview
+  const openFolder = async () => {
+    setActionError('')
+    try { await revealInFinder(await controls.artifactLocation(preview.id)) }
+    catch (cause) { setActionError(errorText(cause)) }
+  }
 
   return <Overlay title={preview.title} close={close} className="artifact-dialog">
     {preview.path && <p className="control-muted artifact-path">{t('library.snapshotFromWrite', { path: preview.path })}</p>}
@@ -190,8 +208,12 @@ export function ArtifactDialog({ preview, close, openSession }: {
     <div className="control-actions dialog-actions">
       <span role="status">{status === 'copied' ? t('common.copied') : ''}</span>
       {status === 'failed' && <span role="alert">{t('library.copyPreviewFailed')}</span>}
+      {actionError && <span role="alert">{actionError}</span>}
       {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy(text)}>{t('common.copy')}</button>}
-      <a className="btn btn-ghost" href={downloadUrl(preview.id)} download>{t('common.download')}</a>
+      {desktop && preview.source === 'file' && preview.path
+        ? <button className="btn btn-ghost" type="button" onClick={() => void openFolder()}>
+          <FolderOpen size={15} aria-hidden="true" />{t('common.openFolder')}</button>
+        : <a className="btn btn-ghost" href={downloadUrl(preview.id)} download>{t('common.download')}</a>}
       {openSession && <button className="btn btn-primary" type="button"
         onClick={() => { close(); openSession(preview.sessionId) }}>{t('library.openChat')}</button>}
     </div>

@@ -2,17 +2,40 @@ import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { readFile, rename, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { locateArtifactFile } from '../packages/pi-adapter/artifacts.ts'
 import { eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const textBytes = Buffer.from('# Uploaded brief\n\nOriginal input content.')
 const archiveBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0xff])
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF1sAAAAASUVORK5CYII=', 'base64')
+
+test('file location stays inside the canonical workspace and rejects non-files', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pi-location-')))
+  const outside = join(tmpdir(), `pi-location-outside-${process.pid}.txt`)
+  try {
+    await writeFile(join(root, 'report.txt'), 'fixture')
+    await writeFile(outside, 'outside')
+    await symlink(outside, join(root, 'escape.txt'))
+    await symlink('report.txt', join(root, 'alias.txt'))
+    assert.deepEqual(await locateArtifactFile(root, 'report.txt'), { root, path: join(root, 'report.txt') })
+    assert.deepEqual(await locateArtifactFile(root, 'alias.txt'), { root, path: join(root, 'report.txt') })
+    assert.equal(await locateArtifactFile(root, '../' + outside.split('/').pop()), undefined)
+    assert.equal(await locateArtifactFile(root, outside), undefined)
+    assert.equal(await locateArtifactFile(root, 'escape.txt'), undefined)
+    assert.equal(await locateArtifactFile(root, '.'), undefined)
+    assert.equal(await locateArtifactFile(join(root, 'missing'), 'report.txt'), undefined)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(outside, { force: true })
+  }
+})
 
 test('Chrome chat files follow durable uploads and deliveries across chats and restarts', { timeout: 90_000 }, async () => {
   const working = await fixture()
@@ -195,6 +218,9 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     await writeFile(join(working.paths[0], 'one/report.md'), 'Live workspace content')
     const downloadUrl = firstFiles + '/' + latest.id + '/download'
     assert.equal(await (await fetch(host.url + '/api' + downloadUrl)).text(), 'Live workspace content')
+    assert.deepEqual(await json(host, firstFiles + '/' + latest.id + '/location'),
+      { root: await realpath(working.paths[0]), path: await realpath(join(working.paths[0], 'one/report.md')) })
+    await json(host, firstFiles + '/' + all.find(file => file.title === 'brief.md').id + '/location', { status: 404 })
     const secondList = await json(host, secondFiles)
     assert.deepEqual(secondList.map(file => file.title), ['second.txt', 'photo.png'])
     const brief = all.find(file => file.title === 'brief.md')
@@ -209,6 +235,7 @@ test('Chrome chat files follow durable uploads and deliveries across chats and r
     await rename(join(working.paths[0], 'one/report.md'), join(working.paths[0], 'moved.md'))
     await symlink(join(working.paths[1], 'other.txt'), join(working.paths[0], 'one/report.md'))
     await json(host, downloadUrl, { status: 404 })
+    await json(host, firstFiles + '/' + latest.id + '/location', { status: 404 })
     const saved = await json(host, firstFiles + '/' + latest.id)
     assert.equal(saved.available, false)
     assert.equal(saved.text, '# Latest snapshot')

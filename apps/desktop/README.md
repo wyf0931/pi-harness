@@ -4,7 +4,7 @@ Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does
 
 ## Layout
 
-- `src-tauri/src/main.rs`: window, menu, single-instance focus, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown, and the local startup/error page commands.
+- `src-tauri/src/main.rs`: window, menu, single-instance focus, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown, the local startup/error page commands, and the validated `reveal_path` command that opens Finder with the current workspace file selected.
 - `src-tauri/tauri.conf.json`: `bundle.externalBin` (`binaries/oma`), `bundle.targets` (`app`, `dmg`), and hardened-runtime macOS config.
 - `src-tauri/capabilities/`: local error-page capability plus a minimal remote capability (`remote-drag.json`) that only allows window dragging/maximize and a read-only fullscreen query from the local `http://127.0.0.1:*` WebUI.
 - `ui/index.html`: loading/error page shown while the sidecar starts; on failure it displays the error, log path, and a **View Logs** button.
@@ -35,6 +35,7 @@ The build copies the Bun binary to `Contents/MacOS/oma-aarch64-apple-darwin` (th
 - Disables WKWebView rubber-banding on both axes (`_setRubberBandingEnabled:` when available) and back/forward navigation gestures, and applies `overscroll-behavior: none` to the root and main scroll containers so full-screen trackpad scrolling matches a native app instead of a browser.
 - Sets `ApplePersistenceIgnoreState` and `NSQuitAlwaysKeepsWindows = false` before AppKit starts so abrupt restarts do not block behind macOS's persistent-UI restore prompt.
 - Menu: **Open in Browser**, **Reveal Data Folder**, **Copy Local URL**, **Quit Omatelier**.
+- Library and Chat files show **Open Folder** for workspace-backed files. The WebUI asks the Host for the canonical `{ root, path }` of a known artifact/file ID (rejecting moved files, workspace escapes, and non-disk entries), then invokes `reveal_path`; the Rust command canonicalizes both paths, requires the file to stay inside the workspace root, and runs `/usr/bin/open -R <file>`. Uploads, inline text, team handoffs, and generated images keep Download as the save entry, and browser WebUI keeps Download everywhere.
 - Closing the window, `Cmd+Q`, or `SIGTERM`/`SIGINT` sends `SIGTERM` to the sidecar, waits up to 3 seconds, then uses `SIGKILL` if needed.
 - `tauri-plugin-single-instance` focuses the existing window on a second launch.
 - App updates ship as a new dmg; `oma update` only updates the CLI under `~/.local/share/ohmyagent`, so the app's bundled sidecar and CLI versions can differ.

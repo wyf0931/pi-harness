@@ -18,7 +18,7 @@
 - **F04 · 配置模型与工作台**：作为本地开发者，我配置内置或自定义 Provider 与默认模型，在聊天中选择已启用且可用的模型，切换主题、搜索和创建工作区、查看插件与技能、配置 MCP、创建自动化。
 - **F05 · Agent Profile**：作为开发者，我创建 Profile 并在新聊天中选择它，指令、Skills、MCP 范围与工具组合由会话持久保存。
 - **F06 · Team 协作**：作为开发者，我创建 Team，按顺序或并行运行成员，以具名产物交接并由 leader 汇总。新建弹窗以串行管线或并行树显示成员，可插入、编辑和移除节点，切换形态保留成员与顺序。
-- **F07 · Library 交付物**：作为开发者，我在 Library 表格中搜索聊天交付、团队交接与文件快照，查看工作区、生成日期和大小，预览文本、下载文件并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。
+- **F07 · Library 交付物**：作为开发者，我在 Library 表格中搜索聊天交付、团队交接与文件快照，查看工作区、生成日期和大小，预览文本、下载文件并跳回来源会话；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。同一文件及同一会话的同名文本只显示最新记录。
 - **F08 · Skill 扫描目录**：作为开发者，我设置技能扫描目录，保存后同步到浏览、Profile 选择与 Pi Durable 加载。
 - **F09 · 自动化运行记录**：作为开发者，我查看定时任务的触发来源、时间、状态与来源聊天，记录在重启或计划删除后保留。
 - **F10 · 聊天 Trace**：作为开发者，我启用 Developer tools 后查看可选择的执行与安全证据，定时任务可定位对应运行。
@@ -67,7 +67,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F30 · 聊天 Mermaid 图表**：AI 回复中的 Mermaid 代码块支持预览缩放与源码复制。流式生成期间提供源码，预览失败时保留源码。
 - **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
 - **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
-- **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源。
+- **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。
 
 ```json
 [
@@ -152,7 +152,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F07",
     "stage": "delivered",
-    "behavior": "在 Library 表格中按工作区筛选和搜索交付物，刷新后保留筛选、搜索和分页，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话。同一文件及同一会话的同名文本只显示最新记录。",
+    "behavior": "在 Library 表格中按工作区筛选和搜索交付物，刷新后保留筛选、搜索和分页，查看工作区、生成日期和大小，按类型预览文本，下载交付物并跳回来源会话；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示，无磁盘路径条目与浏览器版保留 Download。同一文件及同一会话的同名文本只显示最新记录。",
     "verification": "npm run test:artifacts",
     "state": "passing",
     "evidence": {
@@ -464,7 +464,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F32",
     "issue": 55,
     "stage": "active",
-    "behavior": "聊天文件抽屉为 Input 和 Output 提供独立标签、文件数量和键盘切换。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏操作。",
+    "behavior": "聊天文件抽屉为 Input 和 Output 提供独立标签、文件数量和键盘切换。支持来源定位、快照预览、下载、缺失提示、会话隔离和窄屏操作；macOS 桌面 App 中工作区输出文件改为 Open Folder 在 Finder 中显示，上传、具名文本、团队交接与图片保留 Download。",
     "verification": "npm run test:session-files",
     "state": "passing",
     "evidence": {
@@ -782,7 +782,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F54",
     "issue": 119,
     "stage": "active",
-    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。",
+    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。Library 与 Chat files 对工作区文件提供 Open Folder，经 Host 路径校验与桌面壳 reveal_path 在 Finder 中显示文件。",
     "verification": "npm run test:desktop",
     "state": "passing",
     "evidence": {

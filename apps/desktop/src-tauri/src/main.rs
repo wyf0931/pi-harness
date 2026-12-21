@@ -560,6 +560,36 @@ fn desktop_status(state: State<'_, Arc<AppState>>) -> StartupStatus {
 }
 
 #[tauri::command]
+fn reveal_path(root: String, path: String) -> Result<(), String> {
+    let root_path = PathBuf::from(root);
+    let target_path = PathBuf::from(path);
+    if !root_path.is_absolute() || !target_path.is_absolute() {
+        return Err("File paths must be absolute.".to_string());
+    }
+    let canonical_root = fs::canonicalize(&root_path)
+        .map_err(|_| "The workspace folder is unavailable.".to_string())?;
+    let canonical_target = fs::canonicalize(&target_path)
+        .map_err(|_| "The file is unavailable.".to_string())?;
+    if canonical_root.parent().is_none() || !canonical_root.is_dir() {
+        return Err("The workspace folder is invalid.".to_string());
+    }
+    if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+        return Err("The file is outside the workspace folder.".to_string());
+    }
+    let metadata = fs::metadata(&canonical_target)
+        .map_err(|_| "The file is unavailable.".to_string())?;
+    if !metadata.is_file() {
+        return Err("Only regular files can be revealed.".to_string());
+    }
+    Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(&canonical_target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn open_logs(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     let path = state.log_path.clone();
     if let Some(parent) = path.parent() {
@@ -620,6 +650,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             desktop_status,
             open_logs,
+            reveal_path,
             quit_app
         ])
         .setup(move |app| {

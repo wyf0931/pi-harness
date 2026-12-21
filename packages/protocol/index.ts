@@ -625,6 +625,7 @@ export type ArtifactSummary = {
   excerpt?: boolean
 }
 export type ArtifactPreview = ArtifactSummary & { text?: string }
+export type FileRevealTarget = { root: string; path: string }
 
 export const MAX_CHAT_FILES = 4
 export const MAX_CHAT_FILE_BYTES = 512 * 1024

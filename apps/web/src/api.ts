@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal } : {
@@ -58,6 +58,7 @@ export const api = {
   chatFile: (id: number, file: string, signal?: AbortSignal) =>
     request<ChatFilePreview>(`/sessions/${id}/files/${file}`, undefined, signal),
   chatFileDownload: (id: number, file: string) => `/api/sessions/${id}/files/${file}/download`,
+  chatFileLocation: (id: number, file: string) => request<FileRevealTarget>(`/sessions/${id}/files/${file}/location`),
   changeQueuedInput: (session: number, item: number, update: QueueAction) =>
     request<{ updated: boolean }>('/sessions/' + session + '/inbox/' + item, update),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),

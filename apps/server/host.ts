@@ -379,6 +379,11 @@ server.get('/api/artifacts/:id/download', async (request, reply) => {
   if (!artifact) return reply.code(404).send({ error: 'File is unavailable for download' })
   return sendFileDownload(reply, artifact)
 })
+server.get('/api/artifacts/:id/location', async (request, reply) => {
+  const location = await pi.artifactLocation(params.parse(request.params).id)
+  if (!location) return reply.code(404).send({ error: 'File is unavailable to open in Finder' })
+  return reply.header('Cache-Control', 'no-store').send(location)
+})
 server.get('/api/sessions/:id/files', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Chat not found' })
@@ -401,6 +406,15 @@ server.get('/api/sessions/:id/files/:file/download', async (request, reply) => {
     await pi.chatFileDownload(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
   if (!download) return reply.code(404).send({ error: 'File is unavailable for download' })
   return sendFileDownload(reply, download)
+})
+server.get('/api/sessions/:id/files/:file/location', async (request, reply) => {
+  const { id: sessionId, file } = fileParams.parse(request.params)
+  const [, entry, index] = file.split('-')
+  const conversation = await pi.find(sessionId)
+  const location = conversation && Number.isSafeInteger(Number(entry)) &&
+    await pi.chatFileLocation(conversation.id, Number(entry), index === undefined ? undefined : Number(index))
+  if (!location) return reply.code(404).send({ error: 'File is unavailable to open in Finder' })
+  return reply.header('Cache-Control', 'no-store').send(location)
 })
 server.get('/api/sessions/:id/git', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)

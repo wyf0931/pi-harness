@@ -24,7 +24,7 @@ import { manageMemory } from './memory.ts'
 import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
-import { artifactExtension, artifactFormat, artifactFrom, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
+import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
@@ -806,6 +806,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const record = await readArtifact(id)
       if (record) return downloadArtifact(record)
     },
+    async artifactLocation(id: number) {
+      const record = await readArtifact(id)
+      if (!record?.session.workspacePath || record.content.source !== 'file' || !record.content.path) return
+      return locateArtifactFile(record.session.workspacePath, record.content.path)
+    },
     async chatFiles(conversationId: ConversationId): Promise<ChatFile[]> {
       const session = await artifactSession(conversationId)
       if (!session) return []
@@ -874,6 +879,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const upload = await readChatUpload(conversationId, id, index)
         if (upload) return { name: upload.file.name, body: upload.bytes }
       }
+    },
+    async chatFileLocation(conversationId: ConversationId, id: number, index?: number) {
+      if (index !== undefined) return
+      const record = await readArtifact(id)
+      if (record?.session.sessionId !== conversationId || !record.session.workspacePath ||
+          record.content.source !== 'file' || !record.content.path) return
+      return locateArtifactFile(record.session.workspacePath, record.content.path)
     },
     async automationEvidence(runId: string) {
       const binding = await harness.snapshot(AutomationSession, runId, ctx)

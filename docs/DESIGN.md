@@ -58,7 +58,7 @@ Settings → General → Appearance 可用滑块分别调整正文字号（默�
 
 Settings → General 包含 Appearance、Default workspace、Developer tools（Show chat Trace）与 OpenTelemetry (OTLP) export。Settings → Conversation 包含 Message delivery、Tool round limits（聊天和 Team 轮次字段在宽屏并排、窄屏堆叠）、Model retries 与 Guardrails。Settings → Sandbox 提供 OS 级隔离总开关、后端状态与实时自检（`Test sandbox`）、文件系统与网络边界、环境变量脱敏以及稀疏例外覆盖清单（`Overrides (N)`）；同时可在侧栏工作区 `…` 菜单的 `Workspace settings` 弹窗与 `Profiles` 弹窗的 `Sandbox` 标签页就地配置覆盖，全部文案支持 English / 简体中文实时切换。字号滑块使用主题色的无描边实心圆形滑块，并保留键盘焦点提示。
 
-Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。
+Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。macOS 桌面 App 内，Library 与 Chat files 对工作区文件提供 **Open Folder**：Host 仅按产物/文件 ID 解析并校验工作区内的真实路径，返回规范化的 `{ root, path }`，再由桌面壳的 `reveal_path` 命令校验后执行 `/usr/bin/open -R`；无磁盘路径的上传、具名文本、团队交接与生成图片保留 Download 作为另存入口，浏览器 WebUI 继续保留 Download。
 
 ## Host 边界
 

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- macOS desktop app (#130, F54): Library rows and previews plus Chat files list and preview now use **Open Folder** for workspace files, revealing the current canonical file in Finder through a validated native `reveal_path` command (`open -R`). Uploads, inline text, team handoffs, and generated images keep Download as the save entry; the browser WebUI keeps Download for every file.
 - Show session-cumulative token usage below the Chat composer with cache hit rate, uncached input, cache reads, cache writes, and output in the Token usage popover; reply actions no longer duplicate the token button (#128).
 
 - macOS desktop app (`Omatelier.app` / `ohmyagent-<version>-darwin-arm64.dmg`, #119, F54): a Tauri v2 shell bundling the existing `oma` Bun sidecar, with an overlay macOS titlebar and traffic-light row aligned to the sidebar, automatic local Host startup, `--print-json` startup handshake, single-instance focus, window-close / `Cmd+Q` sidecar cleanup, shared `~/Library/Application Support/ohmyagent` data with the CLI, minimal menu actions, and ad-hoc hardened-runtime signing with DMG first-launch instructions.

@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -344,7 +344,37 @@ test('desktop shell can query native fullscreen state from the local WebUI', asy
   assert.match(source, /traffic_light_position\(tauri::LogicalPosition::new\(16\.0, 27\.0\)\)/)
 })
 
-test('WebKit smoke covers load, attachment upload, SSE streaming, download, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
+test('desktop shell reveals workspace files through a validated native command', async () => {
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  const start = source.indexOf('fn reveal_path')
+  const end = source.indexOf('#[tauri::command]', start)
+  assert.ok(start >= 0 && end > start, 'Missing reveal_path command in the desktop shell')
+  const command = source.slice(start, end)
+  assert.match(command, /fs::canonicalize/)
+  assert.match(command, /starts_with/)
+  assert.match(command, /is_file\(\)/)
+  assert.match(command, /Command::new\("\/usr\/bin\/open"\)[\s\S]*?\.arg\("-R"\)/)
+  assert.doesNotMatch(command, /sh -c|bash|zsh|\/bin\/sh/)
+  assert.match(source, /generate_handler!\[[\s\S]*?\breveal_path\b/)
+  const capability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/remote-drag.json'), 'utf8'))
+  assert.deepEqual(capability.permissions, [
+    'core:window:allow-start-dragging',
+    'core:window:allow-internal-toggle-maximize',
+    'core:window:allow-is-fullscreen',
+    'allow-reveal-path',
+  ])
+  const localCapability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/default.json'), 'utf8'))
+  assert.deepEqual(localCapability.permissions, [
+    'core:default',
+    'allow-desktop-status',
+    'allow-open-logs',
+    'allow-quit-app',
+  ])
+  const buildScript = await readFile(resolve('apps/desktop/src-tauri/build.rs'), 'utf8')
+  assert.match(buildScript, /AppManifest::new\(\)\.commands\(&\[[\s\S]*?"reveal_path"/)
+})
+
+test('WebKit smoke covers load, attachment upload, SSE streaming, download, open folder, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-webkit-'))
   const home = join(temp, 'home')
@@ -367,6 +397,20 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
       choices: [{ index: 0, delta, finish_reason }],
       ...extra,
     }) + '\n\n'
+    const last = payload.messages.at(-1)
+    if (JSON.stringify(last?.content ?? '').includes('Desktop open folder fixture') && last?.role !== 'tool') {
+      response.write(frame({ role: 'assistant', tool_calls: [{
+        index: 0, id: 'webkit-write', type: 'function',
+        function: { name: 'write', arguments: JSON.stringify({ path: 'webkit-output.txt', content: 'desktop folder fixture' }) },
+      }] }, 'tool_calls'))
+      response.end('data: [DONE]\n\n')
+      return
+    }
+    if (last?.role === 'tool') {
+      response.write(frame({ role: 'assistant', content: 'FILE_OK' }, null))
+      response.end(frame({}, 'stop') + 'data: [DONE]\n\n')
+      return
+    }
     response.write(frame({ role: 'assistant', content: 'WK_' }, null))
     response.write(frame({ content: 'STREAM_OK' }, null))
     response.end(frame({}, 'stop', { usage: {
@@ -403,6 +447,9 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     })
     assert.equal(sessionResponse.status, 201)
     const session = await sessionResponse.json()
+    const sessionWorkspace = (await (await fetch(host.url + '/api/workspaces')).json())
+      .find(item => item.id === session.workspace)
+    assert.ok(sessionWorkspace?.path)
     // A second agent profile so the WebKit check selects a non-default option (the default one keeps focus and would hide the bug).
     const profileResponse = await fetch(host.url + '/api/profiles', {
       method: 'POST',
@@ -416,6 +463,17 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     page.setDefaultTimeout(15_000)
     const pageErrors = []
     page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(() => {
+      window.__revealCalls = []
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' } },
+        invoke: async (command, args) => {
+          if (command === 'plugin:window|is_fullscreen') return false
+          if (command === 'reveal_path') window.__revealCalls.push(args)
+          return undefined
+        },
+      }
+    })
     await page.addInitScript(desktopShellScript)
     await page.goto(host.url + '?session=' + session.id)
     await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
@@ -592,6 +650,8 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     const panel = page.getByRole('dialog', { name: 'Chat files' })
     const inputTab = panel.getByRole('tabpanel', { name: /^Input/ })
     await inputTab.getByText('webkit.txt', { exact: true }).waitFor()
+    assert.equal(await inputTab.getByRole('link', { name: 'Download webkit.txt' }).count(), 1)
+    assert.equal(await inputTab.getByRole('button', { name: 'Open folder for webkit.txt' }).count(), 0)
     await inputTab.getByRole('button', { name: 'Preview webkit.txt' }).press('Enter')
     const preview = page.getByRole('dialog', { name: 'webkit.txt', exact: true })
     await preview.getByText('webkit upload payload').waitFor()
@@ -599,11 +659,54 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     await preview.getByRole('link', { name: 'Download' }).evaluate(element => element.click())
     const download = await downloaded
     assert.deepEqual(await readFile(await download.path()), upload)
+    await preview.getByRole('button', { name: 'Back to chat files' }).press('Enter')
+    await page.keyboard.press('Escape')
+
+    // A workspace file becomes Open Folder in the desktop app; the command receives the canonical workspace root and file.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Desktop open folder fixture')
+    await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter')
+    await page.getByText('FILE_OK').waitFor()
+    const expectedTarget = {
+      root: await realpath(sessionWorkspace.path),
+      path: await realpath(join(sessionWorkspace.path, 'webkit-output.txt')),
+    }
+    await page.getByRole('button', { name: 'Chat files', exact: true }).press('Enter')
+    const outputPanel = page.getByRole('dialog', { name: 'Chat files' })
+    await outputPanel.getByRole('tab', { name: /^Output/ }).click()
+    const outputTab = outputPanel.getByRole('tabpanel', { name: /^Output/ })
+    const outputRow = outputTab.getByRole('listitem').filter({ hasText: 'webkit-output.txt' })
+    await outputRow.waitFor()
+    await outputRow.getByRole('button', { name: 'Open folder for webkit-output.txt' }).press('Enter')
+    await page.waitForFunction(() => window.__revealCalls?.length === 1)
+    assert.deepEqual(await page.evaluate(() => window.__revealCalls[0]), expectedTarget)
+    await outputRow.getByRole('button', { name: 'Preview webkit-output.txt' }).press('Enter')
+    const filePreview = page.getByRole('dialog', { name: 'webkit-output.txt', exact: true })
+    await filePreview.getByRole('button', { name: 'Open containing folder' }).press('Enter')
+    await page.waitForFunction(() => window.__revealCalls?.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.__revealCalls[1]), expectedTarget)
+    await filePreview.getByRole('button', { name: 'Back to chat files' }).press('Enter')
+    await page.keyboard.press('Escape')
 
     await page.evaluate(() => localStorage.setItem('omatelier-smoke', 'ok'))
     await page.reload()
     await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
     assert.equal(await page.evaluate(() => localStorage.getItem('omatelier-smoke')), 'ok')
+
+    // Library list and preview use the same Open Folder action for workspace files.
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
+    const libraryTable = page.getByRole('table', { name: 'Chat deliverables' })
+    const libraryRow = libraryTable.locator('tbody tr').filter({ hasText: 'webkit-output.txt' })
+    await libraryRow.waitFor()
+    await libraryRow.getByRole('button', { name: 'Open folder for webkit-output.txt' }).press('Enter')
+    await page.waitForFunction(() => window.__revealCalls?.length === 1)
+    assert.deepEqual(await page.evaluate(() => window.__revealCalls[0]), expectedTarget)
+    await libraryRow.getByRole('button', { name: 'Preview webkit-output.txt' }).click()
+    const libraryDialog = page.getByRole('dialog', { name: 'webkit-output.txt', exact: true })
+    await libraryDialog.getByRole('button', { name: 'Open Folder' }).press('Enter')
+    await page.waitForFunction(() => window.__revealCalls?.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.__revealCalls[1]), expectedTarget)
+    await libraryDialog.getByRole('button', { name: 'Close dialog' }).click()
+    assert.equal(await libraryRow.getByRole('link', { name: 'Download webkit-output.txt' }).count(), 0)
     assert.deepEqual(pageErrors, [])
   } finally {
     await browser?.close()
