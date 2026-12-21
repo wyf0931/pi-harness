@@ -770,7 +770,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F54",
     "issue": 119,
     "stage": "active",
-    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。",
+    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。",
     "verification": "npm run test:desktop",
     "state": "passing",
     "evidence": {
