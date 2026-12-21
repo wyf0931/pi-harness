@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-21 · #119 UAT Chat 宽度与详情视图对齐（F02 / F54）
+
+任务提交 `5883787` 已合入本地 `develop`（`870a78d`）。对照 DeepSeek Harness 尺寸参考完成 review：当前原实现聊天正文、输入卡与控制页共用 `--page-width` 960px，导致 1280 窗口下输入卡比 DeepSeek 的 712px 宽 248px、消息列比 680px 宽 280px；同时保留差异包括侧栏固定 280px（未做 264–420 拖拽与 1024 自动收起）、窗口最小宽 860（参考 520）、Chat 头部最小高 50（参考 76）、右侧 Chat files 固定停靠/960 以下浮层（参考 348 gutter 与 300–360 停靠）、未实现消息列拖拽宽度偏好。此次不逐一照抄，按 Codex / ChatGPT 类 768px 输入卡节奏微调：`apps/web/src/styles.css` 拆分 `--chat-column-width = min(100cqw - 64px, clamp(736px, 64cqw, 880px))` 与 `--composer-width = min(100cqw - 32px, chat + 32px)`，默认 1280 窗口（中栏 1000）消息列 736px、输入卡 768px（原 960px），1600 窗口为 844.8px / 876.8px，上限 880px / 912px；输入卡单侧比消息列宽 16px、两者外缘同在 800px / 944px 轴上对齐，用户气泡上限同步改为 `min(82%, chat × 0.702)`。控制页继续保留 `--page-width` 960px（与 DeepSeek Plugins/Scheduled tasks 一致并满足六列表格）；桌面默认窗口高度从 860 调为 820 对齐参考。同步更新 DESIGN、内容宽度调研与 CHANGELOG。
+
+`develop` 通过 `npm run check`、`npm run lint`、`git diff --check`、`npm run test:cli`（2/2）、`npm run verify:feature -- F54`（4/4，WebKit 新增 736px/768px 断言）、`npm run verify:feature -- F53`（2/2；2 条真实模型用例按未显式启用跳过）；Chrome 聊天顶栏长名称回归 2/2 通过。完整 `tests/trace.test.mjs` 仍因本机未配置 Qwen `qwen-token-plan-cn` 在基线失败，未作为本次门禁；`tests/browser.test.mjs` 的完整宽度断言位于依赖真实 Qwen 的旧用例中，已更新为 1600 / 1280 / 390 的新公式值并用独立 Chrome/WebKit 测量核对。未验证条件：最新 App 真机窗口视觉与用户实际会话 UAT；未实现侧栏拖拽、窗口最小宽 520、消息列拖拽偏好与 Session panel 停靠策略。
+
 ## 2026-12-21 · #119 UAT 模型列表底部无法选择（F53 / F54）
 
 任务提交 `84adb9c` 已合入本地 `develop`（`1c8302b`）。在 Playwright WebKit 中复现：打开模型弹层并滚动到底部点击 `glm-5-4` 后弹层关闭，但触发按钮仍停留在 `SenseNova 6.9 Flash`；`elementFromPoint` 检查目标按钮命中正常，排除 z-index/遮挡。根因是 WKWebView 点击按钮不会聚焦按钮，搜索输入触发 `blur` 时 `relatedTarget` 为 `null`，`ModelPicker` 的 `onBlur` 在选项 `click` 前执行 `setOpen(false)` 卸载弹层；Chrome 因按钮获得焦点未触发该问题。修复 `apps/web/src/ModelPicker.tsx`：指针在弹层内按下时抑制 blur 关闭，`pointerup`/`pointercancel` 后复位；同时补充 document 级 `Escape` 关闭处理，保证 WebKit 下选中模型后弹层保持打开以继续调整 Reasoning，且 Esc 可正常关闭。新增 WebKit 回归覆盖滚动到底部选择最后一个模型并保持弹层打开。
