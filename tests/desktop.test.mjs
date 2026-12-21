@@ -331,6 +331,13 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     })
     assert.equal(sessionResponse.status, 201)
     const session = await sessionResponse.json()
+    // A second agent profile so the WebKit check selects a non-default option (the default one keeps focus and would hide the bug).
+    const profileResponse = await fetch(host.url + '/api/profiles', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'WebKit profile', description: '', instructions: 'WebKit profile fixture.', skillIds: [], mcpServers: [] }),
+    })
+    assert.equal(profileResponse.status, 201)
 
     browser = await webkit.launch()
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
@@ -390,6 +397,22 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     assert.equal(await modelRegion.count(), 1, 'Model popover should stay open after selecting a model in WebKit')
     await page.keyboard.press('Escape')
     assert.equal(await modelRegion.count(), 0)
+
+    // WebKit does not focus a button on click, so the focused option blurs with a null relatedTarget before its
+    // click handler runs and the popover used to unmount with nothing selected (#121). A draft page shows the
+    // enabled Agent picker; the chat page above keeps its running session.
+    const draft = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    draft.setDefaultTimeout(15_000)
+    await draft.addInitScript(desktopShellScript)
+    await draft.goto(host.url)
+    const profileTrigger = draft.getByRole('combobox', { name: 'Agent', exact: true })
+    await profileTrigger.waitFor()
+    await profileTrigger.click()
+    const profileList = draft.getByRole('listbox', { name: 'Agent', exact: true })
+    await profileList.getByRole('option', { name: 'WebKit profile', exact: true }).click()
+    await draft.getByRole('combobox', { name: 'Agent', exact: true }).filter({ hasText: 'WebKit profile' }).waitFor()
+    assert.equal(await profileList.count(), 0, 'Agent profile popover should close after selecting an option')
+    await draft.close()
 
     const upload = Buffer.from('webkit upload payload')
     await page.locator('input[type=file][multiple]').setInputFiles({

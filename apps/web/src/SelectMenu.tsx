@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { usePointerBlurGuard } from './popover-guard.ts'
 
 export type SelectMenuOption = {
   value: string
@@ -27,6 +28,7 @@ export function SelectMenu({ ariaLabel, icon, value, fallbackLabel, groups, disa
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const blurGuard = usePointerBlurGuard(open)
   const id = useId()
 
   useEffect(() => {
@@ -56,7 +58,8 @@ export function SelectMenu({ ariaLabel, icon, value, fallbackLabel, groups, disa
   const currentLabel = allOptions.find(option => option.value === value)?.label ?? fallbackLabel ?? value
 
   return <div className={className ? `select-menu ${className}` : 'select-menu'} ref={root}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+    onPointerDown={blurGuard.press}
+    onBlur={event => { if (blurGuard.closes(event)) setOpen(false) }}
     onKeyDown={event => {
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
