@@ -35,6 +35,18 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
    xattr -dr com.apple.quarantine /Applications/Omatelier.app
    ```
 
+   **Homebrew 安装（仅 App cask）** · 通过 tap 安装与升级 macOS App。Omatelier 的 Homebrew 通道只发布 App cask，不提供 CLI formula；CLI 继续使用上面的 `install.sh` 与 `oma update`：
+
+   ```sh
+   brew tap wyf0931/omatelier
+   brew install --cask omatelier
+   brew upgrade --cask omatelier
+   brew uninstall --cask omatelier        # 保留用户数据
+   brew uninstall --cask --zap omatelier  # 清理 App 数据、缓存与日志
+   ```
+
+   cask 的版本与 SHA-256 由 tap 仓库 workflow 从最新稳定版 GitHub Release 的 `ohmyagent-<版本>-darwin-arm64.dmg` 与 `.sha256` 自动生成，不手工修改。`brew uninstall --cask --zap` 会删除与 CLI 共用的 `~/Library/Application Support/ohmyagent`（以及 `~/Library/Logs/Omatelier` 等），执行前请确认。当前 App 未公证，`brew install --cask --no-quarantine omatelier` 会跳过 Gatekeeper 隔离检查，存在安全风险，仅在信任发布来源时使用；常规方式仍是右键「打开」或执行上面的 `xattr` 命令。
+
 2. **启动 WebUI** · 安装后在任意目录运行：
 
    ```sh

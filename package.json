@@ -43,6 +43,7 @@
     "release": "node scripts/release.mjs",
     "test:cli": "node --test tests/cli.test.mjs",
     "test:distribution": "node --test tests/distribution.test.mjs",
+    "test:homebrew": "node --test tests/homebrew.test.mjs",
     "test:release-system": "node --test tests/release-system.test.mjs",
     "test:turn-process": "npm run build && node --test tests/turn-process.test.mjs",
     "test:image-model": "npm run build && node --test --test-name-pattern='^image model' tests/auxiliary-models.test.mjs",

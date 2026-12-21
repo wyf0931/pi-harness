@@ -37,7 +37,7 @@ export function McpPage() {
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverMcp') : t('mcp.title')}</h2>
+        <h2>{view === 'discover' ? t('registry.discoverMcp') : t('mcp.availableHeading')}</h2>
         <div className="app-tabs" role="tablist" aria-label={t('registry.mcpViewsAria')}>
           <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>

@@ -44,6 +44,20 @@ npm run verify:feature -- F02
 
 `tests/host.mjs` 创建临时工作区、SQLite 和 stdio MCP 文件读取服务。在 macOS 默认查找 Google Chrome，也可通过 `CHROME_BIN` 指向已安装的 Chromium 或 Chrome。若环境限制启动浏览器，在可运行 Chrome 的环境执行同一验收。
 
+### Homebrew 安装验收
+
+tap 仓库为 `wyf0931/homebrew-omatelier`，只提供 App cask，不提供 CLI formula（CLI 仍走 `scripts/install.sh` 与 `oma update`）。在包含 dmg 资产的稳定版 Release 发布后执行：
+
+```sh
+brew tap wyf0931/omatelier
+brew install --cask omatelier
+brew upgrade --cask omatelier
+brew uninstall --cask omatelier        # 保留用户数据
+brew uninstall --cask --zap omatelier  # 清理 ~/Library/Application Support/ohmyagent 等
+```
+
+验收要点：确认 cask 的 `version` / `sha256` 与同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` / `.sha256` 一致；未公证 App 首次启动按 dmg 内 `READ ME.txt` 的 Gatekeeper 指引（右键打开或 `xattr -dr com.apple.quarantine /Applications/Omatelier.app`），不得声称已公证；`--no-quarantine` 会跳过隔离检查，只在信任发布来源时使用。发版后 tap workflow 自动更新 `Casks/omatelier.rb`：配置 `HOMEBREW_TAP_TOKEN` 可立即 `repository_dispatch`，否则由 tap 每小时定时同步。回归命令为 `npm run test:homebrew`。
+
 ### 真实模型测试
 
 通用对话和工具调用可用已配置的 SenseNova 6.9 Flash 或 6.8 Flash Lite。确认 `SENSENOVA_API_KEY` 已在环境中设置，`~/.pi/agent/models.json`（或 `PI_CODING_AGENT_DIR` 下的 `models.json`）的 `providers.sensenova` 包含所选模型，使用 `openai-completions` 和 `https://token.sensenova.cn/v1`。以下命令任选一条，会产生真实推理调用：

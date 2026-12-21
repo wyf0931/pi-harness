@@ -28,3 +28,4 @@ jobs:
       - run: npm run validate:themes
       - run: npm run build
       - run: npm run test:release-system
+      - run: npm run test:homebrew

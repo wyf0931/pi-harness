@@ -1,5 +1,9 @@
 # 设计决策
 
+## 2026-12-21 · Homebrew 只发布 App cask（#120）
+
+Homebrew tap（`wyf0931/homebrew-omatelier`）仅发布 `omatelier` cask，不提供 `oma` CLI formula。现有 CLI 只是内置 sidecar 的一层薄入口（`webui`、`install`、`update`、`uninstall` 等少量命令），再维护一套 formula 会重复发布、升级与校验链路；CLI 继续通过 `scripts/install.sh` 与 `oma update` 维护，App 则通过 `brew install --cask omatelier` / `brew upgrade` 安装升级。cask 只引用与 Tag 同源的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 自动更新，不手工改版本；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理（会同步影响共用该目录的 CLI 数据）。
+
 ## 2026-12-01 · 嵌入 Pi Durable 1.7.0
 
 官方 Node SQLite adapter 支持持久对话、任务调度和恢复。把发布包固定在锁文件，并通过产品协议隔离实验性 API。使用 Node 的 SQLite 单文件，每个数据目录由一个 Host 进程负责。
@@ -175,7 +179,7 @@ Composer 模型选择弹层内使用离散滑块选择推理深度，选择模�
 
 会话通过 SQLite 中的 Pi Durable Agent 配置持久保存等级，同时更新会话投影。运行中沿用模型切换的拒绝规则，Team 和委派子会话继承当前等级。Pi AI 负责 Provider 请求映射和采样参数，Trace 使用实际出站请求中的 effort 字段补足 Pi AI 未记录的 Provider 等级。扩展上下文读取当前 Agent 的推理深度，会话设置通过 Composer 进行调整。
 
-## 2026-12-21 · 分阶段模型编排（plan / execute / verify）（#115 / F58）
+## 2026-12-21 · 分阶段模型编排（plan / execute / verify）（#115 / F59）
 
 ### 调研结论（一手资料与原理）
 
