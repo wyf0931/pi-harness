@@ -782,6 +782,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           </button>
         </div>
       </form>
+      <Slot name="composer.stats" props={{ usage: snapshot?.usage }} />
       <span id="composer-keys" className="sr-only">{t('chat.composerKeysHint', { action: whenBusy ? deliveryLabel.toLowerCase() : t('chat.send').toLowerCase() })}</span>
     </div>
     </div>
