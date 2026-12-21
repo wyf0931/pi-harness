@@ -12,6 +12,14 @@
 
 # 项目进度
 
+## 2026-12-21 · #123 macOS App Command+V 无法粘贴到 Chat 输入框（F54）
+
+任务提交 `93d1628` 已以 `git merge --no-ff` 合入本地 `develop`（`32457c3`）。根因是桌面壳 `apps/desktop/src-tauri/src/main.rs` 的 `build_menu()` 仅设置自定义 `Omatelier` 子菜单，没有标准 `Edit` 子菜单和 `PredefinedMenuItem` 角色；macOS 上 WKWebView 的 `Command+C/V/X/A/Z` 依赖响应链中的 NSMenu key equivalents，缺失 Edit 菜单使原生粘贴等编辑动作不触发。修复在 `Omatelier` 菜单后新增原生 `Edit` 子菜单，使用 Tauri 2.12.3 的预定义角色 `undo` / `redo` / `cut` / `copy` / `paste` / `select_all`（系统快捷键分别为 `Cmd+Z`、`Cmd+Shift+Z`、`Cmd+X`、`Cmd+C`、`Cmd+V`、`Cmd+A`），保留 `Omatelier` 原有 Open in Browser、Reveal Data Folder、Copy Local URL (`Cmd+Shift+C`) 与 Quit 菜单项及快捷键，不新增 JS 模拟粘贴或 IPC。`tests/desktop.test.mjs` 新增菜单与快捷键回归，断言 Edit 子菜单角色顺序、与 `Cmd+Shift+C` 无冲突以及自定义菜单项/快捷键保持。
+
+`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F54`（5/5，新增菜单断言；重新构建 `dist/release/Omatelier.app` 与 dmg，App 单实例/数据目录/签名及 WebKit 冒烟通过）。验证前已退出占用单实例 socket 的旧运行 App，未触碰用户真实会话数据。
+
+未验证条件：自动化无法分发真实 NSMenu 快捷键，需在重新构建的 `dist/release/Omatelier.app` 中人工验收 Chat composer 与其他文本输入框的 `Command+V`（中文/英文/多行）、`Command+C`、`Command+X`、`Command+A`、`Command+Z` 与菜单栏 Edit 项；真实应用窗口内实际剪贴板粘贴行为待人工 UAT。待人工 UAT。
+
 ## 2026-12-21 · #121 macOS App Agent Profile 下拉点击无反应（F54）
 
 任务提交 `7743234` 已以 `git merge --no-ff` 合入本地 `develop`（`2ab2b65`）。在 Playwright WebKit 中复现：新建聊天页 Chat Composer 上方的 Agent Profile 下拉可以打开，点击 `WebKit profile` 等非默认选项后按钮仍显示 `Default`，即选项点击未生效。根因与 #119 的模型弹层一致：WKWebView 点击按钮不会把焦点移到按钮上，`SelectMenu` 打开时脚本把焦点放在已选项（`[aria-selected="true"]`），`pointerdown` 让该选项以 `relatedTarget = null` 失焦，根的 `onBlur` 立即 `setOpen(false)` 卸载弹层，选项的 `click` 随之丢失；Chrome 会聚焦被点按钮，`relatedTarget` 仍在根内，因此不触发。点击已选中的默认项不会失焦，所以该路径看起来“偶尔可用”。
