@@ -1,0 +1,13 @@
+{
+  "identifier": "remote-window-drag",
+  "description": "Allow the local Omatelier WebUI to drag the native window from titlebar regions.",
+  "windows": ["main"],
+  "local": false,
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

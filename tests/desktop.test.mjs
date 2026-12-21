@@ -285,6 +285,7 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
   await mkdir(work)
   const binary = resolve('dist/release/oma')
   const env = baseEnv(home)
+  const desktopShellScript = await readFile(resolve('apps/desktop/ui/desktop-shell.js'), 'utf8')
   const requests = []
   const provider = createServer(async (request, response) => {
     let body = ''
@@ -333,8 +334,49 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     page.setDefaultTimeout(15_000)
     const pageErrors = []
     page.on('pageerror', error => pageErrors.push(error.message))
+    await page.addInitScript(desktopShellScript)
     await page.goto(host.url + '?session=' + session.id)
     await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+    const shellLayout = await page.evaluate(() => {
+      const sidebar = document.querySelector('.sidebar')
+      const brand = document.querySelector('.brand')
+      const collapse = document.querySelector('.brand .collapse-sidebar')
+      const topbar = document.querySelector('.topbar')
+      return {
+        desktop: document.documentElement.classList.contains('omatelier-desktop'),
+        sidebarPaddingTop: getComputedStyle(sidebar).paddingTop,
+        sidebarDrag: sidebar.getAttribute('data-tauri-drag-region'),
+        brandDrag: brand.getAttribute('data-tauri-drag-region'),
+        topbarDrag: topbar.getAttribute('data-tauri-drag-region'),
+        collapsePosition: getComputedStyle(collapse).position,
+      }
+    })
+    assert.deepEqual(shellLayout, {
+      desktop: true,
+      sidebarPaddingTop: '46px',
+      sidebarDrag: '',
+      brandDrag: 'deep',
+      topbarDrag: 'deep',
+      collapsePosition: 'absolute',
+    })
+    await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
+    await page.locator('.app-shell[data-sidebar-collapsed="true"]').waitFor()
+    const collapsedLayout = await page.evaluate(() => {
+      const actions = document.querySelector('.shell-actions')
+      const topbar = document.querySelector('.topbar')
+      return {
+        actionsLeft: getComputedStyle(actions).left,
+        actionsTop: getComputedStyle(actions).top,
+        topbarPaddingLeft: getComputedStyle(topbar).paddingLeft,
+      }
+    })
+    assert.deepEqual(collapsedLayout, {
+      actionsLeft: '88px',
+      actionsTop: '9px',
+      topbarPaddingLeft: '172px',
+    })
+    await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter')
+    await page.locator('.app-shell[data-sidebar-collapsed="false"]').waitFor()
 
     const upload = Buffer.from('webkit upload payload')
     await page.locator('input[type=file][multiple]').setInputFiles({

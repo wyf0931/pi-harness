@@ -18,6 +18,8 @@ use tauri::{
 
 const MAIN_WINDOW: &str = "main";
 const PREFERRED_PORT: u16 = 4317;
+
+const DESKTOP_SHELL_SCRIPT: &str = include_str!("../../ui/desktop-shell.js");
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
@@ -612,6 +614,10 @@ fn main() {
             .title("Omatelier")
             .inner_size(1280.0, 860.0)
             .min_inner_size(860.0, 600.0)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(16.0, 18.0))
+            .initialization_script(DESKTOP_SHELL_SCRIPT)
             .visible(false)
             .build()?;
             if let Err(error) = spawn_sidecar(handle.clone(), Arc::clone(&state)) {
