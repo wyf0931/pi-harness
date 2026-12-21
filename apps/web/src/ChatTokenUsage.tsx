@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Database } from 'lucide-react'
 import type { ReplyUsage } from '../../../packages/protocol/index.ts'
 import { usageCacheHitRate } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
@@ -52,9 +53,9 @@ export function ChatTokenUsage({ usage }: { usage?: ReplyUsage }) {
     if (!triggerBox || !panelBox) return
     const { top, left } = triggerBox.getBoundingClientRect()
     const width = panelBox.getBoundingClientRect().width
-    panelBox.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px'
-    panelBox.style.bottom = window.innerHeight - top + 8 + 'px'
-    panelBox.style.maxHeight = Math.max(0, top - 16) + 'px'
+    panelBox.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
+    panelBox.style.bottom = `${window.innerHeight - top + 8}px`
+    panelBox.style.maxHeight = `${Math.max(0, top - 16)}px`
   }
 
   useEffect(() => {
@@ -74,10 +75,11 @@ export function ChatTokenUsage({ usage }: { usage?: ReplyUsage }) {
   return <div className="chat-stats">
     <button ref={trigger} className="btn btn-ghost btn-sm chat-token-trigger" type="button"
       popoverTarget={id} aria-expanded={open} aria-controls={id} onClick={position}>
+      <Database size={13} aria-hidden="true" />
       {t('chat.tokenUsageSummary', { total: compactTokenCount(totalTokens), rate: rateText })}
     </button>
-    <div id={id} ref={panel} popover="auto" className="card card-border card-sm chat-token-popover"
-      role="region" aria-label={t('chat.tokenUsageAria')} onToggle={event => {
+    <section id={id} ref={panel} popover="auto" className="card card-border card-sm chat-token-popover"
+      aria-label={t('chat.tokenUsageAria')} onToggle={event => {
         const next = event.newState === 'open'
         if (next) position()
         else setProviderName(undefined)
@@ -102,6 +104,6 @@ export function ChatTokenUsage({ usage }: { usage?: ReplyUsage }) {
           {model && <><dt>{t('chat.model')}</dt><dd title={model}>{model}</dd></>}
         </dl>}
       </div>
-    </div>
+    </section>
   </div>
 }
