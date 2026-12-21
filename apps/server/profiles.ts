@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_MEMORY, MEMORY_DISCOVERY_MODES, PROFILE_TOOLS, PROFILE_WORKTREE_DEFAULTS } from '../../packages/protocol/index.ts'
-import type { AgentProfile, DefaultProfileInput, ProfileInput, ProfileMemoryConfig } from '../../packages/protocol/index.ts'
+import type { AgentProfile, DefaultProfileInput, ProfileInput, ProfileMemoryConfig, ProfileStageRouting } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
 export const profileToolsInput = z.array(z.enum(PROFILE_TOOLS)).max(PROFILE_TOOLS.length)
@@ -15,6 +15,19 @@ export const profileMemoryInput = z.object({
   mode: memory.mode ?? DEFAULT_PROFILE_MEMORY.mode,
 }))
 
+const stageModelChoice = z.object({
+  provider: z.string().trim().min(1).max(64),
+  modelId: z.string().trim().min(1).max(240),
+  thinkingLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
+})
+export const profileStageRoutingInput = z.object({
+  mode: z.enum(['inherit', 'off', 'custom']),
+  plan: stageModelChoice.optional(),
+  execute: stageModelChoice.optional(),
+  verify: stageModelChoice.nullable().optional(),
+  maxReplans: z.number().int().min(0).max(10).optional(),
+}) satisfies z.ZodType<ProfileStageRouting>
+
 export const profileInput = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(280),
@@ -25,6 +38,7 @@ export const profileInput = z.object({
   mcpServers: z.array(z.string().trim().min(1).max(64)).max(50),
   memory: profileMemoryInput.optional(),
   worktreeDefault: z.enum(PROFILE_WORKTREE_DEFAULTS).optional(),
+  stageRouting: profileStageRoutingInput.optional(),
 })
 
 export const defaultProfileInput = profileInput.omit({ name: true }).extend({
@@ -42,7 +56,21 @@ function normalizeMemory(memory?: ProfileMemoryConfig): ProfileMemoryConfig {
   }
 }
 
+function normalizeStageRouting(stageRouting?: ProfileStageRouting): ProfileStageRouting | undefined {
+  if (!stageRouting) return undefined
+  if (stageRouting.mode === 'inherit') return { mode: 'inherit' }
+  if (stageRouting.mode === 'off') return { mode: 'off' }
+  return {
+    mode: 'custom',
+    ...(stageRouting.plan ? { plan: stageRouting.plan } : {}),
+    ...(stageRouting.execute ? { execute: stageRouting.execute } : {}),
+    ...(stageRouting.verify === null ? { verify: null } : stageRouting.verify ? { verify: stageRouting.verify } : {}),
+    ...(stageRouting.maxReplans !== undefined ? { maxReplans: stageRouting.maxReplans } : {}),
+  }
+}
+
 function customProfile(input: ProfileInput, id: string): AgentProfile {
+  const stageRouting = normalizeStageRouting(input.stageRouting)
   return {
     ...input,
     id,
@@ -51,16 +79,22 @@ function customProfile(input: ProfileInput, id: string): AgentProfile {
     mcpServers: [...new Set(input.mcpServers)],
     memory: normalizeMemory(input.memory),
     worktreeDefault: input.worktreeDefault === 'new' ? 'new' : 'off',
+    ...(stageRouting ? { stageRouting } : {}),
   }
 }
 
 export function manageProfiles(store: PreferenceStore) {
   const list = () => [
-    { ...defaultProfile, ...store.read().defaultProfile, inheritMcp: false, memory: normalizeMemory(store.read().defaultProfile?.memory) },
+    {
+      ...defaultProfile, ...store.read().defaultProfile, inheritMcp: false,
+      memory: normalizeMemory(store.read().defaultProfile?.memory),
+      ...(store.read().defaultProfile?.stageRouting ? { stageRouting: normalizeStageRouting(store.read().defaultProfile?.stageRouting) } : {}),
+    },
     ...(store.read().profiles ?? []).map(profile => ({
       ...profile,
       extensionIds: profile.extensionIds ?? [],
       memory: normalizeMemory(profile.memory),
+      ...(profile.stageRouting ? { stageRouting: normalizeStageRouting(profile.stageRouting) } : {}),
     })),
   ]
   return {
@@ -76,7 +110,9 @@ export function manageProfiles(store: PreferenceStore) {
         extensionIds: inheritExtensions ? [] : [...new Set(input.extensionIds ?? [])],
         mcpServers: [...new Set(input.mcpServers)],
         memory: normalizeMemory(input.memory ?? draft.defaultProfile?.memory),
+        ...(input.stageRouting ? { stageRouting: normalizeStageRouting(input.stageRouting) } : {}),
       }
+      if (input.stageRouting === undefined && draft.defaultProfile) delete draft.defaultProfile.stageRouting
       return { ...defaultProfile, ...draft.defaultProfile }
     }),
     setTools: (id: string, tools: NonNullable<ProfileInput['tools']>) => store.update(draft => {
@@ -97,6 +133,7 @@ export function manageProfiles(store: PreferenceStore) {
         tools: input.tools ?? current.tools,
         memory: input.memory ?? current.memory,
         worktreeDefault: input.worktreeDefault ?? current.worktreeDefault,
+        stageRouting: input.stageRouting ?? current.stageRouting,
       }, id)
       draft.profiles = profiles.map(item => item.id === id ? profile : item)
       return { profile }

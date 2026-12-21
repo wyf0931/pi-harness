@@ -24,6 +24,7 @@ const stepLabelKeys: Record<TraceStep['kind'], MessageKey> = {
   member: 'trace.laneMember',
   handoff: 'trace.laneHandoff',
   guardrail: 'trace.laneGuardrail',
+  stage: 'trace.laneStage',
 }
 const kindLabelKeys: Record<TraceStep['kind'], MessageKey> = {
   model: 'trace.laneModel',
@@ -31,6 +32,11 @@ const kindLabelKeys: Record<TraceStep['kind'], MessageKey> = {
   member: 'trace.laneContext',
   handoff: 'trace.laneContext',
   guardrail: 'trace.laneGuardrail',
+  stage: 'trace.laneStage',
+}
+
+function stageActionLabelKey(action: NonNullable<TraceStep['stageAction']>): MessageKey {
+  return `stage.action.${action}` as MessageKey
 }
 type StepFilter = 'all' | 'model' | 'tool' | 'guardrail' | 'failed'
 
@@ -182,6 +188,12 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   function stepPreview(item: TraceStep) {
     if (item.kind === 'tool') return toolPreview(item)
     if (item.kind === 'model') return modelPreview(item)
+    if (item.kind === 'stage') {
+      const parts = [item.stageAction ? t(stageActionLabelKey(item.stageAction)) : undefined,
+        item.stage ? t(`stage.${item.stage}` as MessageKey) : undefined,
+        item.output ? compactText(item.output, 100) : undefined].filter(Boolean)
+      return parts.length ? parts.join(' · ') : undefined
+    }
     if (item.kind === 'guardrail') {
       const parts = [
         item.guardrailAction,
@@ -310,6 +322,16 @@ function TraceTimeline({ selected, turn, openArtifact }: {
         </div>
       </header>
       {note && <p className="control-muted trace-note">{note}</p>}
+      {selected.stageUsage?.length ? <div className="trace-stage-usage" role="group" aria-label={t('trace.stageUsage')}>
+        <span className="trace-stage-usage-label">{t('trace.stageUsage')}</span>
+        {selected.stageUsage.map(item => <span key={item.stage} className="trace-stage-chip" data-stage={item.stage}>
+          {t('trace.stageUsageItem', {
+            stage: t(`stage.${item.stage}` as MessageKey),
+            model: item.model ?? '—',
+            tokens: item.totalTokens === undefined ? '—' : formatCompactTokens(item.totalTokens),
+          })}
+        </span>)}
+      </div> : null}
       <TraceOverview selected={selected} active={stepId} jump={jump} />
     </div>
 
@@ -387,7 +409,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
                         event.stopPropagation()
                         setStepId(current => current === item.id ? undefined : item.id)
                       }}>
-                      <span>{stepLabel(item.name, item.kind)}</span>
+                      <span>{item.kind === 'stage' && item.stageAction ? t(stageActionLabelKey(item.stageAction)) : stepLabel(item.name, item.kind)}</span>
                     </button>
                     {preview && <span className="trace-step-preview" data-mono={item.kind === 'tool'} title={preview}>
                       {preview}
@@ -427,7 +449,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
               <span>{t('trace.stepKicker', { number: activeEntry.number, kind: t(stepLabelKeys[step.kind]) })}</span>
               <RunStatus outcome={step} />
             </div>
-            <h4>{step.name}</h4>
+            <h4>{step.kind === 'stage' && step.stageAction ? t(stageActionLabelKey(step.stageAction)) : step.name}</h4>
           </div>
           <div className="trace-drawer-actions">
             <button type="button" className="btn btn-ghost btn-xs btn-square" aria-label={t('trace.previousStep')}

@@ -17,6 +17,8 @@ export const controls = {
   models: () => request<ModelSettings>('/models'),
   auxiliary: (kind: AuxiliaryModelKind, input: AuxiliaryModelInput) =>
     request<ModelSettings>('/models/auxiliary', { kind, ...input }),
+  saveStageRouting: (input: { enabled: boolean; plan?: ModelChoice; execute?: ModelChoice; verify?: ModelChoice; maxReplans: number }) =>
+    request<ModelSettings>('/models/stage-routing', input),
   model: (choice: ModelChoice) => request<ModelSettings>('/models/default', choice),
   provider: (provider: string, fields?: Record<string, string>) =>
     request<ModelSettings>('/models/provider', { provider, fields, remove: !fields }),

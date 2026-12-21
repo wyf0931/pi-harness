@@ -72,6 +72,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
 - **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
 - **F58 · Homebrew App cask**（[#120](https://github.com/wyf0931/pi-harness/issues/120)）：Homebrew tap `wyf0931/homebrew-omatelier` 只发布 App cask，不提供 CLI formula；`Casks/omatelier.rb` 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 从最新稳定版自动更新，预发布不更新；cask caveats 说明未公证、Gatekeeper 处理与 `--no-quarantine` 风险；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理。验收命令为 `npm run test:homebrew`。
+- **F59 · 阶段模型编排**（[#115](https://github.com/wyf0931/pi-harness/issues/115)）：在 Settings → Models → Orchestration 配置规划 / 执行 / 可选验证模型、思考深度与最大重规划次数，在 Agent 编辑器 Routing 标签页按智能体继承、关闭或覆盖角色，并在 Chat 模型弹层按对话开关分阶段模型。规划阶段只读摸底并提交含步骤与验收标准的计划，执行阶段使用完整工具实现，验证阶段按验收标准复核并在失败时回退执行；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与失败证据，内部 handoff 不污染聊天气泡。禁用或配置不完整时保持单一模型与零额外调用；Trace 标注阶段/动作并按时段聚合 Token 用量，聊天显示阶段卡片，设置与会话配置跨重启保留。验收命令为 `npm run test:stage-routing`。
 
 ```json
 [
@@ -859,6 +860,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F59",
+    "issue": 115,
+    "stage": "active",
+    "behavior": "分阶段模型编排（pi durable + extension + Cordis UI）：Settings → Models → Orchestration 配置规划/执行/可选验证模型与推理深度及最大重规划次数，Agent Profile 的 Routing 覆盖模式继承/关闭/自定义角色，Chat Composer 模型弹层按对话开关并使用角色配置；规划阶段使用只读工具与 submit_plan 产出含步骤和验收标准的计划，执行阶段使用完整工具并通过 request_replan 在预算内升级重规划，可选验证模型通过 submit_for_verification/request_fix/approve_result 复核并回到执行修复；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与证据且内部 handoff 不显示为用户气泡；未配置或禁用时回退单一模型且不新增调用；Trace 标注阶段与所用模型并按时段汇总 Token，聊天显示阶段卡片，重启保留配置。",
+    "verification": "npm run test:stage-routing",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:stage-routing",
+      "verifiedAt": "2026-12-21T17:04:34.183Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
       "fail": 0
     }
   }

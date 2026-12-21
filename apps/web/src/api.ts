@@ -38,8 +38,8 @@ export const api = {
   workspaceGit: (workspaceId: string, signal?: AbortSignal) =>
     request<WorkspaceGitInfo>(`/workspaces/${encodeURIComponent(workspaceId)}/git`, undefined, signal),
   sessions: () => request<Session[]>('/sessions'),
-  create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput) =>
-    request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}) }),
+  create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) =>
+    request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}), ...(stageRouting ? { stageRouting } : {}) }),
   deleteSession: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) =>
     request<{ deleted: boolean; worktree?: WorktreeRemovalResult }>(`/sessions/${id}/delete`, options ?? {}),
   sessionGit: (id: number, signal?: AbortSignal) => request<SessionGitStatus>(`/sessions/${id}/git`, undefined, signal),
@@ -52,6 +52,7 @@ export const api = {
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: SessionModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
+  setStageRouting: (id: number, enabled: boolean) => request<Session>(`/sessions/${id}/stage-routing`, { enabled }),
   send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode, files?: ChatUpload[]) =>
     request(`/sessions/${id}/messages`, { text, requestId, whenBusy, files }),
   chatFiles: (id: number, signal?: AbortSignal) => request<ChatFile[]>(`/sessions/${id}/files`, undefined, signal),
