@@ -21,7 +21,7 @@
    - 若遇合并冲突，先在任务分支同步最新 `develop` 解决冲突并重跑自测，再重新合入。
    - 合入 `develop` 后复跑静态检查与受影响回归；若涉及 [功能清单](features.md) 登记项，在 `develop` 串行运行 `npm run verify:feature -- <ID>` 并提交生成的证据，同时更新 [项目进度](PROGRESS.md)，写明合入 SHA、变更范围、已验证范围与未验证条件。
    - 若合入后检查失败，立即修复或撤回该次合入，保持 `develop` 始终处于可 UAT 状态。
-4. **清理临时 worktree（按需）**：确认任务分支已合入且 worktree 干净后，临时 worktree 用 `git worktree remove <路径>` 清理，再从 `develop` 用 `git branch -d <任务分支>` 删除已合入的本地分支；长期复用的个人 worktree 可保留。
+4. **清理临时 worktree（按需）**：确认任务分支已合入且 worktree 干净后，临时 worktree 用 `git worktree remove <路径>` 清理，再从 `develop` 用 `git branch -d <任务分支>` 删除已合入的本地分支；长期复用的个人 worktree 可保留。并行 worktree 构建过桌面应用的，合入前或合入后执行 `./ops.sh clean`（可在任意 worktree 运行，会清理所有已注册 worktree 的旧 `dist/release` 与 Tauri release bundle 并反注册 LaunchServices 记录，保留源码、依赖、用户数据与 `/Applications/Omatelier.app`）；只允许 `/Applications/Omatelier.app` 被 Launchpad / Spotlight 索引。
 
 ## 本地 UAT 与发布
 

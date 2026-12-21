@@ -35,6 +35,7 @@ Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使�
 - 资产命名是跨仓库契约（`ohmyagent-<version>-<platform>.tar.gz` / `.dmg`）。改名必须同步 `install.sh`、`oma update`、cask/formula 与发版 workflow。
 - **当前没有 Apple Developer ID**：默认走 ad-hoc 签名（`codesign -s -`）与 Hardened Runtime，不发布公证版本。dmg/README 必须写明 Gatekeeper 处理（右键 → 打开，或 `xattr -dr com.apple.quarantine`），文档与 Release Notes 不得声称已公证；Homebrew 通道落地时说明 `--no-quarantine` 的风险。签名与公证已预留 `APPLE_SIGNING_IDENTITY` 与公证凭据环境变量（见 [apps/desktop/README.md](apps/desktop/README.md)），取得 Developer ID 后改用签名路径并同步本节。
 - 升级与卸载不得删除用户数据：`oma uninstall`、`brew uninstall` 均保留数据目录，`brew uninstall --zap` 才清理。
+- 桌面构建产物不得被 Launchpad / Spotlight 索引：`npm run build:desktop` 在 `dist/` 与 `apps/desktop/src-tauri/target/` 写入 `.metadata_never_index` 并在复制签名后删除 Tauri 中间 `.app`；并行 worktree 开发后执行 `./ops.sh clean` 清理各已注册 worktree 的历史 `dist/release` 与 Tauri release bundle 并反注册 LaunchServices 记录。系统中只应有 `/Applications/Omatelier.app` 一个可被索引的应用副本。
 
 ## 功能验收
 

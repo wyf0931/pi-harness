@@ -21,6 +21,14 @@ const sidecar = join(sidecarDir, `oma-${targetTriple}`)
 const outDir = join(root, 'dist/release')
 const entitlementsPath = join(desktopRoot, 'entitlements.plist')
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: 'inherit', ...options })
+const markNeverIndex = async dir => {
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, '.metadata_never_index'), '')
+}
+
+// Build outputs must never be indexed as launchable apps by Spotlight/Launchpad.
+await markNeverIndex(join(root, 'dist'))
+await markNeverIndex(join(desktopRoot, 'target'))
 
 if (!process.env.OHMYAGENT_SKIP_CLI_BUILD) {
   run('node', [join(root, 'scripts/build-distribution.mjs')], {
@@ -82,6 +90,9 @@ if (identity === '-') {
 }
 run('codesign', ['--force', '--deep', '--options', 'runtime', '--entitlements', entitlementsPath, '--sign', identity, deliveredApp])
 execFileSync('codesign', ['--verify', '--deep', '--strict', deliveredApp], { stdio: 'inherit' })
+
+// The Tauri bundle was only an intermediate copy; keep a single deliverable app in dist/release.
+await rm(appPath, { recursive: true, force: true })
 
 const dmgName = `ohmyagent-${version}-${platformKey}.dmg`
 const dmgPath = join(outDir, dmgName)

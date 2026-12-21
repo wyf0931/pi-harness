@@ -21,8 +21,8 @@ usage() {
 Usage: ./ops.sh <command> [options]
 
 Commands:
-  build [--no-clean]    Clean local build outputs, then build $APP_NAME and dmg from the current branch/checkout
-  clean [--installed]   Remove local build outputs and caches; --installed also removes $INSTALLED_APP
+  build [--no-clean]    Clean local and stale worktree build outputs, then build $APP_NAME and dmg from the current branch/checkout
+  clean [--installed]   Remove local build outputs, caches, and stale build copies in registered git worktrees; --installed also removes $INSTALLED_APP
   install [--open]      Install $BUILT_APP to $INSTALLED_APP (replaces the existing app); --open launches it
   help                  Show this help
 
@@ -36,8 +36,79 @@ is_macos() {
   [ "$(uname -s)" = "Darwin" ]
 }
 
+lsregister_bin() {
+  for candidate in \
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" \
+    "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister"
+  do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+unregister_app() {
+  [ -e "$1" ] || return 0
+  lsreg=$(lsregister_bin 2>/dev/null || true)
+  [ -n "$lsreg" ] || return 0
+  "$lsreg" -u "$1" >/dev/null 2>&1 || true
+}
+
+clean_worktree_copies() {
+  command -v git >/dev/null 2>&1 || return 0
+  git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  current=$(cd "$ROOT" && pwd -P)
+  worktrees=$(git -C "$ROOT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  while read -r wt; do
+    [ -n "$wt" ] || continue
+    [ -d "$wt" ] || continue
+    wt_real=$(cd "$wt" && pwd -P)
+    if [ "$wt_real" = "$current" ]; then
+      continue
+    fi
+    for bundle in \
+      "$wt_real/dist/release/$APP_NAME" \
+      "$wt_real/apps/desktop/src-tauri/target/release/bundle/macos/$APP_NAME"
+    do
+      [ -e "$bundle" ] || continue
+      if app_running "$bundle"; then
+        fail "$APP_NAME is running from $bundle. Quit Omatelier before cleaning."
+      fi
+      unregister_app "$bundle"
+    done
+    if [ -e "$wt_real/dist/release" ]; then
+      rm -rf "$wt_real/dist/release"
+      say "Removed stale build outputs: $wt_real/dist/release"
+    fi
+    if [ -e "$wt_real/apps/desktop/src-tauri/target/release/bundle" ]; then
+      rm -rf "$wt_real/apps/desktop/src-tauri/target/release/bundle"
+      say "Removed stale build outputs: $wt_real/apps/desktop/src-tauri/target/release/bundle"
+    fi
+  done <<EOF
+$worktrees
+EOF
+}
+
 clean_outputs() {
   say "Cleaning local build outputs and caches..."
+  for bundle in \
+    "$ROOT/dist/release/$APP_NAME" \
+    "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+  do
+    [ -e "$bundle" ] || continue
+    if app_running "$bundle"; then
+      fail "$APP_NAME is running from $bundle. Quit Omatelier before cleaning."
+    fi
+  done
+  clean_worktree_copies
+  for bundle in \
+    "$ROOT/dist/release/$APP_NAME" \
+    "$TAURI_DIR/target/release/bundle/macos/$APP_NAME"
+  do
+    unregister_app "$bundle"
+  done
   rm -rf \
     "$DIST_DIR" \
     "$TAURI_DIR/target" \
@@ -114,6 +185,7 @@ cmd_clean() {
       if app_running "$INSTALLED_APP"; then
         fail "$APP_NAME is running. Quit Omatelier before removing $INSTALLED_APP."
       fi
+      unregister_app "$INSTALLED_APP"
       rm -rf "$INSTALLED_APP"
       say "Removed installed app: $INSTALLED_APP"
     fi
