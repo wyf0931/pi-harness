@@ -488,14 +488,26 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
     let quit = MenuItemBuilder::with_id("quit", "Quit Omatelier")
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
-    let submenu = SubmenuBuilder::new(app, "Omatelier")
+    let app_submenu = SubmenuBuilder::new(app, "Omatelier")
         .item(&open)
         .item(&reveal)
         .item(&copy)
         .separator()
         .item(&quit)
         .build()?;
-    MenuBuilder::new(app).item(&submenu).build()
+    let edit_submenu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    MenuBuilder::new(app)
+        .item(&app_submenu)
+        .item(&edit_submenu)
+        .build()
 }
 
 fn copy_to_clipboard(text: &str) {
