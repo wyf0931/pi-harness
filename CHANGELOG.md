@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Show session-cumulative statistics below the Chat composer with turn/step counts and output speed in the entry, plus a Session stats popover with model time, tool time, average first-token latency (TTFT), and output speed (TPS); TTFT is measured from real streaming first-content events and persisted, missing measurements show N/A, and empty sessions hide the entry (#126, F57).
+
 - Show current context occupancy below the Chat composer with a ring percentage entry and a Context usage popover containing used / context window totals, a progress bar, and system prompt / tool definitions / conversation messages estimates projected by the Host from Pi Durable's active context; handles missing context windows, over-limit ratios, model switches, provider context updates, and restarts (#127, F56).
 
 - Add `./ops.sh` developer operations script (#134, F55): `ops.sh build` cleans local artifacts and builds `Omatelier.app` plus the dmg from the current branch (use `--no-clean` to keep build caches), `ops.sh clean` removes local build outputs and caches while preserving source, dependencies, user data, and the installed app (`--installed` removes the installed app explicitly), and `ops.sh install` verifies and atomically replaces `/Applications/Omatelier.app` on macOS.
@@ -23,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Refine Chat layout widths: the message column is now `min(100cqw - 64px, clamp(736px, 64cqw, 880px))` (736px at the default 1280px window) and the composer card is 32px wider (768px, max 912px), aligning both outer edges while keeping control/detail pages at their existing 960px desktop width. The desktop default window height is now 820px to match the reference.
 
 ### Fixed
+
+- Prevent macOS Launchpad / Spotlight from indexing multiple `Omatelier.app` copies (#132): `npm run build:desktop` writes `.metadata_never_index` markers into `dist` and the Tauri `target` directory and removes the intermediate Tauri bundle after producing the signed app; `./ops.sh clean` / `./ops.sh build` also remove stale `dist/release` and Tauri release bundle copies from all registered git worktrees and unregister those copies from LaunchServices while preserving `/Applications/Omatelier.app`, source, dependencies, and user data.
 
 - Restyle Markdown tables in Chat replies, Library and Chat files previews, and team artifacts after the DeepSeek Harness table scheme (#131): rule-only 0.5px hairlines, secondary 13/22px typography that follows the content font size, 10×16px cells with flush first/last columns, tabular numbers, empty-cell em dash placeholders, non-breaking inline code, fill/wide column dispatch with blockquote fallback, scrollable wide tables with a right-edge fade, discoverable 5px scrollbars, keyboard-focusable regions with theme focus rings, safe row hover, accessible header scopes/labels, and print rules.
 

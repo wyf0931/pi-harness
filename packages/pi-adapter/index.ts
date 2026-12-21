@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -31,6 +31,8 @@ import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
 import { estimateContextUsage } from './context-usage.ts'
+import { trackModelTiming } from './model-timing.ts'
+import { projectSessionStats } from './session-stats.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
@@ -300,7 +302,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const osSandbox = new SandboxManager(dirname(file))
   const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
-    models, registry, telemetry: telemetry.context,
+    models: trackModelTiming(models), registry, telemetry: telemetry.context,
     settings: () => {
       const retry = retryPolicy()
       return {
@@ -1190,6 +1192,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
       let revision = 0
+      let statsCache: { tail: number | undefined; stats?: SessionStats } | undefined
       const projectRevision = async (value: typeof watch.value) => {
         const current = ++revision
         let contextUsage
@@ -1201,8 +1204,19 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         } catch {
           contextUsage = undefined
         }
+        const tail = value.entries.at(-1)?.id
+        let stats: SessionStats | undefined
+        if (statsCache && statsCache.tail === tail) stats = statsCache.stats
+        else {
+          try {
+            stats = projectSessionStats(await collectEntriesAscending(conversation.id))
+          } catch {
+            stats = undefined
+          }
+          if (current === revision) statsCache = { tail, stats }
+        }
         if (current !== revision) return
-        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage))
+        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats))
       }
       await projectRevision(watch.value)
       watch.start(async call => {

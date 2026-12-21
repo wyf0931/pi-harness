@@ -116,12 +116,12 @@ npm run build:cli
 如需在 macOS 上从源码构建桌面应用（额外需要 Rust 工具链与 Bun；图标已随仓库提供），可使用一键开发运维脚本：
 
 ```sh
-./ops.sh clean      # 清理 dist、Tauri target、binaries、生成目录与 Vite 缓存
+./ops.sh clean      # 清理本工作树与已注册 worktree 的历史构建副本、缓存（并反注册被删除副本的 LaunchServices 记录）
 ./ops.sh build      # 默认先 clean，再从当前分支构建 App 与 dmg（--no-clean 可跳过清理）
 ./ops.sh install    # 校验签名后替换安装到 /Applications/Omatelier.app
 ```
 
-也可以直接运行 `npm run build:desktop`。临时查看构建产物可执行 `open dist/release/Omatelier.app`。构建产物为 `dist/release/Omatelier.app` 与 `dist/release/ohmyagent-<版本>-darwin-arm64.dmg`（附带 `.sha256`）。`ops.sh clean` 不会删除已安装应用、源码、`node_modules` 或用户数据；需要移除已安装应用时使用 `./ops.sh clean --installed`。桌面壳源码与签名说明见 [apps/desktop/README.md](apps/desktop/README.md)，验收命令为 `npm run test:desktop` 与 `npm run test:ops`。
+也可以直接运行 `npm run build:desktop`。临时查看构建产物可执行 `open dist/release/Omatelier.app`。构建产物为 `dist/release/Omatelier.app` 与 `dist/release/ohmyagent-<版本>-darwin-arm64.dmg`（附带 `.sha256`）。`dist/` 与 `apps/desktop/src-tauri/target/` 会写入 `.metadata_never_index`，且 Tauri 中间 `.app` 在复制后清理，因此只有 `/Applications/Omatelier.app` 会被 Launchpad / Spotlight 索引。`ops.sh clean` 不会删除已安装应用、源码、`node_modules` 或用户数据；需要移除已安装应用时使用 `./ops.sh clean --installed`。桌面壳源码与签名说明见 [apps/desktop/README.md](apps/desktop/README.md)，验收命令为 `npm run test:desktop` 与 `npm run test:ops`。
 
 打开 [本地工作台](http://127.0.0.1:4317)。开发配置和测试见[启动与验收](docs/BOOTSTRAP.md)，贡献流程见 [AGENTS.md](AGENTS.md)。问题或建议请提交到 [GitHub Issues](https://github.com/wyf0931/pi-harness/issues)。
 

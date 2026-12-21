@@ -231,6 +231,13 @@ test('Omatelier.app shares CLI data, enforces single instance, and cleans up the
   }
 })
 
+test('desktop build excludes build outputs from Spotlight and removes the intermediate Tauri app', { skip: !isMac, timeout: 60_000 }, async () => {
+  ensureBuilt()
+  assert.ok(existsSync(resolve('dist/.metadata_never_index')), 'Missing Spotlight exclusion marker in dist')
+  assert.ok(existsSync(resolve('apps/desktop/src-tauri/target/.metadata_never_index')), 'Missing Spotlight exclusion marker in Tauri target')
+  assert.equal(existsSync(resolve('apps/desktop/src-tauri/target/release/bundle/macos/Omatelier.app')), false, 'Intermediate Tauri app should be removed after delivery')
+})
+
 test('desktop bundle layout, ad-hoc hardened-runtime signature, and dmg instructions', { skip: !isMac, timeout: 60_000 }, async () => {
   ensureBuilt()
   const version = packageJson.version
@@ -547,6 +554,7 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     await fullscreen.addInitScript(desktopShellScript)
     await fullscreen.goto(host.url + '?session=' + session.id)
     await fullscreen.locator('html.omatelier-desktop-fullscreen').waitFor()
+    await fullscreen.locator('.topbar-title').waitFor()
     const fullscreenExpanded = await fullscreen.evaluate(() => {
       const collapse = document.querySelector('.brand .collapse-sidebar')
       const brand = document.querySelector('.brand')
@@ -647,6 +655,19 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     assert.ok(await contextUsage.locator('.chat-context-breakdown dd').count() === 3)
     await page.keyboard.press('Escape')
     await contextUsage.waitFor({ state: 'hidden' })
+    const statsTrigger = page.locator('.chat-session-stats-trigger')
+    await statsTrigger.click()
+    const sessionStats = page.getByRole('region', { name: 'Session stats' })
+    await sessionStats.waitFor()
+    assert.equal(await sessionStats.locator('.chat-token-header strong').textContent(), 'Session stats')
+    assert.match(await sessionStats.locator('.chat-token-header span').textContent(), /^1 turn 1 step$/)
+    assert.equal(await sessionStats.locator('.chat-session-stats-scope').textContent(), 'Current session total')
+    assert.deepEqual(await sessionStats.locator('.chat-token-metrics dt').allTextContents(), [
+      'Model time', 'Tool time', 'Average first token (TTFT)', 'Output speed (TPS)',
+    ])
+    assert.ok(await sessionStats.locator('.chat-token-metrics dd').count() === 4)
+    await page.keyboard.press('Escape')
+    await sessionStats.waitFor({ state: 'hidden' })
     assert.ok(requests.some(content => content.includes('webkit upload payload')), 'Attachment content should reach the model')
     const chatWidths = await page.evaluate(() => ({
       transcript: parseFloat(getComputedStyle(document.querySelector('.transcript')).width),

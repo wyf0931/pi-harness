@@ -68,8 +68,9 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F33 · 生图模型**：为授权的 CodeMode Profile 配置文本生图，图片进入聊天、Chat files 和 Library。
 - **F34 · 决策模型**：为授权的 CodeMode Profile 配置按需文本分类，返回 choice、score 或 bool 结果。
 - **F32 · 聊天文件**：在聊天右侧通过 Input 和 Output 标签查看当前聊天的文件，预览、下载并定位来源；macOS 桌面 App 中工作区文件改为 Open Folder 在 Finder 中显示。
-- **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物与缓存，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`。验收命令为 `npm run test:ops`。
+- **F55 · 开发运维脚本**（[#134](https://github.com/wyf0931/pi-harness/issues/134)）：`./ops.sh build` 默认先 clean 再从当前分支构建桌面应用，`./ops.sh clean` 清理本地构建产物、缓存与已注册 git worktree 的历史构建副本并反注册 LaunchServices 记录，`./ops.sh install` 一键替换安装到 `/Applications/Omatelier.app`；构建输出写入 `.metadata_never_index`，只保留已安装应用可被 Launchpad / Spotlight 索引（#132）。验收命令为 `npm run test:ops`。
 - **F56 · 上下文用量**（[#127](https://github.com/wyf0931/pi-harness/issues/127)）：Composer 下方底部统计栏显示当前会话上下文占用百分比，弹层展示已用 / 上下文窗口、进度条与系统提示词 / 工具定义 / 对话消息估算分解。验收命令为 `npm run test:context-usage`。
+- **F57 · 会话统计**（[#126](https://github.com/wyf0931/pi-harness/issues/126)）：Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口，弹层展示模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）；无真实数据时显示 N/A，空会话隐藏。验收命令为 `npm run test:session-stats`。
 
 ```json
 [
@@ -789,10 +790,10 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:desktop",
-      "verifiedAt": "2026-12-21T15:12:50.132Z",
+      "verifiedAt": "2026-12-21T16:30:40.528Z",
       "exitCode": 0,
-      "tests": 7,
-      "pass": 7,
+      "tests": 8,
+      "pass": 8,
       "fail": 0
     }
   },
@@ -800,15 +801,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F55",
     "issue": 134,
     "stage": "active",
-    "behavior": "提供仓库内 ops.sh 开发运维脚本：ops.sh build 从当前分支/工作树构建 macOS 应用并在构建前默认清理历史构建产物与缓存（支持 --no-clean）；ops.sh clean 清理 dist、Tauri target、binaries、生成目录与 Vite 缓存且保留源码、node_modules、用户数据与已安装应用（--installed 才卸载已安装应用）；ops.sh install 在 macOS 上校验签名后将 dist/release/Omatelier.app 一键替换安装到 /Applications/Omatelier.app，并拒绝覆盖正在运行或缺失的构建。",
+    "behavior": "提供仓库内 ops.sh 开发运维脚本：ops.sh build 从当前分支/工作树构建 macOS 应用并在构建前默认清理历史构建产物与缓存（支持 --no-clean）；ops.sh clean 清理本工作树的 dist、Tauri target、binaries、生成目录与 Vite 缓存，并清理同一仓库已注册 git worktree 的历史 dist/release 与 Tauri release bundle、反注册被删除副本的 LaunchServices 记录，保留源码、node_modules、用户数据与已安装应用（--installed 才卸载已安装应用）；构建产物通过 .metadata_never_index 排除 Spotlight 索引且删除中间 Tauri .app，确保只有 /Applications/Omatelier.app 被 Launchpad/Spotlight 索引；ops.sh install 在 macOS 上校验签名后将 dist/release/Omatelier.app 一键替换安装到 /Applications/Omatelier.app，并拒绝覆盖正在运行或缺失的构建。",
     "verification": "npm run test:ops",
     "state": "passing",
     "evidence": {
       "command": "npm run test:ops",
-      "verifiedAt": "2026-12-21T15:40:02.831Z",
+      "verifiedAt": "2026-12-21T16:04:53.840Z",
       "exitCode": 0,
-      "tests": 6,
-      "pass": 6,
+      "tests": 7,
+      "pass": 7,
       "fail": 0
     }
   },
@@ -825,6 +826,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "exitCode": 0,
       "tests": 3,
       "pass": 3,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F57",
+    "issue": 126,
+    "stage": "active",
+    "behavior": "Chat Composer 下方底部统计栏显示当前会话累计轮次/步数与输出速度入口（会话统计图标）；点击打开 Session stats 弹层，展示当前会话累计的轮次/步数、模型用时、工具调用用时、首 token 平均（TTFT）与输出速度（TPS）。Host 从会话条目与模型消息记录聚合统计，并在真实流式事件到达时持久化首 token 延迟；TTFT/TPS 无数据时显示 N/A 而非 0，空会话隐藏入口，刷新、Host 重启与切换会话保持一致，支持中英文、键盘可达、Escape/点击外部关闭与 390px 窄屏布局。",
+    "verification": "npm run test:session-stats",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-stats",
+      "verifiedAt": "2026-12-21T16:44:11.869Z",
+      "exitCode": 0,
+      "tests": 5,
+      "pass": 5,
       "fail": 0
     }
   }

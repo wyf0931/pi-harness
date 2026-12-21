@@ -310,11 +310,31 @@ export type ContextUsage = {
   tools: number
   messages: number
 }
+/**
+ * Cumulative statistics for one conversation. `turns` counts user prompts, and
+ * `steps` counts model responses plus tool calls (the same main-conversation
+ * model/tool steps Trace reports). `modelDurationMs` sums recorded model
+ * response durations and `toolDurationMs` sums recorded tool execution
+ * durations; either is omitted when the session has such steps but no recorded
+ * durations. `ttftMs` is the mean first-token latency across model responses
+ * with measured streaming first-token timing, and `tps` is total output tokens
+ * divided by total model response duration across responses with both values.
+ * Missing measurements are omitted instead of reported as zero.
+ */
+export type SessionStats = {
+  turns: number
+  steps: number
+  modelDurationMs?: number
+  toolDurationMs?: number
+  ttftMs?: number
+  tps?: number
+}
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
   usage?: ReplyUsage
   contextUsage?: ContextUsage
+  stats?: SessionStats
   before?: number
   busy: boolean
   partial: string
