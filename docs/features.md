@@ -847,36 +847,37 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "fail": 0
     }
   },
-{
-  "id": "F58",
-  "issue": 120,
-  "stage": "active",
-  "behavior": "Homebrew tap wyf0931/homebrew-omatelier 只发布 Omatelier App cask（不提供 CLI formula）；Casks/omatelier.rb 引用同一 Tag Release 的 ohmyagent-<version>-darwin-arm64.dmg 与 .dmg.sha256，版本与校验和由 tap workflow 从最新稳定版 Release 自动更新并拒绝校验不一致或预发布，缺少 dmg 的临时 Release 在定时同步时跳过；cask caveats 说明 ad-hoc 未公证签名、Gatekeeper 处理与 --no-quarantine 风险；brew uninstall --cask 保留 ~/Library/Application Support/ohmyagent，--zap 才清理 App 数据、缓存与日志；发布 workflow 与本地 --local-publish 产出 dmg 并在稳定版发布后派发 tap 更新。",
-  "verification": "npm run test:homebrew",
-  "state": "passing",
-  "evidence": {
-    "command": "npm run test:homebrew",
-    "verifiedAt": "2026-12-21T16:51:01.402Z",
-    "exitCode": 0,
-    "tests": 3,
-    "pass": 3,
-    "fail": 0
+  {
+    "id": "F58",
+    "issue": 120,
+    "stage": "active",
+    "behavior": "Homebrew tap wyf0931/homebrew-omatelier 只发布 Omatelier App cask（不提供 CLI formula）；Casks/omatelier.rb 引用同一 Tag Release 的 ohmyagent-<version>-darwin-arm64.dmg 与 .dmg.sha256，版本与校验和由 tap workflow 从最新稳定版 Release 自动更新并拒绝校验不一致或预发布，缺少 dmg 的临时 Release 在定时同步时跳过；cask caveats 说明 ad-hoc 未公证签名、Gatekeeper 处理与 --no-quarantine 风险；brew uninstall --cask 保留 ~/Library/Application Support/ohmyagent，--zap 才清理 App 数据、缓存与日志；发布 workflow 与本地 --local-publish 产出 dmg 并在稳定版发布后派发 tap 更新。",
+    "verification": "npm run test:homebrew",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:homebrew",
+      "verifiedAt": "2026-12-21T16:51:01.402Z",
+      "exitCode": 0,
+      "tests": 3,
+      "pass": 3,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F59",
+    "issue": 115,
+    "stage": "active",
+    "behavior": "分阶段模型编排（pi durable + extension + Cordis UI）：Settings → Models → Orchestration 配置规划/执行/可选验证模型与推理深度及最大重规划次数，Agent Profile 的 Routing 覆盖模式继承/关闭/自定义角色，Chat Composer 模型弹层按对话开关并使用角色配置；规划阶段使用只读工具与 submit_plan 产出含步骤和验收标准的计划，执行阶段使用完整工具并通过 request_replan 在预算内升级重规划，可选验证模型通过 submit_for_verification/request_fix/approve_result 复核并回到执行修复；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与证据且内部 handoff 不显示为用户气泡；未配置或禁用时回退单一模型且不新增调用；Trace 标注阶段与所用模型并按时段汇总 Token，聊天显示阶段卡片，重启保留配置。",
+    "verification": "npm run test:stage-routing",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:stage-routing",
+      "verifiedAt": "2026-12-21T17:04:34.183Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
   }
-},
-{
-  "id": "F59",
-  "issue": 115,
-  "stage": "active",
-  "behavior": "分阶段模型编排（pi durable + extension + Cordis UI）：Settings → Models → Orchestration 配置规划/执行/可选验证模型与推理深度及最大重规划次数，Agent Profile 的 Routing 覆盖模式继承/关闭/自定义角色，Chat Composer 模型弹层按对话开关并使用角色配置；规划阶段使用只读工具与 submit_plan 产出含步骤和验收标准的计划，执行阶段使用完整工具并通过 request_replan 在预算内升级重规划，可选验证模型通过 submit_for_verification/request_fix/approve_result 复核并回到执行修复；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与证据且内部 handoff 不显示为用户气泡；未配置或禁用时回退单一模型且不新增调用；Trace 标注阶段与所用模型并按时段汇总 Token，聊天显示阶段卡片，重启保留配置。",
-  "verification": "npm run test:stage-routing",
-  "state": "passing",
-  "evidence": {
-    "command": "npm run test:stage-routing",
-    "verifiedAt": "2026-12-21T17:02:00.346Z",
-    "exitCode": 0,
-    "tests": 2,
-    "pass": 2,
-    "fail": 0
-  }
-}]
+]
 ```
