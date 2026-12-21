@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, History, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 import { TraceOverview, traceBounds } from './TraceOverview.tsx'
@@ -11,6 +11,7 @@ import { errorText, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
+import { SelectMenu } from './SelectMenu.tsx'
 
 const sourceLabelKeys: Record<'chat' | 'automation' | 'team', MessageKey> = {
   chat: 'trace.sourceChat',
@@ -118,16 +119,20 @@ export function TracePanel({ sessionId, target, choose }: {
     {data && <>
       <section className="trace-runs" aria-label={t('trace.runs')}>
         <div className="trace-runs-left">
-          <label className="trace-run-picker">{t('trace.runs')}
-            <select className="select select-sm" aria-label={t('trace.selectRun')} value={onPage ? selected?.run.id : ''}
-              onChange={event => choose(event.target.value)} disabled={!data.runs.length}>
-              {!onPage && <option value="">{selected ? t('trace.selectedFromOtherPage') : t('trace.noRunsOnPage')}</option>}
-              {data.runs.toReversed().map(run => <option value={run.id} key={run.id}>
-                #{run.number} · {t(sourceLabelKeys[run.source])} · {t(`run.status.${run.status}` as MessageKey)} · {run.startedAt === undefined && run.acceptedAt === undefined
-                  ? t('trace.timeUnavailable') : formatDateTime((run.startedAt ?? run.acceptedAt)!, { dateStyle: 'medium', timeStyle: 'short' })}
-              </option>)}
-            </select>
-          </label>
+          <div className="trace-run-picker">
+            <span>{t('trace.runs')}</span>
+            <SelectMenu ariaLabel={t('trace.selectRun')} icon={<History size={15} aria-hidden="true" />}
+              value={onPage ? selected?.run.id ?? '' : ''}
+              fallbackLabel={selected ? t('trace.selectedFromOtherPage') : t('trace.noRunsOnPage')}
+              disabled={!data.runs.length}
+              groups={[{ options: data.runs.toReversed().map(run => ({
+                value: run.id,
+                label: `#${run.number} · ${t(sourceLabelKeys[run.source])} · ${t(`run.status.${run.status}` as MessageKey)} · ${run.startedAt === undefined && run.acceptedAt === undefined
+                  ? t('trace.timeUnavailable')
+                  : formatDateTime((run.startedAt ?? run.acceptedAt)!, { dateStyle: 'medium', timeStyle: 'short' })}`,
+              })) }]}
+              onSelect={choose} />
+          </div>
           <div className="run-history-footer">
             {before && <button className="btn btn-ghost btn-sm" onClick={() => { setPages(current => current.slice(0, -1)); choose('latest') }}>{t('automations.newerRuns')}</button>}
             {data.next && <button className="btn btn-ghost btn-sm" onClick={() => {
