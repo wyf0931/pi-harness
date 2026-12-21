@@ -402,6 +402,12 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter')
     await page.getByText('WK_STREAM_OK').waitFor()
     assert.ok(requests.some(content => content.includes('webkit upload payload')), 'Attachment content should reach the model')
+    const chatWidths = await page.evaluate(() => ({
+      transcript: parseFloat(getComputedStyle(document.querySelector('.transcript')).width),
+      composer: parseFloat(getComputedStyle(document.querySelector('.composer-area')).width),
+    }))
+    assert.ok(Math.abs(chatWidths.transcript - 736) < 1, `Expected 736px message column, got ${chatWidths.transcript}`)
+    assert.ok(Math.abs(chatWidths.composer - 768) < 1, `Expected 768px composer, got ${chatWidths.composer}`)
 
     await page.getByRole('button', { name: 'Chat files', exact: true }).press('Enter')
     const panel = page.getByRole('dialog', { name: 'Chat files' })

@@ -38,7 +38,7 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 沿用 DeepSeek Harness Web 的 280px 会话栏、空会话居中的工作区和编辑器、会话开始后的底部编辑器，以及随系统切换的明暗配色。会话正文和编辑器共享宽度轴，工具输出以可展开行展示。窄屏通过抽屉切换会话。应用显示名为 Omatelier。所有主题（`Meta`、`Pinterest`、`Apple`）共享同一套 DeepSeek Harness 字体、字号、圆角与间距基准；[themes.ts](../apps/web/src/themes.ts) 注册主题标识与名称，[styles.css](../apps/web/src/styles.css) 通过 `:root[data-palette="<id>"]` 仅覆写语义配色令牌并映射到 daisyUI `"pi"` 主题，不改动排版与组件尺寸。
 
-聊天正文、输入区与控制页使用 [共享内容宽度令牌](../apps/web/src/styles.css) `--page-width`。新增控制页使用 `.control-list` 容器，内容列居中，相对主区域收缩，桌面上限 960px，两侧共留至少 40px 的横向边距。Trace 详情页采用独立的 1360px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
+聊天正文使用 `--chat-column-width`：`min(100cqw - 64px, clamp(736px, 64cqw, 880px))`，默认 1280px 窗口（中栏 1000px）为 736px；输入区使用 `--composer-width`：`min(100cqw - 32px, chat + 32px)`，默认 768px、最宽 912px，输入卡比消息列每侧宽 16px，两者外缘在 800px / 944px 同一轴上对齐。控制页继续使用 `--page-width` 共享令牌（桌面上限 960px，两侧共留至少 40px 横向边距），不随聊天列收窄。Trace 详情页采用独立的 1360px 桌面上限，窄屏沿用同样的总边距。宽表格使用自己的横向滚动容器，普通内容在窄屏换行。验收检查跨页计算宽度和窄屏页面溢出。 [内容宽度调研](content-width-research.md)
 
 ### 色调极简与组件约定（Tonal Minimalism）
 

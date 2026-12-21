@@ -90,7 +90,7 @@ test('Chrome keeps chat header controls inside the available pane with long name
           composerCenter: (composer.left + composer.right) / 2, composerWidth: composer.width, controls }
       })
       assert.ok(result.headerRight <= result.paneRight + 1, JSON.stringify(result))
-      assert.ok(result.composerWidth <= 960, JSON.stringify(result))
+      assert.ok(result.composerWidth <= 912, JSON.stringify(result))
       assert.ok(Math.abs(result.composerCenter - (result.paneLeft + result.paneRight) / 2) <= 1, JSON.stringify(result))
       for (const control of result.controls) {
         assert.ok(control.left >= result.paneLeft && control.right <= result.paneRight && control.width >= 28, JSON.stringify(result))
@@ -976,11 +976,11 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     }
     const panels = page.getByRole('navigation', { name: 'Panels' })
     const control = page.locator('.control-page')
-    const chatColumns = ['.transcript', '.composer-area', '.composer']
-    async function assertPageWidths(expected, mobile = false) {
-      for (const section of chatColumns) {
-        assert.equal(await contentWidth(page.locator(section)), expected, section)
-      }
+    const closeTo = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 1, `${label}: expected ${expected}, got ${actual}`)
+    async function assertPageWidths({ chat, composer, controlWidth }, mobile = false) {
+      closeTo(await contentWidth(page.locator('.transcript')), chat, 'transcript')
+      closeTo(await contentWidth(page.locator('.composer-area')), composer, 'composer-area')
+      closeTo(await contentWidth(page.locator('.composer')), composer, 'composer')
       for (const name of ['Automations', 'Plugins', 'Library', 'Agents', 'Teams']) {
         if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click()
         await panels.getByRole('button', { name, exact: true }).click()
@@ -989,7 +989,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
           : [name]
         for (const section of widths) {
           if (name === 'Plugins') await control.getByRole('tab', { name: section, exact: true }).click()
-          assert.equal(await contentWidth(control.locator('div.control-list:visible')), expected, section)
+          closeTo(await contentWidth(control.locator('div.control-list:visible')), controlWidth, section)
         }
         await control.getByRole('button', { name: 'Back to chat' }).click()
       }
@@ -997,12 +997,22 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     }
 
     await page.setViewportSize({ width: 1600, height: 900 })
-    await assertPageWidths(960)
-    await page.evaluate(() => document.documentElement.style.setProperty('--page-width', 'min(100cqw - 40px, 730px)'))
-    await assertPageWidths(730)
-    await page.evaluate(() => document.documentElement.style.removeProperty('--page-width'))
+    await assertPageWidths({ chat: 844.8, composer: 876.8, controlWidth: 960 })
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--page-width', 'min(100cqw - 40px, 730px)')
+      document.documentElement.style.setProperty('--chat-column-width', 'min(100cqw - 64px, 730px)')
+      document.documentElement.style.setProperty('--composer-width', 'min(100cqw - 32px, 762px)')
+    })
+    await assertPageWidths({ chat: 730, composer: 762, controlWidth: 730 })
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--page-width')
+      document.documentElement.style.removeProperty('--chat-column-width')
+      document.documentElement.style.removeProperty('--composer-width')
+    })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await assertPageWidths({ chat: 736, composer: 768, controlWidth: 960 })
     await page.setViewportSize({ width: 390, height: 844 })
-    await assertPageWidths(350, true)
+    await assertPageWidths({ chat: 326, composer: 358, controlWidth: 350 }, true)
     await page.setViewportSize({ width: 1280, height: 800 })
 
     await picker.click()
