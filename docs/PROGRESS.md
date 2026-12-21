@@ -1,3 +1,13 @@
+## 2026-12-22 · #120 Homebrew 仅发布 App cask（F58）
+
+任务分支 `wyf0931/homebrew-tap-formula-cask-omatelier-app-cli-e` 提交 `0707795` 已以 `git merge --no-ff` 合入本地 `develop`（`60fb095`，期间先合入 `develop` `5437aa3` 解决 F57 占用冲突并将本功能重编号为 F58）。按“只发布 App、不发布 CLI”的口径，Homebrew tap `wyf0931/homebrew-omatelier` 仅提供 `Casks/omatelier.rb`（无 CLI formula），cask 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，`depends_on arch: :arm64` / `:macos`，`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理 App 数据、缓存与日志，caveats 说明 ad-hoc 未公证、Gatekeeper 处理与 `--no-quarantine` 风险。
+
+新增 `scripts/update-homebrew-cask.mjs`（可独立复制到 tap 仓库的 `scripts/update-homebrew-cask.mjs`）与 `tests/homebrew.test.mjs`（`npm run test:homebrew`）：渲染并校验 cask，从 GitHub Release 读取 dmg/`.sha256` 并校验 SHA-256 一致性，拒绝预发布与校验不一致，最新稳定版暂无 dmg 时安全跳过，支持 `--tag` / 离线 `--version --sha256`。`.github/workflows/release.yml` 在稳定版发布后通过 `HOMEBREW_TAP_TOKEN` 派发 `release-published` 到 tap；本地 `scripts/release.mjs --local-publish` 同步构建并上传 dmg/`.dmg.sha256` 后尝试派发。tap 仓库 `.github/workflows/update-cask.yml` 由 `repository_dispatch`、`workflow_dispatch` 与每小时定时触发自动提交 cask（初始 cask 提交 `6638638`，同步脚本修正 `1ea89d4`）。README、BOOTSTRAP、RELEASE、DECISIONS、AGENTS、apps/desktop/README 与 CHANGELOG 同步。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:release-system`（5/5）、`npm run test:homebrew`（3/3）与 `npm run test:distribution`（1/1，Bun 单文件产物安装/升级/卸载全链路）；`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F58`（3/3，验证器已提交 F58 passing 证据）。tap 仓库生成 cask 通过 `ruby -c`、`brew style` 与 `brew audit --cask`；手动触发 tap workflow run `50850334483` 成功（当前最新稳定版 `v0.5.0` 尚未包含 dmg，按设计安全跳过）。
+
+未验证条件：`v0.5.0` Release 早于 macOS App 产物、尚无公开 dmg 资产，因此真实 `brew install --cask omatelier` / `brew upgrade` / `brew uninstall --zap` 与 cask 内 URL 可用性待下一次包含 dmg 的稳定版 Release；tap 初始 cask 用本地验证 dmg 生成仅用于语法/audit 校验。`wyf0931/pi-harness` 尚未配置 `HOMEBREW_TAP_TOKEN`，release workflow 的立即派发路径未实际执行，但 tap 每小时定时兜底与手动 workflow 已运行成功。未重新构建/安装桌面 App 与 dmg。工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动仍保留未纳入提交。
+
 ## 2026-12-22 · #126 会话统计入口与弹层（F57）
 
 任务分支 `wyf0931/token-ttft-tps` 提交 `2c482ef` 已以 `git merge --no-ff` 合入本地 `develop`（`d8a3c4d`）。协议新增 `SessionStats` 与 `Snapshot.stats`，口径为当前会话累计：轮次按用户消息、步数按模型响应（含辅助模型条目）与工具调用（含嵌套与 result-only，匹配 Trace 的 model/tool 步骤）、模型用时与工具调用用时分别汇总已持久化的 `durationMs`；TTFT 由 Host 包装 `Models.streamSimple` 监听真实流式首个内容事件测量并写入助手消息的 `firstTokenMs`，平均值仅覆盖有测量的响应；TPS 为有输出与模型时长记录的响应输出 token 总数除以对应模型响应总时长 / 1000。无测量值省略为 N/A 而非 0，空会话隐藏入口。Host 在会话 watch 中按最新 entry ID 缓存全量条目聚合结果，随新条目追加与重启保持一致。

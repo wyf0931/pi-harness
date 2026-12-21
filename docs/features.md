@@ -852,7 +852,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Homebrew tap wyf0931/homebrew-omatelier 只发布 Omatelier App cask（不提供 CLI formula）；Casks/omatelier.rb 引用同一 Tag Release 的 ohmyagent-<version>-darwin-arm64.dmg 与 .dmg.sha256，版本与校验和由 tap workflow 从最新稳定版 Release 自动更新并拒绝校验不一致或预发布，缺少 dmg 的临时 Release 在定时同步时跳过；cask caveats 说明 ad-hoc 未公证签名、Gatekeeper 处理与 --no-quarantine 风险；brew uninstall --cask 保留 ~/Library/Application Support/ohmyagent，--zap 才清理 App 数据、缓存与日志；发布 workflow 与本地 --local-publish 产出 dmg 并在稳定版发布后派发 tap 更新。",
     "verification": "npm run test:homebrew",
-    "state": "pending"
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:homebrew",
+      "verifiedAt": "2026-12-21T16:51:01.402Z",
+      "exitCode": 0,
+      "tests": 3,
+      "pass": 3,
+      "fail": 0
+    }
   }
 ]
 ```
