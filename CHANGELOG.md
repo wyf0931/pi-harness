@@ -23,6 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Keep the Chat model picker open and selectable in WebKit / WKWebView when clicking a model option; previously the search input blurred with a null `relatedTarget` and closed the popover before the option click ran (#119).
 
+- Select Agent Profile (and every other shared `SelectMenu`, such as the workspace picker) by click in WebKit / WKWebView: the focused option blurred with a null `relatedTarget` on pointer down, so the popover unmounted before the option click ran and nothing changed (#121).
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

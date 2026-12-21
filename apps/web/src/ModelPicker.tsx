@@ -5,6 +5,7 @@ import { nearestThinkingLevel, type ModelChoice, type ModelSettings, type Sessio
 import { controls } from './control-api.ts'
 import { useLoad } from './control-ui.tsx'
 import { THINKING_LEVEL_LABELS, useI18n, type MessageKey } from './i18n/index.ts'
+import { usePointerBlurGuard } from './popover-guard.ts'
 
 export type ModelPickerProps = {
   label: string
@@ -21,7 +22,7 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const pointerDownInside = useRef(false)
+  const blurGuard = usePointerBlurGuard(open)
   const id = useId()
   const loadCatalog = useCallback(() => controls.models(), [catalogRevision])
   const { data, error } = useLoad(loadCatalog, 0, true)
@@ -34,7 +35,6 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
     function outside(event: PointerEvent) {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
     }
-    function release() { pointerDownInside.current = false }
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       event.stopPropagation()
@@ -43,14 +43,9 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', escape)
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
-      pointerDownInside.current = false
     }
   }, [open])
   useEffect(() => { if (disabled) setOpen(false) }, [disabled])
@@ -61,14 +56,8 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
   }
   const visible = open && !disabled
   return <div className="model-picker" ref={root}
-    onPointerDown={() => { pointerDownInside.current = true }}
-    onBlur={event => {
-      if (event.currentTarget.contains(event.relatedTarget)) return
-      // WebKit does not focus buttons on click, so the search input blurs with a null relatedTarget
-      // before the option's click handler runs. Keep the popover open until the pointer gesture ends.
-      if (pointerDownInside.current) return
-      setOpen(false)
-    }}
+    onPointerDown={blurGuard.press}
+    onBlur={event => { if (blurGuard.closes(event)) setOpen(false) }}
     onKeyDown={event => {
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
