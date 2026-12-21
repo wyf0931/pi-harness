@@ -1,3 +1,15 @@
+## 2026-12-21 · Pi 扩展加载错误修复（F41 / F43 / F54）
+
+任务提交 `f241f0a` 已合入本地 `develop`（`11b63d2`）。排查并修复本地已安装 Pi 扩展在 Plugins → Extensions 的加载错误：
+
+- **编译后 Bun 运行时解析**：Bun 单文件产物对外部扩展的 npm 包解析忽略了 `package.json` 的 `exports`/`main` 与传递依赖，导致 `@narumitw/pi-goal`（`@narumitw/pi-tui-kit/terminal-document`）、`@narumitw/pi-statusline`、`pi-subagents`（`yaml`）报 `ResolveMessage`。改为在 Bun 运行时也通过 `jiti` 加载扩展，内嵌 Babel 文本（`with { type: 'text' }`）并提供虚拟 shim 模块，绕过 Bun standalone 解析限制；`build-distribution.mjs` 移除 `--external=jiti`。
+- **Pi Agent 能力 shim 补齐**：headless `@earendil-works/pi-tui` / `@earendil-works/pi-coding-agent` shim 缺少扩展实际导入的命名导出（`SettingsList`、`getCapabilities`、`DynamicBorder`、`KeybindingsManager`、`Theme`、`getSelectListTheme`、`getSettingsListTheme` 等），在 Bun 严格命名导出检查下报错；已补齐常用 TUI/工具/主题 stub，保持 Node/jiti 与 Bun 行为一致。
+- **桌面 App Hardened Runtime**：ad-hoc `--options runtime` 签名未包含 JIT 权限时 JavaScriptCore 中 `SharedArrayBuffer` 为 undefined，`pi-lens` 初始化失败。新增 `apps/desktop/src-tauri/entitlements.plist`（`com.apple.security.cs.allow-jit`），写入 `tauri.conf.json` 并在 `build-desktop.mjs` 最终 `codesign --deep` 中应用（同步覆盖 sidecar）。
+
+`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run verify:feature -- F41`（3/3）与 `npm run verify:feature -- F43`（2/2，新增 package subpath exports、传递依赖与 shim 导出回归）；同时通过 `npm run test:release-system`（5/5）与 `npm run build:desktop`。桌面布局/签名/entitlement 断言及签名 sidecar 的 `SharedArrayBuffer` 扩展加载测试通过；以用户 `~/.pi/agent` 隔离副本验证 `@narumitw/pi-goal`、`@narumitw/pi-statusline`、`pi-lens`、`pi-subagents`、`profile` 与本地扩展全部无 error 加载。另修正 `tests/pi-extensions.test.mjs` 对带 `<runtime_context>` 注入提示的旧精确匹配断言。
+
+未验证条件：`npm run test:desktop` 的 App 单实例用例因本机已有运行中的 Omatelier.app 占用 Tauri single-instance 而超时（其余 3/4 通过，包含新 entitlement 与 sidecar SAB 回归）；运行中的旧 App（`/Users/scott/orca/projects/pi-harness/dist/release/Omatelier.app`，PID 54786）需退出并重新构建/启动后才会加载新 sidecar 与 entitlements；未触碰用户真实会话。
+
 # 项目进度
 
 ## 2026-12-21 · #119 UAT 全屏双指滚动拉扯感（F54）
