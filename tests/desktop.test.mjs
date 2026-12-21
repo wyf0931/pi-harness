@@ -335,6 +335,13 @@ test('desktop menu includes the native Edit submenu roles and keeps custom short
   }
 })
 
+test('desktop shell can query native fullscreen state from the local WebUI', async () => {
+  const capability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/remote-drag.json'), 'utf8'))
+  assert.ok(capability.permissions.includes('core:window:allow-is-fullscreen'))
+  const script = await readFile(resolve('apps/desktop/ui/desktop-shell.js'), 'utf8')
+  assert.match(script, /plugin:window\|is_fullscreen/)
+})
+
 test('WebKit smoke covers load, attachment upload, SSE streaming, download, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-webkit-'))
@@ -429,6 +436,14 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
       topbarDrag: 'deep',
       collapsePosition: 'absolute',
     })
+    const expandedCollapse = await page.evaluate(() => {
+      const collapse = document.querySelector('.brand .collapse-sidebar')
+      return {
+        left: getComputedStyle(collapse).left,
+        x: Math.round(collapse.getBoundingClientRect().left),
+      }
+    })
+    assert.deepEqual(expandedCollapse, { left: '80px', x: 88 })
     await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
     await page.locator('.app-shell[data-sidebar-collapsed="true"]').waitFor()
     const collapsedLayout = await page.evaluate(() => {
@@ -447,6 +462,60 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     })
     await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter')
     await page.locator('.app-shell[data-sidebar-collapsed="false"]').waitFor()
+
+    // In native fullscreen the traffic lights are hidden, so both sidebar controls align to the left edge.
+    const fullscreen = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    fullscreen.setDefaultTimeout(15_000)
+    await fullscreen.addInitScript(() => {
+      window.__mockFullscreen = true
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' } },
+        invoke: async command => command === 'plugin:window|is_fullscreen' ? window.__mockFullscreen : undefined,
+      }
+    })
+    await fullscreen.addInitScript(desktopShellScript)
+    await fullscreen.goto(host.url + '?session=' + session.id)
+    await fullscreen.locator('html.omatelier-desktop-fullscreen').waitFor()
+    const fullscreenExpanded = await fullscreen.evaluate(() => {
+      const collapse = document.querySelector('.brand .collapse-sidebar')
+      return {
+        left: getComputedStyle(collapse).left,
+        x: Math.round(collapse.getBoundingClientRect().left),
+      }
+    })
+    assert.deepEqual(fullscreenExpanded, { left: '5px', x: 13 })
+    await fullscreen.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
+    await fullscreen.locator('.app-shell[data-sidebar-collapsed="true"]').waitFor()
+    const fullscreenCollapsed = await fullscreen.evaluate(() => {
+      const actions = document.querySelector('.shell-actions')
+      const topbar = document.querySelector('.topbar')
+      return {
+        actionsLeft: getComputedStyle(actions).left,
+        actionsTop: getComputedStyle(actions).top,
+        actionsX: Math.round(actions.getBoundingClientRect().left),
+        topbarPaddingLeft: getComputedStyle(topbar).paddingLeft,
+      }
+    })
+    assert.deepEqual(fullscreenCollapsed, {
+      actionsLeft: '13px',
+      actionsTop: '8px',
+      actionsX: 13,
+      topbarPaddingLeft: '90px',
+    })
+    await fullscreen.evaluate(() => {
+      window.__mockFullscreen = false
+      window.dispatchEvent(new Event('resize'))
+    })
+    await fullscreen.locator('html:not(.omatelier-desktop-fullscreen)').waitFor()
+    const windowedAgain = await fullscreen.evaluate(() => {
+      const actions = document.querySelector('.shell-actions')
+      return {
+        actionsLeft: getComputedStyle(actions).left,
+        topbarPaddingLeft: getComputedStyle(document.querySelector('.topbar')).paddingLeft,
+      }
+    })
+    assert.deepEqual(windowedAgain, { actionsLeft: '88px', topbarPaddingLeft: '172px' })
+    await fullscreen.close()
     // WebKit blurs the search input with a null relatedTarget when a button is clicked; the bottom model must still select.
     await page.locator('.model-trigger').click()
     const modelRegion = page.getByRole('region', { name: 'Available models' })
