@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Left-align the desktop sidebar collapse/expand controls and drop the traffic-light gap in native macOS fullscreen, where the traffic lights are hidden.
+
 - Unify sidebar interactive items (panel links, Settings, Workspace rows, expanded session rows, and color-mode quick switch) on the theme `--ink` text color so hover only changes the background, while group headings and empty states stay muted (#122).
 
 - Restore macOS editing shortcuts (`Cmd+V`, `Cmd+C`, `Cmd+X`, `Cmd+A`, `Cmd+Z`, redo) in the desktop app by adding the standard native **Edit** submenu with Undo / Redo / Cut / Copy / Paste / Select All roles while keeping the existing Omatelier menu items and `Cmd+Shift+C` Copy Local URL accelerator (#123).
