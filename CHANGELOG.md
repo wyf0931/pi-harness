@@ -20,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Replace the Trace page's native run `<select>` with the shared `SelectMenu` popover (icon, truncated label, listbox options, Escape to close, and a fallback label when the selected run is on another page) so Trace run switching matches the workspace, Agent Profile, worktree, and Library pickers.
+- Replace the Trace page's native run `<select>` with the shared `SelectMenu` popover (icon, truncated label, listbox options, Escape to close, and a fallback label when the selected run is on another page) so Trace run switching matches the workspace, Agent Profile, worktree, and Library pickers. (#133)
 
 - Format Chat detail reply timestamps in 24-hour time: same-day replies show only `HH:mm`, while other local days show the localized date plus `HH:mm` without AM/PM or `at`, refreshing when the page crosses local midnight (#129).
 

@@ -1,4 +1,4 @@
-## 2026-12-21 · Chat Trace 运行选择改为共享 SelectMenu
+## 2026-12-21 · Chat Trace 运行选择改为共享 SelectMenu（#133）
 
 任务分支 `fix-trace-run-select` 提交 `cf75bed` 已以 `git merge --no-ff` 合入本地 `develop`（`280edee`）。`apps/web/src/TracePanel.tsx` 的运行选择由浏览器原生 `<select>` 改为应用共享 `SelectMenu`（`History` 图标、按钮触发、`role="listbox"` 弹层、Escape 关闭与主题令牌）；保留「当前选中的运行位于其他页」「本页暂无运行记录」作为触发按钮的 fallback label，不再渲染为可点击占位选项；`apps/web/src/styles.css` 将 `.trace-run-picker select` 替换为共享 SelectMenu 的宽度与弹层样式，`docs/DESIGN.md` 记录工具栏选择器统一复用共享 `SelectMenu` 的约定，`CHANGELOG.md` 同步 Fixed 条目。
 
