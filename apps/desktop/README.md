@@ -32,6 +32,8 @@ The build copies the Bun binary to `Contents/MacOS/oma-aarch64-apple-darwin` (th
 - Runs `oma webui --port <p> --no-open --host 127.0.0.1 --print-json` and waits for the `{"url":"http://127.0.0.1:<p>"}` handshake plus an HTTP `200` probe before navigating the hidden window and showing it.
 - Does not pass `--data-dir`; the sidecar resolves `PI_DATA_DIR` or `~/Library/Application Support/ohmyagent`, shared with the CLI.
 - Logs to `~/Library/Logs/Omatelier/desktop.log`.
+- Disables WKWebView rubber-banding on both axes (`_setRubberBandingEnabled:` when available) and back/forward navigation gestures, and applies `overscroll-behavior: none` to the root and main scroll containers so full-screen trackpad scrolling matches a native app instead of a browser.
+- Sets `ApplePersistenceIgnoreState` and `NSQuitAlwaysKeepsWindows = false` before AppKit starts so abrupt restarts do not block behind macOS's persistent-UI restore prompt.
 - Menu: **Open in Browser**, **Reveal Data Folder**, **Copy Local URL**, **Quit Omatelier**.
 - Closing the window, `Cmd+Q`, or `SIGTERM`/`SIGINT` sends `SIGTERM` to the sidecar, waits up to 3 seconds, then uses `SIGKILL` if needed.
 - `tauri-plugin-single-instance` focuses the existing window on a second launch.

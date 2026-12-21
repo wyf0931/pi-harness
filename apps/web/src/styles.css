@@ -73,6 +73,11 @@
   --page-width: min(100cqw - 40px, 960px);
 }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
+html, body { overscroll-behavior: none; }
+.timeline, .sessions, .control-page, .trace-host, .chat-files-body, .settings-body,
+.profile-editor-panel, .artifact-content, .trace-drawer-body, .queue-list, .collection-table-scroll {
+  overscroll-behavior: none;
+}
 button { cursor: pointer; }
 button:disabled { cursor: default; }
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
