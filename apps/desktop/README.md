@@ -2,6 +2,20 @@
 
 Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does not reimplement the Host or WebUI.
 
+## Homebrew
+
+The tap `wyf0931/homebrew-omatelier` distributes the app cask only; it does not ship a CLI formula. The CLI continues to use `scripts/install.sh` / `oma update` and shares `~/Library/Application Support/ohmyagent` with the app.
+
+```sh
+brew tap wyf0931/omatelier
+brew install --cask omatelier
+brew upgrade --cask omatelier
+brew uninstall --cask omatelier        # keeps user data
+brew uninstall --cask --zap omatelier  # removes user data, caches, and logs
+```
+
+The app is ad-hoc signed and not notarized. Prefer right-click **Open** on first launch or `xattr -dr com.apple.quarantine /Applications/Omatelier.app`; `brew install --cask --no-quarantine omatelier` skips Gatekeeper quarantine checks and is only appropriate for a trusted release. The tap workflow updates `Casks/omatelier.rb` from the latest stable release dmg and `.sha256`; `HOMEBREW_TAP_TOKEN` in `wyf0931/pi-harness` triggers it immediately after a stable release, with an hourly tap schedule as fallback.
+
 ## Layout
 
 - `src-tauri/src/main.rs`: window, menu, single-instance focus, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown, the local startup/error page commands, and the validated `reveal_path` command that opens Finder with the current workspace file selected.

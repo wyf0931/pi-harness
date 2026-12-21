@@ -71,7 +71,7 @@ jobs:
       - run: npm ci
       - run: npm run check && npm run lint && npm run validate:themes
       - run: npm run build:distribution
-      - run: npm run test:release-system && npm run test:cli && npm run test:distribution
+      - run: npm run test:release-system && npm run test:homebrew && npm run test:cli && npm run test:distribution
         env:
           OHMYAGENT_TEST_PREBUILT: "1"
       - uses: dtolnay/rust-toolchain@stable
@@ -143,3 +143,19 @@ jobs:
             --title "$TAG" \
             "$channel_flag" \
             "${notes_args[@]}"
+      - name: Dispatch Homebrew cask update
+        if: needs.build.outputs.prerelease != 'true'
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning title=Homebrew tap not dispatched::Set HOMEBREW_TAP_TOKEN to a token that can write wyf0931/homebrew-omatelier; its scheduled workflow will sync ${TAG} within an hour."
+            exit 0
+          fi
+          GH_TOKEN="$TAP_TOKEN" gh api repos/wyf0931/homebrew-omatelier/dispatches \
+            --method POST \
+            -f event_type=release-published \
+            -f "client_payload[tag]=$TAG" \
+            -f "client_payload[version]=$VERSION"
