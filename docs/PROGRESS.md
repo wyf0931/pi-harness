@@ -1,3 +1,15 @@
+## 2026-12-21 · #128 Chat Token 用量统计：缓存命中率、缓存读取与未缓存输入（F20）
+
+任务提交 `a7331e9` 已以 `git merge --no-ff` 合入本地 `develop`（`ba34b1c`）。核实 Pi 引擎已具备所需数据：Pi AI `Usage` 包含 `input/output/cacheRead/cacheWrite/totalTokens`，Pi Durable 在每个会话持久化 `pi.usage` 文档（按模型与工具累计），不需要改引擎或新增平行统计通路。
+
+协议与投影：`packages/protocol/index.ts` 的 `ReplyUsage` 增加 `cacheRead`/`cacheWrite`，明确 `input` 为未缓存输入、`totalTokens = input + cacheRead + cacheWrite + output`，新增共享 `usageCacheHitRate()` 按 `cacheRead / (input + cacheRead + cacheWrite)` 计算命中率（无输入时返回 `undefined` 显示 N/A）；`Snapshot` 新增会话累计 `usage`。`packages/pi-adapter/trace.ts` 的 `modelUsage()` 读取缓存字段并对旧记录缺失字段回落为 `0`；`packages/pi-adapter/project.ts` 按轮累计缓存字段，并从 Pi Durable `pi.usage` 汇总会话累计（无文档时回落到条目投影），Provider/模型取最新助手消息。
+
+界面：新增 `apps/web/src/ChatTokenUsage.tsx` 与 `composer.stats` 插槽，在 Chat Composer 下方居中显示会话累计紧凑 Token 与缓存命中率（如 `12.7M tok · 缓存命中 99%`），点击打开 `Token 用量` 原生 popover，展示总 Token、缓存命中率、未缓存输入、缓存读取、缓存写入（非 0 时）与输出，Provider/模型下移到次级信息区；`ReplyActions` 移除重复的 Token 按钮与 popover。中英文文案同步，hover 仅切换 `--hover` 背景且保持文字色，沿用原生 popover 的 Escape/点击外部关闭。
+
+验证：新增 `tests/token-usage.test.mjs`（3/3，覆盖命中率公式、旧会话缺失缓存字段投影为 0、受控 Provider 含 cacheRead/cacheWrite 的两轮累计与 Host 重启恢复、无缓存 Provider 回落为 0）；更新 `tests/browser.test.mjs` 回复操作回归（2/2，受控 Provider 缓存命中率/未缓存输入/缓存读取/输出、中英文文案、自定义 Provider 名称、390px 弹层与页面无溢出、Turn limit 回放使用会话累计）；`npm run test:i18n`（5/5）；任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:cli`（2/2）与 `OHMYAGENT_TEST_PREBUILT=1 node --test --test-name-pattern="WebKit smoke" tests/desktop.test.mjs`（1/1，验证 WebKit 点击底部 Token 入口打开/关闭弹层）。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F20`（命令通过；`test:reply-actions` 内 5 项全部通过，验证器记录最后一个 TAP 块 2/2）。
+
+未验证条件：真实 Provider（Qwen/SenseNova 等）的线上缓存计费字段与 `cacheWrite` 数值待用户在 `develop` 实际会话人工 UAT；底部统计栏当前只迁移了 #128 Token 用量入口，#125 的会话统计 #126 与上下文用量 #127 仍未实现；WebKit 点击在 Playwright WebKit 验证，未在实际 Omatelier.app 窗口逐项人工确认。
+
 ## 2026-12-21 · 桌面交通灯与标题行垂直对齐（F54）
 
 任务提交 `ec3df63` 已以 `git merge --no-ff` 合入本地 `develop`（`1512c20`）。按 UAT 反馈恢复展开态折叠按钮在侧栏右上角（`right: 4px`），不再左移；折叠态图标仍按窗口模式避让交通灯（`left: 88px`）、原生全屏时回到 `left: 13px`，但纵向统一与标题行居中在 `25px`。`apps/desktop/src-tauri/src/main.rs` 将 `traffic_light_position` 调整为 `LogicalPosition::new(16.0, 27.0)`，实测 macOS 交通灯中心从旧值 `15.75px` 移到 `24.75px`，与展开/折叠按钮中心 `25px` 对齐；`apps/web/src/styles.css` 将 `.topbar` 与 `.control-header` 内边距调为 `7px`、最小高度统一 `50px`，使带 Chat/Trace 标签的标题行也稳定居中在 `25px`，修复之前 56px 高导致标题偏低 3px 的问题。
