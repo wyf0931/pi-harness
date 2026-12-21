@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Load locally installed Pi extensions in the standalone CLI and macOS desktop app: resolve npm package `exports` and transitive dependencies inside the compiled Bun runtime, expand the headless Pi TUI / Coding Agent shims (`SettingsList`, `DynamicBorder`, `getCapabilities`, etc.), and grant the hardened-runtime sidecar the JIT entitlement so `SharedArrayBuffer` works for extensions such as `pi-lens`.
+
 - Remove the browser-like rubber-band overscroll in the macOS desktop WebView on both axes by disabling WKWebView rubber-banding and applying `overscroll-behavior: none`, and suppress macOS's persistent-UI restore prompt when relaunching after an abrupt exit.
 
 - Keep the Chat model picker open and selectable in WebKit / WKWebView when clicking a model option; previously the search input blurred with a null `relatedTarget` and closed the popover before the option click ran (#119).

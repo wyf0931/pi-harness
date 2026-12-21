@@ -127,6 +127,86 @@ export default function register(pi: any) {
 }
 `)
 
+    // Create a Pi npm package whose entry uses subpath exports and a transitive package with
+    // package.json main/exports. The standalone Bun runtime previously ignored package.json and
+    // failed to resolve these imports when loading external extensions.
+    const packageRoot = join(piHome, 'npm', 'node_modules', '@fixture')
+    const exportsExtDir = join(packageRoot, 'exports-ext')
+    const exportsDepDir = join(packageRoot, 'exports-dep')
+    const exportsInnerDir = join(packageRoot, 'exports-inner')
+    await mkdir(join(exportsExtDir, 'dist'), { recursive: true })
+    await mkdir(join(exportsDepDir, 'dist'), { recursive: true })
+    await mkdir(join(exportsInnerDir, 'dist'), { recursive: true })
+    await writeFile(join(piHome, 'settings.json'), JSON.stringify({ packages: ['npm:@fixture/exports-ext'] }))
+    await writeFile(join(exportsExtDir, 'package.json'), JSON.stringify({
+      name: '@fixture/exports-ext',
+      version: '1.0.0',
+      description: 'Fixture extension for package exports resolution and Pi shims',
+      pi: { extensions: ['./dist/index.ts'] },
+    }))
+    await writeFile(join(exportsDepDir, 'package.json'), JSON.stringify({
+      name: '@fixture/exports-dep',
+      version: '1.0.0',
+      type: 'module',
+      exports: { './sub': { types: './dist/sub.d.ts', import: './dist/sub.js' } },
+    }))
+    await writeFile(join(exportsInnerDir, 'package.json'), JSON.stringify({
+      name: '@fixture/exports-inner',
+      version: '1.0.0',
+      type: 'module',
+      exports: { './entry': { types: './dist/entry.d.ts', import: './dist/entry.js' } },
+    }))
+    await writeFile(join(exportsInnerDir, 'dist', 'entry.js'), `export const INNER = 'inner-ok'\n`)
+    await writeFile(join(exportsDepDir, 'dist', 'sub.js'), `
+import { INNER } from '@fixture/exports-inner/entry'
+export const MARKER = 'exports-ok:' + INNER
+`)
+    await writeFile(join(exportsExtDir, 'dist', 'index.ts'), `
+import {
+  DynamicBorder,
+  KeybindingsManager,
+  getSelectListTheme,
+  getSettingsListTheme,
+} from '@earendil-works/pi-coding-agent'
+import {
+  Editor,
+  Loader,
+  SelectList,
+  SettingsList,
+  getCapabilities,
+} from '@earendil-works/pi-tui'
+import { MARKER } from '@fixture/exports-dep/sub'
+
+export default function register(pi: any) {
+  const border = new DynamicBorder()
+  const settings = new SettingsList([], 5, getSettingsListTheme(), () => {}, () => {})
+  const select = new SelectList([], 5, getSelectListTheme())
+  const editor = new Editor()
+  const loader = new Loader()
+  pi.registerTool({
+    name: 'cli_exports_marker',
+    label: 'CLI Exports Marker',
+    description: 'Verifies package exports resolution and Pi shim exports.',
+    parameters: { type: 'object', properties: {} },
+    async execute() {
+      return { content: [{ type: 'text', text: [
+        MARKER,
+        border.render(3).length,
+        typeof SettingsList,
+        typeof SelectList,
+        typeof Editor,
+        typeof Loader,
+        typeof KeybindingsManager,
+        getCapabilities().trueColor,
+        typeof getSettingsListTheme,
+        settings.capturesViewportInput,
+        select.getSelectedItem() === null,
+      ].join(':') }] }
+    },
+  })
+}
+`)
+
     const env = {
       HOME: temp,
       PATH: '/usr/bin:/bin',
@@ -191,6 +271,10 @@ export default function register(pi: any) {
     const echoExt = extensions.find(item => item.tools.includes('cli_ext_echo'))
     assert.ok(echoExt, `Expected cli_ext_echo extension, got: ${JSON.stringify(extensions)}`)
     assert.equal(echoExt.compatibility, 'compatible')
+    const exportsExt = extensions.find(item => item.tools.includes('cli_exports_marker'))
+    assert.ok(exportsExt, `Expected cli_exports_marker extension, got: ${JSON.stringify(extensions)}`)
+    assert.equal(exportsExt.error, undefined)
+    assert.equal(exportsExt.compatibility, 'compatible')
 
     // Verify WebUI loads in real Chrome from embedded binary assets
     browser = await chromium.launch({

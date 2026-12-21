@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -254,6 +254,44 @@ test('desktop bundle layout, ad-hoc hardened-runtime signature, and dmg instruct
   const entitlements = spawnSync('codesign', ['-d', '--entitlements', ':-', app], { encoding: 'utf8' })
   const entitlementText = `${entitlements.stdout}\n${entitlements.stderr}`
   assert.doesNotMatch(entitlementText, /com\.apple\.security\.app-sandbox/)
+  assert.match(entitlementText, /com\.apple\.security\.cs\.allow-jit/)
+  const sidecarEntitlements = spawnSync('codesign', ['-d', '--entitlements', ':-', join(app, `Contents/MacOS/oma-${targetTriple}`)], { encoding: 'utf8' })
+  assert.equal(sidecarEntitlements.status, 0, sidecarEntitlements.stderr)
+  assert.match(`${sidecarEntitlements.stdout}\n${sidecarEntitlements.stderr}`, /com\.apple\.security\.cs\.allow-jit/)
+
+  // The hardened-runtime sidecar must keep SharedArrayBuffer available so extensions such as pi-lens load.
+  const temp = await mkdtemp(join(tmpdir(), 'omatelier-sidecar-sab-'))
+  const home = join(temp, 'home')
+  const extensionsDir = join(home, 'pi-agent', 'extensions')
+  await mkdir(extensionsDir, { recursive: true })
+  await writeFile(join(extensionsDir, 'sab-extension.ts'), `
+export default function register(pi: any) {
+  const buffer = new SharedArrayBuffer(4)
+  pi.registerTool({
+    name: 'sab_probe',
+    description: 'Verifies SharedArrayBuffer availability in the signed desktop sidecar.',
+    parameters: { type: 'object', properties: {} },
+    async execute() { return { content: [{ type: 'text', text: String(new Int32Array(buffer)[0]) }] } },
+  })
+}
+`)
+  const sidecar = await startOma(
+    join(app, `Contents/MacOS/oma-${targetTriple}`),
+    ['webui', '--port', '0', '--no-open', '--print-json'],
+    baseEnv(home),
+  )
+  try {
+    const response = await fetch(sidecar.url + '/api/extensions')
+    assert.equal(response.status, 200)
+    const loaded = await response.json()
+    const sabExt = loaded.find(item => item.name === 'sab-extension')
+    assert.ok(sabExt, `Expected sab-extension in ${JSON.stringify(loaded)}`)
+    assert.equal(sabExt.error, undefined)
+    assert.equal(sabExt.compatibility, 'compatible')
+  } finally {
+    await sidecar.stop('SIGTERM').catch(() => {})
+    await rm(temp, { recursive: true, force: true })
+  }
 
   const dmgBytes = await readFile(dmg)
   const digest = createHash('sha256').update(dmgBytes).digest('hex')
