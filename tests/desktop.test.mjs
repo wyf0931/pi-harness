@@ -23,9 +23,11 @@ function ensureBuilt() {
     built = true
     return
   }
-  execFileSync('npm', ['run', 'build:desktop'], { stdio: 'inherit' })
   built = true
+  execFileSync('npm', ['run', 'build:desktop'], { stdio: 'inherit' })
 }
+
+if (isMac) ensureBuilt()
 
 function baseEnv(home, extra = {}) {
   const env = {
