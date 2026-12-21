@@ -801,8 +801,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "提供仓库内 ops.sh 开发运维脚本：ops.sh build 从当前分支/工作树构建 macOS 应用并在构建前默认清理历史构建产物与缓存（支持 --no-clean）；ops.sh clean 清理 dist、Tauri target、binaries、生成目录与 Vite 缓存且保留源码、node_modules、用户数据与已安装应用（--installed 才卸载已安装应用）；ops.sh install 在 macOS 上校验签名后将 dist/release/Omatelier.app 一键替换安装到 /Applications/Omatelier.app，并拒绝覆盖正在运行或缺失的构建。",
     "verification": "npm run test:ops",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:ops",
+      "verifiedAt": "2026-12-21T15:40:02.831Z",
+      "exitCode": 0,
+      "tests": 6,
+      "pass": 6,
+      "fail": 0
+    }
   }
 ]
 ```
