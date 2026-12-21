@@ -8,7 +8,7 @@ import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 export function ReplyActions({ sessionId, message }: { sessionId: number; message: AssistantMessage }) {
-  const { locale, t, formatDateTime } = useI18n()
+  const { locale, t, formatReplyTimestamp } = useI18n()
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -16,7 +16,28 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
   const copied = copyStatus === 'copied'
   const [feedbackError, setFeedbackError] = useState('')
   const [savingEval, setSavingEval] = useState(false)
+  const [now, setNow] = useState(() => new Date())
   const { id, text, createdAt } = message
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      const current = new Date()
+      setNow(current)
+      const nextMidnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1, 0, 0, 0, 50)
+      timer = setTimeout(schedule, Math.max(1000, nextMidnight.getTime() - current.getTime()))
+    }
+    schedule()
+    const resync = () => { if (document.visibilityState !== 'hidden') schedule() }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -58,7 +79,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
         <FlaskConical size={15} aria-hidden="true" />
       </button>
       <time dateTime={new Date(createdAt).toISOString()} data-locale={locale}>
-        {formatDateTime(createdAt, { dateStyle: 'medium', timeStyle: 'short' })}
+        {formatReplyTimestamp(createdAt, now)}
       </time>
     </div>
     <span className="sr-only" role="status">{copied ? t('chat.replyCopied') : ''}</span>

@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Format Chat detail reply timestamps in 24-hour time: same-day replies show only `HH:mm`, while other local days show the localized date plus `HH:mm` without AM/PM or `at`, refreshing when the page crosses local midnight (#129).
+
 - Align the macOS traffic lights, the desktop sidebar controls, and the 50px topbar/control headers on one horizontal center line; keep the open-sidebar collapse button on the right, and drop the collapsed-sidebar traffic-light gap in native fullscreen.
 
 - Unify sidebar interactive items (panel links, Settings, Workspace rows, expanded session rows, and color-mode quick switch) on the theme `--ink` text color so hover only changes the background, while group headings and empty states stay muted (#122).

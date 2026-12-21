@@ -892,6 +892,100 @@ test('Chrome reply actions show the configured custom provider name in usage', {
   }
 })
 
+test('Chrome reply actions format timestamps by local day in 24-hour time (#129)', { timeout: 30_000 }, async () => {
+  const working = await fixture()
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const { model } = JSON.parse(body)
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end('data: ' + JSON.stringify({
+      id: 'chatcmpl-timestamp', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'Timestamp fixture reply' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+    }) + '\n\ndata: [DONE]\n\n')
+  })
+  let browser
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+    const catalog = await json(host, '/models/custom-provider', { body: {
+      name: 'Timestamp fixture provider', api: 'openai-completions', baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+    } })
+    const provider = catalog.providers.find(item => item.name === 'Timestamp fixture provider').id
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: {
+      workspace: workspace.id, model: { provider, modelId: 'fixture' },
+    } })
+    await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(), text: 'Hello' } })
+    const snapshot = await eventUntil(host, session.id, value => !value.busy && value.messages.some(item => item.kind === 'assistant'))
+    const reply = snapshot.messages.findLast(item => item.kind === 'assistant')
+    const now = new Date()
+    const localTime = (date, hour, minute, second = 0) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute, second)
+    const today = localTime(now, 22, 39)
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 9, 5)
+    const crossYear = new Date(now.getFullYear() - 1, 11, 31, 23, 59)
+    const formattedDate = (locale, date) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date)
+    const expectedOtherDay = (locale, date) => `${formattedDate(locale, date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    let createdAt = today.toISOString()
+    const eventBody = () => `data: ${JSON.stringify({
+      ...snapshot, busy: false, partial: '', failure: undefined,
+      messages: snapshot.messages.map(item => item.id === reply.id ? { ...reply, createdAt } : item),
+    })}\n\n`
+    await page.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
+      contentType: 'text/event-stream', body: eventBody(),
+    }))
+
+    const time = page.locator('.reply-actions time')
+    async function assertTimestamp(value, locale, expected) {
+      createdAt = value.toISOString()
+      await page.goto(host.url)
+      await page.evaluate(locale => localStorage.setItem('ohmyagent.locale', locale), locale)
+      await page.goto(host.url + '?session=' + session.id)
+      await time.waitFor()
+      const actual = (await time.textContent()).trim()
+      assert.equal(actual, expected)
+      assert.equal(await time.getAttribute('datetime'), value.toISOString())
+      assert.equal(await time.getAttribute('data-locale'), locale)
+      assert.doesNotMatch(actual, /AM|PM|\bat\b/i)
+    }
+
+    await assertTimestamp(today, 'en', '22:39')
+    await assertTimestamp(today, 'zh-CN', '22:39')
+    await assertTimestamp(yesterday, 'en', expectedOtherDay('en', yesterday))
+    assert.match(expectedOtherDay('en', yesterday), /^[A-Z][a-z]{2} \d{1,2}, \d{4} 09:05$/)
+    await assertTimestamp(yesterday, 'zh-CN', expectedOtherDay('zh-CN', yesterday))
+    assert.match(expectedOtherDay('zh-CN', yesterday), /^\d{4}年\d{1,2}月\d{1,2}日 09:05$/)
+    await assertTimestamp(crossYear, 'en', expectedOtherDay('en', crossYear))
+    await assertTimestamp(crossYear, 'zh-CN', expectedOtherDay('zh-CN', crossYear))
+
+    const clockTime = localTime(now, 23, 59, 30)
+    const clockPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await clockPage.clock.install({ time: clockTime })
+    createdAt = localTime(clockTime, 22, 39).toISOString()
+    await clockPage.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
+      contentType: 'text/event-stream', body: eventBody(),
+    }))
+    await clockPage.goto(host.url + '?session=' + session.id)
+    const clockTimeLabel = clockPage.locator('.reply-actions time')
+    await clockTimeLabel.waitFor()
+    assert.equal((await clockTimeLabel.textContent()).trim(), '22:39')
+    await clockPage.clock.fastForward(60_100)
+    const afterMidnight = `${formattedDate('en', clockTime)} 22:39`
+    await clockTimeLabel.filter({ hasText: afterMidnight }).waitFor()
+    assert.equal((await clockTimeLabel.textContent()).trim(), afterMidnight)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
+})
+
 test('Chrome reply actions copy text and persist feedback with usage', { timeout: 90_000 }, async () => {
   const working = await fixture()
   const endpoint = process.env.REPLY_TEST_MODEL ? undefined : createServer(async (request, response) => {

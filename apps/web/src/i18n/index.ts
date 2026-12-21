@@ -125,6 +125,27 @@ export function formatDateTimeForLocale(
   return new Intl.DateTimeFormat(locale, options).format(date)
 }
 
+export function isSameLocalDay(left: Date, right: Date): boolean {
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate()
+}
+
+export function formatReplyTimestampForLocale(
+  locale: Locale,
+  value: Date | number | string,
+  now: Date | number | string = Date.now(),
+): string {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const current = now instanceof Date ? now : new Date(now)
+  if (Number.isNaN(current.getTime())) return ''
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  if (isSameLocalDay(date, current)) return time
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date)
+  return `${day} ${time}`
+}
+
 export function formatNumberForLocale(
   locale: Locale,
   value: number,
@@ -178,6 +199,12 @@ export function useI18n() {
     [locale],
   )
 
+  const formatReplyTimestamp = useCallback(
+    (value: Date | number | string, now: Date | number | string = new Date()) =>
+      formatReplyTimestampForLocale(locale, value, now),
+    [locale],
+  )
+
   return useMemo(() => ({
     locale,
     setLocale: updateLocale,
@@ -187,5 +214,6 @@ export function useI18n() {
     formatDateTime,
     formatDate,
     formatTime,
-  }), [locale, updateLocale, t, formatNumber, formatCurrency, formatDateTime, formatDate, formatTime])
+    formatReplyTimestamp,
+  }), [locale, updateLocale, t, formatNumber, formatCurrency, formatDateTime, formatDate, formatTime, formatReplyTimestamp])
 }
