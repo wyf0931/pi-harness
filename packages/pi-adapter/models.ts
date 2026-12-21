@@ -406,6 +406,7 @@ export async function configureModels(store: PreferenceStore) {
         models: models.getModels(provider.id).map(model => ({
           id: model.id,
           name: model.name,
+          ...(model.contextWindow > 0 ? { contextWindow: model.contextWindow } : {}),
           input: normalizeModelInput(model.input),
           thinkingLevels: thinkingLevels({ provider: provider.id, modelId: model.id }),
         })),

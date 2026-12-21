@@ -72,7 +72,7 @@ export function ChatTokenUsage({ usage }: { usage?: ReplyUsage }) {
   if (!hasUsage || !usage) return null
 
   const totalText = t('chat.tokenValue', { total: formatNumber(totalTokens) })
-  return <div className="chat-stats">
+  return <>
     <button ref={trigger} className="btn btn-ghost btn-sm chat-token-trigger" type="button"
       popoverTarget={id} aria-expanded={open} aria-controls={id} onClick={position}>
       <Database size={13} aria-hidden="true" />
@@ -105,5 +105,5 @@ export function ChatTokenUsage({ usage }: { usage?: ReplyUsage }) {
         </dl>}
       </div>
     </section>
-  </div>
+  </>
 }

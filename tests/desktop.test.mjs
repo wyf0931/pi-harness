@@ -638,6 +638,15 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     assert.deepEqual(await tokenUsage.locator('.chat-token-metrics dd').allTextContents(), ['72%', '28 tok', '72 tok', '20 tok'])
     await page.keyboard.press('Escape')
     await tokenUsage.waitFor({ state: 'hidden' })
+    const contextTrigger = page.locator('.chat-context-trigger')
+    await contextTrigger.click()
+    const contextUsage = page.getByRole('region', { name: 'Context usage' })
+    await contextUsage.waitFor()
+    assert.match(await contextUsage.locator('.chat-context-header strong').textContent(), /^Context used \d+%$/)
+    assert.deepEqual(await contextUsage.locator('.chat-context-breakdown dt').allTextContents(), ['System prompt', 'Tool definitions', 'Conversation messages'])
+    assert.ok(await contextUsage.locator('.chat-context-breakdown dd').count() === 3)
+    await page.keyboard.press('Escape')
+    await contextUsage.waitFor({ state: 'hidden' })
     assert.ok(requests.some(content => content.includes('webkit upload payload')), 'Attachment content should reach the model')
     const chatWidths = await page.evaluate(() => ({
       transcript: parseFloat(getComputedStyle(document.querySelector('.transcript')).width),

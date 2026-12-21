@@ -14,6 +14,7 @@
     "test": "npm run build && node --test tests/durable.test.mjs",
     "test:browser": "npm run build && node --test tests/browser.test.mjs",
     "test:reply-actions": "npm run build && node --test tests/token-usage.test.mjs && node --test --test-name-pattern=\"Chrome reply actions\" tests/browser.test.mjs",
+    "test:context-usage": "npm run build && node --test tests/context-usage.test.mjs",
     "verify:feature": "node scripts/verify-feature.mjs",
     "lint": "oxlint apps packages release scripts tests vite.config.ts",
     "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs",

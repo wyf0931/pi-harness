@@ -30,6 +30,7 @@ import type { ChildConversationSetup } from './delegation.ts'
 import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import { projectEntries, projectInbox, projectView } from './project.ts'
+import { estimateContextUsage } from './context-usage.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
@@ -1188,9 +1189,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
-      publish(projectView(watch.value, privateCode, retryPolicy().maxRetries))
+      let revision = 0
+      const projectRevision = async (value: typeof watch.value) => {
+        const current = ++revision
+        let contextUsage
+        try {
+          const state = value.docs['pi.agent'] as { model?: { provider: string; modelId: string } } | undefined
+          const model = state?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
+          const context = await conversation.context(ctx)
+          contextUsage = estimateContextUsage(context.messages, models.getModel(model.provider, model.modelId)?.contextWindow, model)
+        } catch {
+          contextUsage = undefined
+        }
+        if (current !== revision) return
+        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage))
+      }
+      await projectRevision(watch.value)
       watch.start(async call => {
-        if (call.kind === 'value') publish(projectView(call.value, privateCode, retryPolicy().maxRetries))
+        if (call.kind === 'value') await projectRevision(call.value)
         else end()
       })
       return async () => { await watch.stop() }

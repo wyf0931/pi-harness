@@ -294,10 +294,27 @@ export type AssistantMessage = { id: string; kind: 'assistant'; text: string; cr
 export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
+/**
+ * Estimated current context occupancy for the conversation's next request.
+ * Values are derived on the Host from Pi Durable's active context: the
+ * replayed system prompt, the current tool declarations, and conversation
+ * messages (excluding system messages). `totalTokens` is the sum of the three
+ * grouped estimates. `contextWindow` is omitted when the active model does
+ * not declare a positive context window.
+ */
+export type ContextUsage = {
+  totalTokens: number
+  contextWindow?: number
+  model?: { provider: string; modelId: string }
+  systemPrompt: number
+  tools: number
+  messages: number
+}
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
   usage?: ReplyUsage
+  contextUsage?: ContextUsage
   before?: number
   busy: boolean
   partial: string
@@ -377,7 +394,7 @@ export type ProviderSummary = {
   custom?: Omit<CustomProviderInput, 'name' | 'key' | 'headers'>
   stored: boolean
   fields: ProviderField[]
-  models: { id: string; name: string; input?: ModelInputModality[]; thinkingLevels?: ThinkingLevel[] }[]
+  models: { id: string; name: string; contextWindow?: number; input?: ModelInputModality[]; thinkingLevels?: ThinkingLevel[] }[]
 }
 export const AUXILIARY_MODEL_KINDS = ['image', 'classifier'] as const
 export type AuxiliaryModelKind = typeof AUXILIARY_MODEL_KINDS[number]

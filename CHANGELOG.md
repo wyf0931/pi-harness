@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Show current context occupancy below the Chat composer with a ring percentage entry and a Context usage popover containing used / context window totals, a progress bar, and system prompt / tool definitions / conversation messages estimates projected by the Host from Pi Durable's active context; handles missing context windows, over-limit ratios, model switches, provider context updates, and restarts (#127, F56).
+
 - Add `./ops.sh` developer operations script (#134, F55): `ops.sh build` cleans local artifacts and builds `Omatelier.app` plus the dmg from the current branch (use `--no-clean` to keep build caches), `ops.sh clean` removes local build outputs and caches while preserving source, dependencies, user data, and the installed app (`--installed` removes the installed app explicitly), and `ops.sh install` verifies and atomically replaces `/Applications/Omatelier.app` on macOS.
 
 - macOS desktop app (#130, F54): Library rows and previews plus Chat files list and preview now use **Open Folder** for workspace files, revealing the current canonical file in Finder through a validated native `reveal_path` command (`open -R`). Uploads, inline text, team handoffs, and generated images keep Download as the save entry; the browser WebUI keeps Download for every file.
