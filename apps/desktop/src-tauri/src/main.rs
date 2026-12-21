@@ -145,11 +145,7 @@ fn open_log_file() -> (PathBuf, File) {
         return (preferred, file);
     }
     let fallback = std::env::temp_dir().join("omatelier-desktop.log");
-    match OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&fallback)
-    {
+    match OpenOptions::new().create(true).append(true).open(&fallback) {
         Ok(file) => (fallback, file),
         Err(error) => {
             eprintln!("Omatelier: could not open desktop log: {error}");
@@ -583,7 +579,6 @@ fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) {
     app.exit(0);
 }
 
-
 #[cfg(target_os = "macos")]
 fn disable_persistent_ui_restoration() {
     use objc2_foundation::{NSString, NSUserDefaults};
@@ -622,7 +617,11 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![desktop_status, open_logs, quit_app])
+        .invoke_handler(tauri::generate_handler![
+            desktop_status,
+            open_logs,
+            quit_app
+        ])
         .setup(move |app| {
             let state = Arc::new(AppState::new());
             app.manage(Arc::clone(&state));
