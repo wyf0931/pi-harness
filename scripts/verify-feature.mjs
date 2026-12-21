@@ -54,6 +54,7 @@ const checks = new Map([
   ['F51', ['run', 'test:runtime-time-context']],
   ['F52', ['run', 'test:resource-registry']],
   ['F53', ['run', 'test:thinking-level']],
+  ['F54', ['run', 'test:desktop']],
 ])
 
 const [, , id, ...extra] = process.argv

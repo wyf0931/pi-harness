@@ -62,9 +62,11 @@ jobs:
             console.log('Validated release ' + tag + ' (prerelease=' + isPrerelease(version) + ')');
           " "$tag" "$version" "$pkg_version"
           is_pre=$([[ "$version" == *-* ]] && echo "true" || echo "false")
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$is_pre" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "prerelease=$is_pre"
+          } >> "$GITHUB_OUTPUT"
           echo "OHMYAGENT_BUILD_VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run check && npm run lint && npm run validate:themes
@@ -72,6 +74,9 @@ jobs:
       - run: npm run test:release-system && npm run test:cli && npm run test:distribution
         env:
           OHMYAGENT_TEST_PREBUILT: "1"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build macOS desktop app and dmg
+        run: OHMYAGENT_SKIP_CLI_BUILD=1 npm run build:desktop
       - name: Extract release notes from CHANGELOG.md
         run: |
           mkdir -p dist/release
@@ -86,6 +91,8 @@ jobs:
           path: |
             dist/release/ohmyagent-*-darwin-arm64.tar.gz
             dist/release/ohmyagent-*-darwin-arm64.tar.gz.sha256
+            dist/release/ohmyagent-*-darwin-arm64.dmg
+            dist/release/ohmyagent-*-darwin-arm64.dmg.sha256
             dist/release/SHA256SUMS.txt
             dist/release/RELEASE_NOTES.md
           if-no-files-found: error
@@ -111,6 +118,8 @@ jobs:
         run: |
           archive="ohmyagent-$VERSION-darwin-arm64.tar.gz"
           sha="$archive.sha256"
+          dmg="ohmyagent-$VERSION-darwin-arm64.dmg"
+          dmg_sha="$dmg.sha256"
           sums="SHA256SUMS.txt"
           channel_flag="--latest"
           if [ "$IS_PRERELEASE" = "true" ]; then
@@ -121,14 +130,14 @@ jobs:
             notes_args=(--notes-file RELEASE_NOTES.md)
           fi
           if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-            gh release upload "$TAG" "$archive" "$sha" "$sums" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$archive" "$sha" "$dmg" "$dmg_sha" "$sums" --repo "$GITHUB_REPOSITORY" --clobber
             if [ "$draft" = true ]; then
               gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "$channel_flag"
             fi
             exit 0
           fi
           # Pass the tag's commit SHA: GitHub rejects a tag name as target_commitish (HTTP 422).
-          gh release create "$TAG" "$archive" "$sha" "$sums" \
+          gh release create "$TAG" "$archive" "$sha" "$dmg" "$dmg_sha" "$sums" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse "$TAG^{commit}")" \
             --title "$TAG" \
