@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-21 · 分发与桌面应用约定（AGENTS.md，文档）
+
+`AGENTS.md` 新增「分发与桌面应用」小节，记录 #119 已落地后的实际形态：三条安装通道（CLI / macOS App / Homebrew）共用同一数据目录，资产命名 `ohmyagent-<version>-<platform>.tar.gz` 与 `.dmg` 是跨仓库契约，桌面壳限于 `apps/desktop/` 且只做包装，**禁止 App Sandbox**，升级与卸载保留用户数据。「接手」补充 `npm run test:desktop`（桌面壳）与 `npm run test:distribution`（分发产物/tap），「版本与发布」补充发布资产与 Homebrew tap 必须同源于同一 Tag。
+
+已记录当前**无 Apple Developer ID**：默认 ad-hoc 签名 + Hardened Runtime，不发布公证版本，文档与 Release Notes 不得声称已公证；签名/公证入口（`APPLE_SIGNING_IDENTITY` 等）已在 `apps/desktop/README.md` 预留，取得 Developer ID 后改用并同步该节。仅文档变更，未改代码；已过 `npm run check` 与 `git diff --check`，未跑构建与功能验证器。
+
 ## 2026-12-21 · #119 macOS 桌面应用 Omatelier.app / .dmg（F54）
 
 任务提交 `ac3080a`（测试超时修正 `baf5557`）已以 `git merge --no-ff` 合入本地 `develop`（`f13152a` / `a252d41`）。新增 `apps/desktop/` Tauri v2 桌面壳：`bundle.externalBin` 内置 Bun 单文件 `oma` sidecar，`bundle.targets` 为 `app`/`dmg`；`release/cli.ts` 增加 `oma webui --print-json` 启动握手（额外输出 `{"url":"http://127.0.0.1:<p>"}`）。壳优先选择 `4317`（占用时取系统空闲回环端口），以 `--no-open --host 127.0.0.1 --print-json` 启动 sidecar，解析 JSON 握手并通过 HTTP 200 探活后再导航并显示窗口；启动失败显示可读错误、日志路径与 **View Logs** 按钮。关闭窗口 / `Cmd+Q` / `SIGTERM` 走 `SIGTERM` → 3 秒等待 → `SIGKILL` 清理 sidecar；`tauri-plugin-single-instance` 聚焦已有窗口。菜单提供 Open in Browser、Reveal Data Folder、Copy Local URL、Quit Omatelier；不传 `--data-dir`，与 CLI 共用 `PI_DATA_DIR` 或 `~/Library/Application Support/ohmyagent`。图标由 `apps/web/public/omatelier.svg` 生成并提交 `.icns`/PNG；`scripts/build-desktop.mjs` 产出 `dist/release/Omatelier.app`（`Contents/MacOS/omatelier` + `Contents/MacOS/oma-aarch64-apple-darwin`）与 `dist/release/ohmyagent-<version>-darwin-arm64.dmg`（含 Applications 链接与首次打开说明，附带 `.sha256`），当前无 Developer ID，使用 ad-hoc 签名与 Hardened Runtime，不启用 App Sandbox。README、CHANGELOG、BOOTSTRAP、`apps/desktop/README.md` 与 release workflow（构建并上传 dmg 资产）同步更新。
