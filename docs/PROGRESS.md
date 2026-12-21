@@ -18,6 +18,10 @@
 
 未验证条件：真实 Omatelier.app WKWebView 窗口与用户实际会话的人工视觉 UAT 待确认（自动化使用 Chrome 与 Playwright WebKit/时钟，未触碰用户真实会话）；本次仅改 Web 前端与测试文档，未重新构建桌面 App。
 
+## 2026-12-21 · #128 Token 用量入口补充 Database 图标（F20）
+
+任务提交 `d5ee1f9` 已以 `git merge --no-ff` 合入本地 `develop`（`1ab1a15`）。按 UAT 反馈在 Chat Composer 下方 Token 用量入口前加入 lucide `Database` 桶形图标（13px、`aria-hidden`、与文字 5px 间距），图标继承 `--muted` 文字色，hover 仍只切换背景；同时对 `ChatTokenUsage` 弹层改用 `<section>` 语义并清理模板字符串拼接。`tests/browser.test.mjs` 受控 Provider 回归新增图标存在与 `aria-hidden` 断言。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F20`（`test:reply-actions` 5 项全部通过）；真实 App 中的图标视觉仍待人工 UAT。
+
 ## 2026-12-21 · #128 Chat Token 用量统计：缓存命中率、缓存读取与未缓存输入（F20）
 
 任务提交 `a7331e9` 已以 `git merge --no-ff` 合入本地 `develop`（`ba34b1c`）。核实 Pi 引擎已具备所需数据：Pi AI `Usage` 包含 `input/output/cacheRead/cacheWrite/totalTokens`，Pi Durable 在每个会话持久化 `pi.usage` 文档（按模型与工具累计），不需要改引擎或新增平行统计通路。
