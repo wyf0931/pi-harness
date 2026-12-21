@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - macOS desktop app (#130, F54): Library rows and previews plus Chat files list and preview now use **Open Folder** for workspace files, revealing the current canonical file in Finder through a validated native `reveal_path` command (`open -R`). Uploads, inline text, team handoffs, and generated images keep Download as the save entry; the browser WebUI keeps Download for every file.
+- Show session-cumulative token usage below the Chat composer with cache hit rate, uncached input, cache reads, cache writes, and output in the Token usage popover; reply actions no longer duplicate the token button (#128).
 
 - macOS desktop app (`Omatelier.app` / `ohmyagent-<version>-darwin-arm64.dmg`, #119, F54): a Tauri v2 shell bundling the existing `oma` Bun sidecar, with an overlay macOS titlebar and traffic-light row aligned to the sidebar, automatic local Host startup, `--print-json` startup handshake, single-instance focus, window-close / `Cmd+Q` sidecar cleanup, shared `~/Library/Application Support/ohmyagent` data with the CLI, minimal menu actions, and ad-hoc hardened-runtime signing with DMG first-launch instructions.
 
@@ -18,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Refine Chat layout widths: the message column is now `min(100cqw - 64px, clamp(736px, 64cqw, 880px))` (736px at the default 1280px window) and the composer card is 32px wider (768px, max 912px), aligning both outer edges while keeping control/detail pages at their existing 960px desktop width. The desktop default window height is now 820px to match the reference.
 
 ### Fixed
+
+- Format Chat detail reply timestamps in 24-hour time: same-day replies show only `HH:mm`, while other local days show the localized date plus `HH:mm` without AM/PM or `at`, refreshing when the page crosses local midnight (#129).
 
 - Align the macOS traffic lights, the desktop sidebar controls, and the 50px topbar/control headers on one horizontal center line; keep the open-sidebar collapse button on the right, and drop the collapsed-sidebar traffic-light gap in native fullscreen.
 

@@ -37,10 +37,22 @@ function publicLabel(label: string) {
   return label.replace(/\p{Cc}/gu, '').slice(0, 160)
 }
 
+function metric(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0
+}
+
 export function modelUsage(message: Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>): ReplyUsage {
+  const usage: Partial<Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'totalTokens', number>> | undefined = message.usage
+  const input = metric(usage?.input)
+  const output = metric(usage?.output)
+  const cacheRead = metric(usage?.cacheRead)
+  const cacheWrite = metric(usage?.cacheWrite)
+  const totalTokens = typeof usage?.totalTokens === 'number' && Number.isFinite(usage.totalTokens)
+    ? Math.max(0, usage.totalTokens)
+    : input + output + cacheRead + cacheWrite
   return {
     provider: publicLabel(message.provider), model: publicLabel(message.model),
-    totalTokens: message.usage.totalTokens, input: message.usage.input, output: message.usage.output,
+    totalTokens, input, output, cacheRead, cacheWrite,
   }
 }
 

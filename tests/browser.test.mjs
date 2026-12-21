@@ -840,7 +840,7 @@ test('Chrome reply actions show the configured custom provider name in usage', {
     response.end('data: ' + JSON.stringify({
       id: 'chatcmpl-usage', object: 'chat.completion.chunk', created: 1, model,
       choices: [{ index: 0, delta: { role: 'assistant', content: 'Usage fixture reply' }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+      usage: { prompt_tokens: 13, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 8 } },
     }) + '\n\ndata: [DONE]\n\n')
   })
   let browser
@@ -862,14 +862,28 @@ test('Chrome reply actions show the configured custom provider name in usage', {
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage()
     await page.goto(host.url + '?session=' + session.id)
-    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
-    const usage = page.getByRole('region', { name: 'Reply usage' })
+    const trigger = page.getByRole('button', { name: '16 tok · Cache hit 62%', exact: true })
+    await trigger.click()
+    const usage = page.getByRole('region', { name: 'Token usage' })
     await usage.getByText(name, { exact: true }).waitFor({ timeout: 3000 })
     assert.equal(await usage.getByText(provider, { exact: true }).count(), 0)
+    assert.equal(await usage.locator('.chat-token-header span').textContent(), '16 tok')
+    assert.deepEqual(await usage.locator('.chat-token-metrics dd').allTextContents(), ['62%', '5 tok', '8 tok', '3 tok'])
+    assert.deepEqual(await usage.locator('.chat-token-meta dd').allTextContents(), [name, 'fixture'])
+
+    const chinese = await browser.newPage()
+    await chinese.addInitScript(() => localStorage.setItem('ohmyagent.locale', 'zh-CN'))
+    await chinese.goto(host.url + '?session=' + session.id)
+    await chinese.getByRole('button', { name: '16 tok · 缓存命中 62%', exact: true }).click()
+    const chineseUsage = chinese.getByRole('region', { name: 'Token 用量' })
+    assert.deepEqual(await chineseUsage.locator('.chat-token-metrics dd').allTextContents(), ['62%', '5 tok', '8 tok', '3 tok'])
+    assert.deepEqual(await chineseUsage.locator('dt').allTextContents(), ['缓存命中率', '未缓存输入', '缓存读取', '输出', '服务商', '模型'])
+    await chineseUsage.getByText(name, { exact: true }).waitFor()
+    await chinese.close()
 
     await json(host, '/models/custom-provider/remove', { body: { provider } })
     await page.reload()
-    await page.getByRole('button', { name: '8 tokens', exact: true }).click()
+    await trigger.click()
     await usage.getByText(provider, { exact: true }).waitFor()
   } finally {
     await browser?.close()
@@ -878,13 +892,142 @@ test('Chrome reply actions show the configured custom provider name in usage', {
   }
 })
 
-test('Chrome reply actions copy text and persist feedback with Qwen usage', { timeout: 90_000 }, async () => {
+test('Chrome reply actions format timestamps by local day in 24-hour time (#129)', { timeout: 30_000 }, async () => {
   const working = await fixture()
+  const endpoint = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const { model } = JSON.parse(body)
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end('data: ' + JSON.stringify({
+      id: 'chatcmpl-timestamp', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'Timestamp fixture reply' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+    }) + '\n\ndata: [DONE]\n\n')
+  })
   let browser
   try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+    const catalog = await json(host, '/models/custom-provider', { body: {
+      name: 'Timestamp fixture provider', api: 'openai-completions', baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+    } })
+    const provider = catalog.providers.find(item => item.name === 'Timestamp fixture provider').id
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: {
+      workspace: workspace.id, model: { provider, modelId: 'fixture' },
+    } })
+    await json(host, `/sessions/${session.id}/messages`, { status: 202, body: { requestId: randomUUID(), text: 'Hello' } })
+    const snapshot = await eventUntil(host, session.id, value => !value.busy && value.messages.some(item => item.kind === 'assistant'))
+    const reply = snapshot.messages.findLast(item => item.kind === 'assistant')
+    const now = new Date()
+    const localTime = (date, hour, minute, second = 0) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute, second)
+    const today = localTime(now, 22, 39)
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 9, 5)
+    const crossYear = new Date(now.getFullYear() - 1, 11, 31, 23, 59)
+    const formattedDate = (locale, date) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date)
+    const expectedOtherDay = (locale, date) => `${formattedDate(locale, date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    let createdAt = today.toISOString()
+    const eventBody = () => `data: ${JSON.stringify({
+      ...snapshot, busy: false, partial: '', failure: undefined,
+      messages: snapshot.messages.map(item => item.id === reply.id ? { ...reply, createdAt } : item),
+    })}\n\n`
+    await page.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
+      contentType: 'text/event-stream', body: eventBody(),
+    }))
+
+    const time = page.locator('.reply-actions time')
+    async function assertTimestamp(value, locale, expected) {
+      createdAt = value.toISOString()
+      await page.goto(host.url)
+      await page.evaluate(locale => localStorage.setItem('ohmyagent.locale', locale), locale)
+      await page.goto(host.url + '?session=' + session.id)
+      await time.waitFor()
+      const actual = (await time.textContent()).trim()
+      assert.equal(actual, expected)
+      assert.equal(await time.getAttribute('datetime'), value.toISOString())
+      assert.equal(await time.getAttribute('data-locale'), locale)
+      assert.doesNotMatch(actual, /AM|PM|\bat\b/i)
+    }
+
+    await assertTimestamp(today, 'en', '22:39')
+    await assertTimestamp(today, 'zh-CN', '22:39')
+    await assertTimestamp(yesterday, 'en', expectedOtherDay('en', yesterday))
+    assert.match(expectedOtherDay('en', yesterday), /^[A-Z][a-z]{2} \d{1,2}, \d{4} 09:05$/)
+    await assertTimestamp(yesterday, 'zh-CN', expectedOtherDay('zh-CN', yesterday))
+    assert.match(expectedOtherDay('zh-CN', yesterday), /^\d{4}年\d{1,2}月\d{1,2}日 09:05$/)
+    await assertTimestamp(crossYear, 'en', expectedOtherDay('en', crossYear))
+    await assertTimestamp(crossYear, 'zh-CN', expectedOtherDay('zh-CN', crossYear))
+
+    const clockTime = localTime(now, 23, 59, 30)
+    const clockPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await clockPage.clock.install({ time: clockTime })
+    createdAt = localTime(clockTime, 22, 39).toISOString()
+    await clockPage.route(`**/api/sessions/${session.id}/events`, route => route.fulfill({
+      contentType: 'text/event-stream', body: eventBody(),
+    }))
+    await clockPage.goto(host.url + '?session=' + session.id)
+    const clockTimeLabel = clockPage.locator('.reply-actions time')
+    await clockTimeLabel.waitFor()
+    assert.equal((await clockTimeLabel.textContent()).trim(), '22:39')
+    await clockPage.clock.fastForward(60_100)
+    const afterMidnight = `${formattedDate('en', clockTime)} 22:39`
+    await clockTimeLabel.filter({ hasText: afterMidnight }).waitFor()
+    assert.equal((await clockTimeLabel.textContent()).trim(), afterMidnight)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
+})
+
+test('Chrome reply actions copy text and persist feedback with usage', { timeout: 90_000 }, async () => {
+  const working = await fixture()
+  const endpoint = process.env.REPLY_TEST_MODEL ? undefined : createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const payload = JSON.parse(body)
+    const usage = { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 1024 } }
+    const frame = (delta, finishReason, extra = {}) => 'data: ' + JSON.stringify({
+      id: 'chatcmpl-reply-actions', object: 'chat.completion.chunk', created: 1, model: payload.model,
+      choices: [{ index: 0, delta, finish_reason: finishReason }], ...extra,
+    }) + '\n\n'
+    const hasToolResult = payload.messages.some(message => message.role === 'tool')
+    response.writeHead(200, { 'content-type': 'text/event-stream', connection: 'close' })
+    if (!hasToolResult) {
+      response.end(
+        frame({ role: 'assistant', tool_calls: [{
+          index: 0, id: 'call_list_workspace_files', type: 'function',
+          function: { name: 'list_workspace_files', arguments: '{}' },
+        }] }, null) + frame({}, 'tool_calls', { usage }) + 'data: [DONE]\n\n',
+      )
+      return
+    }
+    response.end(
+      frame({ role: 'assistant', content: 'Found example.txt' }, null) + frame({}, 'stop', { usage }) + 'data: [DONE]\n\n',
+    )
+  })
+  let browser
+  try {
+    if (endpoint) {
+      endpoint.listen(0, '127.0.0.1')
+      await once(endpoint, 'listening')
+    }
     let host = await working.start()
     const [workspace] = await json(host, '/workspaces')
-    const model = process.env.REPLY_TEST_MODEL ? JSON.parse(process.env.REPLY_TEST_MODEL) : undefined
+    let model = process.env.REPLY_TEST_MODEL ? JSON.parse(process.env.REPLY_TEST_MODEL) : undefined
+    if (!model && endpoint) {
+      const catalog = await json(host, '/models/custom-provider', { body: {
+        name: 'Reply fixture provider', api: 'openai-completions', baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'reply-fixture', name: 'Reply fixture', contextWindow: 8192, maxTokens: 512 }],
+      } })
+      model = { provider: catalog.providers.find(item => item.name === 'Reply fixture provider').id, modelId: 'reply-fixture' }
+    }
     const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
     const other = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model } })
     const path = `/sessions/${session.id}`
@@ -906,7 +1049,7 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     const actions = page.getByRole('group', { name: 'Reply actions' })
     const like = actions.getByRole('button', { name: 'Like reply', exact: true })
     const dislike = actions.getByRole('button', { name: 'Dislike reply', exact: true })
-    const usage = page.getByRole('region', { name: 'Reply usage' })
+    const usage = page.getByRole('region', { name: 'Token usage' })
     async function vote(button, value) {
       const [response] = await Promise.all([
         page.waitForResponse(response => response.url().endsWith('/feedback') && response.request().method() === 'POST'),
@@ -935,7 +1078,8 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await copyReply.click()
     await actions.getByRole('button', { name: 'Reply copied' }).waitFor()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), reply.text)
-    const usageToggle = actions.getByRole('button', { name: /^[\d.]+[kMBT]? tokens$/ })
+    const usageToggle = page.locator('.chat-stats .chat-token-trigger')
+    assert.equal(await actions.getByRole('button', { name: /tok ·/ }).count(), 0)
     assert.equal(await usage.count(), 0)
     const buttonPaint = () => usageToggle.evaluate(async element => {
       await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
@@ -952,12 +1096,25 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await usage.waitFor()
     assert.ok((await usage.boundingBox()).y + (await usage.boundingBox()).height < (await usageToggle.boundingBox()).y)
     assert.equal(await usage.evaluate(element => getComputedStyle(element).borderTopWidth), '1px')
-    const format = new Intl.NumberFormat(await page.evaluate(() => navigator.language))
+    const format = new Intl.NumberFormat('en')
+    const sessionUsage = frame.usage
+    assert.ok(sessionUsage)
     const { providers } = await json(host, '/models')
-    const providerName = providers.find(item => item.id === reply.usage.provider)?.name ?? reply.usage.provider
-    await usage.locator('dd').nth(1).getByText(providerName, { exact: true }).waitFor()
-    assert.deepEqual(await usage.locator('dd').allTextContents(),
-      [format.format(trace.totalTokens), providerName, reply.usage.model, format.format(reply.usage.input), format.format(reply.usage.output)])
+    const providerName = providers.find(item => item.id === sessionUsage.provider)?.name ?? sessionUsage.provider
+    const rateText = sessionUsage.input + sessionUsage.cacheRead + sessionUsage.cacheWrite > 0
+      ? new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 0 }).format(
+        sessionUsage.cacheRead / (sessionUsage.input + sessionUsage.cacheRead + sessionUsage.cacheWrite))
+      : 'N/A'
+    await usage.locator('.chat-token-meta').getByText(providerName, { exact: true }).waitFor()
+    assert.equal(await usage.locator('.chat-token-header span').textContent(), format.format(sessionUsage.totalTokens) + ' tok')
+    assert.deepEqual(await usage.locator('.chat-token-metrics dd').allTextContents(), [
+      rateText,
+      format.format(sessionUsage.input) + ' tok',
+      format.format(sessionUsage.cacheRead) + ' tok',
+      ...(sessionUsage.cacheWrite > 0 ? [format.format(sessionUsage.cacheWrite) + ' tok'] : []),
+      format.format(sessionUsage.output) + ' tok',
+    ])
+    assert.deepEqual(await usage.locator('.chat-token-meta dd').allTextContents(), [providerName, sessionUsage.model])
     await page.keyboard.press('Escape')
     await usage.waitFor({ state: 'hidden' })
     assert.equal(await like.locator('svg').getAttribute('fill'), 'none')
@@ -980,6 +1137,7 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     // Reproduce a turn limit after an intermediate assistant message and a later tool call.
     const provider = 'cc-switch-qianwenai-token-plan-long-provider-name'
     const interrupted = { ...frame, busy: false, partial: '', failure: { reason: 'turn_limit', detail: '12 turns' },
+      usage: { ...frame.usage, totalTokens: 103_000, provider },
       messages: [...frame.messages.map(item => item.id === reply.id
         ? { ...reply, usage: { ...reply.usage, totalTokens: 103_000, provider } } : item),
         ...Array.from({ length: 24 }, (_, index) => ({ id: 'late-tool-' + index, kind: 'tool', name: 'late_tool', text: '', status: 'done' }))] }
@@ -991,8 +1149,9 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     await actions.waitFor()
     assert.equal(await actions.locator('xpath=preceding-sibling::*[1]').textContent(), 'Run ended (turn limit). 12 turns')
     assert.equal(await page.locator('.assistant-message .reply-actions').count(), 0)
-    const interruptedUsage = actions.getByRole('button', { name: '103k tokens' })
+    const interruptedUsage = page.locator('.chat-stats .chat-token-trigger')
     await interruptedUsage.waitFor()
+    assert.match(await interruptedUsage.textContent(), /^103k tok · Cache hit /)
     await page.waitForFunction(() => {
       const actions = document.querySelector('.reply-actions')
       const timeline = actions?.closest('.timeline').getBoundingClientRect()
@@ -1004,7 +1163,8 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
 
     await interruptedUsage.click()
     await usage.waitFor()
-    const providerCell = usage.getByText(provider, { exact: true })
+    await usage.getByText(provider, { exact: true }).waitFor()
+    const providerCell = usage.locator('.chat-token-meta dd').first()
     const nameLayout = () => providerCell.evaluate(element => ({
       singleLine: getComputedStyle(element).whiteSpace === 'nowrap',
       truncated: element.scrollWidth > element.clientWidth,
@@ -1015,11 +1175,22 @@ test('Chrome reply actions copy text and persist feedback with Qwen usage', { ti
     assert.deepEqual(await nameLayout(), { singleLine: true, truncated: true })
     assert.equal(await providerCell.getAttribute('title'), provider)
     await page.waitForFunction(() => {
-      const card = document.querySelector('.reply-usage:popover-open')
+      const card = document.querySelector('.chat-token-popover:popover-open')
       const bounds = card?.getBoundingClientRect()
       return bounds && bounds.left >= 7 && bounds.right <= window.innerWidth - 7
     })
-  } finally { await browser?.close(); await working.close() }
+    const statsLayout = await page.evaluate(() => {
+      const stats = document.querySelector('.chat-stats')?.getBoundingClientRect()
+      return stats && { left: stats.left, right: stats.right, viewport: window.innerWidth, overflow: document.documentElement.scrollWidth > window.innerWidth }
+    })
+    assert.ok(statsLayout)
+    assert.equal(statsLayout.overflow, false)
+    assert.ok(statsLayout.left >= 0 && statsLayout.right <= statsLayout.viewport)
+  } finally {
+    await browser?.close()
+    await working.close()
+    if (endpoint?.listening) await new Promise(resolve => endpoint.close(resolve))
+  }
 })
 
 test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120_000 }, async () => {

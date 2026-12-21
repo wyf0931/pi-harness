@@ -261,7 +261,29 @@ export type ToolMessage = {
   input?: string
   text: string
 }
-export type ReplyUsage = { provider: string; model: string; totalTokens: number; input: number; output: number }
+/**
+ * Token usage for one reply turn or a whole conversation.
+ * `input` is uncached input (Pi AI excludes cache reads and writes from it);
+ * `totalTokens = input + cacheRead + cacheWrite + output`.
+ */
+export type ReplyUsage = {
+  provider: string
+  model: string
+  totalTokens: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
+/** Cache hit rate over all prompt input tokens; undefined when no input was reported. */
+export function usageCacheHitRate(usage: Pick<ReplyUsage, 'input' | 'cacheRead' | 'cacheWrite'>): number | undefined {
+  const input = Number.isFinite(usage.input) ? Math.max(0, usage.input) : 0
+  const cacheRead = Number.isFinite(usage.cacheRead) ? Math.max(0, usage.cacheRead) : 0
+  const cacheWrite = Number.isFinite(usage.cacheWrite) ? Math.max(0, usage.cacheWrite) : 0
+  const totalInput = input + cacheRead + cacheWrite
+  return totalInput > 0 ? cacheRead / totalInput : undefined
+}
 export type ReplyVote = 'up' | 'down'
 export type ReplyFeedback = { sessionId: number; messageId: string; vote: ReplyVote; timestamp: number }
 export type ReplyFeedbackUpdate = { vote: ReplyVote | null }
@@ -275,6 +297,7 @@ export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' 
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
+  usage?: ReplyUsage
   before?: number
   busy: boolean
   partial: string

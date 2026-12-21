@@ -26,7 +26,7 @@ Host 原子记录已领取的定时任务和下一次到期时间。每次执行
 
 ## 扩展入口
 
-浏览器启动时将内置功能作为 Cordis 插件挂载。插件通过 `ctx.uiSlots.register()` 向类型化插槽注册 React 组件，注册函数返回清理回调。新增组件可沿用 [builtins.tsx](../apps/web/src/builtins.tsx) 的方式由 `ctx.effect()` 管理生命周期。现有插槽：`workspace.picker`、`composer.context`、`sidebar.panels/footer/workspaces`、`control.page/section`、`settings.dialog`、`plugins.section`、`transcript.tool`、`transcript.reply-actions`、`conversation.trace`。 [#32](https://github.com/wyf0931/pi-harness/issues/32)
+浏览器启动时将内置功能作为 Cordis 插件挂载。插件通过 `ctx.uiSlots.register()` 向类型化插槽注册 React 组件，注册函数返回清理回调。新增组件可沿用 [builtins.tsx](../apps/web/src/builtins.tsx) 的方式由 `ctx.effect()` 管理生命周期。现有插槽：`workspace.picker`、`composer.context`、`composer.stats`、`sidebar.panels/footer/workspaces`、`control.page/section`、`settings.dialog`、`plugins.section`、`transcript.tool`、`transcript.reply-actions`、`conversation.trace`。 [#32](https://github.com/wyf0931/pi-harness/issues/32)
 
 **插件 vs 内置划分**：前端内部继续使用 Cordis `uiSlots` 解耦 UI 模块（Trace/developer-tools、skills、automations、integrations、profiles/teams/library 页面、回复操作组），核心骨架留内置（会话循环 transcript/composer/send/stop/SSE、会话 sidebar 与 pin/delete、Settings 外壳、protocol/api/Host）。但这些前端 UI 模块不再作为用户可见的“Plugins 目录”对外暴露：除 `developer-tools` 在 **Settings → General** 提供默认开启的 Trace 显隐开关（经浏览器 `localStorage` 持久化）外，其余内置 UI 模块均常驻挂载。 [#81](https://github.com/wyf0931/pi-harness/issues/81)
 
