@@ -8,7 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Homebrew distribution for the macOS app (#120, F57): `brew tap wyf0931/omatelier && brew install --cask omatelier` installs/upgrades `Omatelier.app` from the release dmg only (no CLI formula), with the tap workflow auto-updating `Casks/omatelier.rb` from the same Tag's dmg and `.sha256`; uninstalling keeps shared user data while `--zap` removes it, and caveats document the ad-hoc signature, Gatekeeper handling, and `--no-quarantine` risk.
+- Homebrew distribution for the macOS app (#120, F58): `brew tap wyf0931/omatelier && brew install --cask omatelier` installs/upgrades `Omatelier.app` from the release dmg only (no CLI formula), with the tap workflow auto-updating `Casks/omatelier.rb` from the same Tag's dmg and `.sha256`; uninstalling keeps shared user data while `--zap` removes it, and caveats document the ad-hoc signature, Gatekeeper handling, and `--no-quarantine` risk.
+
+- Show session-cumulative statistics below the Chat composer with turn/step counts and output speed in the entry, plus a Session stats popover with model time, tool time, average first-token latency (TTFT), and output speed (TPS); TTFT is measured from real streaming first-content events and persisted, missing measurements show N/A, and empty sessions hide the entry (#126, F57).
 
 - Show current context occupancy below the Chat composer with a ring percentage entry and a Context usage popover containing used / context window totals, a progress bar, and system prompt / tool definitions / conversation messages estimates projected by the Host from Pi Durable's active context; handles missing context windows, over-limit ratios, model switches, provider context updates, and restarts (#127, F56).
 
