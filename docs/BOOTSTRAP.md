@@ -61,6 +61,7 @@ PI_TEST_MODEL=sensenova-6.8-flash-lite node --test --test-name-pattern='tool sea
 | --- | --- |
 | `apps/web/src` | Web 界面、样式和 Cordis 插槽 |
 | `apps/server` | 同源 HTTP、SSE、工作区和自动化调度 |
+| `apps/desktop` | Tauri v2 macOS 桌面壳、sidecar 生命周期与错误页 |
 | `packages/protocol` | Host 与浏览器共享的数据类型 |
 | `packages/pi-adapter` | 模型、Pi Durable、SQLite 和会话/Trace 投影 |
 | `tests`、`scripts/verify-feature.mjs` | 临时 Host、真实端到端测试和功能验收入口 |

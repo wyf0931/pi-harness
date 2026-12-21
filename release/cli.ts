@@ -67,6 +67,7 @@ WebUI Options:
   --open                           Force opening the browser even if OMA_NO_OPEN is set
   --data-dir <path>                Override user data directory (default: PI_DATA_DIR)
   --verbose                        Enable detailed HTTP request logs
+  --print-json                     Print a JSON startup handshake line with the bound URL
   -h, --help                       Show help for webui
 
 Examples:
@@ -96,6 +97,7 @@ Options:
   --open                           Force opening the browser
   --data-dir <path>                Override user data directory
   --verbose                        Enable detailed HTTP request logs
+  --print-json                     Print a JSON startup handshake line with the bound URL
   -h, --help                       Show this help
 
 Environment:
@@ -113,6 +115,7 @@ interface ParsedWebuiArgs {
   readonly openFlag?: boolean
   readonly dataDir?: string
   readonly verbose: boolean
+  readonly printJson: boolean
 }
 
 function parsePort(raw: string): number {
@@ -129,6 +132,7 @@ function parseWebuiArgs(args: readonly string[]): ParsedWebuiArgs {
   let openFlag: boolean | undefined
   let dataDir: string | undefined
   let verbose = false
+  let printJson = false
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
@@ -140,6 +144,8 @@ function parseWebuiArgs(args: readonly string[]): ParsedWebuiArgs {
       openFlag = true
     } else if (arg === '--verbose') {
       verbose = true
+    } else if (arg === '--print-json') {
+      printJson = true
     } else if (arg === '--port' || arg === '-p') {
       const value = args[++i]
       if (value === undefined) throw new Error(`${arg} requires a port number.`)
@@ -168,7 +174,7 @@ function parseWebuiArgs(args: readonly string[]): ParsedWebuiArgs {
   if (!/^(127\.0\.0\.1|localhost)$/.test(host)) {
     throw new Error(`Unsupported host "${host}". Omatelier only binds to loopback (127.0.0.1 or localhost).`)
   }
-  return { help, port, host, openFlag, dataDir, verbose }
+  return { help, port, host, openFlag, dataDir, verbose, printJson }
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -486,10 +492,12 @@ async function runWebui(bundle: CliBundle, parsed: ParsedWebuiArgs): Promise<voi
   } else {
     console.log(`Omatelier v${bundle.version} (${bundle.platform})`)
     console.log(`Server listening at ${running.url}`)
+    if (parsed.printJson) console.log(JSON.stringify({ url: running.url }))
     console.log(`Data: ${running.dataDir}`)
     if (browser.opened) console.log('Opened in default browser.')
     console.log('Press Ctrl+C to stop.')
   }
+  if (tty && parsed.printJson) console.log(JSON.stringify({ url: running.url }))
 }
 
 export async function runCli(bundle: CliBundle): Promise<void> {

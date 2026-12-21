@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- macOS desktop app (`Omatelier.app` / `ohmyagent-<version>-darwin-arm64.dmg`, #119, F54): a Tauri v2 shell bundling the existing `oma` Bun sidecar, with automatic local Host startup, `--print-json` startup handshake, single-instance focus, window-close / `Cmd+Q` sidecar cleanup, shared `~/Library/Application Support/ohmyagent` data with the CLI, minimal menu actions, and ad-hoc hardened-runtime signing with DMG first-launch instructions.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

@@ -27,6 +27,14 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
 
    也可以直接从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 手动下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`，解压后运行 `./ohmyagent/oma install`。
 
+   **macOS 桌面应用** · 同一 Releases 页面提供 `ohmyagent-<版本>-darwin-arm64.dmg`。打开后把 `Omatelier.app` 拖入「应用程序」即可双击使用，无需终端。应用内置同一份 `oma` sidecar，首次启动自动拉起本地 Host 并在窗口中加载完整工作台；关闭窗口或 `Cmd+Q` 会停止 sidecar，重复双击只会聚焦已有窗口。App 与 `oma` CLI 共用 `~/Library/Application Support/ohmyagent/`，因此 CLI 中已有的会话、Profile、Workspace 与设置可直接在 App 中继续使用；卸载 App 不会删除该目录。App 更新通过下载新版 dmg 完成，`oma update` 只更新 `~/.local/share/ohmyagent` 中的 CLI，两者版本可能不同。
+
+   当前桌面构建使用 ad-hoc 签名与 Hardened Runtime（未启用 App Sandbox）。如果 macOS 首次打开提示未验证开发者，请右键点击 `Omatelier.app` 选择「打开」并确认，或执行：
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Omatelier.app
+   ```
+
 2. **启动 WebUI** · 安装后在任意目录运行：
 
    ```sh
@@ -47,6 +55,7 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
 | `oma webui --no-open` | 仅启动并输出地址，不自动打开浏览器（也支持 `OMA_NO_OPEN=1`） |
 | `oma webui --host localhost` | 指定回环监听地址（仅允许 `127.0.0.1` 或 `localhost`） |
 | `oma webui --data-dir <dir>` | 指定独立用户数据目录（默认读取 `PI_DATA_DIR`） |
+| `oma webui --print-json` | 在启动输出中额外打印 `{"url":"http://127.0.0.1:<port>"}` 握手行（桌面壳使用） |
 | `oma webui --help` / `oma --help` | 查看命令与参数说明 |
 | `oma --version` | 查看当前 CLI 版本 |
 
@@ -103,6 +112,15 @@ npm run dev
 npm run build:cli
 ./dist/release/oma webui
 ```
+
+如需在 macOS 上从源码构建桌面应用（额外需要 Rust 工具链与 Bun；图标已随仓库提供）：
+
+```sh
+npm run build:desktop
+open dist/release/Omatelier.app
+```
+
+构建产物为 `dist/release/Omatelier.app` 与 `dist/release/ohmyagent-<版本>-darwin-arm64.dmg`（附带 `.sha256`）。桌面壳源码与签名说明见 [apps/desktop/README.md](apps/desktop/README.md)，验收命令为 `npm run test:desktop`。
 
 打开 [本地工作台](http://127.0.0.1:4317)。开发配置和测试见[启动与验收](docs/BOOTSTRAP.md)，贡献流程见 [AGENTS.md](AGENTS.md)。问题或建议请提交到 [GitHub Issues](https://github.com/wyf0931/pi-harness/issues)。
 

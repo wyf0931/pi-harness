@@ -1,0 +1,372 @@
+import { strict as assert } from 'node:assert'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test } from 'node:test'
+import { webkit } from 'playwright-core'
+
+const isMac = process.platform === 'darwin'
+const platformKey = `${process.platform}-${process.arch}`
+const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : process.arch
+const targetTriple = `${arch}-apple-darwin`
+const packageJson = JSON.parse(await readFile(resolve('package.json'), 'utf8'))
+
+let built = false
+function ensureBuilt() {
+  if (built || process.env.OHMYAGENT_TEST_PREBUILT) {
+    built = true
+    return
+  }
+  execFileSync('npm', ['run', 'build:desktop'], { stdio: 'inherit' })
+  built = true
+}
+
+function baseEnv(home, extra = {}) {
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    PI_CODING_AGENT_DIR: join(home, 'pi-agent'),
+    OMA_NO_OPEN: '1',
+    ...extra,
+  }
+  for (const key of ['PI_DATA_DIR', 'PI_WORKSPACES', 'PORT', 'PI_MODEL', 'PI_PROVIDER']) delete env[key]
+  return env
+}
+
+async function startOma(binary, args, env) {
+  const child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const exited = once(child, 'close')
+  let stderr = ''
+  let stdout = ''
+  child.stderr.on('data', chunk => { stderr += chunk })
+  const lines = createInterface({ input: child.stdout })
+  let serverUrl
+  const url = await new Promise((accept, reject) => {
+    const timer = setTimeout(() => reject(new Error(`oma startup timed out. stdout=${stdout} stderr=${stderr}`)), 20_000)
+    lines.on('line', line => {
+      stdout += line + '\n'
+      const listening = line.match(/^Server listening at (http:\/\/127\.0\.0\.1:\d+)$/)
+      if (listening) serverUrl = listening[1]
+      if (!line.startsWith('{')) return
+      let parsed
+      try {
+        parsed = JSON.parse(line)
+      } catch {
+        return
+      }
+      if (typeof parsed.url !== 'string') return
+      clearTimeout(timer)
+      accept(parsed.url)
+    })
+    void exited.then(([code, signal]) => {
+      clearTimeout(timer)
+      reject(new Error(`oma exited early (${code}/${signal}): ${stderr}`))
+    }, reject)
+  })
+  if (serverUrl) assert.equal(url, serverUrl, 'JSON handshake must match the listening URL')
+  return {
+    url,
+    stdout: () => stdout,
+    stderr: () => stderr,
+    async stop(signal = 'SIGINT') {
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal)
+      return exited
+    },
+  }
+}
+
+async function waitFor(check, { timeout = 20_000, interval = 100, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeout
+  let last
+  while (Date.now() < deadline) {
+    try {
+      last = await check()
+      if (last) return last
+    } catch (error) {
+      last = error
+    }
+    await new Promise(resolve => setTimeout(resolve, interval))
+  }
+  throw new Error(`Timed out waiting for ${label}: ${last instanceof Error ? last.message : JSON.stringify(last)}`)
+}
+
+function psLines() {
+  return execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' })
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+}
+
+function sidecarLines(port) {
+  return psLines().filter(line => line.includes('webui') && line.includes(`--port ${port}`) && line.includes('--print-json'))
+}
+
+test('oma webui --print-json prints a JSON startup handshake', { skip: !isMac, timeout: 60_000 }, async () => {
+  ensureBuilt()
+  const temp = await mkdtemp(join(tmpdir(), 'omatelier-handshake-'))
+  const home = join(temp, 'home')
+  await mkdir(home)
+  const binary = resolve('dist/release/oma')
+  const env = baseEnv(home)
+  const help = execFileSync(binary, ['webui', '--help'], { encoding: 'utf8', env })
+  assert.match(help, /--print-json/)
+  const host = await startOma(binary, ['webui', '--port', '0', '--no-open', '--print-json'], env)
+  try {
+    assert.match(host.stdout(), /Server listening at http:\/\/127\.0\.0\.1:\d+/)
+    assert.match(host.stdout(), /\{"url":"http:\/\/127\.0\.0\.1:\d+"\}/)
+    const response = await fetch(host.url + '/')
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /text\/html/)
+    const [code, signal] = await host.stop('SIGINT')
+    assert.equal(code, 0)
+    assert.equal(signal, null)
+  } finally {
+    await host.stop('SIGTERM').catch(() => {})
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('Omatelier.app shares CLI data, enforces single instance, and cleans up the sidecar on exit', { skip: !isMac, timeout: 120_000 }, async () => {
+  ensureBuilt()
+  const temp = await mkdtemp(join(tmpdir(), 'omatelier-app-'))
+  const home = join(temp, 'home')
+  await mkdir(home)
+  const env = baseEnv(home)
+  const dataDir = join(home, 'Library', 'Application Support', 'ohmyagent')
+  const logPath = join(home, 'Library', 'Logs', 'Omatelier', 'desktop.log')
+  const cli = resolve('dist/release/oma')
+  const appBinary = resolve('dist/release/Omatelier.app/Contents/MacOS/omatelier')
+  const apps = []
+
+  try {
+    const launch = () => {
+      const child = spawn(appBinary, [], { env, stdio: ['ignore', 'ignore', 'ignore'] })
+      apps.push(child)
+      return child
+    }
+    const readyUrls = async () => {
+      const text = await readFile(logPath, 'utf8').catch(() => '')
+      return [...text.matchAll(/Host ready at (http:\/\/127\.0\.0\.1:\d+)/g)].map(match => match[1])
+    }
+    const waitReadyCount = count => waitFor(async () => {
+      const urls = await readyUrls()
+      return urls.length >= count ? urls[count - 1] : null
+    }, { label: `desktop Host ready #${count}` })
+
+    // Cold start: no data directory exists yet, but the app starts and creates it.
+    const cold = launch()
+    const coldUrl = await waitReadyCount(1)
+    const coldSessions = await (await fetch(coldUrl + '/api/sessions')).json()
+    assert.deepEqual(coldSessions, [])
+    assert.ok(existsSync(join(dataDir, 'sessions.sqlite')))
+    cold.kill('SIGTERM')
+    await once(cold, 'close')
+    await waitFor(() => sidecarLines(new URL(coldUrl).port).length === 0, { label: 'cold start sidecar exit' })
+
+    // Seed a session through the CLI using the default macOS data directory.
+    const seed = await startOma(cli, ['webui', '--port', '0', '--no-open', '--print-json'], env)
+    let sessionId
+    try {
+      const created = await fetch(seed.url + '/api/sessions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      assert.equal(created.status, 201)
+      sessionId = (await created.json()).id
+      assert.ok(Number.isInteger(sessionId))
+    } finally {
+      const [code] = await seed.stop('SIGTERM')
+      assert.equal(code, 0)
+    }
+    assert.ok(existsSync(join(dataDir, 'sessions.sqlite')))
+
+    const app = launch()
+    const url = await waitReadyCount(2)
+    const port = new URL(url).port
+    assert.ok(sidecarLines(port).length >= 1)
+    const sessions = await (await fetch(url + '/api/sessions')).json()
+    assert.ok(sessions.some(session => session.id === sessionId), 'App should see sessions created by the CLI')
+    assert.equal(sidecarLines(port).length, 1, 'Expected exactly one Host sidecar')
+
+    // Second launch must focus the existing app and exit without spawning another Host.
+    const second = spawn(appBinary, [], { env, stdio: ['ignore', 'ignore', 'ignore'] })
+    const [secondCode, secondSignal] = await once(second, 'close')
+    assert.equal(secondCode, 0, `Second instance exited with ${secondCode}/${secondSignal}`)
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.equal(sidecarLines(port).length, 1, 'Second launch must not spawn a second Host')
+
+    // Graceful termination stops the sidecar and frees its port.
+    app.kill('SIGTERM')
+    const [code, signal] = await once(app, 'close')
+    assert.equal(signal, null, `App exited via unexpected signal ${signal}`)
+    assert.equal(code, 0)
+    await waitFor(() => sidecarLines(port).length === 0, { label: 'sidecar exit' })
+    const listeners = spawnSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' })
+    assert.ok(listeners.status === 1 || listeners.stdout.trim() === '', `Expected port ${port} to be free: ${listeners.stdout}`)
+    assert.match(await readFile(logPath, 'utf8'), /Host sidecar stopped/)
+
+    // Relaunch works after cleanup and still uses the same data directory.
+    const relaunch = launch()
+    const nextUrl = await waitReadyCount(3)
+    const nextSessions = await (await fetch(nextUrl + '/api/sessions')).json()
+    assert.ok(nextSessions.some(session => session.id === sessionId))
+    relaunch.kill('SIGTERM')
+    await once(relaunch, 'close')
+    await waitFor(() => sidecarLines(new URL(nextUrl).port).length === 0, { label: 'relaunch sidecar exit' })
+  } finally {
+    for (const child of apps) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    }
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('desktop bundle layout, ad-hoc hardened-runtime signature, and dmg instructions', { skip: !isMac, timeout: 60_000 }, async () => {
+  ensureBuilt()
+  const version = packageJson.version
+  const app = resolve('dist/release/Omatelier.app')
+  const dmg = resolve(`dist/release/ohmyagent-${version}-${platformKey}.dmg`)
+  const shaFile = `${dmg}.sha256`
+  assert.ok(existsSync(app), 'Missing dist/release/Omatelier.app')
+  assert.ok(existsSync(dmg), `Missing ${dmg}`)
+  assert.ok(existsSync(join(app, 'Contents/MacOS/omatelier')))
+  assert.ok(existsSync(join(app, `Contents/MacOS/oma-${targetTriple}`)))
+  assert.ok(existsSync(join(app, 'Contents/Resources/icon.icns')))
+
+  const plistVersion = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
+  assert.equal(plistVersion, version)
+  execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' })
+  const signature = spawnSync('codesign', ['-dv', '--verbose=4', app], { encoding: 'utf8' })
+  assert.equal(signature.status, 0, signature.stderr)
+  const signatureDetails = `${signature.stdout}\n${signature.stderr}`
+  assert.match(signatureDetails, /Signature=adhoc/)
+  assert.match(signatureDetails, /flags=0x[0-9a-f]*\(adhoc,runtime\)/)
+  const entitlements = spawnSync('codesign', ['-d', '--entitlements', ':-', app], { encoding: 'utf8' })
+  const entitlementText = `${entitlements.stdout}\n${entitlements.stderr}`
+  assert.doesNotMatch(entitlementText, /com\.apple\.security\.app-sandbox/)
+
+  const dmgBytes = await readFile(dmg)
+  const digest = createHash('sha256').update(dmgBytes).digest('hex')
+  assert.equal((await readFile(shaFile, 'utf8')).trim(), `${digest}  ohmyagent-${version}-${platformKey}.dmg`)
+
+  const mount = await mkdtemp(join(tmpdir(), 'omatelier-dmg-mount-'))
+  let attached = false
+  try {
+    execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg], { stdio: 'ignore' })
+    attached = true
+    const readme = await readFile(join(mount, 'READ ME.txt'), 'utf8')
+    assert.match(readme, /Drag Omatelier\.app/)
+    assert.match(readme, /xattr -dr com\.apple\.quarantine/)
+    assert.ok(existsSync(join(mount, 'Omatelier.app/Contents/MacOS/omatelier')))
+    assert.ok(existsSync(join(mount, `Omatelier.app/Contents/MacOS/oma-${targetTriple}`)))
+  } finally {
+    if (attached) execFileSync('hdiutil', ['detach', mount], { stdio: 'ignore' })
+    await rm(mount, { recursive: true, force: true })
+  }
+})
+
+test('WebKit smoke covers load, attachment upload, SSE streaming, download, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
+  ensureBuilt()
+  const temp = await mkdtemp(join(tmpdir(), 'omatelier-webkit-'))
+  const home = join(temp, 'home')
+  const data = join(temp, 'data')
+  const work = join(temp, 'work')
+  await mkdir(home)
+  await mkdir(work)
+  const binary = resolve('dist/release/oma')
+  const env = baseEnv(home)
+  const requests = []
+  const provider = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const payload = JSON.parse(body)
+    requests.push(JSON.stringify(payload.messages))
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
+      id: 'chatcmpl-webkit', object: 'chat.completion.chunk', created: 1, model: payload.model,
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n'
+    response.write(frame({ role: 'assistant', content: 'WK_' }, null))
+    response.write(frame({ content: 'STREAM_OK' }, null))
+    response.end(frame({}, 'stop') + 'data: [DONE]\n\n')
+  })
+  let host
+  let browser
+  try {
+    provider.listen(0, '127.0.0.1')
+    await once(provider, 'listening')
+    host = await startOma(binary, ['webui', '--port', '0', '--no-open', '--print-json', '--data-dir', data], env)
+    const providerResponse = await fetch(host.url + '/api/models/custom-provider', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'WebKit fixture',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
+        models: [{ id: 'webkit-model', name: 'WebKit model', contextWindow: 8192, maxTokens: 512 }],
+      }),
+    })
+    assert.equal(providerResponse.status, 200)
+    const { providers } = await (await fetch(host.url + '/api/models')).json()
+    const configured = providers.find(item => item.name === 'WebKit fixture')
+    assert.ok(configured)
+    const sessionResponse = await fetch(host.url + '/api/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: { provider: configured.id, modelId: 'webkit-model' } }),
+    })
+    assert.equal(sessionResponse.status, 201)
+    const session = await sessionResponse.json()
+
+    browser = await webkit.launch()
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    page.setDefaultTimeout(15_000)
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.goto(host.url + '?session=' + session.id)
+    await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+
+    const upload = Buffer.from('webkit upload payload')
+    await page.locator('input[type=file][multiple]').setInputFiles({
+      name: 'webkit.txt',
+      mimeType: 'text/plain',
+      buffer: upload,
+    })
+    await page.getByRole('button', { name: 'Remove attachment webkit.txt' }).waitFor()
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('WebKit smoke')
+    await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter')
+    await page.getByText('WK_STREAM_OK').waitFor()
+    assert.ok(requests.some(content => content.includes('webkit upload payload')), 'Attachment content should reach the model')
+
+    await page.getByRole('button', { name: 'Chat files', exact: true }).press('Enter')
+    const panel = page.getByRole('dialog', { name: 'Chat files' })
+    const inputTab = panel.getByRole('tabpanel', { name: /^Input/ })
+    await inputTab.getByText('webkit.txt', { exact: true }).waitFor()
+    await inputTab.getByRole('button', { name: 'Preview webkit.txt' }).press('Enter')
+    const preview = page.getByRole('dialog', { name: 'webkit.txt', exact: true })
+    await preview.getByText('webkit upload payload').waitFor()
+    const downloaded = page.waitForEvent('download')
+    await preview.getByRole('link', { name: 'Download' }).evaluate(element => element.click())
+    const download = await downloaded
+    assert.deepEqual(await readFile(await download.path()), upload)
+
+    await page.evaluate(() => localStorage.setItem('omatelier-smoke', 'ok'))
+    await page.reload()
+    await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => localStorage.getItem('omatelier-smoke')), 'ok')
+    assert.deepEqual(pageErrors, [])
+  } finally {
+    await browser?.close()
+    if (host) await host.stop('SIGTERM').catch(() => {})
+    provider.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

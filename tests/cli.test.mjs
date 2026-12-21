@@ -139,6 +139,7 @@ export default function register(pi: any) {
     assert.match(cli(['--version']).trim(), /^\d+\.\d+\.\d+$/)
     assert.match(cli(['--help']), /oma webui/)
     assert.match(cli(['webui', '--help']), /--no-open/)
+    assert.match(cli(['webui', '--help']), /--print-json/)
     assert.throws(() => cli(['unknown-cmd']), /Unknown command/)
     assert.throws(() => cli(['webui', '--port', 'not-a-port']), /Invalid port/)
     assert.throws(() => cli(['webui', '--port', '70000']), /out of range/)

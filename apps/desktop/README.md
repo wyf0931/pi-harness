@@ -1,0 +1,43 @@
+# Omatelier desktop (macOS)
+
+Tauri v2 shell around the existing Bun single-file `oma` sidecar. The shell does not reimplement the Host or WebUI.
+
+## Layout
+
+- `src-tauri/src/main.rs`: window, menu, single-instance focus, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown, and the local startup/error page commands.
+- `src-tauri/tauri.conf.json`: `bundle.externalBin` (`binaries/oma`), `bundle.targets` (`app`, `dmg`), and hardened-runtime macOS config.
+- `ui/index.html`: loading/error page shown while the sidecar starts; on failure it displays the error, log path, and a **View Logs** button.
+- `src-tauri/icons/`: committed 1024px PNG and `.icns` generated from `apps/web/public/omatelier.svg`.
+
+## Build and verify
+
+```sh
+npm run build:desktop   # builds dist/release/oma, Tauri app, and final dmg
+npm run test:desktop    # handshake, app lifecycle, bundle/signature/dmg, WebKit smoke
+```
+
+Outputs:
+
+- `dist/release/Omatelier.app`
+- `dist/release/ohmyagent-<version>-darwin-arm64.dmg` + `.dmg.sha256`
+
+The build copies the Bun binary to `Contents/MacOS/oma-aarch64-apple-darwin` (the target triple), signs the app after that rename, and creates the dmg with `Applications` symlink plus `READ ME.txt` first-launch instructions. By default it uses ad-hoc signing (`-`) with Hardened Runtime. Set `APPLE_SIGNING_IDENTITY` to a Developer ID identity to sign with it; notarization credentials (`APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` or `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`) can be supplied to Tauri's notarization flow. Do not enable App Sandbox: the Host needs `sandbox-exec`, `git`, worktrees, and SSH.
+
+## Runtime behavior
+
+- Chooses port `4317` when free, otherwise a system-assigned loopback port.
+- Runs `oma webui --port <p> --no-open --host 127.0.0.1 --print-json` and waits for the `{"url":"http://127.0.0.1:<p>"}` handshake plus an HTTP `200` probe before navigating the hidden window and showing it.
+- Does not pass `--data-dir`; the sidecar resolves `PI_DATA_DIR` or `~/Library/Application Support/ohmyagent`, shared with the CLI.
+- Logs to `~/Library/Logs/Omatelier/desktop.log`.
+- Menu: **Open in Browser**, **Reveal Data Folder**, **Copy Local URL**, **Quit Omatelier**.
+- Closing the window, `Cmd+Q`, or `SIGTERM`/`SIGINT` sends `SIGTERM` to the sidecar, waits up to 3 seconds, then uses `SIGKILL` if needed.
+- `tauri-plugin-single-instance` focuses the existing window on a second launch.
+- App updates ship as a new dmg; `oma update` only updates the CLI under `~/.local/share/ohmyagent`, so the app's bundled sidecar and CLI versions can differ.
+
+## Icon regeneration
+
+Icons are committed. To regenerate from the brand SVG (requires `rsvg-convert`, e.g. `brew install librsvg`):
+
+```sh
+node scripts/generate-desktop-icon.mjs
+```

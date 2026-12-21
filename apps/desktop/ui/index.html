@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omatelier</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #f6f7fb;
+        color: #17181c;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #14151a; color: #f3f4f8; }
+        .card { background: #1d1f27; border-color: #303342; }
+        .muted { color: #a6acbd; }
+        code { background: #292c38; }
+        button { background: #2a2e3c; border-color: #3d4254; color: #f3f4f8; }
+      }
+      .card {
+        width: min(560px, calc(100vw - 48px));
+        box-sizing: border-box;
+        padding: 32px;
+        border: 1px solid #dfe3ee;
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 18px 50px rgba(20, 24, 40, 0.08);
+      }
+      .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+      .brand svg { width: 36px; height: 36px; }
+      .brand strong { font-size: 20px; letter-spacing: -0.01em; }
+      h1 { font-size: 18px; margin: 0 0 10px; }
+      p { margin: 0 0 12px; line-height: 1.55; }
+      .muted { color: #646b7d; font-size: 13px; }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin: 16px 0;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      code { background: #f0f2f8; padding: 2px 5px; border-radius: 5px; font-size: 12px; }
+      .actions { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+      button {
+        border: 1px solid #cfd5e4;
+        border-radius: 9px;
+        padding: 9px 14px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        background: #fff;
+        color: #17181c;
+      }
+      .hidden { display: none; }
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2px solid rgba(65, 78, 228, 0.25);
+        border-top-color: #414ee4;
+        animation: spin 0.8s linear infinite;
+        display: inline-block;
+        vertical-align: -3px;
+        margin-right: 8px;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+          <path fill="#414ee4" d="M34 2H29C12 2 2 13 2 31v5c0 16 10 26 26 26h5c18 0 29-10 29-27v-5H45v5c0 7-4 11-12 11h-4c-7 0-11-4-11-11v-4c0-8 4-12 11-12h5Z"/>
+          <rect fill="#ed5029" x="41" y="3" width="20" height="20" rx="5" transform="rotate(12 51 13)"/>
+        </svg>
+        <strong>Omatelier</strong>
+      </div>
+      <section id="loading">
+        <h1><span class="spinner"></span>Starting Omatelier…</h1>
+        <p class="muted">Launching the local Host. This window will open automatically when it is ready.</p>
+      </section>
+      <section id="error" class="hidden">
+        <h1>Omatelier could not start</h1>
+        <p class="muted">The local Host did not become ready. Check the details below or open the log for more information.</p>
+        <pre id="message"></pre>
+        <p class="muted">Log: <code id="log-path"></code></p>
+        <p class="muted">Data folder: <code id="data-dir"></code></p>
+        <div class="actions">
+          <button id="view-logs" type="button">View Logs</button>
+          <button id="quit" type="button">Quit</button>
+        </div>
+      </section>
+    </main>
+    <script>
+      const invoke = (command) => window.__TAURI_INTERNALS__?.invoke(command)
+      const loading = document.getElementById('loading')
+      const error = document.getElementById('error')
+      const message = document.getElementById('message')
+      const logPath = document.getElementById('log-path')
+      const dataDir = document.getElementById('data-dir')
+      let finished = false
+
+      async function refresh() {
+        try {
+          const status = await invoke('desktop_status')
+          if (!status) return
+          logPath.textContent = status.logPath || ''
+          dataDir.textContent = status.dataDir || ''
+          if (status.phase === 'error') {
+            finished = true
+            message.textContent = status.error || 'Unknown startup error.'
+            loading.classList.add('hidden')
+            error.classList.remove('hidden')
+          }
+        } catch (err) {
+          // The Rust side may not be ready during the very first tick; retry.
+        }
+      }
+
+      document.getElementById('view-logs').addEventListener('click', () => { invoke('open_logs') })
+      document.getElementById('quit').addEventListener('click', () => { invoke('quit_app') })
+      refresh()
+      const timer = setInterval(() => {
+        if (finished) { clearInterval(timer); return }
+        refresh()
+      }, 200)
+    </script>
+  </body>
+</html>

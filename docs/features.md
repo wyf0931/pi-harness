@@ -765,6 +765,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "verifiedAt": "2026-12-19T14:39:53.261Z",
       "exitCode": 0
     }
+  },
+  {
+    "id": "F54",
+    "issue": 119,
+    "stage": "active",
+    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。",
+    "verification": "npm run test:desktop",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:desktop",
+      "verifiedAt": "2026-12-21T07:52:23.821Z",
+      "exitCode": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    }
   }
 ]
 ```

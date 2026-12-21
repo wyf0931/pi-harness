@@ -1,0 +1,17 @@
+[package]
+name = "omatelier"
+version = "0.0.0"
+description = "Omatelier desktop shell for macOS"
+authors = ["Omatelier"]
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2.7.2", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.3", features = [] }
+tauri-plugin-single-instance = "2.5.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+libc = "0.2"

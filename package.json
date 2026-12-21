@@ -69,7 +69,9 @@
     "test:thinking-level": "npm run build && node --test tests/thinking-level.test.mjs",
     "test:resource-registry": "npm run validate:registry && npm run build && node --test tests/resource-registry.test.mjs",
     "validate:registry": "node scripts/validate-registry.mjs",
-    "validate:themes": "node scripts/validate-themes.mjs"
+    "validate:themes": "node scripts/validate-themes.mjs",
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "test:desktop": "node --test tests/desktop.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
@@ -105,6 +107,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.12.3",
     "oxlint": "1.96.0",
     "playwright-core": "1.65.1"
   }
