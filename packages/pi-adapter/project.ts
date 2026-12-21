@@ -50,6 +50,90 @@ function toolSummary(name: string, args: Record<string, unknown>) {
   return label + ' · ' + (target.length > 80 ? target.slice(0, 79) + '…' : target)
 }
 
+type UsageTotals = Pick<ReplyUsage, 'totalTokens' | 'input' | 'output' | 'cacheRead' | 'cacheWrite'>
+
+type UsageMetric = keyof UsageTotals
+
+const usageMetrics: readonly UsageMetric[] = ['totalTokens', 'input', 'output', 'cacheRead', 'cacheWrite']
+
+function usageCount(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0
+}
+
+function addUsageMetrics(target: UsageTotals, source: Partial<Record<UsageMetric, unknown>>) {
+  const input = usageCount(source.input)
+  const output = usageCount(source.output)
+  const cacheRead = usageCount(source.cacheRead)
+  const cacheWrite = usageCount(source.cacheWrite)
+  const totalTokens = typeof source.totalTokens === 'number' && Number.isFinite(source.totalTokens)
+    ? Math.max(0, source.totalTokens)
+    : input + output + cacheRead + cacheWrite
+  target.input += input
+  target.output += output
+  target.cacheRead += cacheRead
+  target.cacheWrite += cacheWrite
+  target.totalTokens += totalTokens
+}
+
+function hasUsage(totals: UsageTotals) {
+  return totals.totalTokens > 0 || totals.input > 0 || totals.output > 0 || totals.cacheRead > 0 || totals.cacheWrite > 0
+}
+
+function usageFromDoc(doc: unknown): UsageTotals | undefined {
+  if (!doc || typeof doc !== 'object') return undefined
+  const state = doc as { models?: unknown; tools?: unknown }
+  const totals: UsageTotals = { totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  let found = false
+  for (const bucket of [state.models, state.tools]) {
+    if (!bucket || typeof bucket !== 'object') continue
+    for (const item of Object.values(bucket as Record<string, unknown>)) {
+      if (!item || typeof item !== 'object') continue
+      const record = item as Record<string, unknown>
+      if (!usageMetrics.some(metric => typeof record[metric] === 'number')) continue
+      found = true
+      addUsageMetrics(totals, record)
+    }
+  }
+  return found ? totals : undefined
+}
+
+function usageFromEntries(entries: readonly EntryRecord[]): UsageTotals | undefined {
+  const totals: UsageTotals = { totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  let found = false
+  for (const entry of entries) {
+    for (const message of entry.model ?? []) {
+      if (message.role !== 'assistant') continue
+      found = true
+      addUsageMetrics(totals, modelUsage(message))
+    }
+  }
+  return found ? totals : undefined
+}
+
+function latestUsageIdentity(entries: readonly EntryRecord[], doc: unknown) {
+  for (const entry of [...entries].reverse()) {
+    for (const message of [...(entry.model ?? [])].reverse()) {
+      if (message.role !== 'assistant') continue
+      const { provider, model } = modelUsage(message)
+      return { provider, model }
+    }
+  }
+  if (!doc || typeof doc !== 'object') return { provider: '', model: '' }
+  const models = (doc as { models?: Record<string, unknown> }).models
+  if (!models || typeof models !== 'object') return { provider: '', model: '' }
+  const key = Object.keys(models).at(-1)
+  if (!key) return { provider: '', model: '' }
+  const index = key.indexOf('/')
+  return index > 0 ? { provider: key.slice(0, index), model: key.slice(index + 1) } : { provider: '', model: key }
+}
+
+function projectSessionUsage(entries: readonly EntryRecord[], doc: unknown): ReplyUsage | undefined {
+  const docTotals = usageFromDoc(doc)
+  const totals = docTotals && hasUsage(docTotals) ? docTotals : usageFromEntries(entries)
+  if (!totals || !hasUsage(totals)) return undefined
+  return { ...latestUsageIdentity(entries, doc), ...totals }
+}
+
 export function projectEntries(entries: readonly EntryRecord[], live?: LiveState, privateCode = false): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
@@ -95,6 +179,8 @@ export function projectEntries(entries: readonly EntryRecord[], live?: LiveState
           usage.totalTokens += turnUsage.totalTokens
           usage.input += turnUsage.input
           usage.output += turnUsage.output
+          usage.cacheRead += turnUsage.cacheRead
+          usage.cacheWrite += turnUsage.cacheWrite
         }
         turnUsage = usage
         const text = textOf(message.content)
@@ -165,8 +251,10 @@ export function projectView(view: ConversationView, privateCode: boolean, maxRet
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
+  const usage = projectSessionUsage(view.entries, view.docs['pi.usage'])
   return {
     messages: projectEntries(view.entries, live, privateCode),
+    ...(usage ? { usage } : {}),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',

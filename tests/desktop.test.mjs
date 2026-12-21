@@ -362,13 +362,16 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     const payload = JSON.parse(body)
     requests.push(JSON.stringify(payload.messages))
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
+    const frame = (delta, finish_reason, extra = {}) => 'data: ' + JSON.stringify({
       id: 'chatcmpl-webkit', object: 'chat.completion.chunk', created: 1, model: payload.model,
       choices: [{ index: 0, delta, finish_reason }],
+      ...extra,
     }) + '\n\n'
     response.write(frame({ role: 'assistant', content: 'WK_' }, null))
     response.write(frame({ content: 'STREAM_OK' }, null))
-    response.end(frame({}, 'stop') + 'data: [DONE]\n\n')
+    response.end(frame({}, 'stop', { usage: {
+      prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 72 },
+    } }) + 'data: [DONE]\n\n')
   })
   let host
   let browser
@@ -570,6 +573,13 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, and 
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('WebKit smoke')
     await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter')
     await page.getByText('WK_STREAM_OK').waitFor()
+    const tokenTrigger = page.getByRole('button', { name: '120 tok · Cache hit 72%', exact: true })
+    await tokenTrigger.click()
+    const tokenUsage = page.getByRole('region', { name: 'Token usage' })
+    await tokenUsage.waitFor()
+    assert.deepEqual(await tokenUsage.locator('.chat-token-metrics dd').allTextContents(), ['72%', '28 tok', '72 tok', '20 tok'])
+    await page.keyboard.press('Escape')
+    await tokenUsage.waitFor({ state: 'hidden' })
     assert.ok(requests.some(content => content.includes('webkit upload payload')), 'Attachment content should reach the model')
     const chatWidths = await page.evaluate(() => ({
       transcript: parseFloat(getComputedStyle(document.querySelector('.transcript')).width),
