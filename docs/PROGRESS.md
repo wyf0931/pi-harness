@@ -1,5 +1,13 @@
 # 项目进度
 
+## 2026-12-21 · #119 macOS 桌面应用 Omatelier.app / .dmg（F54）
+
+任务提交 `ac3080a`（测试超时修正 `baf5557`）已以 `git merge --no-ff` 合入本地 `develop`（`f13152a` / `a252d41`）。新增 `apps/desktop/` Tauri v2 桌面壳：`bundle.externalBin` 内置 Bun 单文件 `oma` sidecar，`bundle.targets` 为 `app`/`dmg`；`release/cli.ts` 增加 `oma webui --print-json` 启动握手（额外输出 `{"url":"http://127.0.0.1:<p>"}`）。壳优先选择 `4317`（占用时取系统空闲回环端口），以 `--no-open --host 127.0.0.1 --print-json` 启动 sidecar，解析 JSON 握手并通过 HTTP 200 探活后再导航并显示窗口；启动失败显示可读错误、日志路径与 **View Logs** 按钮。关闭窗口 / `Cmd+Q` / `SIGTERM` 走 `SIGTERM` → 3 秒等待 → `SIGKILL` 清理 sidecar；`tauri-plugin-single-instance` 聚焦已有窗口。菜单提供 Open in Browser、Reveal Data Folder、Copy Local URL、Quit Omatelier；不传 `--data-dir`，与 CLI 共用 `PI_DATA_DIR` 或 `~/Library/Application Support/ohmyagent`。图标由 `apps/web/public/omatelier.svg` 生成并提交 `.icns`/PNG；`scripts/build-desktop.mjs` 产出 `dist/release/Omatelier.app`（`Contents/MacOS/omatelier` + `Contents/MacOS/oma-aarch64-apple-darwin`）与 `dist/release/ohmyagent-<version>-darwin-arm64.dmg`（含 Applications 链接与首次打开说明，附带 `.sha256`），当前无 Developer ID，使用 ad-hoc 签名与 Hardened Runtime，不启用 App Sandbox。README、CHANGELOG、BOOTSTRAP、`apps/desktop/README.md` 与 release workflow（构建并上传 dmg 资产）同步更新。
+
+`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:cli`（2/2，Bun 单文件产物）与 `npm run verify:feature -- F54`（4/4，`npm run test:desktop`）：覆盖 `--print-json` 握手、App 冷启动创建数据目录、CLI 预写入会话与 App 共用默认数据目录、单实例聚焦不产生第二个 sidecar、退出后 sidecar 停止与端口释放及再次启动恢复、App 包结构与 ad-hoc Hardened Runtime 签名、dmg 挂载说明与校验和，以及 Playwright WebKit 冒烟（加载、附件上传、SSE 流式渲染、下载、localStorage）。另在 macOS 26.5.2 arm64 上用隔离 `HOME` 手动启动 `dist/release/Omatelier.app`，确认 4317 被占用时回退空闲端口、sidecar 正常启动、AppleScript 退出（与 `Cmd+Q` 同一退出路径）触发 sidecar 清理；`SIGTERM` 清理路径由自动化测试覆盖。
+
+未验证条件：真机鼠标关闭窗口事件与 `Cmd+Q` 键盘操作待在 `develop` 人工 UAT；WKWebView 内真实模型会话、Trace、附件上传/下载与剪贴板权限未通过实际 App 窗口逐项验收（已由 Playwright WebKit 冒烟覆盖基础链路）；无 Developer ID，未执行 `notarytool` 公证/stapler，首次 Gatekeeper 右键打开或 `xattr -dr com.apple.quarantine` 流程未真机验证；`oma update` 仅更新 CLI，与 App 内置 sidecar 的版本分叉仅文档说明，未做真实双版本端到端验证；#120 Homebrew 依赖的 dmg 资产命名已产出为 `ohmyagent-<version>-darwin-arm64.dmg`，发布流水线中的 dmg 构建尚未在 GitHub Actions 实际运行。待人工 UAT。
+
 ## 2026-12-19 · #118 UAT effort 滑块重做（F53）
 
 任务提交 `21565d7` 已合入本地 `develop`（`76be0a5`）。选模型弹层内增加离散推理深度滑块及可点选档位，选择模型后保持弹层打开，拖动实时预览、松手保存，键盘可切换。当前档位显示在模型按钮内。移除 Settings → Models 的推理深度 JSON 编辑及跳转入口，保留旧数据已声明的映射。未声明档位的自定义模型使用 Pi 的完整 off/minimal/low/medium/high/xhigh/max 枚举，off 通过 Pi 适配器保持原请求格式，非 off 档位由 Pi 发送对应 effort。已声明能力的模型仍按其合法档位选择。无 Composer 上方调整提示。
