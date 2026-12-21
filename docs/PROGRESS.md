@@ -1,3 +1,11 @@
+## 2026-12-21 · #122 Sidebar 交互项悬停文字颜色统一（F02）
+
+任务提交 `432ddaf` 已以 `git merge --no-ff` 合入本地 `develop`（`e956d6e`）。侧栏顶部菜单、Settings 入口、颜色模式快捷按钮、Workspace 文件夹行与展开后的 Session 行统一使用主题 `--ink` 文字色，图标跟随 `currentColor`；hover 只切换 `--hover` / `--selected` 背景，不再由 daisyUI `.btn:hover` 把文字从 `--muted` 跳到 `--ink`。工作区分组标题与空态说明继续保留 `--muted`。`apps/web/src/styles.css` 调整 `.session-item.btn` 默认/悬停文字色与 `.sidebar-color-mode.icon-button` 默认/悬停样式，并移除颜色模式按钮的文字 color 过渡；`docs/DESIGN.md` 同步记录该约定。
+
+新增 `tests/browser.test.mjs` Chrome 回归，在 Meta / Pinterest / Apple 三套 palette 的 Light / Dark 下检查顶部菜单、Settings、三个颜色模式按钮、Workspace 行、普通与选中 Session 行的文字与图标颜色、选中态背景、hover 背景和 muted 分组标题；同时将既有侧栏 hover/focus 测试中的硬编码色值改为从主题令牌读取，以适配默认 Meta palette。
+
+`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、新增与既有侧栏 Chrome 回归（2/2）、`npm run test:themes`（1/1）与 `npm run test:i18n`（5/5）。未验证条件：完整 F02 未复跑（含依赖真实 Qwen 凭据的旧用例）；真实 macOS App 窗口的人工 hover 与视觉 UAT 待确认。
+
 ## 2026-12-21 · Pi 扩展加载错误修复（F41 / F43 / F54）
 
 任务提交 `f241f0a` 已合入本地 `develop`（`11b63d2`）。排查并修复本地已安装 Pi 扩展在 Plugins → Extensions 的加载错误：
