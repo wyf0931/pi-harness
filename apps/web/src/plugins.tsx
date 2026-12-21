@@ -4,7 +4,7 @@ import type { GitPanelProps, TopbarGitBadgeProps, WorktreePickerProps } from './
 import { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
-import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoice, ReplyUsage, Session, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoice, ReplyUsage, Session, SessionStats, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
 export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands'
@@ -57,7 +57,7 @@ type Slots = {
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': { sessionId: number; message: AssistantMessage }
-  'composer.stats': { usage?: ReplyUsage; contextUsage?: ContextUsage; choice?: ModelChoice; catalogRevision?: object }
+  'composer.stats': { usage?: ReplyUsage; contextUsage?: ContextUsage; stats?: SessionStats; choice?: ModelChoice; catalogRevision?: object }
   'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }
   'workspace.worktree-picker': WorktreePickerProps
   'conversation.git-badge': TopbarGitBadgeProps

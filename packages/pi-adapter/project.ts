@@ -3,7 +3,7 @@ import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStats, Snapshot, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -246,7 +246,7 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries, contextUsage?: ContextUsage): Snapshot {
+export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries, contextUsage?: ContextUsage, stats?: SessionStats): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
@@ -256,6 +256,7 @@ export function projectView(view: ConversationView, privateCode: boolean, maxRet
     messages: projectEntries(view.entries, live, privateCode),
     ...(usage ? { usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
+    ...(stats ? { stats } : {}),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
