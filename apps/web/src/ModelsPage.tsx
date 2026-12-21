@@ -3,7 +3,7 @@ import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, X } from 'luci
 import {
   AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, type AuxiliaryModelKind, type AuxiliaryModelSettings,
   type CustomProviderApi, type CustomProviderInput, type FetchCustomModelsResult, type ModelChoice,
-  type ModelInputModality, type ModelSettings, type ProviderSummary,
+  type ModelInputModality, type ModelSettings, type ProviderSummary, type ThinkingLevelMap,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control-ui.tsx'
@@ -265,6 +265,7 @@ type ModelDraft = {
   contextWindow: string
   maxTokens: string
   input: InputChoice
+  thinkingLevelMap?: ThinkingLevelMap
   fromFetch?: boolean
   inferredInput?: ModelInputModality[]
   inferredInputSource?: 'metadata' | 'heuristic'
@@ -278,6 +279,7 @@ function modelDraftFromSaved(model: CustomProviderInput['models'][number]): Mode
     contextWindow: String(model.contextWindow),
     maxTokens: String(model.maxTokens),
     input: model.input?.includes('image') ? 'text+image' : 'text',
+    thinkingLevelMap: model.thinkingLevelMap,
   }
 }
 
@@ -459,6 +461,7 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
         contextWindow,
         maxTokens,
         input: row.input === 'text+image' ? ['text', 'image'] : ['text'],
+        ...(row.id === row.rowId && row.thinkingLevelMap ? { thinkingLevelMap: row.thinkingLevelMap } : {}),
       })
     }
     setError('')

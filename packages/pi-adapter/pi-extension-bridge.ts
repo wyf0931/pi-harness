@@ -12,7 +12,7 @@ import type {
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { Context } from '@earendil-works/chord/context'
 import { DEFAULT_EXTENSION_DISCOVERY, DEFAULT_PROFILE_ID } from '../protocol/index.ts'
-import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDiscoveryPolicy } from '../protocol/index.ts'
+import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDiscoveryPolicy, ThinkingLevel } from '../protocol/index.ts'
 import { discoverPiExtensions } from './pi-extension-discovery.ts'
 import type { DiscoveredPiExtension } from './pi-extension-discovery.ts'
 import type { PreferenceStore } from './preferences.ts'
@@ -44,6 +44,7 @@ type CapturedHandler = (event: Record<string, unknown>, ctx: Record<string, unkn
 type SessionScope = {
   conversationId: ConversationId
   cwd: string
+  thinkingLevel: ThinkingLevel
   entries: ProjectedSessionEntry[]
   pendingEntries: { customType: string; data?: JsonValue }[]
 }
@@ -358,7 +359,7 @@ function buildExtensionContext(scope: SessionScope, extra: {
     modelRegistry: { getApiKey: async () => undefined, getAvailable: () => [], getAll: () => [] },
     model: extra.model,
     scopedModels: [],
-    thinkingLevel: undefined,
+    thinkingLevel: scope.thinkingLevel,
     isIdle: () => false,
     isProjectTrusted: () => true,
     signal: extra.signal,
@@ -404,12 +405,9 @@ async function readToolEntries(api: ToolExecutionApi, context: Context): Promise
   }
 }
 
-async function readHookCwd(api: HookApi, context: Context): Promise<string> {
-  try {
-    return (await api.snapshot(AgentDoc, api.conversationId, context))?.cwd ?? process.cwd()
-  } catch {
-    return process.cwd()
-  }
+async function readHookAgent(api: HookApi, context: Context) {
+  const agent = await api.snapshot(AgentDoc, api.conversationId, context).catch(() => undefined)
+  return { cwd: agent?.cwd ?? process.cwd(), thinkingLevel: agent?.thinkingLevel ?? 'off' as const }
 }
 
 function safeNamespace(name: string, id: string) {
@@ -506,7 +504,7 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     },
     getCommands: () => commands.map(name => ({ name, description: '' })),
     setModel: async () => false,
-    getThinkingLevel: () => 'off',
+    getThinkingLevel: () => sessionScope.getStore()?.thinkingLevel ?? 'off',
     setThinkingLevel: () => {},
     registerProvider: () => recordSkip('registerProvider'),
     unregisterProvider: () => {},
@@ -571,8 +569,9 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     }, context)
   }
 
-  async function readToolCwd(api: ToolExecutionApi, context: Context) {
-    try { return (await api.agent(context)).cwd ?? process.cwd() } catch { return process.cwd() }
+  async function readToolAgent(api: ToolExecutionApi, context: Context) {
+    const agent = await api.agent(context).catch(() => undefined)
+    return { cwd: agent?.cwd ?? process.cwd(), thinkingLevel: agent?.thinkingLevel ?? 'off' as const }
   }
 
   const bridgedTools = [...tools.values()].map(tool => defineTool({
@@ -581,8 +580,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     parameters: (tool.parameters ?? { type: 'object', properties: {} }) as Record<string, unknown>,
     ...(tool.prepareArguments ? { prepareArguments: (args: unknown) => tool.prepareArguments!(args) } : {}),
     execute: async (args, api, context): Promise<ToolExecutionResult> => {
-      const [entries, cwd] = await Promise.all([readToolEntries(api, context), readToolCwd(api, context)])
-      const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+      const [entries, agent] = await Promise.all([readToolEntries(api, context), readToolAgent(api, context)])
+      const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
       return sessionScope.run(scope, async () => {
         const ctx = buildExtensionContext(scope, {
           signal: context.abortSignal,
@@ -627,8 +626,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     bridgedHooks.push(hook(ToolTask, {
       ...(handlers.has('tool_call') ? {
         async beforeTool(call, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           return sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
             await ensureSessionStarted(scope, ctx)
@@ -643,8 +642,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       } : {}),
       ...(handlers.has('tool_result') || handlers.has('tool_execution_end') ? {
         async afterTool(call, result, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           return sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
             await ensureSessionStarted(scope, ctx)
@@ -692,8 +691,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     bridgedHooks.push(hook(GenerationTask, {
       ...(handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start') ? {
         async beforeRequest(request, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           return sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
             await ensureSessionStarted(scope, ctx)
@@ -719,8 +718,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       } : {}),
       ...(handlers.has('before_provider_request') ? {
         async beforeProviderRequest(request, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           return sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal, model: request.model })
             await ensureSessionStarted(scope, ctx)
@@ -739,8 +738,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       } : {}),
       ...(handlers.has('turn_end') ? {
         async afterResponse(message, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           await sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
             for (const handler of handlers.get('turn_end') ?? []) {
@@ -751,8 +750,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       } : {}),
       ...(handlers.has('agent_end') || handlers.has('agent_settled') ? {
         async afterRun(_run, api, context) {
-          const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-          const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+          const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+          const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           await sessionScope.run(scope, async () => {
             const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
             for (const name of ['agent_end', 'agent_settled'] as const) {
@@ -769,8 +768,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
   if (handlers.has('session_before_compact')) {
     bridgedHooks.push(hook(CompactionTask, {
       async beforeCompact(compaction, api, context) {
-        const [entries, cwd] = await Promise.all([readHookEntries(api, context), readHookCwd(api, context)])
-        const scope: SessionScope = { conversationId: api.conversationId, cwd, entries, pendingEntries: [] }
+        const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
+        const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
         return sessionScope.run(scope, async () => {
           const ctx = buildExtensionContext(scope, { signal: context.abortSignal })
           for (const handler of handlers.get('session_before_compact') ?? []) {

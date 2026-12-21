@@ -8,7 +8,7 @@ import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, ModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
@@ -166,7 +166,7 @@ export function App() {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
-  async function create(choice?: ModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
+  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput) {
     const team = selection.startsWith('team:') ? selection.slice(5) : undefined
     const session = await api.create(
       workspace,
@@ -349,7 +349,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: ModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -362,7 +362,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
   const [error, setError] = useState('')
   const [posting, setPosting] = useState(false)
-  const [draftModel, setDraftModel] = useState<{ choice: ModelChoice; label: string }>()
+  const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
   const [changingModel, setChangingModel] = useState(false)
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
@@ -492,14 +492,17 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     setAttachments([...attachments, ...selected])
   }
 
-  async function chooseModel(choice: ModelChoice, label: string) {
+  async function chooseModel(choice: SessionModelChoice, label: string) {
     setError('')
     const target = session ?? createdSession.current
-    if (!target) { setDraftModel({ choice, label }); return }
+    if (!target) {
+      setDraftModel({ choice, label })
+      return
+    }
     setChangingModel(true)
     try {
       const updated = await api.setModel(target.id, choice)
-      if (!session) { createdSession.current = updated; setDraftModel({ choice, label }) }
+      if (!session) { createdSession.current = updated; setDraftModel({ choice: { ...choice, thinkingLevel: updated.thinkingLevel }, label }) }
       modelChanged(updated)
     } catch (cause) { setError(errorText(cause)) }
     finally { setChangingModel(false) }
@@ -764,7 +767,10 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
-            disabled: busy || posting || changingModel,
+            thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? settings.thinkingLevel,
+            disabled: busy || posting,
+            saving: changingModel,
+            catalogRevision: settings,
             onSelect: chooseModel,
           }} />
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Select reasoning effort via a discrete slider inside the Chat model picker, use Pi’s default effort levels for custom models, persist the level per session, and record requested and provider effort in Trace (#118).
+
+### Fixed
+
+- Keep chat content centered and header controls visible with long session titles and an expanded sidebar.
+
 ## [0.4.1] - 2026-12-18
 
 ### Changed

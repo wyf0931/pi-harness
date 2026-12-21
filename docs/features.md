@@ -94,7 +94,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "failing",
     "evidence": {
       "command": "npm run test:browser",
-      "verifiedAt": "2026-12-16T19:23:45.941Z",
+      "verifiedAt": "2026-12-18T16:16:39.663Z",
       "exitCode": 1
     }
   },
@@ -707,11 +707,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "三个模型标签页共享自定义服务商与凭据，按类型拉取、编辑和选择模型，重启后保留选择，删除后清理引用。",
     "verification": "npm run test:custom-provider-models",
-    "state": "passing",
+    "state": "failing",
     "evidence": {
       "command": "npm run test:custom-provider-models",
-      "verifiedAt": "2026-12-15T16:50:58.798Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-18T16:44:33.135Z",
+      "exitCode": 1
     }
   },
   {
@@ -750,6 +750,19 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "evidence": {
       "command": "npm run test:resource-registry",
       "verifiedAt": "2026-12-16T18:56:06.558Z",
+      "exitCode": 0
+    }
+  },
+  {
+    "id": "F53",
+    "issue": 118,
+    "stage": "active",
+    "behavior": "聊天 Composer 模型选择弹层提供离散推理深度滑块，已声明能力的模型使用其档位，未声明的自定义模型默认使用 Pi 枚举；支持会话持久化、模型切换后显示实际合法等级、Provider 请求和 Trace 一致。",
+    "verification": "npm run test:thinking-level",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:thinking-level",
+      "verifiedAt": "2026-12-19T14:39:53.261Z",
       "exitCode": 0
     }
   }

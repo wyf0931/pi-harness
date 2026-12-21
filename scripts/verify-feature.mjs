@@ -53,6 +53,7 @@ const checks = new Map([
   ['F50', ['run', 'test:git-worktree']],
   ['F51', ['run', 'test:runtime-time-context']],
   ['F52', ['run', 'test:resource-registry']],
+  ['F53', ['run', 'test:thinking-level']],
 ])
 
 const [, , id, ...extra] = process.argv

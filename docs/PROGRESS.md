@@ -1,5 +1,39 @@
 # 项目进度
 
+## 2026-12-19 · #118 UAT effort 滑块重做（F53）
+
+任务提交 `21565d7` 已合入本地 `develop`（`76be0a5`）。选模型弹层内增加离散推理深度滑块及可点选档位，选择模型后保持弹层打开，拖动实时预览、松手保存，键盘可切换。当前档位显示在模型按钮内。移除 Settings → Models 的推理深度 JSON 编辑及跳转入口，保留旧数据已声明的映射。未声明档位的自定义模型使用 Pi 的完整 off/minimal/low/medium/high/xhigh/max 枚举，off 通过 Pi 适配器保持原请求格式，非 off 档位由 Pi 发送对应 effort。已声明能力的模型仍按其合法档位选择。无 Composer 上方调整提示。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check 和 CLI（2/2）。`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek PI_TEST_MODEL=sensenova-6.9-flash npm run verify:feature -- F53`（4/4），覆盖 390px 滑块拖动、键盘、切换模型、默认七档、off 不下发 effort、恢复和 Trace；真实 DeepSeek V4.1 Flash 内置 Low/Max、自定义 High、真实 SenseNova 6.9 Flash Low/High 均通过。真实测试使用临时 Host 数据目录；其他自定义模型的 Provider 具体接受范围未逐一实测。任务分支 21 条相关回归通过、1 条可选真实模型用例跳过；`develop` 18 条相关回归通过、1 条同样跳过。
+
+确认用户 4317 开发 Host 无运行中会话后，以原工作目录、端口和 SQLite 数据目录重启。重启前后的已启用且已配置 Provider、默认模型一致。新 Host 的当前 SenseNova 6.9 Flash 提供七档，在隔离 Chrome 草稿中验证实际中文模型弹层的滑块从关闭拖到高档，无 Settings 弹窗及调整提示。未发送用户实际会话消息。待人工 UAT。
+
+
+## 2026-12-19 · #118 UAT 推理深度入口（F53）
+
+任务提交 `1a07440` 已合入本地 `develop`（`e3829cc`）。Composer 工具栏直接显示模型支持的推理深度选择器，模型切换后控件显示纠正后的合法等级，按用户要求移除 Composer 上方的等级调整提示。未声明档位的自定义模型显示「配置推理深度」，点击后打开 Settings → Models 中对应 Provider 的模型映射字段。保存映射后返回聊天，即可选择新声明的档位。修复窄屏下模型按钮和等级选择器挤压发送按钮的问题。
+
+任务分支与 `develop` 均通过 check、lint、build、git diff --check；`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek npm run verify:feature -- F53`（3/3），覆盖 390px 工具栏、模型切换和快捷配置、无调整提示、会话恢复、Trace 与真实 DeepSeek Low/Max。两分支的自定义 Provider、i18n、会话重命名 12 项均通过（合入后两条异常耗时超时用例单独重跑通过）。4317 Vite 实例已提供新 UI 代码。待人工 UAT。
+
+
+## 2026-12-19 · #118 Chat 会话推理深度（F53）
+
+任务提交 `0c39214` 已合入本地 `develop`（`a9e0f4b`）。Composer 模型选择器按模型 `thinkingLevelMap` 展示可用档位。新会话默认最低合法档位，Model 切换保留或纠正等级并提示，等距时优先较低档。Profile 使用会话级设置，Team 与委派子会话继承当前等级。自定义 Chat 模型可在 Settings → Models 的模型高级项填写推理深度映射。SessionInfo 与 Pi Durable Agent 配置在同一提交中更新，运行期间拒绝模型及等级变更。Trace 保留 Pi 记录的请求等级，并从真实请求 effort 字段补足 Provider 等级。
+
+任务分支和 `develop` 均通过 check、lint、build、git diff --check、Bun 单文件 CLI（2/2）。`develop` 通过 `PI_TEST_THINKING_PROVIDER=deepseek npm run verify:feature -- F53`（3/3），覆盖 390px Chrome 的档位筛选、最近合法档纠正、提示、重启恢复、设置映射编辑和 Trace 参数展示，以及真实 DeepSeek V4.1 Flash（`deepseek-flash`）Low/Max 两档请求成功并记录实际 Provider effort。未修改真实用户会话，推理验证使用临时 Host 数据目录。
+
+`develop` 的委派、运行时上下文、Guardrails/Trace、i18n 与会话重命名回归 13 项通过、1 项真实通用模型用例按未显式启用条件跳过。F49 自定义 Provider 浏览器/API 5/5 通过，其辅助模型旧用例在解析含运行时上下文的 JSON 输入时失败，同一异常在合入前 `3fde7b2` 复现。任务分支中 Pi 扩展工具作用域断言和 Trace 运行列表旧选择器超时也均在合入前基线复现。真实推理验证覆盖 DeepSeek，不同 Provider 的实际档位组合待扩展验证。待人工 UAT，现有开发 Host 需重启加载新 Host 代码。
+
+
+## 2026-12-19 · 长会话标题导致顶部栏溢出和聊天内容偏移（F02）
+
+任务提交 `1a29475` 已合入本地 `develop`（`6e63855`）。在 1280px Chrome 视口展开侧栏时复现长标题将会话容器撑出主面板的问题。允许会话容器按主面板收缩，顶部元信息按容器宽度省略，保留右侧操作按钮。聊天内容继续使用共享的 960px 最大宽度，并在主面板内居中。
+
+任务分支和 `develop` 均通过 check、lint、build 和 git diff --check。新增 Chrome 回归在 1440/1280/1024/800/711px 视口切换侧栏，以及 390px 视口检查顶部按钮、输入区域居中和最大宽度；包含长标题、Profile、Workspace 名称与 Sandbox 标识。两分支均通过会话重命名回归（2/2）和 Git 顶栏/抽屉 Chrome 回归（1/1）。
+
+`develop` 的 F02 全套 16 项中 5 项通过、10 项失败、1 项取消，较上一轮记录新增的布局回归通过，失败与取消数量相同。侧栏 hover 颜色断言另在本次合入前基线复现。其他失败涉及旧工作区选择器断言、Qwen 配置、模型选择和导航超时。已确认 4317 的 Vite 实例提供更新后的 CSS。待用户在实际 MacBook 窗口进行 UAT。
+
+
 ## 2026-12-17 · Logo 尺寸、首页文案与侧栏底部布局（F02 / F39）
 
 任务分支 `fix-brand-logo-size` 已合入本地 `develop`（`7020cec`）。侧栏 Logo 在图片元素上声明 24 × 24 CSS px，新对话标题旁声明 32 × 32 CSS px。首页标题为「今天想做点什么？」和 “What shall we work on?”。
