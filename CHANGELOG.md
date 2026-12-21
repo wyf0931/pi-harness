@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Homebrew distribution for the macOS app (#120, F58): `brew tap wyf0931/omatelier && brew install --cask omatelier` installs/upgrades `Omatelier.app` from the release dmg only (no CLI formula), with the tap workflow auto-updating `Casks/omatelier.rb` from the same Tag's dmg and `.sha256`; uninstalling keeps shared user data while `--zap` removes it, and caveats document the ad-hoc signature, Gatekeeper handling, and `--no-quarantine` risk.
 
+- Stage model orchestration (#115, F59): pair a planner and executor model (plus an optional verifier) inside one conversation without introducing a separate model. Configure global defaults in **Settings → Models → Orchestration**, override per agent in **Agents → Routing** (inherit / off / custom roles), and toggle staged models per chat from the model picker. A Pi Durable extension switches models and tool surfaces at tool-round boundaries, carries plans, acceptance criteria, and failure evidence through structured handoffs, bounds re-plan and verifier fix loops, and falls back to the single selected model with zero extra calls when disabled or incomplete. Chat shows concise stage cards, Trace marks stage events and per-stage token usage, and configuration survives restarts.
+
 - Show session-cumulative statistics below the Chat composer with turn/step counts and output speed in the entry, plus a Session stats popover with model time, tool time, average first-token latency (TTFT), and output speed (TPS); TTFT is measured from real streaming first-content events and persisted, missing measurements show N/A, and empty sessions hide the entry (#126, F57).
 
 - Show current context occupancy below the Chat composer with a ring percentage entry and a Context usage popover containing used / context window totals, a progress bar, and system prompt / tool definitions / conversation messages estimates projected by the Host from Pi Durable's active context; handles missing context windows, over-limit ratios, model switches, provider context updates, and restarts (#127, F56).
@@ -29,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Refine Chat layout widths: the message column is now `min(100cqw - 64px, clamp(736px, 64cqw, 880px))` (736px at the default 1280px window) and the composer card is 32px wider (768px, max 912px), aligning both outer edges while keeping control/detail pages at their existing 960px desktop width. The desktop default window height is now 820px to match the reference.
 
 ### Fixed
+
+- Unify the Plugins resource page headings (#137): MCP servers and Commands now show **Available MCP servers** / **Available commands** (**可用 MCP 服务器** / **可用命令**) by default, matching Extensions and Skills and their Discover headings while leaving the outer Plugins tab labels unchanged.
 
 - Prevent macOS Launchpad / Spotlight from indexing multiple `Omatelier.app` copies (#132): `npm run build:desktop` writes `.metadata_never_index` markers into `dist` and the Tauri `target` directory and removes the intermediate Tauri bundle after producing the signed app; `./ops.sh clean` / `./ops.sh build` also remove stale `dist/release` and Tauri release bundle copies from all registered git worktrees and unregister those copies from LaunchServices while preserving `/Applications/Omatelier.app`, source, dependencies, and user data.
 

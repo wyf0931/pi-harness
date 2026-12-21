@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, DEFAULT_PROFILE_ID, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type RegistryEntryPayload, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, DEFAULT_PROFILE_ID, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type ProfileStageRouting, type RegistryEntryPayload, type StageRoutingConfig, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
@@ -21,6 +21,14 @@ const token = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
 const name = z.string().trim().min(1).max(96)
 const values = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$/), z.string().max(8192))
 const model = z.object({ provider: token, modelId: z.string().min(1).max(240) })
+const stageModel = model.extend({ thinkingLevel: z.enum(THINKING_LEVELS).optional() })
+const stageRoutingInput = z.object({
+  enabled: z.boolean(),
+  plan: stageModel.optional(),
+  execute: stageModel.optional(),
+  verify: stageModel.optional(),
+  maxReplans: z.number().int().min(0).max(10),
+}) satisfies z.ZodType<StageRoutingConfig>
 const customBaseUrl = z.url({ protocol: /^https?$/ }).max(4096).refine(value => {
   const url = URL.parse(value)
   return url !== null && !url.username && !url.password && !url.search && !url.hash
@@ -104,6 +112,13 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   skillDiscovery: ReturnType<typeof manageSkillDiscovery>
   resourceRegistry: ReturnType<typeof manageResourceRegistry>
 }) {
+  function stageRoutingError(stageRouting?: ProfileStageRouting) {
+    if (!stageRouting) return
+    for (const choice of [stageRouting.plan, stageRouting.execute, stageRouting.verify]) {
+      if (choice && !models.stageChoice(choice)) return 'A selected stage model is unavailable.'
+    }
+  }
+
   async function profileResourceError(input: { skillIds: string[]; extensionIds?: string[]; mcpServers: string[] }) {
     let availableSkillIds: Set<string> | undefined
     if (input.skillIds.length) {
@@ -137,6 +152,8 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const input = profileInput.parse(request.body)
     const error = await profileResourceError(input)
     if (error) return reply.code(400).send({ error })
+    const stageError = stageRoutingError(input.stageRouting)
+    if (stageError) return reply.code(400).send({ error: stageError })
     const profile = await profiles.add(input)
     if (!profile) return reply.code(409).send({ error: 'A profile with this name already exists.' })
     return reply.code(201).send(profile)
@@ -150,6 +167,8 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       extensionIds: inheritExtensions ? [] : (input.extensionIds ?? []),
     })
     if (error) return reply.code(400).send({ error })
+    const stageError = stageRoutingError(input.stageRouting)
+    if (stageError) return reply.code(400).send({ error: stageError })
     return profiles.saveDefault(input)
   })
   server.post('/api/profiles/:id', async (request, reply) => {
@@ -164,6 +183,8 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       mcpServers: input.mcpServers.filter(name => !current.mcpServers.includes(name)),
     })
     if (error) return reply.code(400).send({ error })
+    const stageError = stageRoutingError(input.stageRouting)
+    if (stageError) return reply.code(400).send({ error: stageError })
     const result = await profiles.save(id, input)
     if (result.profile) return result.profile
     if (result.status === 'missing') return reply.code(404).send({ error: 'Profile not found.' })
@@ -200,6 +221,13 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       kind: z.enum(AUXILIARY_MODEL_KINDS), enabled: z.boolean(), choice: model.optional(),
     }).parse(request.body)
     if (!await models.saveAuxiliary(kind, input)) return reply.code(400).send({ error: 'Choose a supported model for this capability.' })
+    return reply.header('Cache-Control', 'no-store').send(await models.settings())
+  })
+  server.post('/api/models/stage-routing', async (request, reply) => {
+    const input = stageRoutingInput.parse(request.body)
+    if (!await models.saveStageRouting(input)) {
+      return reply.code(400).send({ error: 'Choose available planner and executor models before enabling stage routing.' })
+    }
     return reply.header('Cache-Control', 'no-store').send(await models.settings())
   })
   server.post('/api/models/provider', async (request, reply) => {

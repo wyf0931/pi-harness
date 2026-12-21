@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
-import { nearestThinkingLevel, type ModelChoice, type ModelSettings, type SessionModelChoice, type ThinkingLevel } from '../../../packages/protocol/index.ts'
+import { nearestThinkingLevel, type ModelChoice, type ModelSettings, type SessionModelChoice, type StageModelChoice, type StageRole, type ThinkingLevel } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { useLoad } from './control-ui.tsx'
 import { THINKING_LEVEL_LABELS, useI18n, type MessageKey } from './i18n/index.ts'
 import { usePointerBlurGuard } from './popover-guard.ts'
+
+export type ModelPickerStageRouting = {
+  enabled: boolean
+  ready: boolean
+  stage?: StageRole
+  plan?: StageModelChoice
+  execute?: StageModelChoice
+  verify?: StageModelChoice
+  onToggle?: (enabled: boolean) => void
+}
 
 export type ModelPickerProps = {
   label: string
@@ -14,10 +24,21 @@ export type ModelPickerProps = {
   disabled: boolean
   saving?: boolean
   catalogRevision?: object
+  stageRouting?: ModelPickerStageRouting
   onSelect: (choice: SessionModelChoice, label: string) => void
 }
 
-export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, catalogRevision, onSelect }: ModelPickerProps) {
+const STAGE_ROLE_KEYS: Record<StageRole, MessageKey> = {
+  plan: 'stage.plan', execute: 'stage.execute', verify: 'stage.verify',
+}
+
+function modelNameOf(data: ModelSettings | undefined, choice: StageModelChoice | undefined) {
+  if (!choice) return undefined
+  return data?.providers.find(provider => provider.id === choice.provider)?.models.find(model => model.id === choice.modelId)?.name
+    ?? choice.modelId
+}
+
+export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, catalogRevision, stageRouting, onSelect }: ModelPickerProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -26,10 +47,15 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
   const id = useId()
   const loadCatalog = useCallback(() => controls.models(), [catalogRevision])
   const { data, error } = useLoad(loadCatalog, 0, true)
-  const currentModel = data?.providers.find(provider => provider.id === choice?.provider)?.models.find(model => model.id === choice?.modelId)
+  const stageActive = Boolean(stageRouting?.enabled)
+  const stageRole = stageRouting?.stage ?? 'plan'
+  const stageChoice = stageActive ? stageRouting?.[stageRole] : undefined
+  const activeChoice: StageModelChoice | undefined = stageChoice ?? choice
+  const currentModel = data?.providers.find(provider => provider.id === activeChoice?.provider)?.models.find(model => model.id === activeChoice?.modelId)
   const levels = currentModel?.thinkingLevels ?? ['off']
-  const level = nearestThinkingLevel(levels, thinkingLevel)
+  const level = nearestThinkingLevel(levels, activeChoice?.thinkingLevel ?? thinkingLevel)
   const effortLabel = levels.length > 1 || level !== 'off' ? t(THINKING_LEVEL_LABELS[level]) : undefined
+  const displayLabel = stageActive && stageChoice ? modelNameOf(data, stageChoice) ?? label : label
   useEffect(() => {
     if (!open) return
     function outside(event: PointerEvent) {
@@ -62,14 +88,16 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
     <button className="btn btn-ghost model-trigger" type="button" ref={trigger} disabled={disabled}
-      aria-label={t('chat.selectModelCurrent', { label })} aria-expanded={visible} aria-controls={visible ? id : undefined}
+      aria-label={t('chat.selectModelCurrent', { label: displayLabel })} aria-expanded={visible} aria-controls={visible ? id : undefined}
       onClick={() => setOpen(value => !value)}>
-      <Cpu size={15} aria-hidden="true" /><span className="model-trigger-name">{label}</span>
+      <Cpu size={15} aria-hidden="true" />
+      {stageActive && <span className="model-stage-pill">{t(STAGE_ROLE_KEYS[stageRole])}</span>}
+      <span className="model-trigger-name">{displayLabel}</span>
       {effortLabel && <span className="model-effort-value" aria-label={t('chat.thinkingLevel') + ' ' + effortLabel}>{effortLabel}</span>}
       <ChevronDown size={13} aria-hidden="true" />
     </button>
     {visible && <ModelOptions id={id} choice={choice} label={label} thinkingLevel={thinkingLevel} data={data} error={error}
-      saving={Boolean(saving)} select={onSelect} />}
+      saving={Boolean(saving)} select={onSelect} stageRouting={stageRouting} stageActive={stageActive} />}
   </div>
 }
 
@@ -130,9 +158,10 @@ function EffortSlider({ levels, level, saving, select }: {
   </section>
 }
 
-function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, select }: {
+function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, select, stageRouting, stageActive }: {
   id: string; choice?: ModelChoice; label: string; thinkingLevel?: ThinkingLevel; data?: ModelSettings; error: string; saving: boolean
   select: (choice: SessionModelChoice, name: string) => void
+  stageRouting?: ModelPickerStageRouting; stageActive: boolean
 }) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
@@ -163,6 +192,27 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
     }}>
     <input ref={input} className="input model-search" type="search" aria-label={t('chat.searchModels')}
       placeholder={t('chat.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
+    {stageRouting && <section className="model-stage-routing" aria-label={t('chat.stageRouting')}>
+      <div className="model-stage-routing-row">
+        <div className="model-stage-routing-text">
+          <span className="model-stage-routing-title">{t('chat.stageRouting')}</span>
+          <span className="model-stage-routing-summary">{stageRouting.ready
+            ? (stageRouting.verify
+              ? t('chat.stageRoutingSummaryVerify', {
+                plan: modelNameOf(data, stageRouting.plan) ?? '-',
+                execute: modelNameOf(data, stageRouting.execute) ?? '-',
+                verify: modelNameOf(data, stageRouting.verify) ?? '-',
+              })
+              : t('chat.stageRoutingSummary', {
+                plan: modelNameOf(data, stageRouting.plan) ?? '-', execute: modelNameOf(data, stageRouting.execute) ?? '-',
+              }))
+            : t('chat.stageRoutingUnavailable')}</span>
+        </div>
+        {stageRouting.ready && stageRouting.onToggle && <input className="toggle toggle-sm" type="checkbox" role="switch"
+          aria-label={t('chat.stageRoutingToggle')} checked={stageRouting.enabled} disabled={saving}
+          onChange={event => stageRouting.onToggle?.(event.target.checked)} />}
+      </div>
+    </section>}
     <div className="model-groups">
       {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
       {error && <p role="alert">{error}</p>}
@@ -182,7 +232,7 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
         })}
       </section>)}
     </div>
-    {choice && levels.length > 1 && <EffortSlider key={choice.provider + ':' + choice.modelId} levels={levels} level={currentLevel}
+    {!stageActive && choice && levels.length > 1 && <EffortSlider key={choice.provider + ':' + choice.modelId} levels={levels} level={currentLevel}
       saving={saving} select={next => select({ ...choice, thinkingLevel: next }, label)} />}
   </div>
 }

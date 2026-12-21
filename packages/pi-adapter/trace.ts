@@ -1,13 +1,15 @@
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
-import type { ReplyUsage, RunOutcome, TracePage, TraceRun, TraceStep } from '../protocol/index.ts'
+import { STAGE_ROLES } from '../protocol/index.ts'
+import type { ReplyUsage, RunOutcome, StageRole, TracePage, TraceRun, TraceStageUsage, TraceStep } from '../protocol/index.ts'
 import { redactOutput, redactStructured, redactToolInput } from './redaction.ts'
 import { hasAuxiliaryModels } from './auxiliary-models.ts'
 import { artifactFrom } from './artifacts.ts'
 import { delegationDetailsOf } from './delegation.ts'
 import type { DelegationDetails } from './delegation.ts'
 import { GuardrailEventEntry } from './guardrails.ts'
+import { StageEntry, StageRoutingDoc } from './orchestrator.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
 
@@ -94,6 +96,17 @@ async function entrySteps(
 ) {
   const steps: TraceStep[] = []
   const privateCode = hasAuxiliaryModels(await tx.doc(AgentDoc, id))
+  const routing = await tx.doc(StageRoutingDoc, id)
+  const routeChoices = ([
+    ['plan', routing?.plan], ['execute', routing?.execute], ['verify', routing?.verify],
+  ] as const).filter((entry): entry is readonly [StageRole, NonNullable<typeof entry[1]>] => entry[1] !== undefined)
+  let currentStage: StageRole | undefined
+  const stageOf = (provider?: string, model?: string) => {
+    if (!provider || !model) return undefined
+    const match = routeChoices.find(([, choice]) => choice.provider === provider && choice.modelId === model)
+    if (match) return match[0]
+    return routeChoices.length > 0 ? 'plan' : undefined
+  }
   const toolCalls = new Map<string, TraceStep>()
   const appendDelegated = async (details: DelegationDetails, fallbackStatus: TraceStep['status']) => {
     const childId = details.conversationId as ConversationId
@@ -116,6 +129,19 @@ async function entrySteps(
     steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, childSeat, seen))
   }
   for (const entry of entries) {
+    if (StageEntry.is(entry) && entry.data) {
+      const { stage, action, provider, model, modelId, summary, reason, plan, at } = entry.data
+      currentStage = stage
+      const planText = plan
+        ? `Goal: ${plan.goal}\nSteps:\n${plan.steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}\nAcceptance:\n${plan.acceptance.map(item => `- ${item}`).join('\n')}`
+        : undefined
+      steps.push({
+        id: `${id}-${entry.id}-stage`, kind: 'stage', name: action, stage, stageAction: action, status: 'succeeded',
+        at, provider: publicLabel(provider), seat,
+        params: structuredDetail({ stage, action, provider, model, modelId, ...(reason ? { reason } : {}) }),
+        output: limitDetail([summary, reason ? `Reason: ${reason}` : '', planText].filter(Boolean).join('\n\n')),
+      })
+    }
     if (GuardrailEventEntry.is(entry) && entry.data) {
       const event = entry.data
       steps.push({
@@ -150,16 +176,19 @@ async function entrySteps(
       const stepId = `${id}-${entry.id}-${index}`
       if (message.role === 'assistant') {
         const usage = modelUsage(message)
+        const inferred = stageOf(message.provider, message.model)
+        const stage = currentStage ?? inferred
+        if (currentStage === undefined && inferred !== undefined) currentStage = inferred
         steps.push({ id: stepId, kind: 'model', name: usage.model, provider: usage.provider,
           status: message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'stopped' : 'succeeded',
           at: message.timestamp, durationMs: message.durationMs,
           totalTokens: availableTokens(usage.totalTokens),
           inputTokens: availableTokens(usage.input),
           outputTokens: availableTokens(usage.output),
-          seat, params: recordedParams(message), output: modelOutput(message.content) })
+          seat, stage, params: recordedParams(message), output: modelOutput(message.content) })
         for (const part of message.content) {
           if (part.type !== 'toolCall') continue
-          const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat,
+          const step: TraceStep = { id: `${stepId}-tool-${toolCalls.size}`, kind: 'tool', name: publicLabel(part.name), status: 'unknown', seat, stage,
             input: limitDetail(redactToolInput(part.name, part.arguments, privateCode)) }
           toolCalls.set(part.id, step)
           steps.push(step)
@@ -174,7 +203,7 @@ async function entrySteps(
         } as const
         const slot = toolCalls.get(message.toolCallId)
         if (slot) Object.assign(slot, metadata)
-        else steps.push({ id: stepId, kind: 'tool', name: publicLabel(message.toolName), seat, ...metadata })
+        else steps.push({ id: stepId, kind: 'tool', name: publicLabel(message.toolName), seat, stage: currentStage, ...metadata })
         const delegated = delegationDetailsOf((message as { details?: unknown }).details)
         if (delegated) await appendDelegated(delegated, metadata.status)
         for (const [childIndex, child] of (message.nestedCalls?.calls ?? []).entries()) {
@@ -199,7 +228,7 @@ async function entrySteps(
     const message = generation.message
     steps.push({ id: `${id}-live-model`, kind: 'model', name: message?.model ? publicLabel(message.model) : 'Model request',
       provider: message?.provider ? publicLabel(message.provider) : undefined, status: generation.retry ? 'starting' : 'running',
-      attempt: generation.attempt, at: message?.timestamp ?? task?.startedAt, seat })
+      attempt: generation.attempt, at: message?.timestamp ?? task?.startedAt, seat, stage: currentStage })
   }
   return steps
 }
@@ -208,12 +237,33 @@ function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean): NonNu
   const tokens = steps.reduce((total, step) => total + (step.totalTokens ?? 0), 0)
   const inputTokens = steps.reduce((total, step) => total + (step.inputTokens ?? 0), 0)
   const outputTokens = steps.reduce((total, step) => total + (step.outputTokens ?? 0), 0)
+  const grouped = new Map<StageRole, TraceStageUsage>()
+  for (const step of steps) {
+    if (!step.stage) continue
+    let item = grouped.get(step.stage)
+    if (!item) {
+      item = { stage: step.stage, steps: 0 }
+      grouped.set(step.stage, item)
+    }
+    if (step.kind !== 'model') continue
+    item.steps += 1
+    item.provider ??= step.provider
+    item.model ??= step.name
+    if (step.totalTokens !== undefined) item.totalTokens = (item.totalTokens ?? 0) + step.totalTokens
+    if (step.inputTokens !== undefined) item.inputTokens = (item.inputTokens ?? 0) + step.inputTokens
+    if (step.outputTokens !== undefined) item.outputTokens = (item.outputTokens ?? 0) + step.outputTokens
+  }
+  const stageUsage = STAGE_ROLES.flatMap(role => {
+    const item = grouped.get(role)
+    return item ? [item] : []
+  })
   return {
     run,
     steps: steps.slice(0, stepLimit),
     totalTokens: availableTokens(tokens),
     inputTokens: availableTokens(inputTokens),
     outputTokens: availableTokens(outputTokens),
+    ...(stageUsage.length ? { stageUsage } : {}),
     truncated: truncated || steps.length > stepLimit || undefined,
   }
 }

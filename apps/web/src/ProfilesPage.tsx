@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Brain, ChevronDown, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, MemoryDiscoveryMode, ProfileStageRoutingMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
@@ -13,6 +13,8 @@ import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, P
 import { RegistryDiscover } from './RegistryDiscover.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
+import { StageRoutingFields } from './StageRoutingFields.tsx'
+import type { StageRoleValues } from './StageRoutingFields.tsx'
 
 const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: MessageKey }> = {
   read: { label: 'profiles.toolGroupRead', desc: 'profiles.toolGroupReadDesc' },
@@ -44,6 +46,12 @@ const mcpGroupKeys: Record<ProfileMcpGroupId, { label: MessageKey; desc: Message
 function memorySummaryKey(profile: AgentProfile): MessageKey {
   if (!profile.memory?.enabled) return 'profiles.memoryOff'
   return profile.memory.mode === 'direct' ? 'profiles.memoryDirect' : 'profiles.memoryDeferred'
+}
+
+function routingSummaryKey(profile: AgentProfile): MessageKey {
+  if (profile.stageRouting?.mode === 'off') return 'profiles.summaryRoutingOff'
+  if (profile.stageRouting?.mode === 'custom') return 'profiles.summaryRoutingCustom'
+  return 'profiles.summaryRoutingInherit'
 }
 
 export function ProfilesPage({ profiles, workspace, added, changed }: {
@@ -98,6 +106,7 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
             mcp: profile.mcpServers.length,
             memory: t(memorySummaryKey(profile)),
           })}
+          {' · '}{t(routingSummaryKey(profile))}
           {sandboxSummary && ` · ${sandboxSummary}`}
         </p>}
         {profile.id === DEFAULT_PROFILE_ID && <p className="control-muted">
@@ -105,6 +114,7 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
           {' · '}{profile.inheritExtensions === false ? t('profiles.selectedExtensions', { count: (profile.extensionIds ?? []).length }) : t('profiles.allAvailableExtensions')}
           {' · '}{t('profiles.selectedMcp', { count: profile.mcpServers.length })}
           {' · '}{t(memorySummaryKey(profile))}
+          {' · '}{t(routingSummaryKey(profile))}
           {sandboxSummary && ` · ${sandboxSummary}`}
         </p>}
         <details className="profile-details">
@@ -132,9 +142,10 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
   </div>
 }
 
-const profileTabs: readonly { id: 'Basic' | 'Tools' | 'Skills' | 'Extensions' | 'MCP' | 'Memory' | 'Sandbox'; labelKey: MessageKey }[] = [
+const profileTabs: readonly { id: 'Basic' | 'Tools' | 'Routing' | 'Skills' | 'Extensions' | 'MCP' | 'Memory' | 'Sandbox'; labelKey: MessageKey }[] = [
   { id: 'Basic', labelKey: 'profiles.tabBasic' },
   { id: 'Tools', labelKey: 'profiles.tabTools' },
+  { id: 'Routing', labelKey: 'profiles.tabRouting' },
   { id: 'Skills', labelKey: 'profiles.tabSkills' },
   { id: 'Extensions', labelKey: 'profiles.tabExtensions' },
   { id: 'MCP', labelKey: 'profiles.tabMcp' },
@@ -167,12 +178,20 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
   const [memoryEnabled, setMemoryEnabled] = useState<boolean>(() => Boolean(initial?.memory?.enabled))
   const [memoryMode, setMemoryMode] = useState<MemoryDiscoveryMode>(() => initial?.memory?.mode === 'direct' ? 'direct' : 'deferred')
   const [worktreeDefault, setWorktreeDefault] = useState<ProfileWorktreeDefault>(() => initial?.worktreeDefault === 'new' ? 'new' : 'off')
+  const [routingMode, setRoutingMode] = useState<ProfileStageRoutingMode>(() => initial?.stageRouting?.mode ?? 'inherit')
+  const [routingRoles, setRoutingRoles] = useState<StageRoleValues>(() => ({
+    plan: initial?.stageRouting?.plan,
+    execute: initial?.stageRouting?.execute,
+    verify: initial?.stageRouting?.verify === undefined ? undefined : initial.stageRouting.verify,
+  }))
+  const [routingMaxReplans, setRoutingMaxReplans] = useState(() => initial?.stageRouting?.maxReplans?.toString() ?? '')
   const loadSkills = useCallback(() => controls.skills('', true), [])
   const loadExtensions = useCallback(() => controls.extensions('', true), [])
   const skills = useLoad(loadSkills)
   const extensions = useLoad(loadExtensions)
   const integrations = useLoad(controls.mcp)
   const memoryInfo = useLoad(controls.memorySettings)
+  const models = useLoad(controls.models)
   const [sandboxData, setSandboxData] = useState<SandboxSettingsResponse | undefined>(sandboxSettings)
   const [sandboxDraft, setSandboxDraft] = useState<ScopeOverrideDraft>(() =>
     draftFromOverride(initial ? sandboxSettings?.policy.profileOverrides[initial.id] : undefined),
@@ -229,9 +248,25 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         requestAnimationFrame(() => invalid.reportValidity())
         return
       }
+      if (routingMode === 'custom' && routingMaxReplans.trim() !== '') {
+        const parsed = Number(routingMaxReplans)
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10) {
+          setError(t('models.stageMaxReplansHint'))
+          return
+        }
+      }
       setBusy(true)
       setError('')
       try {
+        const stageRouting = routingMode === 'custom'
+          ? {
+            mode: 'custom' as const,
+            ...(routingRoles.plan ? { plan: routingRoles.plan } : {}),
+            ...(routingRoles.execute ? { execute: routingRoles.execute } : {}),
+            ...(routingRoles.verify === undefined ? {} : { verify: routingRoles.verify }),
+            ...(routingMaxReplans.trim() !== '' ? { maxReplans: Number(routingMaxReplans) } : {}),
+          }
+          : { mode: routingMode }
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
           tools: selectedTools(form),
@@ -240,6 +275,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
           mcpServers: selectedMcp,
           memory: { enabled: memoryEnabled, mode: memoryMode },
           worktreeDefault,
+          stageRouting,
         }
         let savedProfile: AgentProfile
         if (isDefault) savedProfile = await controls.saveDefaultProfile({ ...input, inheritSkills, inheritExtensions, inheritMcp: false })
@@ -285,6 +321,24 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
       </div>
       <div {...panel('Tools')}>
         <ToolChoices selected={initial?.tools} />
+      </div>
+      <div {...panel('Routing')}>
+        <p className="control-muted">{t('profiles.routingModeHint')}</p>
+        <label className="control-form">{t('profiles.routingMode')}
+          <select className="select" value={routingMode} disabled={busy}
+            onChange={event => setRoutingMode(event.target.value as ProfileStageRoutingMode)}>
+            <option value="inherit">{t('profiles.routingInherit')}</option>
+            <option value="off">{t('profiles.routingOff')}</option>
+            <option value="custom">{t('profiles.routingCustom')}</option>
+          </select>
+        </label>
+        {routingMode === 'custom' && models.data && <StageRoutingFields options={models.data.stageRouting.options}
+          value={routingRoles} verifyInherit disabled={busy} onChange={setRoutingRoles} />}
+        {routingMode === 'custom' && <label className="control-form">{t('models.stageMaxReplans')}
+          <input className="input" type="number" min={0} max={10} step={1} value={routingMaxReplans} disabled={busy}
+            placeholder={t('profiles.routingInheritValue')} onChange={event => setRoutingMaxReplans(event.target.value)} />
+          <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
+        </label>}
       </div>
       <div {...panel('Skills')}>
         {isDefault && <label className="check-field">

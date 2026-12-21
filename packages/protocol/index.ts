@@ -152,6 +152,7 @@ export type Settings = {
   sandboxPolicy: SandboxPolicy
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
+  stageRouting: StageRoutingSettings
 }
 export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const
 export type ProfileWorktreeDefault = typeof PROFILE_WORKTREE_DEFAULTS[number]
@@ -244,6 +245,7 @@ export type Session = {
   model?: string
   modelChoice?: ModelChoice
   thinkingLevel?: ThinkingLevel
+  stageRouting?: SessionStageRouting
   demo?: boolean
   pinnedAt?: number
   busy?: boolean
@@ -291,7 +293,20 @@ export type SessionPinUpdate = { pinned: boolean }
 export type SessionPin = { pinnedAt?: number }
 export type SessionRename = { title: string }
 export type AssistantMessage = { id: string; kind: 'assistant'; text: string; createdAt: number; endedAt?: number; interrupted?: true; final?: boolean; usage?: ReplyUsage }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
+export type StageMessage = {
+  id: string
+  kind: 'stage'
+  stage: StageRole
+  action: StageAction
+  provider: string
+  model: string
+  modelId: string
+  summary: string
+  reason?: string
+  plan?: StagePlan
+  createdAt?: number
+}
+export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | StageMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 /**
@@ -335,6 +350,7 @@ export type Snapshot = {
   usage?: ReplyUsage
   contextUsage?: ContextUsage
   stats?: SessionStats
+  stageRouting?: SessionStageRouting
   before?: number
   busy: boolean
   partial: string
@@ -348,6 +364,42 @@ export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhig
 export type ThinkingLevel = typeof THINKING_LEVELS[number]
 export type ThinkingLevelMap = Partial<Record<ThinkingLevel, string | null>>
 export type SessionModelChoice = ModelChoice & { thinkingLevel?: ThinkingLevel }
+export const STAGE_ROLES = ['plan', 'execute', 'verify'] as const
+export type StageRole = typeof STAGE_ROLES[number]
+export type StageModelChoice = ModelChoice & { thinkingLevel?: ThinkingLevel }
+export type StagePlan = { goal: string; steps: string[]; acceptance: string[]; notes?: string }
+export type StageRoutingConfig = {
+  enabled: boolean
+  plan?: StageModelChoice
+  execute?: StageModelChoice
+  verify?: StageModelChoice
+  maxReplans: number
+}
+export const DEFAULT_STAGE_ROUTING: StageRoutingConfig = { enabled: false, maxReplans: 1 }
+export type StageRoutingStatus = 'disabled' | 'unconfigured' | 'unavailable' | 'needs-credentials' | 'ready'
+export type StageRoutingOption = ModelChoice & { name: string; providerName: string; thinkingLevels: ThinkingLevel[] }
+export type StageRoutingSettings = StageRoutingConfig & {
+  status: StageRoutingStatus
+  options: StageRoutingOption[]
+}
+export type ProfileStageRoutingMode = 'inherit' | 'off' | 'custom'
+export type ProfileStageRouting = {
+  mode: ProfileStageRoutingMode
+  plan?: StageModelChoice
+  execute?: StageModelChoice
+  verify?: StageModelChoice | null
+  maxReplans?: number
+}
+export type SessionStageRouting = {
+  enabled: boolean
+  stage: StageRole
+  plan: StageModelChoice
+  execute: StageModelChoice
+  verify?: StageModelChoice
+  maxReplans: number
+  replans: number
+}
+export type StageAction = 'enter' | 'plan' | 'replan' | 'verify' | 'fix' | 'approve'
 
 // Choose the nearest declared level, preferring the lower level on a tie.
 export function nearestThinkingLevel(levels: readonly ThinkingLevel[], requested: ThinkingLevel = 'off'): ThinkingLevel {
@@ -428,6 +480,7 @@ export type ModelSettings = {
   providers: ProviderSummary[]
   managedProviders: string[]
   auxiliary: Record<AuxiliaryModelKind, AuxiliaryModelSettings>
+  stageRouting: StageRoutingSettings
 }
 export type WorkspaceDetails = Workspace & { path: string }
 export type McpConfig = {
@@ -495,9 +548,11 @@ export type TraceRun = RunOutcome & {
 }
 export type TraceStep = {
   id: string
-  kind: 'model' | 'tool' | 'member' | 'handoff' | 'guardrail'
+  kind: 'model' | 'tool' | 'member' | 'handoff' | 'guardrail' | 'stage'
   name: string
   status: 'starting' | 'running' | 'succeeded' | 'failed' | 'stopped' | 'unknown'
+  stage?: StageRole
+  stageAction?: StageAction
   at?: number
   durationMs?: number
   provider?: string
@@ -516,6 +571,15 @@ export type TraceStep = {
   guardrailAction?: GuardrailAction
   guardrailSeverity?: GuardrailSeverity
 }
+export type TraceStageUsage = {
+  stage: StageRole
+  provider?: string
+  model?: string
+  steps: number
+  totalTokens?: number
+  inputTokens?: number
+  outputTokens?: number
+}
 export type TracePage = {
   runs: TraceRun[]
   next?: string
@@ -525,6 +589,7 @@ export type TracePage = {
     totalTokens?: number
     inputTokens?: number
     outputTokens?: number
+    stageUsage?: TraceStageUsage[]
     truncated?: boolean
   }
 }
@@ -617,6 +682,7 @@ export type ProfileInput = {
   tools?: ProfileTool[]
   memory?: ProfileMemoryConfig
   worktreeDefault?: ProfileWorktreeDefault
+  stageRouting?: ProfileStageRouting
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
 export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>

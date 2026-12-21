@@ -27,7 +27,7 @@ export function CommandsPage({ workspace }: { workspace: string }) {
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverCommands') : t('commands.title')}</h2>
+        <h2>{view === 'discover' ? t('registry.discoverCommands') : t('commands.availableHeading')}</h2>
         <div className="app-tabs" role="tablist" aria-label={t('registry.commandsViewsAria')}>
           <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>

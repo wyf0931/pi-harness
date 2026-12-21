@@ -50,6 +50,46 @@ test('placeholders match across locales', () => {
   for (const key of Object.keys(en)) assert.equal(names(zhCN[key]), names(en[key]), key)
 })
 
+test('Plugins resource headings use Available/可用 and Discover/发现 prefixes in both locales (#137)', () => {
+  assert.deepEqual([
+    translate('en', 'extensions.heading'),
+    translate('en', 'skills.availableHeading'),
+    translate('en', 'mcp.availableHeading'),
+    translate('en', 'commands.availableHeading'),
+  ], ['Available extensions', 'Available skills', 'Available MCP servers', 'Available commands'])
+  assert.deepEqual([
+    translate('en', 'registry.discoverExtensions'),
+    translate('en', 'skills.discoverHeading'),
+    translate('en', 'registry.discoverMcp'),
+    translate('en', 'registry.discoverCommands'),
+  ], ['Discover extensions', 'Discover skills', 'Discover MCP servers', 'Discover commands'])
+  assert.deepEqual([
+    translate('zh-CN', 'extensions.heading'),
+    translate('zh-CN', 'skills.availableHeading'),
+    translate('zh-CN', 'mcp.availableHeading'),
+    translate('zh-CN', 'commands.availableHeading'),
+  ], ['可用扩展', '可用技能', '可用 MCP 服务器', '可用命令'])
+  assert.deepEqual([
+    translate('zh-CN', 'registry.discoverExtensions'),
+    translate('zh-CN', 'skills.discoverHeading'),
+    translate('zh-CN', 'registry.discoverMcp'),
+    translate('zh-CN', 'registry.discoverCommands'),
+  ], ['发现扩展', '发现技能', '发现 MCP 服务器', '发现命令'])
+  // Top-level Plugins tabs keep their concise labels.
+  assert.deepEqual([
+    translate('en', 'plugins.tabExtensions'),
+    translate('en', 'plugins.tabSkills'),
+    translate('en', 'plugins.tabMcp'),
+    translate('en', 'plugins.tabCommands'),
+  ], ['Extensions', 'Skills', 'MCP servers', 'Commands'])
+  assert.deepEqual([
+    translate('zh-CN', 'plugins.tabExtensions'),
+    translate('zh-CN', 'plugins.tabSkills'),
+    translate('zh-CN', 'plugins.tabMcp'),
+    translate('zh-CN', 'plugins.tabCommands'),
+  ], ['扩展', '技能', 'MCP 服务器', '命令'])
+})
+
 test('translate interpolates, pluralizes, formats numbers/dates/currency, and falls back to English', () => {
   assert.equal(translate('en', 'sidebar.chatsRunning', { count: 1 }), '1 chat running')
   assert.equal(translate('en', 'sidebar.chatsRunning', { count: 3 }), '3 chats running')
@@ -321,16 +361,23 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     assert.doesNotMatch(await presetDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
     await presetDialog.getByRole('button', { name: '关闭对话框' }).click()
 
-    // Check Plugin tabs in Chinese
+    // Check Plugin tabs in Chinese: concise outer tabs and Available/Discover headings on all four pages
     await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '插件', exact: true }).click()
-    for (const [tabLabel, expectedHeading] of [
-      ['扩展', '可用扩展'],
-      ['技能', '可用技能'],
-      ['MCP 服务器', 'MCP 服务器'],
-      ['命令', '命令'],
+    const zhPluginTabs = page.getByRole('tablist', { name: '插件分区' })
+    assert.deepEqual(await zhPluginTabs.getByRole('tab').allTextContents(), ['扩展', '技能', 'MCP 服务器', '命令'])
+    for (const [tabLabel, installedHeading, discoverHeading] of [
+      ['扩展', '可用扩展', '发现扩展'],
+      ['技能', '可用技能', '发现技能'],
+      ['MCP 服务器', '可用 MCP 服务器', '发现 MCP 服务器'],
+      ['命令', '可用命令', '发现命令'],
     ]) {
-      await page.getByRole('tab', { name: tabLabel, exact: true }).click()
-      await page.getByRole('heading', { name: expectedHeading }).waitFor()
+      await zhPluginTabs.getByRole('tab', { name: tabLabel, exact: true }).click()
+      const panel = page.getByRole('tabpanel', { name: tabLabel })
+      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
+      await panel.getByRole('tab', { name: '发现', exact: true }).click()
+      await panel.getByRole('heading', { name: discoverHeading, exact: true }).waitFor()
+      await panel.getByRole('tab', { name: '已安装', exact: true }).click()
+      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
     }
 
     // Verify 390px narrow layout in Chinese has no horizontal overflow
@@ -347,6 +394,22 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     const settingsRestored = page.getByRole('dialog', { name: 'Settings' })
     await settingsRestored.waitFor()
     await settingsRestored.getByRole('button', { name: 'Close dialog' }).click()
+    const enPluginTabs = page.getByRole('tablist', { name: 'Plugin sections' })
+    assert.deepEqual(await enPluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands'])
+    for (const [tabLabel, installedHeading, discoverHeading] of [
+      ['Extensions', 'Available extensions', 'Discover extensions'],
+      ['Skills', 'Available skills', 'Discover skills'],
+      ['MCP servers', 'Available MCP servers', 'Discover MCP servers'],
+      ['Commands', 'Available commands', 'Discover commands'],
+    ]) {
+      await enPluginTabs.getByRole('tab', { name: tabLabel, exact: true }).click()
+      const panel = page.getByRole('tabpanel', { name: tabLabel })
+      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
+      await panel.getByRole('tab', { name: 'Discover', exact: true }).click()
+      await panel.getByRole('heading', { name: discoverHeading, exact: true }).waitFor()
+      await panel.getByRole('tab', { name: 'Installed', exact: true }).click()
+      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
+    }
     await page.getByRole('button', { name: 'Back to chat' }).click()
     assert.equal(await page.locator('.welcome').textContent(), 'What shall we work on?')
   } finally {
