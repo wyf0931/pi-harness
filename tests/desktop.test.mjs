@@ -313,6 +313,28 @@ export default function register(pi: any) {
   }
 })
 
+test('desktop menu includes the native Edit submenu roles and keeps custom shortcuts', async () => {
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  const menuBody = source.match(/fn build_menu[\s\S]*?\n}\n/)
+  assert.ok(menuBody, 'Missing build_menu() in the desktop shell')
+  const menu = menuBody[0]
+  assert.match(menu, /MenuBuilder::new\(app\)\s*\.item\(&app_submenu\)\s*\.item\(&edit_submenu\)\s*\.build\(\)/)
+  const editMenu = menu.match(/let edit_submenu = SubmenuBuilder::new\(app, "Edit"\)([\s\S]*?)\.build\(\)\?;/)
+  assert.ok(editMenu, 'Missing Edit submenu in build_menu()')
+  const roles = [...editMenu[1].matchAll(/\.(\w+)\(\)/g)].map(match => match[1])
+  assert.deepEqual(roles, ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'select_all'])
+  assert.doesNotMatch(editMenu[1], /CmdOrCtrl\+Shift\+C|copy_url/)
+  const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  for (const [id, label, accelerator] of [
+    ['open_browser', 'Open in Browser', 'CmdOrCtrl+O'],
+    ['reveal_data', 'Reveal Data Folder', 'CmdOrCtrl+Shift+D'],
+    ['copy_url', 'Copy Local URL', 'CmdOrCtrl+Shift+C'],
+    ['quit', 'Quit Omatelier', 'CmdOrCtrl+Q'],
+  ]) {
+    assert.match(menu, new RegExp(`with_id\\("${id}", "${escape(label)}"\\)[\\s\\S]*?\\.accelerator\\("${escape(accelerator)}"\\)`))
+  }
+})
+
 test('WebKit smoke covers load, attachment upload, SSE streaming, download, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-webkit-'))
