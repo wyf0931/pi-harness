@@ -1,3 +1,9 @@
+## 2026-12-21 · #131 Markdown 表格对齐 DeepSeek Harness 线框型编辑式方案（F02 / F07 / F26）
+
+任务分支 `wyf0931/deepseek-harness-markdown-chat-detail-artifact` 提交 `d5200a7` 已以 `git merge --no-ff` 合入本地 `develop`（`74f1f7e`）。新增共享 `MarkdownContent` 与 `MarkdownTables`，Chat 回复（`AssistantMarkdown`）、Library / Chat files 预览（`ArtifactContents`）与 `team-artifact` 统一渲染：默认线框型无外框、无竖线、无表头底色与斑马纹，仅保留 `0.5px` 表头线（`--table-rule-head` 比表体 `--table-rule` 深一档，深色下自动减淡）与行线，三种 palette 与 Light/Dark 均由 `--table-*` 令牌派生；表体 `400 13px/22px`、表头 `500 13px/22px` 且随内容字号按 `min(size-1px, max(13px, size-2px))` 推导，单元格 `10px 16px`、首列左 0 / 末列右 0、`tabular-nums`、表头 `scope="col"`、空单元格 `—`、表内 code `0.875em` 且 `nowrap`。2 / 3 列与引用块内表格走 fill，≥4 列走 wide（`max-content` + 横向滚动容器 + `tabindex="0"` / `role="region"` / 表头派生 `aria-label` + 44px 右侧渐隐 + 5px 滚动条），行悬停仅背景与 6px 行端圆角、`focus-visible` 2px 品牌环、鼠标聚焦无环、打印解除裁切且行不跨页；≤640px 容器切换 8/12px 内边距并允许换行。`docs/DESIGN.md`、`CHANGELOG.md` 与 `package.json`（`test:markdown-table`）同步。
+
+新增 `tests/markdown-table.test.mjs`（2/2）：覆盖 2/3/4/8 列 fill/wide 分流与引用块回落、字体/内边距/边框层级/首末列/对齐/空单元格/代码缩放/渐变与滚动、三种 palette × Light/Dark 对比、内容字号推导、hover 不引发布局跳动、键盘焦点环与方向键滚动、打印规则、选区纯文本、320/1449/1600 视口无页面横向溢出、Chat / Library / Chat files / team-artifact 四处宿主一致，以及真实 SSE 流式表格（分隔行到达后渲染、后续行追加保持同一表格 DOM）。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run test:markdown-table`（2/2）；任务分支另通过 `npm run test:artifact-markdown`（2/2）、`npm run test:typography`（1/1）与 `npm run test:mermaid`（1/1）。未验证条件：真实 macOS App/Windows 浏览器人工视觉与 Light/Dark 截图核对待 UAT；面板型/卡片型形态与长表 60vh 吸顶按方案保留令牌暂未启用（避免双滚动条）；Chrome 计算样式会把声明的 `0.5px` 边框值取整为 `1px`，实际样式表仍声明 `.5px`。按用户要求未构建桌面应用；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动仍保留未纳入提交。
+
 ## 2026-12-21 · ops.sh 开发运维脚本（#134 / F55）
 
 任务分支 `feat-ops-script` 提交 `a7ff014` 已以 `git merge --no-ff` 合入本地 `develop`（`1a6fe59`）。新增根目录 `./ops.sh` 入口与 `scripts/ops.sh`（POSIX sh），提供：
