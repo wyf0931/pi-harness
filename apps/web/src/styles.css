@@ -2102,3 +2102,10 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 @media (max-width: 520px) {
   .stage-role-controls { grid-template-columns: minmax(0, 1fr); }
 }
+
+.stage-single-model { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.stage-single-model > label { min-width: 0; }
+.profile-orchestration-toggle { margin-bottom: 4px; }
+@media (max-width: 560px) {
+  .stage-single-model { grid-template-columns: minmax(0, 1fr); }
+}

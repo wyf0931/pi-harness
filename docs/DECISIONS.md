@@ -194,9 +194,11 @@ Composer 模型选择弹层内使用离散滑块选择推理深度，选择模�
 - **阶段划分与动态边界**：把 survey 合并进 planning（规划模型使用只读工具摸底、写计划，问题型请求可直接答复而不调用工具），显式阶段为 `plan → execute → verify(optional) → plan`；执行受阻或计划不可行时用 `request_replan` 回到规划，验证失败时用 `request_fix` 回到执行，形成有界回环。阶段判定不依赖额外分类模型或隐藏启发式，而由结构化工具调用与可用工具集决定，收益是零额外路由调用、可测试、可在 Trace 还原；代价是模型需遵循扩展指令，若跳过工具则按正常单阶段答复结束（fail-open，不伪造阶段）。
 - **阶段交接与上下文**：`submit_plan` / `request_replan` / `submit_for_verification` / `request_fix` 通过 reset + handoff 把「原始请求 + 计划目标/步骤/验收标准 + 升级证据或执行摘要」作为新上下文起点，并附现有 `<runtime_context>`；规划探索的长上下文不原样带入执行，降低执行阶段 token 与漂移风险，同时保证计划与验收标准不丢失。内部 handoff 带 `<orchestrator_handoff>` 标记，`projectEntries` 在 UI 投影中剥离，仅保留结构化 `app.stage` 阶段卡片与 Trace 事件。
 - **升级、验证与回退规则**：全局默认 `maxReplans = 1`（0–10），同时限制 `request_replan` 与 `request_fix` 循环；预算耗尽时工具返回明确错误，不静默再调用更强模型或无限循环。传输/Provider 错误继续由既有 Pi retry policy 处理。未配置、缺角色、Provider 凭据不可用或禁用时，会话解析失败即回退单一模型且不挂载阶段工具、不增加任何调用；在 Chat 中选择普通模型也会自动退出分阶段模式。跨阶段后的下一次用户输入重置为 plan，`afterRun` 自定义任务确保排队 follow-up 也在新 run 开始前恢复 plan 配置。
-- **阶段模型配置的分层交互**：全局默认放 **Settings → Models → Orchestration**（角色模型、推理深度、可选验证与预算；只列显式添加/默认 Provider 的模型，延续 #52 心智）；复用场景放 **Agents → 编辑 → Routing**（继承 / 关闭 / 自定义角色，验证可继承、关闭或选模型；未指定角色回退全局）；单次任务放 **Chat Composer 模型弹层**（显示解析后的 `规划模型 → 执行模型` 摘要与开关，当前会话按对话启停，触发器显示当前阶段模型徽章）。
+- **阶段模型配置的分层交互（UAT 后修订）**：**Settings → Models → Orchestration** 只保存全局默认角色模型（Planner / Executor / 可选 Verifier）与预算，**移除全局启用开关与继承模式**，避免全局开关让所有智能体（含 Default 与定时任务）隐式进入编排；**Agents → 编辑 → Model** 标签页按智能体设置默认 Provider + Model，并提供默认关闭的编排开关：关闭时新建对话使用该智能体默认模型，开启时配置该智能体的 Planner / Executor / 可选 Verifier（与全局默认相同表单）并覆盖全局配置，未填写角色或旧配置回退全局默认；Default 与新建智能体默认关闭，旧 `inherit` / `off` 迁移为关闭、旧 `custom` 保留为开启。**Chat Composer 模型弹层** 仍显示解析后的角色摘要与按对话开关：新建对话默认采用所选智能体的开关；在 New chat 选择任一普通模型会只覆盖该对话并退出编排，使用所选模型。
 - **可观测性与对比**：`app.stage` 条目投影为聊天阶段卡片与 Trace `stage` 步骤（含 `stageAction`）；Trace 的模型/工具步骤标记所属 `stage`，选中的运行汇总 `stageUsage`（阶段、模型、步数、Token），可直接与单一模型基线对比。阶段配置写入 `preferences.json`/Profile/会话文档，重启保留。
 - **适用与不适用**：适合长任务、多文件实现与希望用强模型规划 + 快模型执行/复核的场景；简单问答、单步小改或团队/委派子会话不启用分阶段（Team 子会话继续按 Profile 与 Team 配置运行，不继承阶段编排）。不实现独立的自动模型 fallback 链与分类器路由，避免增加额外调用和不可解释行为。
+
+- **UAT 修订（2026-12-22）**：先前实现存在全局 `enabled` 与 `ProfileStageRouting.mode` 继承关系，默认智能体继承全局开启导致定时任务意外编排。现全局仅保留角色默认模型供智能体预填与缺省回退，编排启停完全归属智能体；智能体可设置默认模型，新建对话显式选模型覆盖智能体级默认。
 
 ## BYOK
 

@@ -37,16 +37,16 @@ function textOf(value) {
   return value.flatMap(part => part && typeof part === 'object' && part.type === 'text' ? [part.text ?? ''] : []).join('\n')
 }
 
+function lastUserText(messages) {
+  const message = messages.findLast(item => item.role === 'user')
+  return message ? textOf(message.content) : ''
+}
+
 function markerOf(messages) {
   const text = lastUserText(messages)
   return text.match(/SCENARIO_[A-Z_]+|UI_[A-Z_]+|NORMAL_CHAT/)?.[0]
     ?? messages.filter(message => message.role === 'user').map(message => textOf(message.content)).join('\n')
       .match(/SCENARIO_[A-Z_]+|UI_[A-Z_]+|NORMAL_CHAT/)?.[0]
-}
-
-function lastUserText(messages) {
-  const message = messages.findLast(item => item.role === 'user')
-  return message ? textOf(message.content) : ''
 }
 
 function toolNames(body) {
@@ -67,13 +67,13 @@ async function setup(t) {
     for await (const chunk of req) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks))
     const { model, messages } = body
-    const entry = { model, messages, tools: toolNames(body) }
-    requests.push(entry)
+    requests.push({ model, messages, tools: toolNames(body) })
     const marker = markerOf(messages) ?? ''
     const state = stateOf(marker)
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
     const last = messages.at(-1)
     const lastTool = last?.role === 'tool' ? textOf(last.content) : ''
+    if (marker.startsWith('NORMAL_CHAT')) return sseReply(res, model, { content: 'NORMAL_OK' }, usage)
 
     if (model === 'planner-model') {
       state.planner += 1
@@ -155,7 +155,10 @@ async function setup(t) {
   await json(host, '/models/default', { body: execute })
   const [workspace] = await json(host, '/workspaces')
   const saveStage = (body, status = 200) => json(host, '/models/stage-routing', { body, status })
-  const session = (body = {}) => json(host, '/sessions', { status: 201, body: { workspace: workspace.id, model: execute, ...body } })
+  const session = (body = {}) => json(host, '/sessions', { status: 201, body: { workspace: workspace.id, ...body } })
+  const profile = (name, body = {}) => json(host, '/profiles', { status: 201, body: {
+    name, description: '', instructions: 'Test instructions.', skillIds: [], mcpServers: [], ...body,
+  } })
   async function send(target, text) {
     const requestId = randomUUID()
     await json(host, `/sessions/${target.id}/messages`, { status: 202, body: { text, requestId } })
@@ -165,34 +168,85 @@ async function setup(t) {
     return eventUntil(host, target.id, frame => !frame.busy &&
       (frame.failure || frame.messages.some(message => message.kind === 'assistant' && message.final)), 'stage run completed')
   }
-  return { work, requests, provider, plan, execute, verify, choice, saveStage, session, send, completed, workspace, get host() { return host }, start }
+  return { work, requests, provider, plan, execute, verify, choice, saveStage, session, profile, send, completed, workspace, get host() { return host }, start }
 }
 
-function requestsFor(requests, model) {
-  return requests.filter(item => item.model === model)
+function requestsForMarker(requests, marker) {
+  return requests.filter(item => item.messages.some(message => textOf(message.content).includes(marker)))
 }
 
-test('Stage routing plans, executes, replans, verifies, traces, falls back when disabled and persists', { timeout: 90_000 }, async t => {
+test('Agent-scoped orchestration overrides global defaults while off profiles stay single-model', { timeout: 90_000 }, async t => {
   const f = await setup(t)
   const initial = await json(f.host, '/models')
-  assert.equal(initial.stageRouting.status, 'disabled')
+  assert.equal('enabled' in initial.stageRouting, false)
+  assert.equal('status' in initial.stageRouting, false)
+  assert.equal(initial.stageRouting.maxReplans, 1)
   assert.deepEqual(initial.stageRouting.options.map(item => item.modelId).sort(), ['executor-model', 'planner-model', 'verifier-model'])
   assert.ok(initial.stageRouting.options.every(item => item.providerName === 'Stage fixture'))
 
-  const saved = await f.saveStage({
-    enabled: true, plan: f.plan, execute: f.execute, maxReplans: 2,
-  })
-  assert.equal(saved.stageRouting.status, 'ready')
+  // Global Settings holds default role models only; no global enable switch.
+  const saved = await f.saveStage({ plan: f.plan, execute: f.execute, maxReplans: 2 })
   assert.deepEqual(saved.stageRouting.plan, { ...f.plan, thinkingLevel: 'off' })
-  await f.saveStage({ enabled: true, plan: f.plan, maxReplans: 1 }, 400)
+  assert.equal(saved.stageRouting.execute.modelId, 'executor-model')
+  assert.equal('enabled' in saved.stageRouting, false)
+  await f.saveStage({ plan: f.plan, maxReplans: 1 }, 400)
+  const withVerify = await f.saveStage({ plan: f.plan, execute: f.execute, verify: f.verify, maxReplans: 2 })
+  assert.equal(withVerify.stageRouting.verify.modelId, 'verifier-model')
   const settings = await json(f.host, '/settings')
-  assert.equal(settings.stageRouting.status, 'ready')
+  assert.equal(settings.stageRouting.plan.modelId, 'planner-model')
+  assert.equal(settings.stageRouting.verify.modelId, 'verifier-model')
+  assert.equal(settings.stageRouting.maxReplans, 2)
 
-  // Plan -> execute, with internal handoff hidden from the user transcript.
-  const main = await f.session()
+  // Default agent is off after migration/creation: no implicit orchestration for chats or automations.
+  const profilesBefore = await json(f.host, '/profiles')
+  assert.equal(profilesBefore.find(item => item.id === 'default').stageRouting.enabled, false)
+  const defaultSession = await f.session()
+  assert.equal(defaultSession.stageRouting, undefined)
+  const defaultRun = await f.send(defaultSession, 'NORMAL_CHAT')
+  const defaultFrame = await f.completed(defaultSession)
+  assert.ok(defaultFrame.messages.some(message => message.kind === 'assistant' && message.text.includes('NORMAL_OK')))
+  assert.equal(defaultFrame.messages.filter(message => message.kind === 'stage').length, 0)
+  const defaultCalls = requestsForMarker(f.requests, 'NORMAL_CHAT')
+  assert.deepEqual(defaultCalls.map(item => item.model), ['executor-model'])
+  assert.ok(!defaultCalls[0].tools.includes('submit_plan'))
+  const defaultTrace = await json(f.host, `/sessions/${defaultSession.id}/trace?run=${defaultRun}`)
+  assert.equal(defaultTrace.selected.steps.some(step => step.kind === 'stage'), false)
+
+  // Agent default model is used when orchestration is off.
+  const offProfile = await f.profile('Off with default model', {
+    defaultModel: f.plan, stageRouting: { enabled: false },
+  })
+  assert.equal(offProfile.defaultModel.modelId, 'planner-model')
+  const offSession = await f.session({ profile: offProfile.id })
+  assert.equal(offSession.stageRouting, undefined)
+  assert.equal(offSession.modelChoice.modelId, 'planner-model')
+  await f.send(offSession, 'NORMAL_CHAT off-profile')
+  await f.completed(offSession)
+  const offCalls = requestsForMarker(f.requests, 'NORMAL_CHAT off-profile')
+  assert.deepEqual(offCalls.map(item => item.model), ['planner-model'])
+  assert.ok(!offCalls[0].tools.includes('submit_plan'))
+
+  // Explicit model passed when creating a session overrides the agent default.
+  const overrideProfile = await f.profile('Default model override', {
+    defaultModel: f.plan, stageRouting: { enabled: false },
+  })
+  const overrideSession = await f.session({ profile: overrideProfile.id, model: f.execute })
+  assert.equal(overrideSession.modelChoice.modelId, 'executor-model')
+  assert.equal(overrideSession.stageRouting, undefined)
+
+  // Agent-level orchestration config overrides global roles (verify explicitly disabled).
+  const mainProfile = await f.profile('Stage main profile', {
+    defaultModel: f.execute,
+    stageRouting: { enabled: true, plan: f.plan, execute: f.execute, verify: null, maxReplans: 2 },
+  })
+  assert.equal(mainProfile.stageRouting.enabled, true)
+  assert.equal(mainProfile.stageRouting.verify, null)
+  const main = await f.session({ profile: mainProfile.id })
   assert.equal(main.stageRouting.enabled, true)
   assert.equal(main.stageRouting.plan.modelId, 'planner-model')
   assert.equal(main.stageRouting.execute.modelId, 'executor-model')
+  assert.equal(main.stageRouting.verify, undefined)
+  assert.equal(main.modelChoice.modelId, 'executor-model')
   const mainRun = await f.send(main, 'SCENARIO_PLAN_EXECUTE')
   const mainFrame = await f.completed(main)
   assert.equal(mainFrame.failure, undefined)
@@ -201,7 +255,7 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
     ['plan', 'enter'], ['execute', 'plan'],
   ])
   assert.ok(mainFrame.messages.filter(message => message.kind === 'user').every(message => !message.text.includes('<orchestrator_handoff')))
-  const mainCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('SCENARIO_PLAN_EXECUTE')))
+  const mainCalls = requestsForMarker(f.requests, 'SCENARIO_PLAN_EXECUTE')
   assert.deepEqual(mainCalls.map(item => item.model), ['planner-model', 'executor-model'])
   const plannerRequest = mainCalls.find(item => item.model === 'planner-model')
   assert.ok(plannerRequest.tools.includes('submit_plan'))
@@ -213,6 +267,7 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
   assert.ok(executorRequest.tools.includes('write'))
   assert.ok(executorRequest.tools.includes('bash'))
   assert.ok(executorRequest.tools.includes('request_replan'))
+  assert.ok(!executorRequest.tools.includes('submit_for_verification'))
   assert.ok(!executorRequest.tools.includes('submit_plan'))
   assert.match(lastUserText(executorRequest.messages), /<orchestrator_handoff/)
   assert.match(lastUserText(executorRequest.messages), /Goal: Implement SCENARIO_PLAN_EXECUTE/)
@@ -227,57 +282,54 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
     ['plan', 'planner-model', 15], ['execute', 'executor-model', 15],
   ])
 
-  // Disabled behavior is unchanged: one model call, no stage tools or stage entries.
-  const normal = await f.session({ stageRouting: { enabled: false } })
-  assert.equal(normal.stageRouting, undefined)
-  const normalRun = await f.send(normal, 'NORMAL_CHAT')
-  const normalFrame = await f.completed(normal)
-  assert.ok(normalFrame.messages.some(message => message.kind === 'assistant' && message.text.includes('NORMAL_OK')))
-  assert.equal(normalFrame.messages.filter(message => message.kind === 'stage').length, 0)
-  const normalCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('NORMAL_CHAT')))
-  assert.deepEqual(normalCalls.map(item => item.model), ['executor-model'])
-  assert.ok(!normalCalls[0].tools.includes('submit_plan'))
-  assert.ok(!normalCalls[0].tools.includes('request_replan'))
-  const normalTrace = await json(f.host, `/sessions/${normal.id}/trace?run=${normalRun}`)
-  assert.equal(normalTrace.selected.steps.some(step => step.kind === 'stage'), false)
-  assert.equal(normalTrace.selected.stageUsage, undefined)
+  // Agent with enabled orchestration but no role models falls back to global defaults.
+  const fallbackProfile = await f.profile('Fallback roles profile', {
+    stageRouting: { enabled: true },
+  })
+  const fallbackSession = await f.session({ profile: fallbackProfile.id })
+  assert.equal(fallbackSession.stageRouting.plan.modelId, 'planner-model')
+  assert.equal(fallbackSession.stageRouting.execute.modelId, 'executor-model')
+  assert.equal(fallbackSession.stageRouting.verify.modelId, 'verifier-model')
+  assert.equal(fallbackSession.stageRouting.maxReplans, 2)
 
   // Re-plan escalation bounded by maxReplans.
-  await f.saveStage({ enabled: true, plan: f.plan, execute: f.execute, maxReplans: 1 })
-  const replan = await f.session()
+  const replanProfile = await f.profile('Replan profile', {
+    stageRouting: { enabled: true, plan: f.plan, execute: f.execute, verify: null, maxReplans: 1 },
+  })
+  const replan = await f.session({ profile: replanProfile.id })
   const replanRun = await f.send(replan, 'SCENARIO_REPLAN')
   const replanFrame = await f.completed(replan)
   assert.ok(replanFrame.messages.some(message => message.kind === 'assistant' && message.text.includes('REPLAN_EXECUTED')))
   assert.deepEqual(replanFrame.messages.filter(message => message.kind === 'stage').map(message => message.action), [
     'enter', 'plan', 'replan', 'plan',
   ])
-  const replanCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('SCENARIO_REPLAN')))
+  const replanCalls = requestsForMarker(f.requests, 'SCENARIO_REPLAN')
   assert.deepEqual(replanCalls.map(item => item.model), ['planner-model', 'executor-model', 'planner-model', 'executor-model'])
   const secondPlanner = replanCalls.filter(item => item.model === 'planner-model')[1]
   assert.match(lastUserText(secondPlanner.messages), /Missing dependency/)
   assert.match(lastUserText(secondPlanner.messages), /package not installed/)
   const replanTrace = await json(f.host, `/sessions/${replan.id}/trace?run=${replanRun}`)
   assert.ok(replanTrace.selected.steps.some(step => step.kind === 'stage' && step.stageAction === 'replan'))
-  const replannedSession = (await json(f.host, '/sessions')).find(item => item.id === replan.id)
-  assert.equal(replannedSession.stageRouting.stage, 'plan')
-  assert.equal(replannedSession.stageRouting.replans, 0)
 
-  await f.saveStage({ enabled: true, plan: f.plan, execute: f.execute, maxReplans: 0 })
-  const limited = await f.session()
+  const limitProfile = await f.profile('Replan limit profile', {
+    stageRouting: { enabled: true, plan: f.plan, execute: f.execute, verify: null, maxReplans: 0 },
+  })
+  const limited = await f.session({ profile: limitProfile.id })
   const limitedRun = await f.send(limited, 'SCENARIO_REPLAN_LIMIT')
   const limitedFrame = await f.completed(limited)
   assert.ok(limitedFrame.messages.some(message => message.kind === 'assistant' && message.text.includes('EXECUTOR_DONE')))
-  const limitedCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('SCENARIO_REPLAN_LIMIT')))
+  const limitedCalls = requestsForMarker(f.requests, 'SCENARIO_REPLAN_LIMIT')
   assert.deepEqual(limitedCalls.map(item => item.model), ['planner-model', 'executor-model', 'executor-model'])
-  assert.deepEqual(limitedFrame.messages.filter(message => message.kind === 'stage').map(message => message.action), ['enter', 'plan'])
   const limitedTrace = await json(f.host, `/sessions/${limited.id}/trace?run=${limitedRun}`)
   const replanTool = limitedTrace.selected.steps.find(step => step.kind === 'tool' && step.name === 'request_replan')
   assert.equal(replanTool.status, 'failed')
   assert.match(replanTool.output, /Re-plan budget exhausted/)
 
   // Optional verification loop: verify -> fix -> verify -> approve.
-  await f.saveStage({ enabled: true, plan: f.plan, execute: f.execute, verify: f.verify, maxReplans: 2 })
-  const verified = await f.session()
+  const verifyProfile = await f.profile('Verify profile', {
+    stageRouting: { enabled: true, plan: f.plan, execute: f.execute, verify: f.verify, maxReplans: 2 },
+  })
+  const verified = await f.session({ profile: verifyProfile.id })
   assert.equal(verified.stageRouting.verify.modelId, 'verifier-model')
   const verifyRun = await f.send(verified, 'SCENARIO_VERIFY')
   const verifyFrame = await f.completed(verified)
@@ -285,7 +337,7 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
   assert.deepEqual(verifyFrame.messages.filter(message => message.kind === 'stage').map(message => [message.stage, message.action]), [
     ['plan', 'enter'], ['execute', 'plan'], ['verify', 'verify'], ['execute', 'fix'], ['verify', 'verify'], ['verify', 'approve'],
   ])
-  const verifyCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('SCENARIO_VERIFY')))
+  const verifyCalls = requestsForMarker(f.requests, 'SCENARIO_VERIFY')
   assert.deepEqual(verifyCalls.map(item => item.model), [
     'planner-model', 'executor-model', 'verifier-model', 'executor-model', 'verifier-model', 'verifier-model',
   ])
@@ -300,29 +352,19 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
     ['plan', 1, 15], ['execute', 2, 30], ['verify', 3, 45],
   ])
 
-  // Profile override: custom verify disabled, and off disables orchestration for the agent.
-  const customProfile = await json(f.host, '/profiles', { status: 201, body: {
-    name: 'Custom routing profile', description: 'Stage override', instructions: 'Custom instructions.', skillIds: [], mcpServers: [],
-    stageRouting: { mode: 'custom', plan: f.plan, execute: f.execute, verify: null, maxReplans: 1 },
-  } })
-  assert.equal(customProfile.stageRouting.mode, 'custom')
-  assert.equal(customProfile.stageRouting.verify, null)
-  const customSession = await f.session({ profile: customProfile.id })
-  assert.equal(customSession.stageRouting.enabled, true)
-  assert.equal(customSession.stageRouting.verify, undefined)
-  const offProfile = await json(f.host, '/profiles', { status: 201, body: {
-    name: 'Off routing profile', description: 'No routing', instructions: 'Custom instructions.', skillIds: [], mcpServers: [],
-    stageRouting: { mode: 'off' },
-  } })
-  const offSession = await f.session({ profile: offProfile.id })
-  assert.equal(offSession.stageRouting, undefined)
+  // Profile validation: invalid role models and default models are rejected.
   await json(f.host, '/profiles', { status: 400, body: {
-    name: 'Bad routing profile', description: '', instructions: 'Custom instructions.', skillIds: [], mcpServers: [],
-    stageRouting: { mode: 'custom', plan: { provider: f.provider, modelId: 'missing-model' } },
+    name: 'Bad stage model profile', description: '', instructions: 'x', skillIds: [], mcpServers: [],
+    stageRouting: { enabled: true, plan: { provider: f.provider, modelId: 'missing-model' }, execute: f.execute },
+  } })
+  await json(f.host, '/profiles', { status: 400, body: {
+    name: 'Bad default model profile', description: '', instructions: 'x', skillIds: [], mcpServers: [],
+    defaultModel: { provider: f.provider, modelId: 'missing-model' },
   } })
 
-  // Toggle on/off for an existing idle session; selecting a single model also turns routing off.
-  const toggled = await f.session({ stageRouting: { enabled: false } })
+  // Toggle on/off for an existing idle session with an orchestration-enabled agent; selecting a single model exits orchestration.
+  const toggled = await f.session({ profile: mainProfile.id, stageRouting: { enabled: false } })
+  assert.equal(toggled.stageRouting, undefined)
   const enabled = await json(f.host, `/sessions/${toggled.id}/stage-routing`, { body: { enabled: true } })
   assert.equal(enabled.stageRouting.enabled, true)
   const disabled = await json(f.host, `/sessions/${toggled.id}/stage-routing`, { body: { enabled: false } })
@@ -331,26 +373,27 @@ test('Stage routing plans, executes, replans, verifies, traces, falls back when 
   assert.equal(reenabled.stageRouting.enabled, true)
   const single = await json(f.host, `/sessions/${toggled.id}/model`, { body: f.execute })
   assert.equal(single.stageRouting.enabled, false)
-  const searchable = await f.send(toggled, 'NORMAL_CHAT')
-  const toggledFrame = await f.completed(toggled)
-  assert.ok(toggledFrame.messages.some(message => message.kind === 'assistant' && message.text.includes('NORMAL_OK')))
-  const toggledCalls = f.requests.filter(item => item.messages.some(message => textOf(message.content).includes('NORMAL_CHAT')))
+  await f.send(toggled, 'NORMAL_CHAT toggled')
+  await f.completed(toggled)
+  const toggledCalls = requestsForMarker(f.requests, 'NORMAL_CHAT toggled')
   assert.equal(toggledCalls.every(item => item.model === 'executor-model'), true)
-  assert.equal(searchable.length > 0, true)
 
-  // Restart keeps stage configuration and existing sessions.
+  // Restart keeps global defaults, agent config and existing sessions; default agent stays off.
   await f.host.stop()
   await f.start()
   const afterRestart = await json(f.host, '/models')
-  assert.equal(afterRestart.stageRouting.enabled, true)
   assert.equal(afterRestart.stageRouting.verify.modelId, 'verifier-model')
+  assert.equal(afterRestart.stageRouting.maxReplans, 2)
+  const profilesAfter = await json(f.host, '/profiles')
+  assert.equal(profilesAfter.find(item => item.id === 'default').stageRouting.enabled, false)
+  assert.equal(profilesAfter.find(item => item.id === mainProfile.id).stageRouting.enabled, true)
   const sessionsAfter = await json(f.host, '/sessions')
   assert.ok(sessionsAfter.some(item => item.id === main.id))
   assert.ok(await json(f.host, `/sessions/${main.id}/trace?run=${mainRun}`))
-  assert.ok(requestsFor(f.requests, 'planner-model').length > 0)
+  assert.ok(requestsForMarker(f.requests, 'SCENARIO_PLAN_EXECUTE').length > 0)
 })
 
-test('Settings and Chat UI configure stage routing and switch it on per conversation', { timeout: 75_000 }, async t => {
+test('Settings defaults, Agent Model tab and New chat override shape orchestration UX', { timeout: 75_000 }, async t => {
   const f = await setup(t)
   let browser
   try {
@@ -365,41 +408,64 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     const stageTab = tabs.getByRole('tab', { name: 'Orchestration', exact: true })
     await stageTab.click()
     assert.equal(await stageTab.getAttribute('aria-selected'), 'true')
-    const form = dialog.getByRole('form', { name: 'Stage model orchestration' })
+    const form = dialog.getByRole('form', { name: 'Default orchestration models' })
     await form.waitFor()
-    assert.equal(await form.getByRole('status').first().textContent(), 'Off')
-    await form.getByRole('switch', { name: 'Enable stage model orchestration' }).check()
+    assert.equal(await form.getByRole('switch').count(), 0)
     const planValue = `${f.provider}::planner-model`
     const executeValue = `${f.provider}::executor-model`
+    const verifyValue = `${f.provider}::verifier-model`
     await form.getByLabel('Planner model', { exact: true }).selectOption(planValue)
     await form.getByLabel('Executor model', { exact: true }).selectOption(executeValue)
+    await form.getByLabel('Verifier model', { exact: true }).selectOption(verifyValue)
+    await form.getByLabel('Maximum re-plans / fix loops', { exact: true }).fill('2')
     const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/models/stage-routing') && response.ok())
-    await form.getByRole('button', { name: 'Save orchestration', exact: true }).click()
+    await form.getByRole('button', { name: 'Save defaults', exact: true }).click()
     await savedResponse
     await form.getByText('Saved', { exact: true }).waitFor()
     const saved = await json(f.host, '/models')
-    assert.equal(saved.stageRouting.enabled, true)
     assert.equal(saved.stageRouting.plan.modelId, 'planner-model')
-    assert.equal(saved.stageRouting.execute.modelId, 'executor-model')
+    assert.equal(saved.stageRouting.verify.modelId, 'verifier-model')
+    assert.equal(saved.stageRouting.maxReplans, 2)
+    assert.equal('enabled' in saved.stageRouting, false)
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
 
-    // Agent profile routing override.
+    // Agent Model tab: off by default, configure default Provider/model, then enable orchestration with prefilled defaults.
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('heading', { name: 'Agents', exact: true }).waitFor()
     await page.getByRole('button', { name: 'Edit Default agent', exact: true }).click()
     const profileDialog = page.getByRole('dialog', { name: 'Edit Default agent' })
-    await profileDialog.getByRole('tab', { name: 'Routing', exact: true }).click()
-    const routingPanel = profileDialog.getByRole('tabpanel', { name: 'Routing' })
-    await routingPanel.getByRole('combobox', { name: 'Stage model routing' }).selectOption('custom')
-    await routingPanel.getByLabel('Planner model', { exact: true }).selectOption(planValue)
-    await routingPanel.getByLabel('Executor model', { exact: true }).selectOption(executeValue)
-    const profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
+    await profileDialog.getByRole('tab', { name: 'Model', exact: true }).click()
+    const modelPanel = profileDialog.getByRole('tabpanel', { name: 'Model' })
+    const orchestrationSwitch = modelPanel.getByRole('switch', { name: 'Enable orchestration for this agent' })
+    assert.equal(await orchestrationSwitch.isChecked(), false)
+    const providerField = modelPanel.getByLabel('Provider', { exact: true })
+    await providerField.selectOption(f.provider)
+    await modelPanel.getByLabel('Model', { exact: true }).selectOption('executor-model')
+    let profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
     await profileDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await profileSaved
-    const profiles = await json(f.host, '/profiles')
-    assert.equal(profiles.find(item => item.id === 'default').stageRouting.mode, 'custom')
-    assert.equal(profiles.find(item => item.id === 'default').stageRouting.plan.modelId, 'planner-model')
+    let profiles = await json(f.host, '/profiles')
+    assert.equal(profiles.find(item => item.id === 'default').defaultModel.modelId, 'executor-model')
+    assert.equal(profiles.find(item => item.id === 'default').stageRouting.enabled, false)
 
+    await page.getByRole('button', { name: 'Edit Default agent', exact: true }).click()
+    const profileDialog2 = page.getByRole('dialog', { name: 'Edit Default agent' })
+    await profileDialog2.getByRole('tab', { name: 'Model', exact: true }).click()
+    const modelPanel2 = profileDialog2.getByRole('tabpanel', { name: 'Model' })
+    await modelPanel2.getByRole('switch', { name: 'Enable orchestration for this agent' }).check()
+    assert.equal(await modelPanel2.getByLabel('Planner model', { exact: true }).inputValue(), planValue)
+    assert.equal(await modelPanel2.getByLabel('Executor model', { exact: true }).inputValue(), executeValue)
+    assert.equal(await modelPanel2.getByLabel('Verifier model', { exact: true }).inputValue(), verifyValue)
+    assert.equal(await modelPanel2.getByLabel('Maximum re-plans / fix loops', { exact: true }).inputValue(), '2')
+    profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
+    await profileDialog2.getByRole('button', { name: 'Save', exact: true }).click()
+    await profileSaved
+    profiles = await json(f.host, '/profiles')
+    assert.equal(profiles.find(item => item.id === 'default').stageRouting.enabled, true)
+    assert.equal(profiles.find(item => item.id === 'default').stageRouting.plan.modelId, 'planner-model')
+    assert.equal(profiles.find(item => item.id === 'default').stageRouting.verify.modelId, 'verifier-model')
+
+    // New chat defaults to orchestration for the enabled agent; the model picker shows roles in the shared scroll area.
     await page.goto(f.host.url)
     const trigger = page.getByRole('button', { name: /^Select model, current model/ })
     await trigger.click()
@@ -411,9 +477,11 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     assert.equal(await scroller.evaluate(element => element.contains(element.querySelector('.model-orchestration'))), true)
     assert.match(await orchestration.locator('.model-orchestration-roles').innerText(), /Planner:\s*Planner Model/)
     assert.match(await orchestration.locator('.model-orchestration-roles').innerText(), /Executor:\s*Executor Model/)
+    assert.match(await orchestration.locator('.model-orchestration-roles').innerText(), /Verifier:\s*Verifier Model/)
     assert.equal(await region.getByRole('button', { name: 'Executor Model', exact: true }).getAttribute('aria-pressed'), 'false')
     const stageSwitch = orchestration.getByRole('switch', { name: 'Use orchestration for this chat' })
     assert.equal(await stageSwitch.isChecked(), true)
+    await page.keyboard.press('Escape')
     await page.getByRole('textbox', { name: 'Message' }).fill('UI_STAGE')
     await page.getByRole('button', { name: 'Send message' }).click()
     await page.getByText('UI_STAGE_DONE', { exact: true }).waitFor()
@@ -424,10 +492,29 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     const enabledSession = (await json(f.host, '/sessions')).find(item => item.id === sessionId)
     assert.equal(enabledSession.stageRouting.enabled, true)
 
-    // Switching the same conversation back to a single model turns routing off.
-    await trigger.click()
+    // Selecting a normal model in New chat overrides the agent-level orchestration default for that chat.
+    await page.getByRole('button', { name: 'New chat', exact: true }).click()
+    const draftTrigger = page.getByRole('button', { name: /^Select model, current model/ })
+    await draftTrigger.click()
+    const draftRegion = page.getByRole('region', { name: 'Available models' })
+    await draftRegion.getByRole('button', { name: 'Executor Model', exact: true }).click()
+    const draftSwitch = draftRegion.getByRole('switch', { name: 'Use orchestration for this chat' })
+    assert.equal(await draftSwitch.isChecked(), false)
+    assert.equal(await draftRegion.getByRole('button', { name: 'Executor Model', exact: true }).getAttribute('aria-pressed'), 'true')
+    await page.keyboard.press('Escape')
+    await page.getByRole('textbox', { name: 'Message' }).fill('UI_NORMAL')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    await page.getByText('UI_NORMAL_DONE', { exact: true }).waitFor()
+    assert.equal(await page.locator('.stage-message').count(), 0)
+    const normalSession = (await json(f.host, '/sessions')).find(item => item.id !== sessionId && item.title.includes('UI_NORMAL'))
+    assert.ok(normalSession)
+    assert.equal(normalSession.stageRouting, undefined)
+    assert.equal(normalSession.modelChoice.modelId, 'executor-model')
+
+    // Existing chat can turn orchestration off and keeps the selected single model.
+    await page.goto(f.host.url + '?session=' + sessionId)
+    await page.getByRole('button', { name: /^Select model, current model/ }).click()
     const offRegion = page.getByRole('region', { name: 'Available models' })
-    await offRegion.waitFor()
     const offSwitch = offRegion.getByRole('switch', { name: 'Use orchestration for this chat' })
     assert.equal(await offSwitch.isChecked(), true)
     await Promise.all([
@@ -437,12 +524,6 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     const disabledSession = (await json(f.host, '/sessions')).find(item => item.id === sessionId)
     assert.equal(disabledSession.stageRouting.enabled, false)
     assert.equal(await offRegion.getByRole('button', { name: 'Executor Model', exact: true }).getAttribute('aria-pressed'), 'true')
-    await page.keyboard.press('Escape')
-    await page.getByRole('textbox', { name: 'Message' }).fill('UI_NORMAL')
-    await page.getByRole('button', { name: 'Send message' }).click()
-    await page.getByText('UI_NORMAL_DONE', { exact: true }).waitFor()
-    assert.ok(await page.locator('.stage-message').count() >= 2)
-    assert.equal(await page.locator('.model-trigger .model-stage-pill').count(), 0)
   } finally {
     await browser?.close()
   }

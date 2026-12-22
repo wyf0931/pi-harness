@@ -13,7 +13,7 @@ import type {
   AuxiliaryModelKind, AuxiliaryModelInput, AuxiliaryModelSettings, CustomProviderApi, CustomProviderInput,
   FetchCustomModelsInput, FetchCustomModelsResult, FetchedCustomModel, ModelChoice, ModelInputModality,
   ModelSettings, ProfileStageRouting, ProviderField, StageRoutingConfig, StageRoutingOption, StageRoutingSettings,
-  StageModelChoice, ThinkingLevel,
+  StageModelChoice, StageModelDefaults, ThinkingLevel,
 } from '../protocol/index.ts'
 import type { Preferences, PreferenceStore } from './preferences.ts'
 import { loadLocalQwen, qwenDefault, qwenLocalId } from './local-qwen.ts'
@@ -222,7 +222,6 @@ function reconcileStageRouting(draft: Preferences, id: string, models: CustomPro
       if (choice && choice.provider === id && !chats.has(choice.modelId)) delete config[role]
     }
   }
-  if (draft.stageRouting) cleanRoles(draft.stageRouting)
   if (draft.defaultProfile?.stageRouting) cleanRoles(draft.defaultProfile.stageRouting)
   for (const profile of draft.profiles ?? []) if (profile.stageRouting) cleanRoles(profile.stageRouting)
 }
@@ -230,10 +229,10 @@ function reconcileStageRouting(draft: Preferences, id: string, models: CustomPro
 function clearStageRoutingProvider(draft: Preferences, id: string) {
   const cleanRoles = (config: Partial<Record<'plan' | 'execute' | 'verify', ModelChoice | null>>) => {
     for (const role of ['plan', 'execute', 'verify'] as const) {
-      if (config[role]?.provider === id) delete config[role]
+      const choice = config[role]
+      if (choice && choice.provider === id) delete config[role]
     }
   }
-  if (draft.stageRouting) cleanRoles(draft.stageRouting)
   if (draft.defaultProfile?.stageRouting) cleanRoles(draft.defaultProfile.stageRouting)
   for (const profile of draft.profiles ?? []) if (profile.stageRouting) cleanRoles(profile.stageRouting)
 }
@@ -422,18 +421,18 @@ export async function configureModels(store: PreferenceStore) {
     if (!stageChoice(choice)) return undefined
     return { provider: choice.provider, modelId: choice.modelId, thinkingLevel: thinkingLevel(choice, choice.thinkingLevel) }
   }
-  function normalizedStageRouting(input: StageRoutingConfig): StageRoutingConfig {
-    const maxReplans = Number.isInteger(input.maxReplans) ? Math.max(0, Math.min(10, input.maxReplans)) : DEFAULT_STAGE_ROUTING.maxReplans
+  function normalizedStageDefaults(input: Partial<StageModelDefaults> | undefined): StageModelDefaults {
+    const maxReplans = typeof input?.maxReplans === 'number' && Number.isInteger(input.maxReplans)
+      ? Math.max(0, Math.min(10, input.maxReplans)) : DEFAULT_STAGE_ROUTING.maxReplans
     return {
-      enabled: Boolean(input.enabled),
       maxReplans,
-      ...(input.plan ? { plan: input.plan } : {}),
-      ...(input.execute ? { execute: input.execute } : {}),
-      ...(input.verify ? { verify: input.verify } : {}),
+      ...(input?.plan ? { plan: input.plan } : {}),
+      ...(input?.execute ? { execute: input.execute } : {}),
+      ...(input?.verify ? { verify: input.verify } : {}),
     }
   }
-  function storedStageRouting(): StageRoutingConfig {
-    return normalizedStageRouting(store.read().stageRouting ?? DEFAULT_STAGE_ROUTING)
+  function storedStageRouting(): StageModelDefaults {
+    return normalizedStageDefaults(store.read().stageRouting)
   }
   function stageRoutingOptions(): StageRoutingOption[] {
     return stageCatalog().map(model => ({
@@ -442,35 +441,21 @@ export async function configureModels(store: PreferenceStore) {
       thinkingLevels: thinkingLevels({ provider: model.provider, modelId: model.id }),
     }))
   }
-  function stageRoutingSettings(auth: (id: string) => boolean): StageRoutingSettings {
-    const config = storedStageRouting()
-    const roles = [config.plan, config.execute, config.verify].filter((choice): choice is StageModelChoice => choice !== undefined)
-    const invalid = roles.some(choice => !stageChoice(choice))
-    const unauthenticated = roles.some(choice => !auth(choice.provider))
-    let status: StageRoutingSettings['status'] = 'ready'
-    if (!config.enabled) status = 'disabled'
-    else if (!config.plan || !config.execute) status = 'unconfigured'
-    else if (invalid) status = 'unavailable'
-    else if (unauthenticated) status = 'needs-credentials'
-    return { ...config, status, options: stageRoutingOptions() }
-  }
-  function mergeStageRouting(global: StageRoutingConfig, override?: ProfileStageRouting) {
-    if (override?.mode === 'off') return { config: global, enabled: false }
-    if (override?.mode !== 'custom') return { config: global, enabled: global.enabled }
-    const verify = override.verify === null ? undefined : override.verify ?? global.verify
-    const config: StageRoutingConfig = {
-      enabled: true,
-      plan: override.plan ?? global.plan,
-      execute: override.execute ?? global.execute,
-      ...(verify ? { verify } : {}),
-      maxReplans: override.maxReplans ?? global.maxReplans,
-    }
-    return { config, enabled: true }
+  function stageRoutingSettings(): StageRoutingSettings {
+    return { ...storedStageRouting(), options: stageRoutingOptions() }
   }
   async function resolveStageRouting(profile?: { stageRouting?: ProfileStageRouting }) {
-    const merged = mergeStageRouting(storedStageRouting(), profile?.stageRouting)
-    if (!merged.enabled) return { enabled: false as const, status: 'disabled' as const }
-    const config = normalizedStageRouting(merged.config)
+    const input = profile?.stageRouting
+    if (!input?.enabled) return { enabled: false as const, status: 'disabled' as const }
+    const defaults = storedStageRouting()
+    const verifyInput = input.verify === null ? undefined : input.verify ?? defaults.verify
+    const config: StageRoutingConfig = {
+      ...normalizedStageDefaults({
+        plan: input.plan ?? defaults.plan, execute: input.execute ?? defaults.execute,
+        verify: verifyInput, maxReplans: input.maxReplans ?? defaults.maxReplans,
+      }),
+      enabled: true,
+    }
     if (!config.plan || !config.execute) return { enabled: false as const, status: 'unconfigured' as const }
     const plan = normalizedStageChoice(config.plan)
     const execute = normalizedStageChoice(config.execute)
@@ -486,31 +471,24 @@ export async function configureModels(store: PreferenceStore) {
   }
   return {
     models, current, available, thinkingLevel,
-    stageRouting: storedStageRouting,
     stageChoice,
-    async stageRoutingSettings(): Promise<StageRoutingSettings> {
-      const providerIds = new Set(stageCatalog().map(model => model.provider))
-      const configuredIds = new Set<string>()
-      for (const id of providerIds) if (await configured(id)) configuredIds.add(id)
-      return stageRoutingSettings(id => configuredIds.has(id))
-    },
-    resolveStageRouting,
-    async saveStageRouting(input: StageRoutingConfig) {
-      if (input.plan && !stageChoice(input.plan)) return false
-      if (input.execute && !stageChoice(input.execute)) return false
+    stageRoutingSettings,
+    async saveStageRouting(input: StageModelDefaults) {
+      if (!input.plan || !input.execute) return false
+      if (!stageChoice(input.plan) || !stageChoice(input.execute)) return false
       if (input.verify && !stageChoice(input.verify)) return false
-      if (input.enabled && (!input.plan || !input.execute)) return false
       if (!Number.isInteger(input.maxReplans) || input.maxReplans < 0 || input.maxReplans > 10) return false
-      const plan = normalizedStageChoice(input.plan)
-      const execute = normalizedStageChoice(input.execute)
-      const verify = normalizedStageChoice(input.verify)
-      const next: StageRoutingConfig = {
-        enabled: input.enabled, maxReplans: input.maxReplans,
+      const plan = input.plan ? normalizedStageChoice(input.plan) : undefined
+      const execute = input.execute ? normalizedStageChoice(input.execute) : undefined
+      const verify = input.verify ? normalizedStageChoice(input.verify) : undefined
+      const next: StageModelDefaults = {
+        maxReplans: input.maxReplans,
         ...(plan ? { plan } : {}), ...(execute ? { execute } : {}), ...(verify ? { verify } : {}),
       }
       await store.update(draft => { draft.stageRouting = next })
       return true
     },
+    resolveStageRouting,
     auxiliary: (kind: AuxiliaryModelKind) => store.read().auxiliaryModels?.[kind],
     auxiliaryChoice,
     async saveAuxiliary(kind: AuxiliaryModelKind, input: AuxiliaryModelInput) {
@@ -542,7 +520,7 @@ export async function configureModels(store: PreferenceStore) {
       const hasAuth = (id: string) => configuredProviders.has(id)
       return { selected: await current(), managedProviders: managedProviders(),
         auxiliary: { image: auxiliarySettings('image', hasAuth), classifier: auxiliarySettings('classifier', hasAuth) },
-        stageRouting: stageRoutingSettings(hasAuth),
+        stageRouting: stageRoutingSettings(),
         providers: providers.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred) || a.name.localeCompare(b.name)) }
     },
     async configure(id: string, fields: Record<string, string>, add = false) {
