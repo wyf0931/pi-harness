@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Keep focus rings keyboard-only after pointer interaction (#140): track pointer/keyboard modality so WebKit programmatic focus no longer draws blue/theme outlines when opening/closing Chat files, plugin registry dialogs, or their close buttons, suppress the dialog/tabpanel default focus outline, and restore dialog focus to the actual trigger control instead of the surrounding tab panel.
+
 - Align Agents Installed / Discover, Extensions Installed, Teams, and all Registry Discover cards with the **Surface over Border** card style (#139): list and grid cards explicitly use the shared borderless `.surface-card` surface (`--surface`, hover `--surface-hover` only on hover-capable devices) instead of inheriting `.control-card` borders and `--input`, while dialogs, forms, tooltips, team artifacts, and other bounded containers keep `.control-card`.
 
 - Unify the Plugins resource page headings (#137): MCP servers and Commands now show **Available MCP servers** / **Available commands** (**可用 MCP 服务器** / **可用命令**) by default, matching Extensions and Skills and their Discover headings while leaving the outer Plugins tab labels unchanged.
