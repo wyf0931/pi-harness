@@ -9,6 +9,7 @@ import type { MessageKey } from './i18n/index.ts'
 import { ModelsPage } from './ModelsPage.tsx'
 import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { Select } from './SelectMenu.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 import { setUiPlugin, Slot, useUiPlugins } from './plugins.tsx'
@@ -235,11 +236,14 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
   return <section className="conversation-settings-group" aria-labelledby={headingId}>
     <h2 id={headingId}>{t('settings.messageDelivery')}</h2>
     <div className="control-form">
-      <label>{t('settings.enterWhileRunning')}<select className="select" value={mode} disabled={saving}
-        onChange={event => void update(event.target.value === 'steer' ? 'steer' : 'followUp')}>
-        <option value="followUp">{t('settings.queueNextRun')}</option>
-        <option value="steer">{t('settings.steerCurrentRun')}</option>
-      </select></label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('settings.enterWhileRunning')}</span>
+        <Select ariaLabel={t('settings.enterWhileRunning')} value={mode} disabled={saving}
+          onChange={value => void update(value === 'steer' ? 'steer' : 'followUp')}>
+          <option value="followUp">{t('settings.queueNextRun')}</option>
+          <option value="steer">{t('settings.steerCurrentRun')}</option>
+        </Select>
+      </div>
       {error && <p role="alert">{error}</p>}
     </div>
   </section>
@@ -430,14 +434,15 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
     onSubmit={event => { event.preventDefault(); void save() }}>
     <h2 id={headingId}>{t('settings.guardrails')}</h2>
     <p className="control-muted" id={hint}>{t('settings.guardrailsHint')}</p>
-    <label>{t('settings.guardrailMode')}
-      <select className="select" value={mode} disabled={saving} aria-describedby={hint}
-        onChange={event => { setMode(event.target.value as GuardrailMode); setSaved(false) }}>
+    <div className="control-form-field">
+      <span className="control-form-label">{t('settings.guardrailMode')}</span>
+      <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={saving} ariaDescribedBy={hint}
+        onChange={value => { setMode(value as GuardrailMode); setSaved(false) }}>
         <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
         <option value="audit">{t('settings.guardrailAudit')}</option>
         <option value="strict">{t('settings.guardrailStrict')}</option>
-      </select>
-    </label>
+      </Select>
+    </div>
     <div className="turn-limit-fields">
       <label>{t('settings.doomLoopSteer')}
         <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={saving}

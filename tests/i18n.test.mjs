@@ -11,7 +11,7 @@ import {
   formatReplyTimestampForLocale,
   translate,
 } from '../apps/web/src/i18n/index.ts'
-import { fixture } from './host.mjs'
+import { chooseOption, fixture } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -204,7 +204,7 @@ test('Chrome sidebar color mode quick switch syncs with Settings, reflects syste
     await settings.getByRole('button', { name: 'General', exact: true }).click()
     assert.equal(await settings.getByRole('button', { name: 'Dark', exact: true }).getAttribute('aria-pressed'), 'true')
 
-    await settings.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('pinterest')
+    await chooseOption(settings.getByRole('combobox', { name: 'Theme', exact: true }), 'pinterest')
     await settings.getByRole('button', { name: 'Light', exact: true }).click()
     await settings.getByRole('button', { name: 'Close dialog' }).click()
 
@@ -281,10 +281,10 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
 
     // Set non-default appearance first to verify language change does NOT reset appearance
     await settingsEn.getByRole('button', { name: 'Dark', exact: true }).click()
-    await settingsEn.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('apple')
+    await chooseOption(settingsEn.getByRole('combobox', { name: 'Theme', exact: true }), 'apple')
 
     // Switch language to 简体中文 — updates immediately without reload
-    await settingsEn.getByRole('combobox', { name: 'Language', exact: true }).selectOption('zh-CN')
+    await chooseOption(settingsEn.getByRole('combobox', { name: 'Language', exact: true }), 'zh-CN')
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark')
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'apple')
@@ -389,7 +389,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     await page.getByRole('button', { name: '设置', exact: true }).click()
     const settingsBack = page.getByRole('dialog', { name: '设置' })
     await settingsBack.getByRole('button', { name: '通用', exact: true }).click()
-    await settingsBack.getByRole('combobox', { name: '语言', exact: true }).selectOption('en')
+    await chooseOption(settingsBack.getByRole('combobox', { name: '语言', exact: true }), 'en')
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
     const settingsRestored = page.getByRole('dialog', { name: 'Settings' })
     await settingsRestored.waitFor()

@@ -8,6 +8,7 @@ import { controls } from './control-api.ts'
 import { DeleteDialog, errorText, IconAction, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 const CATEGORY_KEYS: Record<MemoryCategory, MessageKey> = {
   preference: 'memory.category.preference',
@@ -265,28 +266,28 @@ export function MemoryExplorer({ profiles, fixedProfileId, revision = 0 }: {
     </div>
 
     <div className="memory-toolbar">
-      {!fixedProfileId && <label className="memory-toolbar-profile">
+      {!fixedProfileId && <div className="memory-toolbar-profile">
         <span className="sr-only">{t('chat.agentProfile')}</span>
-        <select className="select select-sm" aria-label={t('memory.profileAria')} value={profileId}
-          onChange={event => { setSelectedProfileId(event.target.value); setEditing(undefined) }}>
+        <Select size="sm" ariaLabel={t('memory.profileAria')} value={profileId}
+          onChange={value => { setSelectedProfileId(value); setEditing(undefined) }}>
           {profiles.map(profile => <option key={profile.id} value={profile.id}>
             {profile.name} ({profile.memory?.enabled ? t('memory.on') : t('profiles.memoryOff')})
           </option>)}
-        </select>
-      </label>}
+        </Select>
+      </div>}
       <label className="control-search memory-toolbar-search">
         <Search size={14} aria-hidden="true" />
         <input aria-label={t('memory.searchPlaceholder')} placeholder={t('memory.searchPlaceholder')} value={query}
           onChange={event => setQuery(event.target.value)} />
       </label>
-      <label className="memory-toolbar-category">
+      <div className="memory-toolbar-category">
         <span className="sr-only">{t('memory.category')}</span>
-        <select className="select select-sm" aria-label={t('memory.filterByCategory')} value={category}
-          onChange={event => setCategory(event.target.value as '' | MemoryCategory)}>
+        <Select size="sm" ariaLabel={t('memory.filterByCategory')} value={category}
+          onChange={value => setCategory(value as '' | MemoryCategory)}>
           <option value="">{t('memory.allCategories')}</option>
           {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{t(CATEGORY_KEYS[cat])}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
     </div>
 
     {editing && <MemoryEntryEditor
@@ -409,12 +410,13 @@ function MemoryEntryEditor({ profileId, initial, cancel, saved }: {
           placeholder={t('memory.titlePlaceholder')}
           onChange={event => setTitle(event.target.value)} />
       </label>
-      <label>{t('memory.category')}
-        <select className="select" value={category} disabled={busy}
-          onChange={event => setCategory(event.target.value as MemoryCategory)}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('memory.category')}</span>
+        <Select ariaLabel={t('memory.category')} value={category} disabled={busy}
+          onChange={value => setCategory(value as MemoryCategory)}>
           {MEMORY_CATEGORIES.map(cat => <option key={cat} value={cat}>{t(CATEGORY_KEYS[cat])}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
     </div>
     <label>{t('memory.content')}
       <textarea className="textarea" rows={3} required maxLength={16_000} value={content} disabled={busy}

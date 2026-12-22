@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium, webkit } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -354,7 +354,7 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     await page.getByRole('button', { name: 'New automation' }).click()
     let dialog = page.getByRole('dialog', { name: 'New automation' })
     await dialog.getByLabel('Name').fill('Browser task')
-    await dialog.getByLabel('Workspace').selectOption({ label: 'workspace-two' })
+    await chooseOption(dialog.getByLabel('Workspace'), 'workspace-two')
     const agent = dialog.getByRole('combobox', { name: 'Agent' })
     assert.match(await agent.textContent(), /Default/)
     await agent.click()
@@ -388,7 +388,7 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     dialog = page.getByRole('dialog', { name: 'Edit scheduled task' })
     await dialog.waitFor(wait)
     assert.equal(await dialog.getByLabel('Name').inputValue(), 'Browser task')
-    assert.equal(await dialog.getByLabel('Workspace').inputValue(), stored.workspace)
+    assert.equal(await dialog.getByRole('combobox', { name: 'Workspace' }).getAttribute('data-value'), stored.workspace)
     assert.equal(await dialog.getByLabel('Repeat every (minutes)').inputValue(), '45')
     assert.equal(await dialog.getByLabel('Prompt').inputValue(), 'Browser prompt')
     assert.match(await dialog.getByRole('combobox', { name: 'Agent' }).textContent(), /Custom Agent/)
@@ -407,7 +407,7 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     await edit.press('Enter')
     dialog = page.getByRole('dialog', { name: 'Edit scheduled task' })
     await dialog.getByLabel('Name').fill('Browser task edited')
-    await dialog.getByLabel('Workspace').selectOption({ label: 'workspace-one' })
+    await chooseOption(dialog.getByLabel('Workspace'), 'workspace-one')
     await dialog.getByRole('combobox', { name: 'Agent' }).click()
     await dialog.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Default', exact: true }).click()
     await dialog.getByLabel('Repeat every (minutes)').fill('30')

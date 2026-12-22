@@ -7,7 +7,7 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -449,7 +449,7 @@ test('Chrome model picker requires explicit OpenRouter activation', { timeout: 2
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'Add provider', exact: true }).click()
-    await settings.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openrouter')
+    await chooseOption(settings.getByRole('combobox', { name: 'Provider', exact: true }), 'openrouter')
     await settings.getByRole('button', { name: 'Add', exact: true }).click()
     await settings.getByRole('button', { name: 'Remove from list OpenRouter' }).waitFor()
     await page.keyboard.press('Escape')
@@ -541,7 +541,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
       await settings.getByRole('button', { name: 'Add custom provider' }).click()
       await settings.getByLabel('Provider name').fill(provider.name)
       await settings.getByLabel('Endpoint URL').fill(base + provider.route)
-      await settings.getByLabel('Protocol').selectOption(provider.api)
+      await chooseOption(settings.getByLabel('Protocol'), provider.api)
       await settings.getByLabel('Model ID').fill(provider.model)
       await settings.getByLabel('Model name').fill(provider.model)
       await settings.getByLabel('Context window').fill('8192')
@@ -600,7 +600,7 @@ test('Chrome saves, streams from, and deletes all three custom provider protocol
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await settings.getByRole('button', { name: 'Edit Local Responses', exact: true }).click()
-    assert.equal(await settings.getByLabel('Protocol').inputValue(), 'openai-responses')
+    assert.equal(await settings.getByRole('combobox', { name: 'Protocol' }).getAttribute('data-value'), 'openai-responses')
     await settings.getByLabel('Endpoint URL').fill(base + '/responses/v1')
     await settings.getByRole('button', { name: 'Save provider' }).click()
     await settings.getByRole('button', { name: 'Save provider' }).waitFor({ state: 'hidden' })
@@ -735,7 +735,7 @@ test('Chrome workspace actions open drafts, rename, and regroup chats after remo
     assert.equal(await opacity(newChat), '1')
     await newChat.click()
     await picker.waitFor()
-    assert.equal(await picker.inputValue(), project.id)
+    assert.equal(await picker.getAttribute('data-value'), project.id)
     assert.equal(new URL(page.url()).searchParams.has('session'), false)
     assert.equal((await json(host, '/sessions')).length, 1)
     await message.fill('Draft to replace')
@@ -758,7 +758,7 @@ test('Chrome workspace actions open drafts, rename, and regroup chats after remo
     await renameDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await renameDialog.waitFor({ state: 'hidden' })
     await group(renamed).waitFor()
-    assert.equal(await picker.inputValue(), project.id)
+    assert.equal(await picker.getAttribute('data-value'), project.id)
     assert.deepEqual((await json(host, '/workspaces')).find(item => item.id === project.id), { ...project, label: renamed })
 
     await actions(fallback.label).focus()
@@ -1354,7 +1354,7 @@ test('Chrome exercises the workspace and real Qwen conversation', { timeout: 120
     page.on('pageerror', error => errors.push(error.message))
     const wait = { timeout: 45_000 }
     await page.goto(host.url)
-    await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
+    await chooseOption(page.getByRole('combobox', { name: 'Workspace', exact: true }), 'workspace-one')
     await page.getByRole('heading', { name: 'What shall we work on?' }).waitFor(wait)
     assert.equal(await page.locator('.workspace-sessions').evaluate(element => getComputedStyle(element).rowGap), '4px')
     assert.equal(await page.locator('.sidebar').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(249, 250, 251)')
@@ -1527,7 +1527,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     page.on('pageerror', error => errors.push(error.message))
     const wait = { timeout: 15_000 }
     await page.goto(host.url)
-    await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
+    await chooseOption(page.getByRole('combobox', { name: 'Workspace', exact: true }), 'workspace-one')
     const message = page.getByRole('textbox', { name: 'Message' })
     await message.fill('Draft preserved by settings and sidebar')
     await page.getByRole('button', { name: 'Collapse sidebar' }).click()
@@ -1574,9 +1574,10 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await storedCredentials(), false)
     await settings.getByRole('button', { name: 'Add provider', exact: true }).click()
     const provider = settings.getByRole('combobox', { name: 'Provider', exact: true })
-    const qwen = await provider.evaluate(element => [...element.options].find(option => option.text.startsWith('Qwen Token Plan'))?.value)
-    assert.ok(qwen)
-    await provider.selectOption(qwen)
+    await provider.click()
+    const qwenOption = page.getByRole('option').filter({ hasText: /^Qwen/ }).first()
+    await qwenOption.waitFor(wait)
+    await qwenOption.click()
     await settings.getByLabel(/Qwen.*API key/).waitFor(wait)
     assert.equal(await settings.getByLabel(/Qwen.*API key/).inputValue(), '')
     await settings.getByRole('button', { name: 'Add', exact: true }).click()
@@ -1584,7 +1585,7 @@ test('Chrome opens control plugins, configures appearance, adds a workspace and 
     assert.equal(await settings.locator('.provider-entry').count(), 2)
     if (process.env.PI_SCREENSHOT) await page.screenshot({ path: process.env.PI_SCREENSHOT.replace(/\.png$/, '-settings.png') })
     await settings.getByRole('button', { name: 'General' }).click()
-    await settings.getByLabel('Theme').selectOption('meta')
+    await chooseOption(settings.getByLabel('Theme'), 'meta')
     assert.equal(await page.locator('.main-pane').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)')
     const modes = settings.getByRole('group', { name: 'Color mode' })
     const lightMode = modes.getByRole('button', { name: 'Light', exact: true })
@@ -1934,7 +1935,7 @@ test('Chrome command management checks collisions, persists edits and updates th
       await page.getByRole('tab', { name: 'Commands' }).click()
     }
     await page.goto(host.url)
-    await page.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'workspace-one' })
+    await chooseOption(page.getByRole('combobox', { name: 'Workspace', exact: true }), 'workspace-one')
     await commands()
     const builtIn = page.getByRole('region', { name: 'Built-in' })
     await builtIn.getByText('No commands', { exact: true }).waitFor()
@@ -1955,8 +1956,8 @@ test('Chrome command management checks collisions, persists edits and updates th
     await page.getByRole('button', { name: 'Edit /explain', exact: true }).click()
     const edit = page.getByRole('dialog', { name: 'Edit command' })
     await edit.getByLabel('Name', { exact: true }).fill('explain-project')
-    await edit.getByLabel('Type').selectOption('skill')
-    await edit.getByLabel('Skill', { exact: true }).selectOption({ label: 'explain-fixture (Workspace)' })
+    await chooseOption(edit.getByLabel('Type'), 'skill')
+    await chooseOption(edit.getByLabel('Skill', { exact: true }), 'explain-fixture (Workspace)')
     await edit.getByRole('button', { name: 'Save' }).click()
     await page.getByRole('button', { name: 'Edit /explain-project' }).waitFor()
     await page.getByRole('button', { name: 'workspace-one', exact: true }).click()
@@ -1972,7 +1973,7 @@ test('Chrome command management checks collisions, persists edits and updates th
     await page.getByRole('button', { name: 'workspace-one', exact: true }).click()
     await commands()
     await page.getByRole('button', { name: 'Edit /explain-project' }).click()
-    assert.match(await edit.getByLabel('Skill', { exact: true }).locator('option:checked').innerText(), /explain-fixture/)
+    assert.match(await edit.getByRole('combobox', { name: 'Skill', exact: true }).textContent(), /explain-fixture/)
     await edit.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('button', { name: 'Delete /explain-project' }).click()
     await page.getByRole('dialog', { name: 'Delete /explain-project' }).getByRole('button', { name: 'Delete', exact: true }).click()

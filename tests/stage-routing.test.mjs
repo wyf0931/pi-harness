@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -414,9 +414,9 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     const planValue = `${f.provider}::planner-model`
     const executeValue = `${f.provider}::executor-model`
     const verifyValue = `${f.provider}::verifier-model`
-    await form.getByLabel('Planner model', { exact: true }).selectOption(planValue)
-    await form.getByLabel('Executor model', { exact: true }).selectOption(executeValue)
-    await form.getByLabel('Verifier model', { exact: true }).selectOption(verifyValue)
+    await chooseOption(form.getByLabel('Planner model', { exact: true }), planValue)
+    await chooseOption(form.getByLabel('Executor model', { exact: true }), executeValue)
+    await chooseOption(form.getByLabel('Verifier model', { exact: true }), verifyValue)
     await form.getByLabel('Maximum re-plans / fix loops', { exact: true }).fill('2')
     const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/models/stage-routing') && response.ok())
     await form.getByRole('button', { name: 'Save defaults', exact: true }).click()
@@ -438,9 +438,9 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     const modelPanel = profileDialog.getByRole('tabpanel', { name: 'Model' })
     const orchestrationSwitch = modelPanel.getByRole('switch', { name: 'Enable orchestration for this agent' })
     assert.equal(await orchestrationSwitch.isChecked(), false)
-    const providerField = modelPanel.getByLabel('Provider', { exact: true })
-    await providerField.selectOption(f.provider)
-    await modelPanel.getByLabel('Model', { exact: true }).selectOption('executor-model')
+    const providerField = modelPanel.getByRole('combobox', { name: 'Provider', exact: true })
+    await chooseOption(providerField, f.provider)
+    await chooseOption(modelPanel.getByRole('combobox', { name: 'Model', exact: true }), 'executor-model')
     let profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
     await profileDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await profileSaved
@@ -453,9 +453,9 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     await profileDialog2.getByRole('tab', { name: 'Model', exact: true }).click()
     const modelPanel2 = profileDialog2.getByRole('tabpanel', { name: 'Model' })
     await modelPanel2.getByRole('switch', { name: 'Enable orchestration for this agent' }).check()
-    assert.equal(await modelPanel2.getByLabel('Planner model', { exact: true }).inputValue(), planValue)
-    assert.equal(await modelPanel2.getByLabel('Executor model', { exact: true }).inputValue(), executeValue)
-    assert.equal(await modelPanel2.getByLabel('Verifier model', { exact: true }).inputValue(), verifyValue)
+    assert.equal(await modelPanel2.getByRole('combobox', { name: 'Planner model', exact: true }).getAttribute('data-value'), planValue)
+    assert.equal(await modelPanel2.getByRole('combobox', { name: 'Executor model', exact: true }).getAttribute('data-value'), executeValue)
+    assert.equal(await modelPanel2.getByRole('combobox', { name: 'Verifier model', exact: true }).getAttribute('data-value'), verifyValue)
     assert.equal(await modelPanel2.getByLabel('Maximum re-plans / fix loops', { exact: true }).inputValue(), '2')
     profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
     await profileDialog2.getByRole('button', { name: 'Save', exact: true }).click()

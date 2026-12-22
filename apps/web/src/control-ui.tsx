@@ -97,6 +97,10 @@ export function Overlay({ title, close, children, className = '', busy = false }
     const element = dialog.current
     const opener = dialogOpener()
     element?.showModal()
+    // Pointer-opened dialogs should not land focus (and a ring) on the header close icon.
+    // Keyboard-opened dialogs keep the natural focus target so keyboard users see the ring.
+    if (document.documentElement.dataset.inputModality === 'pointer' &&
+      element && !element.querySelector('[autofocus]')) element.focus({ preventScroll: true })
     return () => {
       element?.close()
       const active = document.activeElement
@@ -106,9 +110,9 @@ export function Overlay({ title, close, children, className = '', busy = false }
       if (!keptElsewhere && opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [])
-  return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title}
+  return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title} tabIndex={-1}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) close() }}>
-    <header><h2>{title}</h2><button className="btn btn-ghost icon-button" type="button" aria-label={t('common.closeDialog')} disabled={busy}
+    <header><h2>{title}</h2><button className="btn btn-ghost icon-button dialog-close" type="button" aria-label={t('common.closeDialog')} disabled={busy}
       onClick={close}><X size={18} aria-hidden="true" /></button></header>
     {children}
   </dialog>

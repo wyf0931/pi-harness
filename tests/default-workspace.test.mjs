@@ -5,7 +5,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -41,7 +41,7 @@ test('new chats use the persisted default while explicit projects keep their wor
     const page = await browser.newPage()
     await page.goto(host.url)
     const picker = page.getByRole('combobox', { name: 'Workspace', exact: true })
-    assert.equal(await picker.inputValue(), initial.id)
+    assert.equal(await picker.getAttribute('data-value'), initial.id)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'General', exact: true }).click()
@@ -55,10 +55,10 @@ test('new chats use the persisted default while explicit projects keep their wor
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
     const changed = await json(host, '/workspaces/default')
     assert.ok((await stat(changedPath)).isDirectory())
-    await page.waitForFunction(id => document.querySelector('select[aria-label=Workspace]')?.value === id, changed.id)
-    await picker.selectOption(project.id)
+    await page.waitForFunction(id => document.querySelector('[role="combobox"][aria-label="Workspace"]')?.getAttribute('data-value') === id, changed.id)
+    await chooseOption(picker, project.id)
     await page.getByRole('button', { name: 'New chat', exact: true }).click()
-    assert.equal(await picker.inputValue(), changed.id)
+    assert.equal(await picker.getAttribute('data-value'), changed.id)
 
     await host.stop()
     host = await working.start({ coding: true })

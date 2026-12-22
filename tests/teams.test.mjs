@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { fixture, json, eventUntil } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -46,7 +46,7 @@ test('Chrome creates a team, and sequential Qwen work delivers a real upstream h
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
     await page.setViewportSize({ width: 1280, height: 800 })
     await dialog.getByLabel('Team name').fill('Evidence team')
-    await dialog.getByRole('combobox', { name: 'Leader profile' }).selectOption({ label: lead.name })
+    await chooseOption(dialog.getByRole('combobox', { name: 'Leader profile' }), lead.name)
     await dialog.getByLabel('Workflow instructions').fill('Collect a compact result and verify the handoff.')
     await dialog.getByRole('button', { name: 'Add member' }).click()
     for (const [i, member] of members.entries()) {
@@ -112,11 +112,11 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     assert.equal(await pipeline.getByRole('button', { name: /^Edit member / }).count(), 1)
     assert.ok((await workflow.boundingBox()).y < (await pipeline.boundingBox()).y)
     await workflow.fill('Researcher gathers evidence, Editor prepares the brief, and Reviewer checks it.')
-    await leader.selectOption(lead.id)
-    await mode.selectOption('parallel')
+    await chooseOption(leader, lead.id)
+    await chooseOption(mode, 'parallel')
     assert.equal(await tree.getByRole('button', { name: /^Edit member / }).count(), 2)
     assert.ok((await leader.boundingBox()).y < (await nodes.first().boundingBox()).y)
-    assert.equal(await leader.inputValue(), lead.id)
+    assert.equal(await leader.getAttribute('data-value'), lead.id)
 
     const removeSecond = dialog.getByRole('button', { name: 'Remove member 2' })
     await workflow.hover()
@@ -134,7 +134,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
 
     await add.click()
     await dialog.getByRole('button', { name: 'Remove member 3' }).click()
-    await mode.selectOption('sequential')
+    await chooseOption(mode, 'sequential')
     const first = await nodes.nth(0).boundingBox()
     const second = await nodes.nth(1).boundingBox()
     assert.equal(first.y, second.y)
@@ -155,7 +155,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
       const node = nodes.nth(index)
       if (await node.getAttribute('aria-expanded') === 'false') await node.click()
       const editor = dialog.getByRole('group', { name: `Member ${index + 1}`, exact: true })
-      await editor.getByRole('combobox').selectOption(value.profileId)
+      await chooseOption(editor.getByRole('combobox'), value.profileId)
       await editor.getByLabel('Member name', { exact: true }).fill(value.role)
       await editor.getByLabel('Deliverable').fill(value.artifact)
       await editor.getByLabel('Handoff instructions').fill(value.handoff)
@@ -169,7 +169,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     assert.deepEqual(await nodes.locator('strong').allTextContents(), ['Researcher', 'Editor', 'Reviewer'])
     assert.match(await nodes.nth(1).textContent(), /Coordinator.*Edited brief.*Preserve the evidence/)
 
-    await mode.selectOption('parallel')
+    await chooseOption(mode, 'parallel')
     await page.setViewportSize({ width: 320, height: 700 })
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
     assert.equal(await tree.evaluate(element => element.scrollWidth > element.clientWidth), true)
@@ -177,7 +177,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     assert.equal(await nodes.count(), 4)
     assert.equal(await add.count(), 0)
     await dialog.getByRole('button', { name: 'Remove member 4' }).click()
-    await mode.selectOption('sequential')
+    await chooseOption(mode, 'sequential')
     await create.click()
     await page.getByRole('heading', { name: 'Visual team' }).waitFor()
     const [team] = await json(host, '/teams')
@@ -187,13 +187,13 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     assert.deepEqual(team.members, [members[0], inserted, members[1]])
 
     await page.getByRole('button', { name: 'New team' }).click()
-    await mode.selectOption('parallel')
+    await chooseOption(mode, 'parallel')
     await nodes.nth(1).click()
     await dialog.getByRole('button', { name: 'Remove member 2' }).click()
     await nodes.first().click()
     assert.equal(await dialog.getByRole('button', { name: /^Remove member / }).count(), 0)
-    await mode.selectOption('sequential')
-    await mode.selectOption('parallel')
+    await chooseOption(mode, 'sequential')
+    await chooseOption(mode, 'parallel')
     assert.equal(await nodes.count(), 1)
     await dialog.getByLabel('Team name').fill('Parallel visual team')
     await fillMember(0, members[0])
@@ -207,7 +207,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     await phone.goto(host.url + '/?page=teams')
     await phone.getByRole('button', { name: 'New team' }).tap()
     const mobileDialog = phone.getByRole('dialog', { name: 'New team' })
-    await mobileDialog.getByLabel('Collaboration mode').selectOption('parallel')
+    await chooseOption(mobileDialog.getByLabel('Collaboration mode'), 'parallel')
     const remove = mobileDialog.getByRole('button', { name: 'Remove member 1', exact: true })
     assert.equal(await remove.evaluate(button => getComputedStyle(button).opacity), '1')
     await remove.tap()

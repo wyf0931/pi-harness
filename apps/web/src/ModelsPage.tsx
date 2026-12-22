@@ -9,6 +9,7 @@ import { controls } from './control-api.ts'
 import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 import { StageRoutingFields } from './StageRoutingFields.tsx'
 import type { StageRoleValues } from './StageRoutingFields.tsx'
 
@@ -77,13 +78,13 @@ export function ModelsPage({ changed }: { changed: () => void }) {
   </div>
 
   const customEditor = adding === 'custom' && tab !== 'stage' && <>
-    {reusableProviders.length > 0 && <label className="control-form">{t('models.customProvider')}
-      <select className="select" aria-label={t('models.customProvider')} disabled={busy} value={candidate}
-        onChange={event => setCandidate(event.target.value)}>
+    {reusableProviders.length > 0 && <div className="control-form-field">
+      <span className="control-form-label">{t('models.customProvider')}</span>
+      <Select ariaLabel={t('models.customProvider')} disabled={busy} value={candidate} onChange={setCandidate}>
         <option value="">{t('models.newCustomProvider')}</option>
         {reusableProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-      </select>
-    </label>}
+      </Select>
+    </div>}
     <CustomProviderForm key={reuseProvider?.id ?? 'new'} kind={tab} busy={busy} close={() => setAdding(undefined)}
       providerId={reuseProvider?.id} stored={reuseProvider?.stored}
       initial={reuseProvider?.custom && { ...reuseProvider.custom, name: reuseProvider.name }}
@@ -136,10 +137,13 @@ export function ModelsPage({ changed }: { changed: () => void }) {
     })}
     {adding === 'builtin' && <div className="provider-editor" id={providerTarget(candidate)} tabIndex={-1}>
       <h4>{t('models.thirdPartyProvider')}</h4>
-      <label className="control-form">{t('models.provider')}<select className="select" aria-label={t('models.provider')} value={candidate} onChange={event => setCandidate(event.target.value)}>
-        <option value="">{t('models.chooseProvider')}</option>
-        {available.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-      </select></label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('models.provider')}</span>
+        <Select ariaLabel={t('models.provider')} value={candidate} onChange={setCandidate}>
+          <option value="">{t('models.chooseProvider')}</option>
+          {available.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+        </Select>
+      </div>
       <Credentials key={candidate} provider={chosen} busy={busy} submitLabel={t('common.add')} cancel={() => setAdding(undefined)}
         submit={async fields => {
           if (chosen && await save(() => controls.addProvider(chosen.id, fields))) { setAdding(undefined); setEditing(chosen.id); setCandidate('') }
@@ -288,18 +292,23 @@ function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, 
     </div>
     <p className="control-muted">{kind === 'image' ? t('models.auxHintImage') : t('models.auxHintDecision')}</p>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="min-w-0">{t('models.provider')}<select className="select" value={provider} disabled={busy}
-        onChange={event => { setProvider(event.target.value); setModelId('') }}>
-        <option value="">{t('models.chooseProvider')}</option>
-        {provider && !providerIds.has(provider) && <option value={provider}>{t('models.unavailableSuffix', { id: provider })}</option>}
-        {providers.filter(item => providerIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select></label>
-      <label className="min-w-0">{t('chat.model')}<select className="select" value={modelId} disabled={!provider || busy}
-        onChange={event => setModelId(event.target.value)}>
-        <option value="">{t('models.statusChooseModel')}</option>
-        {modelId && !valid && <option value={modelId}>{t('models.unavailableSuffix', { id: modelId })}</option>}
-        {models.map(item => <option key={item.modelId} value={item.modelId}>{item.name} ({item.modelId})</option>)}
-      </select></label>
+      <div className="control-form-field min-w-0">
+        <span className="control-form-label">{t('models.provider')}</span>
+        <Select ariaLabel={t('models.provider')} value={provider} disabled={busy}
+          onChange={value => { setProvider(value); setModelId('') }}>
+          <option value="">{t('models.chooseProvider')}</option>
+          {provider && !providerIds.has(provider) && <option value={provider}>{t('models.unavailableSuffix', { id: provider })}</option>}
+          {providers.filter(item => providerIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </Select>
+      </div>
+      <div className="control-form-field min-w-0">
+        <span className="control-form-label">{t('chat.model')}</span>
+        <Select ariaLabel={t('chat.model')} value={modelId} disabled={!provider || busy} onChange={setModelId}>
+          <option value="">{t('models.statusChooseModel')}</option>
+          {modelId && !valid && <option value={modelId}>{t('models.unavailableSuffix', { id: modelId })}</option>}
+          {models.map(item => <option key={item.modelId} value={item.modelId}>{item.name} ({item.modelId})</option>)}
+        </Select>
+      </div>
     </div>
     {providerIds.has(provider) && !providerConfigured && <div className="aux-credentials-note">
       <p className="control-muted">{t('models.credsRequired')}</p>
@@ -534,12 +543,15 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
     <div className="provider-field-grid">
       <label>{t('models.providerName')}<input className="input" name="name" required maxLength={96} value={name}
         onChange={event => setName(event.target.value)} /></label>
-      {kind === 'chat' ? <label>{t('models.protocol')}<select className="select" name="api" value={api}
-        onChange={event => setApi(event.target.value as CustomProviderApi)}>
-        <option value="openai-completions">OpenAI Chat Completions</option>
-        <option value="openai-responses">OpenAI Responses</option>
-        <option value="anthropic-messages">Anthropic Messages</option>
-      </select></label> : <label>{t('models.protocol')}<input className="input" readOnly
+      {kind === 'chat' ? <div className="control-form-field">
+        <span className="control-form-label">{t('models.protocol')}</span>
+        <Select ariaLabel={t('models.protocol')} name="api" value={api}
+          onChange={value => setApi(value as CustomProviderApi)}>
+          <option value="openai-completions">OpenAI Chat Completions</option>
+          <option value="openai-responses">OpenAI Responses</option>
+          <option value="anthropic-messages">Anthropic Messages</option>
+        </Select>
+      </div> : <label>{t('models.protocol')}<input className="input" readOnly
         value={kind === 'image' ? 'OpenRouter Chat Images' : 'TypeSafe System One'} /></label>}
     </div>
     <label>{t('models.endpointUrl')}<input className="input" name="baseUrl" type="url" required value={baseUrl}
@@ -642,13 +654,16 @@ function CustomProviderForm({ kind, providerId, initial, stored, busy, close, su
               data-pending={row.fromFetch && !row.maxTokens.trim() ? 'true' : undefined}
               onChange={event => updateRow(row.rowId, { maxTokens: event.target.value })} /></label>
           </div>
-          <label>{t('models.inputType')}<select className="select" name={`input-${row.rowId}`} required value={row.input}
-            data-pending={row.input === '' ? 'true' : undefined}
-            onChange={event => updateRow(row.rowId, { input: event.target.value as InputChoice })}>
-            {row.input === '' && <option value="">{t('models.confirmInputType')}</option>}
-            <option value="text">{t('models.inputTextOnly')}</option>
-            <option value="text+image">{t('models.inputTextImage')}</option>
-          </select></label>
+          <div className="control-form-field">
+            <span className="control-form-label">{t('models.inputType')}</span>
+            <Select ariaLabel={t('models.inputType')} name={`input-${row.rowId}`} required value={row.input}
+              pending={row.input === ''}
+              onChange={value => updateRow(row.rowId, { input: value as InputChoice })}>
+              {row.input === '' && <option value="">{t('models.confirmInputType')}</option>}
+              <option value="text">{t('models.inputTextOnly')}</option>
+              <option value="text+image">{t('models.inputTextImage')}</option>
+            </Select>
+          </div>
           {row.inferredInput && row.input === '' && <div className="model-inferred-hint">
             <span>{t(row.inferredInput.includes('image') ? 'models.inferredTextImageHint' : 'models.inferredTextOnlyHint', {
               source: t(row.inferredInputSource === 'metadata' ? 'models.inferredSourceMetadata' : 'models.inferredSourceHeuristic'),
@@ -727,10 +742,13 @@ function ProviderEditor({ provider, active, busy, save, confirmRemove }: {
       {removeButton}
     </div>}
     <div className="provider-section control-form">
-      <label>{t('chat.modelDefault')}<select className="select" value={current} disabled={!provider.models.length} onChange={event => setModelId(event.target.value)}>
-        {!provider.models.length && <option value="">{t('models.noModelsAvailable')}</option>}
-        {provider.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-      </select></label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('chat.modelDefault')}</span>
+        <Select ariaLabel={t('chat.modelDefault')} value={current} disabled={!provider.models.length} onChange={setModelId}>
+          {!provider.models.length && <option value="">{t('models.noModelsAvailable')}</option>}
+          {provider.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+        </Select>
+      </div>
       <div className="provider-action-bar">
         <div>
           {!provider.custom && provider.configured && <button className="settings-action settings-action-small" disabled={busy} type="button"

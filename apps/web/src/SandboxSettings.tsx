@@ -17,6 +17,7 @@ import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export type ScopeModeChoice = 'inherit' | 'on' | 'off'
 export type ScopeFilesystemChoice = 'inherit' | SandboxFilesystemMode
@@ -254,41 +255,45 @@ export function SandboxScopeOverrideFields({
   const isDisabledOverride = draft.mode === 'off'
   return <div className="sandbox-scope-fields">
     <div className="turn-limit-fields">
-      <label>{t('sandbox.modeLabel')}
-        <select className="select" value={draft.mode} disabled={disabled}
-          onChange={event => onChange({ ...draft, mode: event.target.value as ScopeModeChoice })}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('sandbox.modeLabel')}</span>
+        <Select ariaLabel={t('sandbox.modeLabel')} value={draft.mode} disabled={disabled}
+          onChange={value => onChange({ ...draft, mode: value as ScopeModeChoice })}>
           <option value="inherit">{t('sandbox.modeInherit')}</option>
           <option value="on">{t('sandbox.modeForceOn')}</option>
           <option value="off">{t('sandbox.modeDisable')}</option>
-        </select>
-      </label>
-      <label>{t('sandbox.networkLabel')}
-        <select className="select" value={draft.network} disabled={disabled || isDisabledOverride}
-          onChange={event => onChange({ ...draft, network: event.target.value as ScopeNetworkChoice })}>
+        </Select>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('sandbox.networkLabel')}</span>
+        <Select ariaLabel={t('sandbox.networkLabel')} value={draft.network} disabled={disabled || isDisabledOverride}
+          onChange={value => onChange({ ...draft, network: value as ScopeNetworkChoice })}>
           <option value="inherit">{t('sandbox.netInherit')}</option>
           <option value="off">{t('sandbox.netShortOff')}</option>
           <option value="on">{t('sandbox.netShortOn')}</option>
-        </select>
-      </label>
+        </Select>
+      </div>
     </div>
     <div className="turn-limit-fields">
-      <label>{t('sandbox.filesystemLabel')}
-        <select className="select" value={draft.filesystem} disabled={disabled || isDisabledOverride}
-          onChange={event => onChange({ ...draft, filesystem: event.target.value as ScopeFilesystemChoice })}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('sandbox.filesystemLabel')}</span>
+        <Select ariaLabel={t('sandbox.filesystemLabel')} value={draft.filesystem} disabled={disabled || isDisabledOverride}
+          onChange={value => onChange({ ...draft, filesystem: value as ScopeFilesystemChoice })}>
           <option value="inherit">{t('sandbox.fsInherit')}</option>
           <option value="workspace-write">{t('sandbox.fsShortWrite')}</option>
           <option value="workspace-strict">{t('sandbox.fsShortStrict')}</option>
-        </select>
-      </label>
-      <label>{t('sandbox.gitCredLabel')}
-        <select className="select" value={draft.gitCredentials} disabled={disabled || isDisabledOverride}
-          onChange={event => onChange({ ...draft, gitCredentials: event.target.value as ScopeGitCredentialsChoice })}>
+        </Select>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('sandbox.gitCredLabel')}</span>
+        <Select ariaLabel={t('sandbox.gitCredLabel')} value={draft.gitCredentials} disabled={disabled || isDisabledOverride}
+          onChange={value => onChange({ ...draft, gitCredentials: value as ScopeGitCredentialsChoice })}>
           <option value="inherit">{t('sandbox.gitCredInherit')}</option>
           <option value="off">{t('sandbox.gitCredOff')}</option>
           <option value="ssh-agent">{t('sandbox.gitCredSshAgent')}</option>
           <option value="host">{t('sandbox.gitCredHost')}</option>
-        </select>
-      </label>
+        </Select>
+      </div>
     </div>
     <div className="turn-limit-fields">
       <label>{t('sandbox.extraReadLabel')}
@@ -483,38 +488,42 @@ export function SandboxSettingsSection({
       )}
 
       <div className="turn-limit-fields">
-        <label>{t('sandbox.backendLabel')}
-          <select className="select" value={backend} disabled={saving || testing}
-            onChange={event => { setBackend(event.target.value as SandboxBackendId); setSavedFlag(false) }}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sandbox.backendLabel')}</span>
+          <Select ariaLabel={t('sandbox.backendLabel')} value={backend} disabled={saving || testing}
+            onChange={value => { setBackend(value as SandboxBackendId); setSavedFlag(false) }}>
             <option value="auto">{t('sandbox.backendAutoOption')}</option>
             <option value="macos-seatbelt">{t('sandbox.backendMacOsFull')}</option>
-          </select>
-        </label>
-        <label>{t('sandbox.networkLabel')}
-          <select className="select" value={networkMode} disabled={saving || testing}
-            onChange={event => { setNetworkMode(event.target.value as SandboxNetworkMode); setSavedFlag(false) }}>
+          </Select>
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sandbox.networkLabel')}</span>
+          <Select ariaLabel={t('sandbox.networkLabel')} value={networkMode} disabled={saving || testing}
+            onChange={value => { setNetworkMode(value as SandboxNetworkMode); setSavedFlag(false) }}>
             <option value="off">{t('sandbox.networkOffOption')}</option>
             <option value="on">{t('sandbox.networkOnOption')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
       </div>
 
       <div className="turn-limit-fields">
-        <label>{t('sandbox.filesystemLabel')}
-          <select className="select" value={filesystemMode} disabled={saving || testing}
-            onChange={event => { setFilesystemMode(event.target.value as SandboxFilesystemMode); setSavedFlag(false) }}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sandbox.filesystemLabel')}</span>
+          <Select ariaLabel={t('sandbox.filesystemLabel')} value={filesystemMode} disabled={saving || testing}
+            onChange={value => { setFilesystemMode(value as SandboxFilesystemMode); setSavedFlag(false) }}>
             <option value="workspace-write">{t('sandbox.fsWorkspaceWriteOption')}</option>
             <option value="workspace-strict">{t('sandbox.fsWorkspaceStrictOption')}</option>
-          </select>
-        </label>
-        <label>{t('sandbox.gitCredLabel')}
-          <select className="select" value={gitCredentials} disabled={saving || testing}
-            onChange={event => { setGitCredentials(event.target.value as SandboxGitCredentialsMode); setSavedFlag(false) }}>
+          </Select>
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sandbox.gitCredLabel')}</span>
+          <Select ariaLabel={t('sandbox.gitCredLabel')} value={gitCredentials} disabled={saving || testing}
+            onChange={value => { setGitCredentials(value as SandboxGitCredentialsMode); setSavedFlag(false) }}>
             <option value="off">{t('sandbox.gitCredOff')}</option>
             <option value="ssh-agent">{t('sandbox.gitCredSshAgent')}</option>
             <option value="host">{t('sandbox.gitCredHost')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
       </div>
 
       {status.sshAgent && gitCredentials === 'ssh-agent' && (
@@ -562,9 +571,9 @@ export function SandboxSettingsSection({
 
         {addingOverride && (
           <div className="sandbox-add-override-row">
-            <select className="select select-sm" aria-label={t('sandbox.addOverride')}
+            <Select size="sm" ariaLabel={t('sandbox.addOverride')}
               value={newOverrideTarget} disabled={saving || testing}
-              onChange={event => setNewOverrideTarget(event.target.value)}>
+              onChange={setNewOverrideTarget}>
               <option value="">{t('sandbox.addOverrideTargetPlaceholder')}</option>
               {availableWorkspaces.length > 0 && (
                 <optgroup label={t('sandbox.addOverrideWorkspacesGroup')}>
@@ -580,7 +589,7 @@ export function SandboxSettingsSection({
                   ))}
                 </optgroup>
               )}
-            </select>
+            </Select>
             <button className="btn btn-sm" type="button" disabled={!newOverrideTarget || saving || testing}
               onClick={addSelectedOverride}>{t('sandbox.addOverrideConfirm')}</button>
             <button className="btn btn-sm btn-ghost" type="button"
@@ -601,26 +610,26 @@ export function SandboxSettingsSection({
                   <span className="sandbox-override-name">{label}</span>
                 </div>
                 <div className="sandbox-override-controls">
-                  <select className="select select-sm" aria-label={t('sandbox.modeAriaWorkspace', { name: label })}
+                  <Select size="sm" ariaLabel={t('sandbox.modeAriaWorkspace', { name: label })}
                     value={scopeEnabledChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { mode: event.target.value as ScopeModeChoice }))
+                    onChange={value => {
+                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { mode: value as ScopeModeChoice }))
                       setSavedFlag(false)
                     }}>
                     <option value="inherit">{t('sandbox.modeInherit')}</option>
                     <option value="on">{t('sandbox.modeForceOn')}</option>
                     <option value="off">{t('sandbox.modeDisable')}</option>
-                  </select>
-                  <select className="select select-sm" aria-label={t('sandbox.networkAriaWorkspace', { name: label })}
+                  </Select>
+                  <Select size="sm" ariaLabel={t('sandbox.networkAriaWorkspace', { name: label })}
                     value={scopeNetworkChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { network: event.target.value as ScopeNetworkChoice }))
+                    onChange={value => {
+                      setWorkspaceOverrides(current => updateOverrideMap(current, wsId, { network: value as ScopeNetworkChoice }))
                       setSavedFlag(false)
                     }}>
                     <option value="inherit">{t('sandbox.netInherit')}</option>
                     <option value="off">{t('sandbox.netShortOff')}</option>
                     <option value="on">{t('sandbox.netShortOn')}</option>
-                  </select>
+                  </Select>
                   <button className="btn btn-ghost icon-button" type="button"
                     aria-label={t('sandbox.resetOverrideAria', { name: label })} title={t('sandbox.resetOverride')}
                     disabled={saving || testing}
@@ -647,26 +656,26 @@ export function SandboxSettingsSection({
                   <span className="sandbox-override-name">{name}</span>
                 </div>
                 <div className="sandbox-override-controls">
-                  <select className="select select-sm" aria-label={t('sandbox.modeAriaProfile', { name })}
+                  <Select size="sm" ariaLabel={t('sandbox.modeAriaProfile', { name })}
                     value={scopeEnabledChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setProfileOverrides(current => updateOverrideMap(current, profId, { mode: event.target.value as ScopeModeChoice }))
+                    onChange={value => {
+                      setProfileOverrides(current => updateOverrideMap(current, profId, { mode: value as ScopeModeChoice }))
                       setSavedFlag(false)
                     }}>
                     <option value="inherit">{t('sandbox.modeInherit')}</option>
                     <option value="on">{t('sandbox.modeForceOn')}</option>
                     <option value="off">{t('sandbox.modeDisable')}</option>
-                  </select>
-                  <select className="select select-sm" aria-label={t('sandbox.networkAriaProfile', { name })}
+                  </Select>
+                  <Select size="sm" ariaLabel={t('sandbox.networkAriaProfile', { name })}
                     value={scopeNetworkChoice(override)} disabled={saving || testing}
-                    onChange={event => {
-                      setProfileOverrides(current => updateOverrideMap(current, profId, { network: event.target.value as ScopeNetworkChoice }))
+                    onChange={value => {
+                      setProfileOverrides(current => updateOverrideMap(current, profId, { network: value as ScopeNetworkChoice }))
                       setSavedFlag(false)
                     }}>
                     <option value="inherit">{t('sandbox.netInherit')}</option>
                     <option value="off">{t('sandbox.netShortOff')}</option>
                     <option value="on">{t('sandbox.netShortOn')}</option>
-                  </select>
+                  </Select>
                   <button className="btn btn-ghost icon-button" type="button"
                     aria-label={t('sandbox.resetOverrideAria', { name })} title={t('sandbox.resetOverride')}
                     disabled={saving || testing}

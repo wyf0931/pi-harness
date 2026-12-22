@@ -5,6 +5,7 @@ import type { AgentProfile, AgentTeam } from '../../../packages/protocol/index.t
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export function TeamsPage({ teams, profiles, added }: {
   teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void
@@ -109,18 +110,21 @@ function TeamDialog({ profiles, close, saved }: {
     }}>
       <div className="profile-basic">
         <label>{t('teams.teamName')}<input className="input" name="name" required maxLength={80} /></label>
-        <label>{t('teams.collaborationMode')}<select className="select" aria-describedby="team-mode-hint" value={mode}
-          onChange={event => {
-            const next = event.target.value === 'parallel' ? 'parallel' : 'sequential'
-            if (next === 'parallel' && seedParallel) {
-              setMembers([...members, newMember()])
-              setSeedParallel(false)
-            }
-            setMode(next)
-          }}>
-          <option value="sequential">{t('teams.sequentialHandoff')}</option>
-          <option value="parallel">{t('teams.parallelCollaboration')}</option>
-        </select></label>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('teams.collaborationMode')}</span>
+          <Select ariaLabel={t('teams.collaborationMode')} ariaDescribedBy="team-mode-hint" value={mode}
+            onChange={value => {
+              const next = value === 'parallel' ? 'parallel' : 'sequential'
+              if (next === 'parallel' && seedParallel) {
+                setMembers([...members, newMember()])
+                setSeedParallel(false)
+              }
+              setMode(next)
+            }}>
+            <option value="sequential">{t('teams.sequentialHandoff')}</option>
+            <option value="parallel">{t('teams.parallelCollaboration')}</option>
+          </Select>
+        </div>
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
           <textarea className="textarea" name="workflow" rows={2} maxLength={8000} />
         </label>
@@ -130,9 +134,10 @@ function TeamDialog({ profiles, close, saved }: {
         <p className="control-muted" id="team-mode-hint">{parallel ? t('teams.parallelHint') : t('teams.sequentialHint')}</p>
         <div className="team-diagram" role="region" aria-label={parallel ? t('teams.parallelTreeAria') : t('teams.sequentialPipelineAria')} tabIndex={0}>
           <div className={parallel ? 'team-layout team-tree' : 'team-layout team-pipeline'}>
-            <label className="team-leader">{parallel ? t('teams.leader') : t('teams.leaderProfile')}
-              <select className="select" aria-label={t('teams.leaderProfile')} name="leader" defaultValue={DEFAULT_PROFILE_ID}>{choices}</select>
-            </label>
+            <div className="control-form-field team-leader">
+              <span className="control-form-label">{parallel ? t('teams.leader') : t('teams.leaderProfile')}</span>
+              <Select ariaLabel={t('teams.leaderProfile')} name="leader" defaultValue={DEFAULT_PROFILE_ID}>{choices}</Select>
+            </div>
             <div className="team-nodes">
               {members.map((member, index) => <Fragment key={member.id}>
                 <div className="team-branch">
@@ -163,8 +168,11 @@ function TeamDialog({ profiles, close, saved }: {
         {editingMember && <fieldset key={editingMember.id} id={`team-editor-${editingMember.id}`} className="fieldset team-seat">
           <legend className="fieldset-legend">{t('teams.memberNumber', { index: editingIndex + 1 })}</legend>
           <div className="profile-basic items-start">
-            <label>{t('teams.memberProfile')}<select className="select" aria-label={t('teams.memberProfileAria', { index: editingIndex + 1 })}
-              value={editingMember.profileId} onChange={event => updateMember({ profileId: event.target.value })}>{choices}</select></label>
+            <div className="control-form-field">
+              <span className="control-form-label">{t('teams.memberProfile')}</span>
+              <Select ariaLabel={t('teams.memberProfileAria', { index: editingIndex + 1 })}
+                value={editingMember.profileId} onChange={profileId => updateMember({ profileId })}>{choices}</Select>
+            </div>
             <div className="grid gap-1">
               <label>{t('teams.memberName')}<input className="input" autoFocus required maxLength={80} placeholder={t('teams.memberNamePlaceholder')}
                 aria-describedby="team-member-name-hint"

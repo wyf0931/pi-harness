@@ -11,6 +11,7 @@ import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
+import { Select } from './SelectMenu.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { SingleModelField, StageRoutingFields } from './StageRoutingFields.tsx'
@@ -316,14 +317,15 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         <label className="profile-basic-wide">{t('common.description')}<input className="input" name="description" maxLength={280} defaultValue={initial?.description} /></label>
         <label className="profile-basic-wide">{t('profiles.instructions')}<textarea className="textarea" name="instructions" rows={5} required maxLength={20_000}
           defaultValue={initial?.instructions} /></label>
-        <label className="profile-basic-wide">{t('profiles.worktreeDefaultLabel')}
-          <select className="select" name="worktreeDefault" value={worktreeDefault} disabled={busy}
-            onChange={event => setWorktreeDefault(event.target.value as ProfileWorktreeDefault)}>
+        <div className="control-form-field profile-basic-wide">
+          <span className="control-form-label">{t('profiles.worktreeDefaultLabel')}</span>
+          <Select ariaLabel={t('profiles.worktreeDefaultLabel')} name="worktreeDefault" value={worktreeDefault} disabled={busy}
+            onChange={value => setWorktreeDefault(value as ProfileWorktreeDefault)}>
             <option value="off">{t('profiles.worktreeDefaultOff')}</option>
             <option value="new">{t('profiles.worktreeDefaultNew')}</option>
-          </select>
+          </Select>
           <span className="control-muted">{t('profiles.worktreeDefaultHint')}</span>
-        </label>
+        </div>
       </div>
       <div {...panel('Tools')}>
         <ToolChoices selected={initial?.tools} />

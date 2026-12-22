@@ -12,6 +12,7 @@ import { controls } from './control-api.ts'
 import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
   skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills' },
@@ -439,14 +440,14 @@ function RegistrySourcesDialog({
   return <Overlay title={t('registry.manageTitle', { kind: t(KIND_KEYS[kind].plural) })} close={async () => { await saved() }} busy={busy}>
     <div className="control-form">
       {supportsWorkspaceScope && (
-        <label>
-          {t('registry.installScope')}
-          <select className="select" value={scope} disabled={busy}
-            onChange={event => void persist(items, event.target.value === 'workspace' ? 'workspace' : 'user')}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('registry.installScope')}</span>
+          <Select ariaLabel={t('registry.installScope')} value={scope} disabled={busy}
+            onChange={value => void persist(items, value === 'workspace' ? 'workspace' : 'user')}>
             <option value="user">{t('registry.scopeUser')}</option>
             <option value="workspace">{t('registry.scopeWorkspace')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
       )}
 
       <div className="registry-sources-list">

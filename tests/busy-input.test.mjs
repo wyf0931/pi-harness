@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -27,7 +27,7 @@ test('Chrome sends steering during tools and a follow-up after the current run',
       await settings.getByRole('button', { name: 'Conversation', exact: true }).click()
       const saved = page.waitForResponse(response =>
         response.url().endsWith('/api/settings/busy-enter') && response.ok())
-      await settings.getByLabel('Enter while Pi is running').selectOption(mode)
+      await chooseOption(settings.getByLabel('Enter while Pi is running'), mode)
       await saved
       await settings.getByRole('button', { name: 'Close dialog' }).click()
     }

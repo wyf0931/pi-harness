@@ -11,6 +11,7 @@ import type {
 import { controls } from './control-api.ts'
 import { DialogActions, errorText, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export function HuggingFaceImportDialog({ datasets, close, imported }: {
   datasets: EvalDataset[]
@@ -137,18 +138,20 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
       </div>
 
       <div className="eval-inline-fields">
-        <label>{t('evals.hf.subsetConfig')}
-          {splits.length > 0 ? <select className="select select-sm" value={config}
-            onChange={event => setConfig(event.target.value)}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.hf.subsetConfig')}</span>
+          {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.subsetConfig')} value={config}
+            onChange={value => setConfig(value)}>
             {[...new Set(splits.map(s => s.config))].map(c => <option key={c} value={c}>{c}</option>)}
-          </select> : <input className="input input-sm" value={config} required onChange={event => setConfig(event.target.value)} />}
-        </label>
-        <label>{t('evals.hf.split')}
-          {splits.length > 0 ? <select className="select select-sm" value={split}
-            onChange={event => setSplit(event.target.value)}>
+          </Select> : <input className="input input-sm" aria-label={t('evals.hf.subsetConfig')} value={config} required onChange={event => setConfig(event.target.value)} />}
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.hf.split')}</span>
+          {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.split')} value={split}
+            onChange={value => setSplit(value)}>
             {splits.filter(s => s.config === config).map(s => <option key={s.split} value={s.split}>{s.split}</option>)}
-          </select> : <input className="input input-sm" value={split} required onChange={event => setSplit(event.target.value)} />}
-        </label>
+          </Select> : <input className="input input-sm" aria-label={t('evals.hf.split')} value={split} required onChange={event => setSplit(event.target.value)} />}
+        </div>
         <label>{t('evals.hf.offset')}
           <input className="input input-sm" type="number" min={0} value={offset} onChange={event => setOffset(Number(event.target.value) || 0)} />
         </label>
@@ -186,12 +189,13 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
       </div>}
 
       <div className="eval-inline-fields">
-        <label>{t('evals.hf.destination')}
-          <select className="select select-sm" value={targetDatasetId} onChange={event => setTargetDatasetId(event.target.value)}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.hf.destination')}</span>
+          <Select size="sm" ariaLabel={t('evals.hf.destination')} value={targetDatasetId} onChange={setTargetDatasetId}>
             <option value="">{t('evals.hf.createNewDataset')}</option>
             {datasets.map(d => <option key={d.id} value={d.id}>{t('evals.hf.appendTo', { name: d.name })}</option>)}
-          </select>
-        </label>
+          </Select>
+        </div>
         {!targetDatasetId && <label>{t('evals.newDatasetName')}
           <input className="input input-sm" value={newDatasetName} placeholder={`${repo} (${split})`}
             onChange={event => setNewDatasetName(event.target.value)} />
@@ -243,12 +247,13 @@ export function FileImportDialog({ datasetId, close, imported }: {
   return <Overlay title={t('evals.file.title')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="eval-inline-fields">
-        <label>{t('evals.file.format')}
-          <select className="select select-sm" value={format} onChange={event => setFormat(event.target.value as 'jsonl' | 'csv')}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.file.format')}</span>
+          <Select size="sm" ariaLabel={t('evals.file.format')} value={format} onChange={value => setFormat(value as 'jsonl' | 'csv')}>
             <option value="jsonl">{t('evals.file.formatJsonl')}</option>
             <option value="csv">{t('evals.file.formatCsv')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
         <label>{t('evals.file.promptField')}
           <input className="input input-sm" value={promptCol} required onChange={event => setPromptCol(event.target.value)} />
         </label>
@@ -319,12 +324,13 @@ export function EvalSettingsDialog({ close }: { close: () => void }) {
 
   return <Overlay title={t('evals.settings.title')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
-      <label>{t('evals.settings.defaultJudge')}
-        <select className="select" value={judgeKey} disabled={busy} onChange={event => setJudgeKey(event.target.value)}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.settings.defaultJudge')}</span>
+        <Select ariaLabel={t('evals.settings.defaultJudge')} value={judgeKey} disabled={busy} onChange={setJudgeKey}>
           <option value="">{t('evals.settings.judgeFallback')}</option>
           {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
       <label>{t('evals.settings.hfToken')}
         <input className="input" type="password" value={hfToken} disabled={busy || clearToken}
           placeholder={settings?.hfTokenConfigured ? t('evals.settings.hfTokenSavedPlaceholder') : 'hf_...'}

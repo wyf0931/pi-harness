@@ -4,6 +4,7 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { THINKING_LEVEL_LABELS, useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export type StageRoleValues = {
   plan?: StageModelChoice
@@ -94,28 +95,31 @@ export function SingleModelField({ options, value, onChange, disabled, ariaLabel
   }
 
   return <div className="stage-single-model" role="group" aria-label={ariaLabel}>
-    <label>{t('profiles.defaultModelProvider')}
-      <select className="select" aria-label={t('profiles.defaultModelProvider')} value={providerId} disabled={disabled}
-        onChange={event => selectProvider(event.target.value)}>
+    <div className="control-form-field">
+      <span className="control-form-label">{t('profiles.defaultModelProvider')}</span>
+      <Select ariaLabel={t('profiles.defaultModelProvider')} value={providerId} disabled={disabled}
+        onChange={selectProvider}>
         <option value="">{t('models.chooseProvider')}</option>
         {providerId && !providers.some(item => item.provider === providerId) && <option value={providerId}>{providerId}</option>}
         {providers.map(item => <option key={item.provider} value={item.provider}>{item.providerName}</option>)}
-      </select>
-    </label>
-    <label>{t('profiles.defaultModelModel')}
-      <select className="select" aria-label={t('profiles.defaultModelModel')} value={value?.modelId ?? ''}
-        disabled={disabled || !providerId} onChange={event => selectModel(event.target.value)}>
+      </Select>
+    </div>
+    <div className="control-form-field">
+      <span className="control-form-label">{t('profiles.defaultModelModel')}</span>
+      <Select ariaLabel={t('profiles.defaultModelModel')} value={value?.modelId ?? ''}
+        disabled={disabled || !providerId} onChange={selectModel}>
         <option value="">{t('models.stageChooseModel')}</option>
         {value && !providerOptions.some(option => option.modelId === value.modelId) && <option value={value.modelId}>{value.modelId}</option>}
         {providerOptions.map(option => <option key={option.modelId} value={option.modelId}>{option.name}</option>)}
-      </select>
-    </label>
-    {value && levels.length > 1 && <label>{t('chat.thinkingLevel')}
-      <select className="select" aria-label={`${t('profiles.defaultModelModel')} · ${t('chat.thinkingLevel')}`}
-        value={level} disabled={disabled} onChange={event => selectLevel(event.target.value as ThinkingLevel)}>
+      </Select>
+    </div>
+    {value && levels.length > 1 && <div className="control-form-field">
+      <span className="control-form-label">{t('chat.thinkingLevel')}</span>
+      <Select ariaLabel={`${t('profiles.defaultModelModel')} · ${t('chat.thinkingLevel')}`}
+        value={level} disabled={disabled} onChange={value => selectLevel(value as ThinkingLevel)}>
         {levels.map(item => <option key={item} value={item}>{t(THINKING_LEVEL_LABELS[item])}</option>)}
-      </select>
-    </label>}
+      </Select>
+    </div>}
   </div>
 }
 
@@ -165,23 +169,24 @@ export function StageRoutingFields({ options, value, onChange, disabled, classNa
         <p className="control-muted">{t(hintKey)}</p>
       </div>
       <div className="stage-role-controls">
-        <label className="min-w-0">{label}
-          <select className="select" aria-label={label} value={key} disabled={disabled}
-            onChange={event => selectModel(event.target.value)}>
+        <div className="control-form-field min-w-0">
+          <span className="control-form-label">{label}</span>
+          <Select ariaLabel={label} value={key} disabled={disabled} onChange={value => selectModel(value)}>
             <option value="">
               {role === 'verify' ? t('profiles.routingNoVerify') : t('models.stageChooseModel')}
             </option>
             {[...grouped].map(([providerName, items]) => <optgroup key={providerName} label={providerName}>
               {items.map(option => <option key={choiceKey(option)} value={choiceKey(option)}>{option.name}</option>)}
             </optgroup>)}
-          </select>
-        </label>
-        {current && levels.length > 1 && <label className="stage-effort-field">{t('chat.thinkingLevel')}
-          <select className="select" aria-label={`${label} · ${t('chat.thinkingLevel')}`} value={level} disabled={disabled}
-            onChange={event => selectLevel(event.target.value as ThinkingLevel)}>
+          </Select>
+        </div>
+        {current && levels.length > 1 && <div className="control-form-field stage-effort-field">
+          <span className="control-form-label">{t('chat.thinkingLevel')}</span>
+          <Select ariaLabel={`${label} · ${t('chat.thinkingLevel')}`} value={level} disabled={disabled}
+            onChange={value => selectLevel(value as ThinkingLevel)}>
             {levels.map(item => <option key={item} value={item}>{t(THINKING_LEVEL_LABELS[item])}</option>)}
-          </select>
-        </label>}
+          </Select>
+        </div>}
       </div>
     </section>
   }

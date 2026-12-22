@@ -16,7 +16,7 @@ import {
   normalizeSandboxPolicy,
   resolveEffectiveSandboxPolicy,
 } from '../packages/pi-adapter/sandbox.ts'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const isMacOs = process.platform === 'darwin'
 
@@ -492,7 +492,7 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     const toggle = dialog.getByRole('switch', { name: 'Enable OS sandbox by default' })
     assert.equal(await toggle.isChecked(), false)
     await toggle.check()
-    await dialog.getByLabel('Filesystem boundary').selectOption('workspace-strict')
+    await chooseOption(dialog.getByLabel('Filesystem boundary'), 'workspace-strict')
     await dialog.getByRole('button', { name: 'Test sandbox' }).click()
     const results = dialog.getByRole('region', { name: 'Sandbox verification results' })
     await results.waitFor({ timeout: 15_000 })
@@ -513,7 +513,7 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await wsDialog.waitFor()
     await wsDialog.getByLabel('Sandbox mode').waitFor()
     assert.match(await wsDialog.innerText(), /Global default:.*Enabled/)
-    await wsDialog.getByLabel('Sandbox mode').selectOption('off')
+    await chooseOption(wsDialog.getByLabel('Sandbox mode'), 'off')
     await wsDialog.getByRole('button', { name: 'Save' }).click()
     await wsDialog.waitFor({ state: 'hidden' })
 
@@ -528,8 +528,8 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await profDialog.getByRole('tab', { name: 'Sandbox', exact: true }).click()
     await profDialog.getByText('Global default:').waitFor()
     assert.match(await profDialog.innerText(), /Global default:.*Enabled/)
-    await profDialog.getByLabel('Sandbox mode').selectOption('on')
-    await profDialog.getByLabel('Network access').selectOption('on')
+    await chooseOption(profDialog.getByLabel('Sandbox mode'), 'on')
+    await chooseOption(profDialog.getByLabel('Network access'), 'on')
     await profDialog.getByRole('button', { name: 'Create' }).click()
     await profDialog.waitFor({ state: 'hidden' })
 
@@ -543,9 +543,9 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await dialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
     await dialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
     assert.equal(await dialog.locator('.sandbox-override-row').count(), 2)
-    assert.equal(await dialog.getByLabel('Sandbox mode for workspace workspace-two').inputValue(), 'off')
-    assert.equal(await dialog.getByLabel('Sandbox mode for profile Strict Auditor').inputValue(), 'on')
-    assert.equal(await dialog.getByLabel('Network access for profile Strict Auditor').inputValue(), 'on')
+    assert.equal(await dialog.getByRole('combobox', { name: 'Sandbox mode for workspace workspace-two' }).getAttribute('data-value'), 'off')
+    assert.equal(await dialog.getByRole('combobox', { name: 'Sandbox mode for profile Strict Auditor' }).getAttribute('data-value'), 'on')
+    assert.equal(await dialog.getByRole('combobox', { name: 'Network access for profile Strict Auditor' }).getAttribute('data-value'), 'on')
 
     await page.reload({ waitUntil: 'networkidle' })
     const reloadedDialog = page.getByRole('dialog', { name: 'Settings' })
@@ -553,11 +553,11 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await reloadedDialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
     await reloadedDialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
     assert.equal(await reloadedDialog.getByRole('switch', { name: 'Enable OS sandbox by default' }).isChecked(), true)
-    assert.equal(await reloadedDialog.getByLabel('Filesystem boundary').inputValue(), 'workspace-strict')
+    assert.equal(await reloadedDialog.getByRole('combobox', { name: 'Filesystem boundary' }).getAttribute('data-value'), 'workspace-strict')
 
     // 5. Live language switch to 简体中文 without page reload (#109)
     await reloadedDialog.getByRole('button', { name: 'General', exact: true }).click()
-    await reloadedDialog.getByLabel('Language').selectOption('zh-CN')
+    await chooseOption(reloadedDialog.getByLabel('Language'), 'zh-CN')
     const zhDialog = page.getByRole('dialog', { name: '设置' })
     await zhDialog.waitFor()
     await zhDialog.getByRole('button', { name: '沙箱', exact: true }).click()
@@ -602,7 +602,7 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     assert.match(unavailEnText, /Sandbox binary not found or not executable/)
 
     await unavailableEnDialog.getByRole('button', { name: 'General', exact: true }).click()
-    await unavailableEnDialog.getByLabel('Language').selectOption('zh-CN')
+    await chooseOption(unavailableEnDialog.getByLabel('Language'), 'zh-CN')
     const unavailableZhDialog = page.getByRole('dialog', { name: '设置' })
     await unavailableZhDialog.waitFor()
     await unavailableZhDialog.getByRole('button', { name: '沙箱', exact: true }).click()

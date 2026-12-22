@@ -6,6 +6,7 @@ import { api } from './api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
+import { Select } from './SelectMenu.tsx'
 
 export function CommandsPage({ workspace }: { workspace: string }) {
   const { t } = useI18n()
@@ -94,6 +95,10 @@ function CommandForm({ workspace, catalog, command, close, saved }: {
     const data = capture(event)
     const fields = { name: fieldValue(data, 'name'), description: fieldValue(data, 'description'),
       argumentHint: fieldValue(data, 'argumentHint') }
+    if (source === 'skill' && !skillId) {
+      setError(t('commands.selectSkill'))
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -110,20 +115,26 @@ function CommandForm({ workspace, catalog, command, close, saved }: {
       <div className="command-form-grid">
         <label>{t('common.name')}<input name="name" className="input" required maxLength={64}
           pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}" defaultValue={command?.name} placeholder="research" /></label>
-        <label>{t('commands.type')}<select aria-label={t('commands.type')} className="select" value={source} onChange={event => setSource(event.target.value === 'skill' ? 'skill' : 'prompt')}>
-          <option value="prompt">{t('commands.promptTemplate')}</option><option value="skill">{t('commands.skill')}</option>
-        </select></label>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('commands.type')}</span>
+          <Select ariaLabel={t('commands.type')} value={source} onChange={value => setSource(value === 'skill' ? 'skill' : 'prompt')}>
+            <option value="prompt">{t('commands.promptTemplate')}</option><option value="skill">{t('commands.skill')}</option>
+          </Select>
+        </div>
       </div>
       <label>{t('common.description')}<input name="description" className="input" required maxLength={240} defaultValue={command?.description} placeholder={t('commands.descriptionPlaceholder')} /></label>
       <label>{t('commands.argumentHint')}<input name="argumentHint" className="input" maxLength={120} defaultValue={command?.argumentHint} placeholder={t('commands.argumentHintPlaceholder')} /></label>
       {source === 'prompt' ? <label>{t('commands.promptTemplate')}<textarea aria-label={t('commands.promptTemplate')} className="textarea" rows={5} maxLength={50_000} required
         value={prompt} onChange={event => setPrompt(event.target.value)} aria-describedby="command-template-help" placeholder={t('commands.promptPlaceholder')} />
         <small id="command-template-help" className="control-muted">{t('commands.promptHelp')}</small>
-      </label> : <label>{t('commands.skill')}<select aria-label={t('commands.skill')} className="select" required value={skillId} onChange={event => setSkillId(event.target.value)}>
-        <option value="" disabled>{t('commands.selectSkill')}</option>
-        {skillId && !catalog.skills.some(item => item.id === skillId) && <option value={skillId}>{t('commands.unavailableSkill')}</option>}
-        {catalog.skills.map(skill => <option key={skill.id} value={skill.id}>{skill.name} ({skill.source})</option>)}
-      </select></label>}
+      </label> : <div className="control-form-field">
+        <span className="control-form-label">{t('commands.skill')}</span>
+        <Select ariaLabel={t('commands.skill')} required value={skillId} onChange={setSkillId}>
+          <option value="" disabled>{t('commands.selectSkill')}</option>
+          {skillId && !catalog.skills.some(item => item.id === skillId) && <option value={skillId}>{t('commands.unavailableSkill')}</option>}
+          {catalog.skills.map(skill => <option key={skill.id} value={skill.id}>{skill.name} ({skill.source})</option>)}
+        </Select>
+      </div>}
       {error && <p className="control-message" role="alert">{error}</p>}
       <DialogActions action={command ? 'Save' : 'Create'} close={close} busy={busy} />
     </form>

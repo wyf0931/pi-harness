@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { fixture } from './host.mjs'
+import { chooseOption, fixture } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -47,10 +47,12 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     await settings.getByRole('button', { name: 'General', exact: true }).click()
 
     const themeSelect = settings.getByRole('combobox', { name: 'Theme', exact: true })
+    await themeSelect.click()
     assert.deepEqual(
-      await themeSelect.locator('option').allTextContents(),
+      await settings.page().getByRole('option').allTextContents(),
       ['Meta', 'Pinterest', 'Apple'],
     )
+    await themeSelect.click()
 
     // #75: Font size sliders render side-by-side (1 row, 2 columns) at desktop width
     const desktopSliders = await settings.locator('.appearance-font-sliders > label').evaluateAll(labels =>
@@ -63,7 +65,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     const seenDarkBackgrounds = new Set()
 
     for (const id of ['meta', 'pinterest', 'apple']) {
-      await themeSelect.selectOption(id)
+      await chooseOption(themeSelect, id)
       assert.equal(await page.locator('html').getAttribute('data-palette'), id)
 
       // Typography & shell dimensions must stay identical to DeepSeek Harness baseline
@@ -128,7 +130,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await settings.getByRole('button', { name: 'General', exact: true }).click()
-    await settings.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('meta')
+    await chooseOption(settings.getByRole('combobox', { name: 'Theme', exact: true }), 'meta')
     await settings.getByRole('button', { name: 'Light', exact: true }).click()
     await page.reload()
     assert.equal(await page.locator('html').getAttribute('data-palette'), 'meta')

@@ -125,6 +125,23 @@ export async function json(host, path, { body, status = 200, headers = {} } = {}
   return result
 }
 
+/** Choose an item from a shared Select / SelectMenu combobox (the old native selectOption helper). */
+export async function chooseOption(trigger, value) {
+  await trigger.click()
+  const page = trigger.page()
+  const byValue = page.locator(`.select-menu-option[data-value=${JSON.stringify(String(value))}]`)
+  if (await byValue.count()) {
+    await byValue.click()
+    return
+  }
+  const byLabel = page.getByRole('option', { name: String(value), exact: true })
+  if (await byLabel.count()) {
+    await byLabel.click()
+    return
+  }
+  await page.getByRole('option', { name: String(value) }).first().click()
+}
+
 export async function eventUntil(host, session, predicate, label = 'expected snapshot') {
   const response = await fetch(host.url + `/api/sessions/${session}/events`, {
     headers: { connection: 'close' }, signal: AbortSignal.timeout(75_000),

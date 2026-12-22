@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF1sAAAAASUVORK5CYII='
@@ -432,7 +432,7 @@ test('Chrome Settings Models fetches custom provider models, requires confirmati
 
     await settings.getByLabel('Provider name').fill('Fetched OpenAI')
     await settings.getByLabel('Endpoint URL').fill(`${mock.base}/openai/v1`)
-    await settings.getByLabel('Protocol').selectOption('openai-completions')
+    await chooseOption(settings.getByLabel('Protocol'), 'openai-completions')
     await settings.getByLabel('API key (optional)').fill('openai-secret-key')
 
     // Fetch models from the provider endpoint
@@ -453,10 +453,10 @@ test('Chrome Settings Models fetches custom provider models, requires confirmati
     assert.equal(await model1.getByLabel('Model ID').inputValue(), 'gpt-4o-mini')
     assert.equal(await model1.getByLabel('Context window').inputValue(), '')
     assert.equal(await model1.getByLabel('Max output tokens').inputValue(), '')
-    assert.equal(await model1.getByLabel('Input type').inputValue(), '')
+    assert.equal(await model1.getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), '')
     await model1.getByText('Needs confirmation', { exact: true }).waitFor()
     await model1.getByRole('button', { name: 'Apply suggestion', exact: true }).click()
-    assert.equal(await model1.getByLabel('Input type').inputValue(), 'text+image')
+    assert.equal(await model1.getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), 'text+image')
     await model1.getByLabel('Context window').fill('128000')
     await model1.getByLabel('Max output tokens').fill('16384')
     await model1.getByText('Needs confirmation', { exact: true }).waitFor({ state: 'hidden' })
@@ -467,8 +467,8 @@ test('Chrome Settings Models fetches custom provider models, requires confirmati
     assert.equal(await model2.getByLabel('Model name').inputValue(), 'Text Only LLM')
     assert.equal(await model2.getByLabel('Context window').inputValue(), '32768')
     assert.equal(await model2.getByLabel('Max output tokens').inputValue(), '4096')
-    assert.equal(await model2.getByLabel('Input type').inputValue(), '')
-    await model2.getByLabel('Input type').selectOption('text')
+    assert.equal(await model2.getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), '')
+    await chooseOption(model2.getByLabel('Input type'), 'text')
     await model2.getByText('Needs confirmation', { exact: true }).waitFor({ state: 'hidden' })
 
     // Save custom provider
@@ -509,7 +509,7 @@ test('Chrome Settings Models fetches custom provider models, requires confirmati
     assert.equal(await model3.getByLabel('Context window').inputValue(), '16384')
     assert.equal(await model3.getByLabel('Max output tokens').inputValue(), '2048')
     await model3.getByRole('button', { name: 'Apply suggestion', exact: true }).click()
-    assert.equal(await model3.getByLabel('Input type').inputValue(), 'text+image')
+    assert.equal(await model3.getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), 'text+image')
 
     await settings.getByRole('button', { name: 'Save provider' }).click()
     await settings.getByRole('button', { name: 'Edit Fetched OpenAI', exact: true }).waitFor()
@@ -523,9 +523,9 @@ test('Chrome Settings Models fetches custom provider models, requires confirmati
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await settings.getByRole('button', { name: 'Models', exact: true }).click()
     await settings.getByRole('button', { name: 'Edit Fetched OpenAI', exact: true }).click()
-    assert.equal(await settings.getByRole('group', { name: 'Model 1' }).getByLabel('Input type').inputValue(), 'text+image')
-    assert.equal(await settings.getByRole('group', { name: 'Model 2' }).getByLabel('Input type').inputValue(), 'text')
-    assert.equal(await settings.getByRole('group', { name: 'Model 3' }).getByLabel('Input type').inputValue(), 'text+image')
+    assert.equal(await settings.getByRole('group', { name: 'Model 1' }).getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), 'text+image')
+    assert.equal(await settings.getByRole('group', { name: 'Model 2' }).getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), 'text')
+    assert.equal(await settings.getByRole('group', { name: 'Model 3' }).getByRole('combobox', { name: 'Input type' }).getAttribute('data-value'), 'text+image')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   } finally {
     await browser?.close()
@@ -567,7 +567,7 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
     await settings.getByRole('button', { name: 'Fetch models', exact: true }).click()
     await settings.getByRole('checkbox', { name: /text-only-llm/ }).check()
     await settings.getByRole('button', { name: 'Add selected (1)' }).click()
-    await settings.getByLabel('Input type').selectOption('text')
+    await chooseOption(settings.getByLabel('Input type'), 'text')
     await settings.getByRole('button', { name: 'Save provider' }).click()
     const panel = settings.getByRole('tabpanel', { name: tab, exact: true })
     await panel.getByRole('button', { name: 'Edit ' + tab + ' fixture', exact: true }).waitFor()
@@ -576,14 +576,14 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
       Boolean(button.compareDocumentPosition(button.closest('.provider-cards').querySelector('article')) &
         Node.DOCUMENT_POSITION_FOLLOWING)))
     await panel.getByRole('switch').check()
-    await panel.getByRole('combobox', { name: 'Provider', exact: true }).selectOption({ label: tab + ' fixture' })
-    await panel.getByRole('combobox', { name: 'Model', exact: true }).selectOption('text-only-llm')
+    await chooseOption(panel.getByRole('combobox', { name: 'Provider', exact: true }), tab + ' fixture')
+    await chooseOption(panel.getByRole('combobox', { name: 'Model', exact: true }), 'text-only-llm')
     await panel.getByRole('button', { name: /^Save / }).click()
     await panel.getByText('Ready', { exact: true }).waitFor()
   }
   // Reuse the image provider and its saved key from the add flow.
   await settings.getByRole('button', { name: 'Add custom provider' }).click()
-  await settings.getByRole('combobox', { name: 'Custom provider', exact: true }).selectOption({ label: 'Image fixture' })
+  await chooseOption(settings.getByRole('combobox', { name: 'Custom provider', exact: true }), 'Image fixture')
   const row = settings.getByRole('group', { name: 'Model 1' })
   assert.equal(await row.getByLabel('Model ID').inputValue(), '')
   await settings.getByRole('button', { name: 'Fetch models', exact: true }).click()
@@ -592,7 +592,7 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
   await settings.getByRole('button', { name: 'Add selected (1)' }).click()
   await row.getByLabel('Context window').fill('8192')
   await row.getByLabel('Max output tokens').fill('512')
-  await row.getByLabel('Input type').selectOption('text')
+  await chooseOption(row.getByLabel('Input type'), 'text')
   await settings.getByRole('button', { name: 'Save provider' }).click()
   await settings.getByRole('button', { name: 'Edit Image fixture', exact: true }).waitFor()
   const catalog = await json(host, '/models')
@@ -606,7 +606,7 @@ test('Chrome imports and selects custom models from Image and Decision tabs', { 
     await settings.getByRole('tab', { name: tab, exact: true }).click()
     const panel = settings.getByRole('tabpanel', { name: tab, exact: true })
     await panel.getByText('Ready', { exact: true }).waitFor()
-    assert.equal(await panel.getByRole('combobox', { name: 'Model', exact: true }).inputValue(), 'text-only-llm')
+    assert.equal(await panel.getByRole('combobox', { name: 'Model', exact: true }).getAttribute('data-value'), 'text-only-llm')
   }
 })
 
