@@ -38,6 +38,10 @@ UI：`Settings → Models → Orchestration` 配置规划/执行/可选验证模
 
 未验证条件：真实 Omatelier.app 窗口中的中英文 Plugins 四页标题视觉待人工 UAT；`tests/browser.test.mjs` 中 `Chrome opens control plugins...` 用例在基线 `tests/browser.test.mjs:1383` 因现有 Workspace 控件已为 SelectMenu 按钮仍调用 `selectOption` 提前失败，未执行到本次更新的标题断言，四页双视图标题已由 `tests/i18n.test.mjs` 的 Chrome 回归直接覆盖。本次未重新构建/安装桌面 App 与 dmg；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动仍保留未纳入提交。
 
+## 2026-12-22 · #120 README 收敛为 App 优先安装说明
+
+提交 `77cda34` 已以 `git merge --no-ff` 合入本地 `develop`（`313228f`）：README 将 macOS App（Homebrew cask 与 dmg）置于快速开始首位，注明 Homebrew 仅发布 App cask、`v0.5.0` 尚无 dmg 资产，CLI 作为可选终端通道保留；产品原则与更新/卸载表同步为 App / CLI 分列，补充 `brew upgrade --cask`、`brew uninstall --cask` 与 `--zap` 清理共用数据说明。验证：`npm run test:homebrew`（3/3）与 `git diff --check` 通过；仅文档改动，未重跑浏览器/桌面验收。工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动保留未纳入提交。
+
 ## 2026-12-22 · #120 Homebrew 仅发布 App cask（F58）
 
 任务分支 `wyf0931/homebrew-tap-formula-cask-omatelier-app-cli-e` 提交 `0707795` 已以 `git merge --no-ff` 合入本地 `develop`（`60fb095`，期间先合入 `develop` `5437aa3` 解决 F57 占用冲突并将本功能重编号为 F58）。按“只发布 App、不发布 CLI”的口径，Homebrew tap `wyf0931/homebrew-omatelier` 仅提供 `Casks/omatelier.rb`（无 CLI formula），cask 引用同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，`depends_on arch: :arm64` / `:macos`，`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理 App 数据、缓存与日志，caveats 说明 ad-hoc 未公证、Gatekeeper 处理与 `--no-quarantine` 风险。
