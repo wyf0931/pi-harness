@@ -14,8 +14,20 @@ import { DEFAULT_SKILL_DISCOVERY } from '../packages/protocol/index.ts'
 
 test('Official Index, custom registry, conflict protection, and uninstall work end-to-end', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'skill-registry-test-'))
-  const registryServer = createServer((_req, res) => {
+  let skillsShRequests = 0
+  const registryServer = createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' })
+    if (req.url?.startsWith('/api/search')) {
+      skillsShRequests++
+      res.end(JSON.stringify({
+        skills: [{
+          name: 'search-fixture',
+          source: 'acme/skills',
+          description: 'Search fixture skill.',
+        }],
+      }))
+      return
+    }
     res.end(JSON.stringify({
       skills: [
         {
@@ -37,6 +49,7 @@ test('Official Index, custom registry, conflict protection, and uninstall work e
       installTarget: 'agents-workspace',
       registries: [
         { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+        { id: 'skills-sh-test', name: 'skills.sh', kind: 'skills-sh', url: `http://127.0.0.1:${port}`, enabled: true },
         { id: 'custom-ok', name: 'Team Index', kind: 'custom', url: `http://127.0.0.1:${port}/index.json`, enabled: true },
         { id: 'custom-bad', name: 'Broken Index', kind: 'custom', url: 'http://127.0.0.1:1/unreachable.json', enabled: true },
       ],
@@ -46,7 +59,13 @@ test('Official Index, custom registry, conflict protection, and uninstall work e
     assert.equal(catalog.installTarget, 'agents-workspace')
     assert.ok(catalog.entries.some(entry => entry.name === 'research-discovery' && entry.sourceKind === 'official'))
     assert.ok(catalog.entries.some(entry => entry.name === 'custom-audit' && entry.sourceKind === 'custom'))
+    assert.ok(!catalog.entries.some(entry => entry.sourceKind === 'skills-sh' || entry.name === 'search-fixture'))
+    assert.equal(skillsShRequests, 0, 'empty query must not query skills.sh')
     assert.ok(catalog.warnings.some(warning => warning.startsWith('Broken Index:')))
+
+    const searched = await fetchSkillRegistryCatalog(policy, new Set(), 'search', workspace)
+    assert.equal(skillsShRequests, 1)
+    assert.ok(searched.entries.some(entry => entry.name === 'search-fixture' && entry.sourceKind === 'skills-sh'))
 
     const customEntry = catalog.entries.find(entry => entry.name === 'custom-audit')
     assert.ok(customEntry)
