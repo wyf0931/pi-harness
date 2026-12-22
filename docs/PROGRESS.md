@@ -23,6 +23,12 @@
 
 未验证条件：真实 Omatelier.app 窗口中的最终视觉与人工 UAT 待确认；本次未重新构建/安装桌面 App 与 dmg；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动保留未纳入提交。
 
+## 2026-12-22 · Discover 工具栏与 Tab 同行统一
+
+按 UI/UX 反馈统一 Agents 与 Plugins（Extensions / Skills / MCP / Commands）的 Discover 布局：`RegistryDiscover` 拆出 `useRegistryDiscover` 状态 hook、`RegistryDiscoverToolbar` 工具栏与内容区组件，五类页面在 Discover 视图把搜索框、Registries 与 Reload 按钮组放入与 Installed / Discover 标签页同一行的 `.control-heading` 右侧（与 Installed 视图操作区对齐）；移除 Discover 面板中多余的 `Install target: …` 描述行、对应 `.registry-discover-bar` / `.registry-discover-dest` 样式及 `skills.installTarget` 中英文 i18n 键，`catalog.installDestination` 协议字段保留。任务分支 `wyf0931/fixbug-ui` 提交 `466d0f1` 已以 `git merge --no-ff` 合入本地 `develop`（`3e58491`）。任务分支与 `develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（7/7）与 Chrome `Chrome Registry Discover supports source management plus install, upgrade, and uninstall`（1/1）。
+
+未验证条件：真实浏览器 / Omatelier.app 中五类 Discover 视图的视觉对齐与人工 UAT 待确认；本次未重新构建/安装桌面 App 与 dmg，未运行依赖真实模型的测试；develop 工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交改动仍保留未纳入提交。
+
 ## 2026-12-22 · #115 UAT 反馈：编排分组与 Provider 模型共用弹层滚动区（F59）
 
 按 UAT 截图反馈，模型弹层内 `Orchestration` 分组原先位于独立滚动区外，模型较多时弹层超出版面顶部导致编排开关与角色信息被裁切、无法查看和切回。现将 `Orchestration` 分组移入与 Provider 模型列表共用的 `.model-groups` 滚动容器（`max-height: min(300px, 39dvh)`），标题行开关与 `Planner / Executor / Verifier` 角色行随同一滚动条滚动，可随时回到顶部查看或再次切换；保留开启编排时普通模型不显示选中态、选择普通模型退出编排及切换期间弹层不关闭的交互。`tests/stage-routing.test.mjs` 增加共享滚动容器与 `overflow-y: auto` 断言，`docs/DESIGN.md` 同步。任务分支 `fix/orchestration-picker-shared-scroll` 提交 `a69bd45` 已以 `git merge --no-ff` 合入本地 `develop`（`047be3e`）；`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F59`（2/2）。未验证条件：真实 Omatelier.app 窗口中大量模型下的滚动手感与视觉待人工 UAT；未重新构建桌面 App/dmg。
