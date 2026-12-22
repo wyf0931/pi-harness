@@ -702,7 +702,8 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     await preview.getByRole('button', { name: 'Back to chat files' }).press('Enter')
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'hidden' })
-    assert.equal(await chatFilesToggle.evaluate(element => element === document.activeElement &&
+    await page.waitForFunction(() => document.activeElement?.classList.contains('chat-files-toggle'))
+    assert.equal(await chatFilesToggle.evaluate(element =>
       element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'solid'), true)
 
     // A workspace file becomes Open Folder in the desktop app; the command receives the canonical workspace root and file.

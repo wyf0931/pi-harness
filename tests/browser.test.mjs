@@ -300,7 +300,7 @@ test('pointer focus stays ring-free in Chat files and registry dialogs while key
     assert.equal(await panel.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'hidden' })
-    await page.waitForTimeout(50)
+    await page.waitForFunction(() => document.activeElement?.classList.contains('chat-files-toggle'))
     const toggleKeyboard = await toggle.evaluate(element => {
       const style = getComputedStyle(element)
       return { focused: element === document.activeElement, outlineStyle: style.outlineStyle,
@@ -321,7 +321,7 @@ test('pointer focus stays ring-free in Chat files and registry dialogs while key
       assert.equal((await togglePaint()).outlineStyle, 'none', palette)
       await page.keyboard.press('Escape')
       await panel.waitFor({ state: 'hidden' })
-      await page.waitForTimeout(50)
+      await page.waitForFunction(() => document.activeElement?.classList.contains('chat-files-toggle'))
       assert.equal((await togglePaint()).outlineStyle, 'solid', palette)
     }
 
