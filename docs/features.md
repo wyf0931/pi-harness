@@ -879,7 +879,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:stage-routing",
-      "verifiedAt": "2026-12-22T04:40:54.989Z",
+      "verifiedAt": "2026-12-22T06:15:29.932Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,
