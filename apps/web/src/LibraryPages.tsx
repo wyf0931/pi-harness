@@ -5,7 +5,7 @@ import type { AgentProfile, Automation, Skill, Workspace } from '../../../packag
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
@@ -19,6 +19,15 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
   const [reloading, setReloading] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof controls.skill>>>()
+  const registry = useRegistryDiscover({
+    kind: 'skill',
+    workspace,
+    query,
+    onQueryChange: setQuery,
+    revision,
+    enabled: view === 'discover',
+    onChanged: async () => { setData(await controls.skills(workspace, true)) },
+  })
 
   const hiddenCount = data?.filter(item => item.hidden).length ?? 0
   const items = data
@@ -59,7 +68,9 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'installed' && <div className="control-actions">
+      {view === 'discover' ? <div className="control-actions">
+        <RegistryDiscoverToolbar controller={registry} />
+      </div> : <div className="control-actions">
         <label className="control-search"><Search size={15} /><input aria-label={t('skills.searchPlaceholder')} placeholder={t('skills.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <button className="btn btn-ghost btn-sm" type="button" disabled={reloading} onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
@@ -82,14 +93,7 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
             try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
           }} />)}
       </div>}
-    </> : <RegistryDiscover
-      kind="skill"
-      workspace={workspace}
-      query={query}
-      onQueryChange={setQuery}
-      revision={revision}
-      onChanged={async () => { setData(await controls.skills(workspace, true)) }}
-    />}
+    </> : <RegistryDiscover controller={registry} />}
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
       <div className="control-actions dialog-actions"><button className="btn btn-primary" type="button"

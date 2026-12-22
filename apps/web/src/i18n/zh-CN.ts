@@ -687,7 +687,6 @@ export const zhCN: Record<MessageKey, string> = {
   'skills.showHiddenAria': '显示隐藏技能',
   'skills.searchPlaceholder': '搜索技能',
   'skills.empty': '没有匹配的技能',
-  'skills.installTarget': '安装目标目录：',
   'skills.registryWarning': '技能源警告：{warning}',
   'skills.loadingRegistries': '正在加载技能源…',
   'skills.emptyRegistries': '已启用的技能源中没有匹配的技能',

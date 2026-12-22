@@ -5,7 +5,7 @@ import type { CommandCatalog, CustomCommand } from '../../../packages/protocol/i
 import { api } from './api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 
 export function CommandsPage({ workspace }: { workspace: string }) {
   const { t } = useI18n()
@@ -14,6 +14,12 @@ export function CommandsPage({ workspace }: { workspace: string }) {
   const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editing, setEditing] = useState<CustomCommand | 'new'>()
   const [deleting, setDeleting] = useState<string>()
+  const registry = useRegistryDiscover({
+    kind: 'command',
+    workspace,
+    enabled: view === 'discover',
+    onChanged: refresh,
+  })
 
   async function refresh() {
     try {
@@ -33,13 +39,11 @@ export function CommandsPage({ workspace }: { workspace: string }) {
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'installed' && data && <CollectionAction item="command" ariaLabel={t('commands.newCommand')} onClick={() => setEditing('new')} />}
+      {view === 'discover'
+        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
+        : data && <CollectionAction item="command" ariaLabel={t('commands.newCommand')} onClick={() => setEditing('new')} />}
     </div>
-    {view === 'discover' ? <RegistryDiscover
-      kind="command"
-      workspace={workspace}
-      onChanged={refresh}
-    /> : <>
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
       {error && <p role="alert" className="control-message">{error}</p>}
       {!data && !error && <p role="status">{t('commands.loading')}</p>}
       {data && [

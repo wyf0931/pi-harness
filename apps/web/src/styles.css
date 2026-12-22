@@ -1527,8 +1527,6 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .skill-installed-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; font-weight: 500; }
 .skill-directory-actions { display: flex; flex: none; gap: 2px; }
 .registry-discover { display: flex; flex-direction: column; gap: 12px; }
-.registry-discover-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.registry-discover-dest { margin: 0; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
 .registry-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; }
 .registry-deps-hint { margin: 0; font-size: 11px; }
 .registry-install-ref { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }

@@ -5,7 +5,7 @@ import { controls } from './control-api.ts'
 import { errorText, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
-import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 
 const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
   compatible: 'extensions.compatible',
@@ -23,6 +23,14 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
   const [showHidden, setShowHidden] = useState(false)
   const [reloading, setReloading] = useState(false)
   const [pendingId, setPendingId] = useState('')
+  const registry = useRegistryDiscover({
+    kind: 'extension',
+    workspace,
+    query,
+    onQueryChange: setQuery,
+    enabled: view === 'discover',
+    onChanged: async () => { setData(await controls.reloadExtensions(workspace, true)) },
+  })
 
   const hiddenCount = data?.filter(item => item.hidden).length ?? 0
   const items = data
@@ -64,7 +72,9 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'installed' && <div className="control-actions">
+      {view === 'discover' ? <div className="control-actions">
+        <RegistryDiscoverToolbar controller={registry} />
+      </div> : <div className="control-actions">
         <label className="control-search">
           <Search size={15} />
           <input aria-label={t('extensions.searchPlaceholder')} placeholder={t('extensions.searchPlaceholder')} value={query}
@@ -82,13 +92,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         </label>
       </div>}
     </div>
-    {view === 'discover' ? <RegistryDiscover
-      kind="extension"
-      workspace={workspace}
-      query={query}
-      onQueryChange={setQuery}
-      onChanged={async () => { setData(await controls.reloadExtensions(workspace, true)) }}
-    /> : <>
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
     <p className="control-muted">{t('extensions.hint')}</p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p className="control-muted" role="status">{t('plugins.loadingExtensions')}</p>}

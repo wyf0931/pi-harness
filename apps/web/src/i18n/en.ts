@@ -685,7 +685,6 @@ export const en = {
   'skills.showHiddenAria': 'Show hidden skills',
   'skills.searchPlaceholder': 'Search skills',
   'skills.empty': 'No matching skills',
-  'skills.installTarget': 'Install target:',
   'skills.registryWarning': 'Registry warning: {warning}',
   'skills.loadingRegistries': 'Loading skill registries…',
   'skills.emptyRegistries': 'No matching skills in enabled registries',
