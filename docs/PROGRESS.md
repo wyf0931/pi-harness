@@ -1,3 +1,14 @@
+## 2026-12-22 · #115 UAT 反馈：编排配置改为智能体级，移除全局开关与继承（F59）
+
+确认原实现问题：此前 Settings → Models → Orchestration 存在全局 `enabled` 开关，Profile 使用 `inherit` 模式（默认智能体也继承），因此打开全局开关后 Default 智能体、新建智能体及使用 Default 的定时任务都会隐式进入编排。按 UAT 要求改为智能体级：
+
+- **Settings → Models → Orchestration**：只保存全局默认角色模型（Planner / Executor / 可选 Verifier）与推理深度、最大重规划/修复次数；移除全局 on/off 开关与状态；仅作为智能体预填与未指定角色时的回退默认。新增 `stageRouting` 默认值校验（需 Planner + Executor，模型来自显式添加/默认 Provider）。
+- **Agents → 编辑/新建 → Model（原 Routing）**：支持设置智能体默认 Provider + Model（`defaultModel`，新会话未显式选模型且编排关闭时使用，回退全局默认）；提供默认关闭的「为此智能体启用编排」开关：off 时显示默认 Provider/Model 选择；on 时显示该智能体的 Planner / Executor / 可选 Verifier 与最大重规划次数（首次开启自动预填全局默认），保存后覆盖全局编排默认。新建与 Default 智能体默认 off，旧 `inherit`/`off` 迁移为 off、旧 `custom` 保留 on；默认 Provider 的角色模型不可用时 API 400。
+- **New chat / Chat**：模型弹层 Orchestration 分组与 Provider 模型共用滚动区；新建对话默认采用所选智能体的编排开关，选择任一普通模型仅覆盖该对话并退出编排；已有会话仍可按对话启停，关闭后回退智能体/会话默认模型。全局默认编排不再影响未开启编排的智能体或定时任务。
+- 同步 `docs/DESIGN.md`、`docs/DECISIONS.md`、`CHANGELOG.md`、`docs/features.md` 与中英文文案；`tests/stage-routing.test.mjs` 与 `tests/auxiliary-models.test.mjs` 更新。
+
+任务分支 `feat/orchestration-per-agent` 提交 `9d4c5ee` 已以 `git merge --no-ff` 合入本地 `develop`（`570acaa`）。任务分支与 `develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:stage-routing`（2/2，覆盖 Default/新建智能体默认关闭、智能体默认模型、显式模型覆盖、智能体覆盖全局角色、verify 显式关闭、全局角色回退、replan/verify 预算、重启持久化，以及 Settings 无开关、Agent Model 标签页默认模型与编排开关、New chat 选择普通模型退出编排、共享滚动区）、`npm run test:i18n`（7/7）、`node --test tests/agent-delegation.test.mjs tests/runtime-time-context.test.mjs`（4 通过 / 1 真实模型跳过）与 `npm run test:cli`（2/2，Bun 单文件产物）；`develop` 通过 `npm run verify:feature -- F59`（2/2）。未验证条件：真实 Omatelier.app 窗口中的 Model 标签页、默认 Provider/Model 选择与已有用户旧数据迁移后的交互待人工 UAT；未重新构建桌面 App/dmg；未使用真实 Provider 做端到端分阶段成本对比。
+
 ## 2026-12-22 · GitHub Release 增加 macOS Apple Silicon dmg
 
 任务分支 `wyf0931/release-dmg-arm64` 提交 `369cc76` 已以 `git merge --no-ff` 合入本地 `develop`（`8fd531a`）。
