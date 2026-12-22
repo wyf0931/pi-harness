@@ -49,6 +49,7 @@ Sidebar 的顶部菜单、Settings 入口、颜色模式按钮、Workspace 文�
 视觉语言以 **DeepSeek Harness 色板 + 色调分层（Tonal Surfaces）** 为核心，通过 `@plugin "daisyui/theme"`（`pi` 主题，`--depth: 0`、`--noise: 0`、`--radius-box: 12px`、`--radius-field: 8px`、`--radius-selector: 9999px`）统一落实到组件与明暗主题：
 
 - **去框化（Surface over Border）**：列表与网格卡片优先采用无边框柔和底块（`--surface` = `var(--rail)`，悬停切换 `--surface-hover`），靠背景色差、留白与字重建立层级，避免卡片内多层套框。
+- **语义类边界**：`.control-card` 保留给弹窗、表单字段集、tooltip、team-artifact、评测容器等需要边界的场景；Agents / Extensions / Teams 的 Installed 卡片、Registry Discover 五类资源卡片与 Skills / MCP / Commands 列表卡片显式组合 `.surface-card`（无边框、`--surface`、`hover: hover` 时切换 `--surface-hover`），不依赖具体卡片类隐式覆盖边框。
 - **内部零描边**：卡片内的图标底块（`.plugin-icon-box`）、轻量来源标签（`.plugin-meta-tag`）与展开芯片均不加边框，仅用柔和色调填充（`--surface-control` 或 10–12% 语义色柔底）。
 - **克制的标签与按钮权重**：普通元信息（如 `Streamable HTTP · Omatelier`）直接用 `12px var(--muted)` 纯文字呈现；卡片内正向次操作（如 `Connect`）采用无边框柔灰面按钮，低频/反向操作（如 `Disconnect`）静止时保持透明 Ghost，仅在 hover 时浮现柔和语义底色。
 

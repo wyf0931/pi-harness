@@ -182,7 +182,7 @@ export function RegistryDiscover({
     )}
 
     {catalog && catalog.entries.length > 0 && <div className="control-grid">
-      {catalog.entries.map(entry => <article key={entry.id} className="control-card skill-discover-card">
+      {catalog.entries.map(entry => <article key={entry.id} className="control-card surface-card skill-discover-card">
         <div className="control-card-head">
           <KindIcon kind={kind} />
           <strong>{displayName(entry.name)}</strong>
