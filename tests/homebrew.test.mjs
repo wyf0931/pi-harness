@@ -165,16 +165,32 @@ test('update-homebrew-cask.mjs syncs latest release dmg checksum into a tap chec
   }
 })
 
-test('release workflow publishes the dmg and dispatches only stable releases to the Homebrew tap', async () => {
+test('release workflow publishes the Apple Silicon dmg and dispatches only stable releases to the Homebrew tap', async () => {
   const workflow = await readFile(resolve('.github/workflows/release.yml'), 'utf8')
   assert.match(workflow, /OHMYAGENT_SKIP_CLI_BUILD=1 npm run build:desktop/)
+  assert.match(workflow, /OHMYAGENT_TEST_PREBUILT=1 node --test --test-name-pattern="desktop bundle layout" tests\/desktop\.test\.mjs/)
   assert.match(workflow, /ohmyagent-\*-darwin-arm64\.dmg/)
   assert.match(workflow, /ohmyagent-\*-darwin-arm64\.dmg\.sha256/)
+  assert.match(workflow, /Resolve source commit/)
+  assert.match(workflow, /run: echo "commit=\$\(git rev-parse HEAD\)" >> "\$GITHUB_OUTPUT"/)
+  assert.ok(workflow.includes('--target "${{ needs.build.outputs.commit }}"'))
+  const publishJob = workflow.slice(workflow.indexOf('  publish:'))
+  assert.doesNotMatch(publishJob, /git rev-parse/)
+  assert.match(workflow, /uname -m/)
+  assert.match(workflow, /"arm64"/)
+  assert.match(workflow, /hdiutil verify/)
   assert.match(workflow, /repos\/wyf0931\/homebrew-omatelier\/dispatches/)
   assert.match(workflow, /event_type=release-published/)
   assert.match(workflow, /HOMEBREW_TAP_TOKEN/)
   assert.match(workflow, /needs\.build\.outputs\.prerelease != 'true'/)
   assert.doesNotMatch(workflow, /homebrew-omatelier.*formula/i)
+
+  const ci = await readFile(resolve('.github/workflows/ci.yml'), 'utf8')
+  assert.match(ci, /desktop-dmg:/)
+  assert.match(ci, /runs-on: macos-15/)
+  assert.match(ci, /npm run build:desktop/)
+  assert.match(ci, /hdiutil verify/)
+  assert.match(ci, /OHMYAGENT_TEST_PREBUILT=1 node --test --test-name-pattern="desktop bundle layout" tests\/desktop\.test\.mjs/)
 
   const readme = await readFile(resolve('README.md'), 'utf8')
   assert.match(readme, /brew tap wyf0931\/omatelier/)

@@ -24,7 +24,7 @@ Omatelier 是本地优先的私人 AI Agent 工作台。在 macOS App 或浏览�
    brew upgrade --cask omatelier
    ```
 
-   > `v0.5.0` 及更早 Release 只有 CLI 产物；在包含 dmg 的稳定版发布前请使用下方 dmg 安装方式。cask 的版本与 SHA-256 由 tap 仓库 workflow 从同一 Tag Release 自动生成，不手工修改。
+   > `v0.5.0` 及更早 Release 只有 CLI 产物；在包含 dmg 的稳定版发布前请使用下方 dmg 安装方式。发布流水线在 `macos-15` Apple Silicon（arm64）runner 上构建并校验 `Omatelier.app` 与 dmg，Release 会同时上传 `tar.gz` 与 dmg；CI 也会在每次 push/PR 构建并验证 dmg。cask 的版本与 SHA-256 由 tap 仓库 workflow 从同一 Tag Release 自动生成，不手工修改。
 
    **macOS App（dmg）** · 从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 下载 `ohmyagent-<版本>-darwin-arm64.dmg`。打开后把 `Omatelier.app` 拖入「应用程序」即可双击使用，无需终端。应用内置同一份 `oma` sidecar，首次启动自动拉起本地 Host 并在窗口中加载完整工作台；关闭窗口或 `Cmd+Q` 会停止 sidecar，重复双击只会聚焦已有窗口。App 与 CLI 共用数据目录，卸载 App（未使用 `--zap`）不会删除该目录；App 更新通过新版 dmg 或 `brew upgrade --cask` 完成，`oma update` 只更新 `~/.local/share/ohmyagent` 中的 CLI，两者版本可能不同。
 

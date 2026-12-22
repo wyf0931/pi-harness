@@ -32,7 +32,7 @@ Omatelier 是基于 Pi Durable 的本地优先私人 Agent 工作台。Host 使�
 | Homebrew | cask 引用同名 dmg（仅发布 App，不提供 CLI formula） | tap 仓库 `wyf0931/homebrew-omatelier`，`Casks/omatelier.rb` 由 workflow 自动更新（[#120](https://github.com/wyf0931/pi-harness/issues/120)） |
 
 - 桌面壳只做包装：运行时仍是 `scripts/build-distribution.mjs` 产出的单文件二进制，壳不得复制或绕过 Guardrails、Sandbox（Seatbelt）与工作区边界。**禁止启用 App Sandbox**：Host 需要执行 `sandbox-exec`、`git`、worktree 与 `ssh-agent`。
-- 资产命名是跨仓库契约（`ohmyagent-<version>-<platform>.tar.gz` / `.dmg`）。改名必须同步 `install.sh`、`oma update`、Homebrew cask 与发版 workflow。
+- 资产命名是跨仓库契约（`ohmyagent-<version>-<platform>.tar.gz` / `.dmg`）。改名必须同步 `install.sh`、`oma update`、Homebrew cask 与发版 workflow。Apple Silicon dmg 必须由 GitHub Actions 的 `macos-15`（arm64）runner 构建；release workflow 验证 `uname -m arm64`、dmg / `.dmg.sha256`、`hdiutil verify` 与 `desktop bundle layout` 测试，CI 的 `desktop-dmg` job 守护同一条构建链路。
 - **当前没有 Apple Developer ID**：默认走 ad-hoc 签名（`codesign -s -`）与 Hardened Runtime，不发布公证版本。dmg/README 必须写明 Gatekeeper 处理（右键 → 打开，或 `xattr -dr com.apple.quarantine`），文档与 Release Notes 不得声称已公证；README 与 cask caveats 需说明 `--no-quarantine` 的风险。签名与公证已预留 `APPLE_SIGNING_IDENTITY` 与公证凭据环境变量（见 [apps/desktop/README.md](apps/desktop/README.md)），取得 Developer ID 后改用签名路径并同步本节。
 - 升级与卸载不得删除用户数据：`oma uninstall`、`brew uninstall --cask` 均保留数据目录，`brew uninstall --cask --zap` 才清理。
 - 桌面构建产物不得被 Launchpad / Spotlight 索引：`npm run build:desktop` 在 `dist/` 与 `apps/desktop/src-tauri/target/` 写入 `.metadata_never_index` 并在复制签名后删除 Tauri 中间 `.app`；并行 worktree 开发后执行 `./ops.sh clean` 清理各已注册 worktree 的历史 `dist/release` 与 Tauri release bundle 并反注册 LaunchServices 记录。系统中只应有 `/Applications/Omatelier.app` 一个可被索引的应用副本。

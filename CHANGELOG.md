@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Edit scheduled tasks and choose the executing Agent Profile (#136, F60): the Automations table and dialog support editing name, workspace, interval, prompt, and Agent; edits persist across restarts while preserving task identity, enabled state, and run records, recompute `nextAt` only for enabled tasks whose interval changed, and leave in-flight runs on their dispatched configuration snapshot. Host dispatch resolves and runs the selected Agent Profile (migrating legacy tasks without `profileId` to Default) and reports a readable failure when the selected profile was deleted; the dialog uses the shared `SelectMenu` with profile load error handling.
 
+- Publish the macOS Apple Silicon app `ohmyagent-<version>-darwin-arm64.dmg` (with `.dmg.sha256` and its line in `SHA256SUMS.txt`) alongside the CLI `tar.gz` in GitHub Releases; the release workflow builds and verifies the dmg on a `macos-15` arm64 runner, and CI gains a `macos-15` `desktop-dmg` job that builds and validates the same app/dmg chain.
+
 - Homebrew distribution for the macOS app (#120, F58): `brew tap wyf0931/omatelier && brew install --cask omatelier` installs/upgrades `Omatelier.app` from the release dmg only (no CLI formula), with the tap workflow auto-updating `Casks/omatelier.rb` from the same Tag's dmg and `.sha256`; uninstalling keeps shared user data while `--zap` removes it, and caveats document the ad-hoc signature, Gatekeeper handling, and `--no-quarantine` risk.
 
 - Stage model orchestration (#115, F59): pair a planner and executor model (plus an optional verifier) inside one conversation without introducing a separate model. Configure global defaults in **Settings → Models → Orchestration**, override per agent in **Agents → Routing** (inherit / off / custom roles), and toggle orchestration per chat from a dedicated **Orchestration** group at the top of the model picker (with `Planner:` / `Executor:` / optional `Verifier:` role rows and no regular model selected while active; choosing a normal model exits orchestration). A Pi Durable extension switches models and tool surfaces at tool-round boundaries, carries plans, acceptance criteria, and failure evidence through structured handoffs, bounds re-plan and verifier fix loops, and falls back to the single selected model with zero extra calls when disabled or incomplete. Chat shows concise stage cards, Trace marks stage events and per-stage token usage, and configuration survives restarts.
@@ -29,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 
 ### Changed
+
+- Build the macOS release app and dmg on an Apple Silicon (`macos-15` arm64) runner instead of relying on implicit host architecture, verify the signed app, dmg checksum, mounted dmg contents, and pass the resolved tag commit SHA directly to `gh release create`.
 
 - Keep default Discover catalogs curated (#138, F52): remove the placeholder `filesystem`, `memory-graph`, and `fetch` MCP samples; retire `elite-coder`, `spec-pipeline`, and `spa-web-scraping` from the official Skills index, `wyf0931/skills`, and Agent recommendations; and query `skills.sh` only after a Skills search term is entered so default Skills Discover lists only the remaining Official Index entries.
 
