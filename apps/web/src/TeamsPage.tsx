@@ -19,7 +19,7 @@ export function TeamsPage({ teams, profiles, added }: {
     </div>
     {!teams.length && <p className="control-empty">{t('teams.empty')}</p>}
     <div className="control-grid">
-      {teams.map(team => <article className="control-card profile-card" key={team.id}>
+      {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
         <div className="control-row"><UsersRound size={18} aria-hidden="true" /><h3>{team.name}</h3></div>
         <p className="control-muted">
           {team.mode === 'sequential' ? t('teams.sequentialHandoff') : t('teams.parallelCollaboration')}

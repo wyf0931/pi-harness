@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Align Agents Installed / Discover, Extensions Installed, Teams, and all Registry Discover cards with the **Surface over Border** card style (#139): list and grid cards explicitly use the shared borderless `.surface-card` surface (`--surface`, hover `--surface-hover` only on hover-capable devices) instead of inheriting `.control-card` borders and `--input`, while dialogs, forms, tooltips, team artifacts, and other bounded containers keep `.control-card`.
+
 - Unify the Plugins resource page headings (#137): MCP servers and Commands now show **Available MCP servers** / **Available commands** (**可用 MCP 服务器** / **可用命令**) by default, matching Extensions and Skills and their Discover headings while leaving the outer Plugins tab labels unchanged.
 
 - Prevent macOS Launchpad / Spotlight from indexing multiple `Omatelier.app` copies (#132): `npm run build:desktop` writes `.metadata_never_index` markers into `dist` and the Tauri `target` directory and removes the intermediate Tauri bundle after producing the signed app; `./ops.sh clean` / `./ops.sh build` also remove stale `dist/release` and Tauri release bundle copies from all registered git worktrees and unregister those copies from LaunchServices while preserving `/Applications/Omatelier.app`, source, dependencies, and user data.

@@ -141,7 +141,7 @@ function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: bo
   }
 
   return <div className="skill-card-wrap" data-hidden={skill.hidden ? 'true' : undefined}>
-    <button className="control-card skill-row" type="button" ref={button} onClick={() => { setShow(false); open() }}
+    <button className="control-card surface-card skill-row" type="button" ref={button} onClick={() => { setShow(false); open() }}
       aria-labelledby={`${id}-name`} aria-describedby={skill.description ? `${id}-description` : undefined}
       onPointerEnter={event => { if (event.pointerType !== 'touch') reveal() }}
       onPointerLeave={event => leave(event.relatedTarget)}

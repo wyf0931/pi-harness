@@ -81,7 +81,7 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
     /> : <div className="control-grid">
       {profiles.map(profile => {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
-        return <article className="control-card profile-card" key={profile.id}>
+        return <article className="control-card surface-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
           <IconAction label={t('profiles.manageMemoriesNamed', { name: profile.name })} tip={t('profiles.memories')} onClick={() => setMemoryProfile(profile)}>
             <Brain size={16} aria-hidden="true" />

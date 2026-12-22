@@ -570,6 +570,14 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .control-row .grow { min-width: 0; flex: 1; }
 .control-row > svg { flex: none; }
 .control-card { text-align: left; border: 1px solid var(--stroke); border-radius: 12px; padding: 14px; color: var(--ink); background: var(--input); }
+/* Surface over Border: list and grid cards explicitly opt out of the bounded .control-card shell. */
+.control-card.surface-card {
+  border: 0; border-radius: var(--radius-box); background: var(--surface);
+  transition: background-color .15s ease;
+}
+@media (hover: hover) {
+  .control-card.surface-card:hover { background: var(--surface-hover); }
+}
 .control-card h3 { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .control-card h3 > svg { display: inline; vertical-align: text-bottom; margin-right: 4px; }
 .control-message { margin-bottom: 10px; }
@@ -656,11 +664,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .status-label[data-status="connected"] { color: var(--success); }
 .status-label[data-status="error"] { color: var(--error); }
 .status-dot.status { flex: none; color: inherit; border-radius: 100%; background: currentColor; }
-.mcp-card {
-  padding: 0; border: 0; border-radius: var(--radius-box); background: var(--surface);
-  overflow: hidden; transition: background-color .15s ease;
-}
-.mcp-card:hover { background: var(--surface-hover); }
+.mcp-card { padding: 0; overflow: hidden; }
 .mcp-card-main { display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-width: 0; }
 .mcp-card-info { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .mcp-card-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -803,10 +807,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 }
 .skill-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px;
-  border: 0; border-radius: var(--radius-box); background: var(--surface);
-  transition: background-color .15s ease;
 }
-.skill-row:hover { background: var(--surface-hover); }
 .skill-card-body { min-width: 0; display: grid; gap: 5px; }
 .skill-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .skill-card-title h3 { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1084,12 +1085,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .skill-card-wrap[data-hidden="true"] > .skill-row,
 .profile-card[data-hidden="true"] { opacity: 0.68; }
 .plugin-group > h2 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
-.command-card {
-  display: flex; flex-direction: column; gap: 6px;
-  border: 0; border-radius: var(--radius-box); background: var(--surface);
-  transition: background-color .15s ease;
-}
-.command-card:hover { background: var(--surface-hover); }
+.command-card { display: flex; flex-direction: column; gap: 6px; }
 .command-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .command-card-name { font-family: var(--font-mono); font-size: 13px; font-weight: 600; margin-inline-end: auto; }
 .command-card-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }

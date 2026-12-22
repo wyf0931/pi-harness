@@ -74,6 +74,7 @@
     "test:runtime-time-context": "node --test tests/runtime-time-context.test.mjs",
     "test:thinking-level": "npm run build && node --test tests/thinking-level.test.mjs",
     "test:resource-registry": "npm run validate:registry && npm run build && node --test tests/resource-registry.test.mjs",
+    "test:surface-cards": "npm run build && node --test tests/surface-cards.test.mjs",
     "validate:registry": "node scripts/validate-registry.mjs",
     "validate:themes": "node scripts/validate-themes.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",

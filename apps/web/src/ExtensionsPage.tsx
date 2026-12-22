@@ -94,7 +94,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
     {!data && !error && <p className="control-muted" role="status">{t('plugins.loadingExtensions')}</p>}
     {items?.length === 0 && <p className="control-empty">{t('extensions.empty')}</p>}
     {items && items.length > 0 && <div className="control-grid">
-      {items.map(extension => <article className="control-card profile-card" key={extension.id}
+      {items.map(extension => <article className="control-card surface-card profile-card" key={extension.id}
         data-compatibility={extension.compatibility} data-hidden={extension.hidden ? 'true' : undefined}>
         <div className="control-row">
           <Puzzle size={16} aria-hidden="true" />
