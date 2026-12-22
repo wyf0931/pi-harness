@@ -55,7 +55,8 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
   const levels = currentModel?.thinkingLevels ?? ['off']
   const level = nearestThinkingLevel(levels, activeChoice?.thinkingLevel ?? thinkingLevel)
   const effortLabel = levels.length > 1 || level !== 'off' ? t(THINKING_LEVEL_LABELS[level]) : undefined
-  const displayLabel = stageActive && stageChoice ? modelNameOf(data, stageChoice) ?? label : label
+  const displayLabel = stageActive ? t('chat.stageRouting') : label
+  const activeStageModel = stageActive && stageChoice ? modelNameOf(data, stageChoice) : undefined
   useEffect(() => {
     if (!open) return
     function outside(event: PointerEvent) {
@@ -83,12 +84,16 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
   const visible = open && !disabled
   return <div className="model-picker" ref={root}
     onPointerDown={blurGuard.press}
-    onBlur={event => { if (blurGuard.closes(event)) setOpen(false) }}
+    onBlur={event => {
+      if (saving && event.target instanceof HTMLInputElement && event.target.getAttribute('role') === 'switch') return
+      if (blurGuard.closes(event)) setOpen(false)
+    }}
     onKeyDown={event => {
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
     <button className="btn btn-ghost model-trigger" type="button" ref={trigger} disabled={disabled}
       aria-label={t('chat.selectModelCurrent', { label: displayLabel })} aria-expanded={visible} aria-controls={visible ? id : undefined}
+      title={stageActive && activeStageModel ? `${t('chat.stageRouting')} · ${activeStageModel}` : undefined}
       onClick={() => setOpen(value => !value)}>
       <Cpu size={15} aria-hidden="true" />
       {stageActive && <span className="model-stage-pill">{t(STAGE_ROLE_KEYS[stageRole])}</span>}
@@ -192,26 +197,27 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
     }}>
     <input ref={input} className="input model-search" type="search" aria-label={t('chat.searchModels')}
       placeholder={t('chat.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
-    {stageRouting && <section className="model-stage-routing" aria-label={t('chat.stageRouting')}>
-      <div className="model-stage-routing-row">
-        <div className="model-stage-routing-text">
-          <span className="model-stage-routing-title">{t('chat.stageRouting')}</span>
-          <span className="model-stage-routing-summary">{stageRouting.ready
-            ? (stageRouting.verify
-              ? t('chat.stageRoutingSummaryVerify', {
-                plan: modelNameOf(data, stageRouting.plan) ?? '-',
-                execute: modelNameOf(data, stageRouting.execute) ?? '-',
-                verify: modelNameOf(data, stageRouting.verify) ?? '-',
-              })
-              : t('chat.stageRoutingSummary', {
-                plan: modelNameOf(data, stageRouting.plan) ?? '-', execute: modelNameOf(data, stageRouting.execute) ?? '-',
-              }))
-            : t('chat.stageRoutingUnavailable')}</span>
-        </div>
+    {stageRouting && <section className="model-orchestration" aria-label={t('chat.stageRouting')} data-active={stageRouting.enabled || undefined}>
+      <div className="model-orchestration-head">
+        <span className="model-orchestration-title">{t('chat.stageRouting')}</span>
         {stageRouting.ready && stageRouting.onToggle && <input className="toggle toggle-sm" type="checkbox" role="switch"
           aria-label={t('chat.stageRoutingToggle')} checked={stageRouting.enabled} disabled={saving}
           onChange={event => stageRouting.onToggle?.(event.target.checked)} />}
       </div>
+      {stageRouting.ready ? <div className="model-orchestration-roles">
+        <div className="model-orchestration-role">
+          <span className="model-orchestration-role-label">{t('chat.orchestrationPlanner')}:</span>
+          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.plan) ?? '—'}</span>
+        </div>
+        <div className="model-orchestration-role">
+          <span className="model-orchestration-role-label">{t('chat.orchestrationExecutor')}:</span>
+          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.execute) ?? '—'}</span>
+        </div>
+        {stageRouting.verify && <div className="model-orchestration-role">
+          <span className="model-orchestration-role-label">{t('chat.orchestrationVerifier')}:</span>
+          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.verify) ?? '—'}</span>
+        </div>}
+      </div> : <p className="model-orchestration-hint">{t('chat.stageRoutingUnavailable')}</p>}
     </section>}
     <div className="model-groups">
       {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
@@ -220,7 +226,7 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
       {groups?.map(provider => <section key={provider.id} aria-label={provider.name}>
         <h3>{provider.name}</h3>
         {provider.models.map(model => {
-          const selected = choice?.provider === provider.id && choice.modelId === model.id
+          const selected = !stageActive && choice?.provider === provider.id && choice.modelId === model.id
           return <button key={model.id} className="btn btn-ghost model-option" type="button" aria-pressed={selected}
             aria-disabled={saving} onClick={() => {
               if (saving || selected) return
