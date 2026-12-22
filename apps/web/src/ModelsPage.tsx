@@ -204,29 +204,24 @@ export function ModelsPage({ changed }: { changed: () => void }) {
 
 function StageRoutingForm({ settings, busy, submit }: {
   settings: StageRoutingSettings; busy: boolean
-  submit: (input: { enabled: boolean; plan?: ModelChoice; execute?: ModelChoice; verify?: ModelChoice; maxReplans: number }) => Promise<boolean>
+  submit: (input: { plan?: ModelChoice; execute?: ModelChoice; verify?: ModelChoice; maxReplans: number }) => Promise<boolean>
 }) {
   const { t } = useI18n()
-  const [enabled, setEnabled] = useState(settings.enabled)
   const [roles, setRoles] = useState<StageRoleValues>({ plan: settings.plan, execute: settings.execute, verify: settings.verify })
   const [maxReplans, setMaxReplans] = useState(String(settings.maxReplans))
   const [saved, setSaved] = useState(false)
   const parsedReplans = Number(maxReplans)
   const replansValid = maxReplans.trim() !== '' && Number.isInteger(parsedReplans) && parsedReplans >= 0 && parsedReplans <= 10
-  const changed = enabled !== settings.enabled || maxReplans !== String(settings.maxReplans) ||
+  const changed = maxReplans !== String(settings.maxReplans) ||
     JSON.stringify({ plan: roles.plan, execute: roles.execute, verify: roles.verify }) !==
     JSON.stringify({ plan: settings.plan, execute: settings.execute, verify: settings.verify })
-  const canSave = !busy && changed && replansValid && (!enabled || Boolean(roles.plan && roles.execute))
-  const status = {
-    disabled: t('models.statusOff'), unconfigured: t('models.statusChooseModel'), unavailable: t('models.statusUnavailable'),
-    'needs-credentials': t('models.needsCredentials'), ready: t('common.ready'),
-  }[settings.status]
+  const canSave = !busy && changed && replansValid && Boolean(roles.plan && roles.execute)
   return <form className="aux-model-card stage-routing-form" aria-label={t('models.stageTitle')} onSubmit={async event => {
     event.preventDefault()
     if (!canSave) return
     setSaved(false)
     const ok = await submit({
-      enabled, maxReplans: parsedReplans,
+      maxReplans: parsedReplans,
       ...(roles.plan ? { plan: { provider: roles.plan.provider, modelId: roles.plan.modelId, ...(roles.plan.thinkingLevel ? { thinkingLevel: roles.plan.thinkingLevel } : {}) } } : {}),
       ...(roles.execute ? { execute: { provider: roles.execute.provider, modelId: roles.execute.modelId, ...(roles.execute.thinkingLevel ? { thinkingLevel: roles.execute.thinkingLevel } : {}) } } : {}),
       ...(roles.verify && typeof roles.verify === 'object' ? { verify: { provider: roles.verify.provider, modelId: roles.verify.modelId, ...(roles.verify.thinkingLevel ? { thinkingLevel: roles.verify.thinkingLevel } : {}) } } : {}),
@@ -236,13 +231,7 @@ function StageRoutingForm({ settings, busy, submit }: {
     <div className="aux-model-header">
       <div className="aux-model-title">
         <h4>{t('models.stageTitle')}</h4>
-        <span role="status" className="aux-status-pill" data-status={settings.status}>{status}</span>
       </div>
-      <label className="aux-toggle-label">
-        <span className="sr-only">{t('models.stageEnabled')}</span>
-        <input className="toggle toggle-sm" type="checkbox" role="switch" checked={enabled} disabled={busy}
-          aria-label={t('models.stageEnabled')} onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
-      </label>
     </div>
     <p className="control-muted">{t('models.stageHint')}</p>
     <StageRoutingFields options={settings.options} value={roles} disabled={busy} onChange={next => { setRoles(next); setSaved(false) }} />

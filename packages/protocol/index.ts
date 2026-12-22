@@ -368,23 +368,21 @@ export const STAGE_ROLES = ['plan', 'execute', 'verify'] as const
 export type StageRole = typeof STAGE_ROLES[number]
 export type StageModelChoice = ModelChoice & { thinkingLevel?: ThinkingLevel }
 export type StagePlan = { goal: string; steps: string[]; acceptance: string[]; notes?: string }
-export type StageRoutingConfig = {
-  enabled: boolean
+export type StageModelDefaults = {
   plan?: StageModelChoice
   execute?: StageModelChoice
   verify?: StageModelChoice
   maxReplans: number
 }
+export type StageRoutingConfig = StageModelDefaults & { enabled: boolean }
 export const DEFAULT_STAGE_ROUTING: StageRoutingConfig = { enabled: false, maxReplans: 1 }
 export type StageRoutingStatus = 'disabled' | 'unconfigured' | 'unavailable' | 'needs-credentials' | 'ready'
 export type StageRoutingOption = ModelChoice & { name: string; providerName: string; thinkingLevels: ThinkingLevel[] }
-export type StageRoutingSettings = StageRoutingConfig & {
-  status: StageRoutingStatus
+export type StageRoutingSettings = StageModelDefaults & {
   options: StageRoutingOption[]
 }
-export type ProfileStageRoutingMode = 'inherit' | 'off' | 'custom'
 export type ProfileStageRouting = {
-  mode: ProfileStageRoutingMode
+  enabled: boolean
   plan?: StageModelChoice
   execute?: StageModelChoice
   verify?: StageModelChoice | null
@@ -682,6 +680,7 @@ export type ProfileInput = {
   tools?: ProfileTool[]
   memory?: ProfileMemoryConfig
   worktreeDefault?: ProfileWorktreeDefault
+  defaultModel?: StageModelChoice
   stageRouting?: ProfileStageRouting
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
@@ -699,6 +698,7 @@ export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   inheritExtensions: true,
   inheritMcp: false,
   memory: { ...DEFAULT_PROFILE_MEMORY },
+  stageRouting: { enabled: false },
 }
 
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }

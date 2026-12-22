@@ -13,8 +13,8 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { AgentProfile, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
+import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -220,11 +220,38 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(thinkingTrace)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
   registry.install(teamFiles)
+  const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+  const stageChoiceFrom = (value: unknown): StageModelChoice | undefined => {
+    if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.modelId !== 'string') return undefined
+    const thinkingLevel = THINKING_LEVELS.find(level => level === value.thinkingLevel)
+    return { provider: value.provider, modelId: value.modelId, ...(thinkingLevel ? { thinkingLevel } : {}) }
+  }
+  const normalizeProfileStage = (profile: AgentProfile): AgentProfile => {
+    const raw: unknown = profile.stageRouting
+    if (!isRecord(raw)) return { ...profile, stageRouting: { enabled: false } }
+    if (raw.mode === 'inherit' || raw.mode === 'off') return { ...profile, stageRouting: { enabled: false } }
+    const enabled = raw.mode === 'custom' ? true : raw.enabled === true
+    const plan = stageChoiceFrom(raw.plan)
+    const execute = stageChoiceFrom(raw.execute)
+    const verify = raw.verify === null ? null : stageChoiceFrom(raw.verify)
+    const maxReplans = typeof raw.maxReplans === 'number' && Number.isInteger(raw.maxReplans) && raw.maxReplans >= 0 && raw.maxReplans <= 10
+      ? raw.maxReplans : undefined
+    return {
+      ...profile,
+      stageRouting: {
+        enabled,
+        ...(plan ? { plan } : {}),
+        ...(execute ? { execute } : {}),
+        ...(verify === null ? { verify: null } : verify ? { verify } : {}),
+        ...(maxReplans !== undefined ? { maxReplans } : {}),
+      },
+    }
+  }
   const listProfiles = (): AgentProfile[] => {
     const prefs = store.read()
     return [
-      { ...DEFAULT_AGENT_PROFILE, ...prefs.defaultProfile },
-      ...(prefs.profiles ?? []).map(profile => ({ ...profile, extensionIds: profile.extensionIds ?? [] })),
+      normalizeProfileStage({ ...DEFAULT_AGENT_PROFILE, ...prefs.defaultProfile }),
+      ...(prefs.profiles ?? []).map(profile => normalizeProfileStage({ ...profile, extensionIds: profile.extensionIds ?? [] })),
     ]
   }
   const memoryHintFor = (profile: AgentProfile) => {
@@ -993,9 +1020,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       worktreeInput?: CreateSessionWorktreeInput,
       stageRoutingInput?: { enabled?: boolean },
     ) {
-      const selected = choice ?? await modelManager.current()
+      const profileDefault = profile.defaultModel && await modelManager.available(profile.defaultModel) ? profile.defaultModel : undefined
+      const selected = choice ?? profileDefault ?? await modelManager.current()
       const ref = { provider: selected.provider, modelId: selected.modelId }
-      const thinkingLevel = modelManager.thinkingLevel(ref, choice?.thinkingLevel)
+      const thinkingLevel = modelManager.thinkingLevel(ref, choice?.thinkingLevel ?? profileDefault?.thinkingLevel)
       const model = modelManager.label(ref)
       const selectedProfile = { id: profile.id, name: profile.name }
       const isDefault = profile.id === DEFAULT_PROFILE_ID

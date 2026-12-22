@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Brain, ChevronDown, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, MemoryDiscoveryMode, ProfileStageRoutingMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
@@ -13,7 +13,7 @@ import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, P
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
-import { StageRoutingFields } from './StageRoutingFields.tsx'
+import { SingleModelField, StageRoutingFields } from './StageRoutingFields.tsx'
 import type { StageRoleValues } from './StageRoutingFields.tsx'
 
 const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: MessageKey }> = {
@@ -49,9 +49,7 @@ function memorySummaryKey(profile: AgentProfile): MessageKey {
 }
 
 function routingSummaryKey(profile: AgentProfile): MessageKey {
-  if (profile.stageRouting?.mode === 'off') return 'profiles.summaryRoutingOff'
-  if (profile.stageRouting?.mode === 'custom') return 'profiles.summaryRoutingCustom'
-  return 'profiles.summaryRoutingInherit'
+  return profile.stageRouting?.enabled ? 'profiles.summaryRoutingOn' : 'profiles.summaryRoutingOff'
 }
 
 export function ProfilesPage({ profiles, workspace, added, changed }: {
@@ -182,13 +180,14 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
   const [memoryEnabled, setMemoryEnabled] = useState<boolean>(() => Boolean(initial?.memory?.enabled))
   const [memoryMode, setMemoryMode] = useState<MemoryDiscoveryMode>(() => initial?.memory?.mode === 'direct' ? 'direct' : 'deferred')
   const [worktreeDefault, setWorktreeDefault] = useState<ProfileWorktreeDefault>(() => initial?.worktreeDefault === 'new' ? 'new' : 'off')
-  const [routingMode, setRoutingMode] = useState<ProfileStageRoutingMode>(() => initial?.stageRouting?.mode ?? 'inherit')
+  const [defaultModel, setDefaultModel] = useState<StageModelChoice | undefined>(initial?.defaultModel)
+  const [routingEnabled, setRoutingEnabled] = useState(() => Boolean(initial?.stageRouting?.enabled))
   const [routingRoles, setRoutingRoles] = useState<StageRoleValues>(() => ({
     plan: initial?.stageRouting?.plan,
     execute: initial?.stageRouting?.execute,
-    verify: initial?.stageRouting?.verify === undefined ? undefined : initial.stageRouting.verify,
+    verify: initial?.stageRouting?.verify,
   }))
-  const [routingMaxReplans, setRoutingMaxReplans] = useState(() => initial?.stageRouting?.maxReplans?.toString() ?? '')
+  const [routingMaxReplans, setRoutingMaxReplans] = useState(() => String(initial?.stageRouting?.maxReplans ?? 1))
   const loadSkills = useCallback(() => controls.skills('', true), [])
   const loadExtensions = useCallback(() => controls.extensions('', true), [])
   const skills = useLoad(loadSkills)
@@ -252,25 +251,27 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         requestAnimationFrame(() => invalid.reportValidity())
         return
       }
-      if (routingMode === 'custom' && routingMaxReplans.trim() !== '') {
-        const parsed = Number(routingMaxReplans)
-        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10) {
-          setError(t('models.stageMaxReplansHint'))
-          return
-        }
+      if (routingEnabled && (!routingRoles.plan || !routingRoles.execute)) {
+        setActiveTab('Routing')
+        setError(t('profiles.routingNeedModels'))
+        return
+      }
+      const parsedReplans = Number(routingMaxReplans)
+      if (routingMaxReplans.trim() === '' || !Number.isInteger(parsedReplans) || parsedReplans < 0 || parsedReplans > 10) {
+        setActiveTab('Routing')
+        setError(t('models.stageMaxReplansHint'))
+        return
       }
       setBusy(true)
       setError('')
       try {
-        const stageRouting = routingMode === 'custom'
-          ? {
-            mode: 'custom' as const,
-            ...(routingRoles.plan ? { plan: routingRoles.plan } : {}),
-            ...(routingRoles.execute ? { execute: routingRoles.execute } : {}),
-            ...(routingRoles.verify === undefined ? {} : { verify: routingRoles.verify }),
-            ...(routingMaxReplans.trim() !== '' ? { maxReplans: Number(routingMaxReplans) } : {}),
-          }
-          : { mode: routingMode }
+        const stageRouting = {
+          enabled: routingEnabled,
+          ...(routingRoles.plan ? { plan: routingRoles.plan } : {}),
+          ...(routingRoles.execute ? { execute: routingRoles.execute } : {}),
+          ...(routingRoles.verify === null ? { verify: null } : routingRoles.verify ? { verify: routingRoles.verify } : {}),
+          maxReplans: parsedReplans,
+        }
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
           tools: selectedTools(form),
@@ -279,6 +280,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
           mcpServers: selectedMcp,
           memory: { enabled: memoryEnabled, mode: memoryMode },
           worktreeDefault,
+          ...(defaultModel ? { defaultModel } : {}),
           stageRouting,
         }
         let savedProfile: AgentProfile
@@ -327,22 +329,40 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         <ToolChoices selected={initial?.tools} />
       </div>
       <div {...panel('Routing')}>
-        <p className="control-muted">{t('profiles.routingModeHint')}</p>
-        <label className="control-form">{t('profiles.routingMode')}
-          <select className="select" value={routingMode} disabled={busy}
-            onChange={event => setRoutingMode(event.target.value as ProfileStageRoutingMode)}>
-            <option value="inherit">{t('profiles.routingInherit')}</option>
-            <option value="off">{t('profiles.routingOff')}</option>
-            <option value="custom">{t('profiles.routingCustom')}</option>
-          </select>
+        <label className="check-field profile-orchestration-toggle">
+          <input className="toggle toggle-sm" type="checkbox" role="switch" checked={routingEnabled} disabled={busy}
+            aria-label={t('profiles.routingEnabled')}
+            onChange={event => {
+              const next = event.target.checked
+              setRoutingEnabled(next)
+              if (next && !routingRoles.plan && !routingRoles.execute && models.data) {
+                setRoutingRoles({
+                  plan: models.data.stageRouting.plan, execute: models.data.stageRouting.execute,
+                  verify: models.data.stageRouting.verify ?? null,
+                })
+                setRoutingMaxReplans(String(models.data.stageRouting.maxReplans))
+              }
+            }} />
+          <span>{t('profiles.routingEnabled')}</span>
         </label>
-        {routingMode === 'custom' && models.data && <StageRoutingFields options={models.data.stageRouting.options}
-          value={routingRoles} verifyInherit disabled={busy} onChange={setRoutingRoles} />}
-        {routingMode === 'custom' && <label className="control-form">{t('models.stageMaxReplans')}
-          <input className="input" type="number" min={0} max={10} step={1} value={routingMaxReplans} disabled={busy}
-            placeholder={t('profiles.routingInheritValue')} onChange={event => setRoutingMaxReplans(event.target.value)} />
-          <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
-        </label>}
+        <p className="control-muted">{routingEnabled ? t('profiles.routingModeHint') : t('profiles.routingOffHint')}</p>
+        {!routingEnabled && models.data && <section className="profile-tool-group">
+          <div className="profile-tool-group-header">
+            <h3 className="profile-tool-group-title">{t('profiles.defaultModel')}</h3>
+            <span className="profile-tool-group-description">{t('profiles.defaultModelHint')}</span>
+          </div>
+          <SingleModelField options={models.data.stageRouting.options} value={defaultModel}
+            onChange={setDefaultModel} disabled={busy} ariaLabel={t('profiles.defaultModel')} />
+        </section>}
+        {routingEnabled && <>
+          {models.data && <StageRoutingFields options={models.data.stageRouting.options}
+            value={routingRoles} disabled={busy} onChange={setRoutingRoles} />}
+          <label className="control-form">{t('models.stageMaxReplans')}
+            <input className="input" type="number" min={0} max={10} step={1} value={routingMaxReplans} disabled={busy}
+              aria-label={t('models.stageMaxReplans')} onChange={event => setRoutingMaxReplans(event.target.value)} />
+            <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
+          </label>
+        </>}
       </div>
       <div {...panel('Skills')}>
         {isDefault && <label className="check-field">

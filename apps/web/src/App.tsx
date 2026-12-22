@@ -449,8 +449,13 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }, [active])
 
   const canSend = enabled && (Boolean(session || draftModel) || settings.configured) && !changingModel
-  const draftStage = resolveStageRoutingClient(settings.stageRouting, profiles.find(item => item.id === profileId))
+  const draftProfile = profiles.find(item => item.id === profileId)
+  const draftStage = resolveStageRoutingClient(settings.stageRouting, draftProfile)
   const draftStageEnabled = draftStage.ready && (draftStageOverride ?? draftStage.enabled)
+  const draftProfileModel = !session && !draftModel && !profileId.startsWith('team:') ? draftProfile?.defaultModel : undefined
+  const draftProfileModelLabel = draftProfileModel
+    ? settings.stageRouting.options.find(option => option.provider === draftProfileModel.provider && option.modelId === draftProfileModel.modelId)?.name ?? draftProfileModel.modelId
+    : undefined
   const sessionProfile = session?.profile ? profiles.find(item => item.id === session.profile?.id) : undefined
   const sessionStageFallback = resolveStageRoutingClient(settings.stageRouting, sessionProfile)
   const activeStage = session?.stageRouting
@@ -530,6 +535,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     const target = session ?? createdSession.current
     if (!target) {
       setDraftModel({ choice, label })
+      setDraftStageOverride(false)
       return
     }
     setChangingModel(true)
@@ -815,9 +821,9 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
             title={t('chat.attachFilesTitle')}
             disabled={posting} onClick={() => picker.current?.click()}><Paperclip size={17} aria-hidden="true" /></button>
           <Slot name="composer.context" props={{
-            label: session?.model ?? draftModel?.label ?? settings.model,
-            choice: session ? session.modelChoice : draftModel?.choice ?? settings.modelChoice,
-            thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? settings.thinkingLevel,
+            label: session?.model ?? draftModel?.label ?? draftProfileModelLabel ?? settings.model,
+            choice: session ? session.modelChoice : draftModel?.choice ?? draftProfileModel ?? settings.modelChoice,
+            thinkingLevel: session ? session.thinkingLevel : draftModel?.choice.thinkingLevel ?? draftProfileModel?.thinkingLevel ?? settings.thinkingLevel,
             disabled: busy || posting,
             saving: changingModel,
             catalogRevision: settings,

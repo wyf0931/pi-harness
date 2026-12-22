@@ -1,4 +1,4 @@
-import { DEFAULT_STAGE_ROUTING, nearestThinkingLevel } from '../../../packages/protocol/index.ts'
+import { nearestThinkingLevel } from '../../../packages/protocol/index.ts'
 import type {
   AgentProfile, StageModelChoice, StageRoutingOption, StageRoutingSettings, ThinkingLevel,
 } from '../../../packages/protocol/index.ts'
@@ -14,7 +14,6 @@ export type StageRoleValues = {
 export type ResolvedStageRoutingClient = {
   enabled: boolean
   ready: boolean
-  mode: 'inherit' | 'off' | 'custom'
   plan?: StageModelChoice
   execute?: StageModelChoice
   verify?: StageModelChoice
@@ -22,38 +21,109 @@ export type ResolvedStageRoutingClient = {
 }
 
 export function resolveStageRoutingClient(global?: StageRoutingSettings, profile?: AgentProfile): ResolvedStageRoutingClient {
-  const base = global ?? { ...DEFAULT_STAGE_ROUTING, options: [], status: 'disabled' as const }
-  const override = profile?.stageRouting
-  if (override?.mode === 'off') {
-    return { enabled: false, ready: false, mode: 'off', plan: base.plan, execute: base.execute, verify: base.verify, maxReplans: base.maxReplans }
-  }
-  if (override?.mode === 'custom') {
-    const plan = override.plan ?? base.plan
-    const execute = override.execute ?? base.execute
-    const verify = override.verify === null ? undefined : override.verify ?? base.verify
-    const exists = (choice?: StageModelChoice) => Boolean(choice && base.options.some(option =>
-      option.provider === choice.provider && option.modelId === choice.modelId))
-    return {
-      enabled: true, ready: Boolean(plan && execute && exists(plan) && exists(execute) && (!verify || exists(verify))),
-      mode: 'custom', plan, execute, verify, maxReplans: override.maxReplans ?? base.maxReplans,
-    }
-  }
+  const defaults = global ?? { maxReplans: 1, options: [] }
+  const config = profile?.stageRouting
+  const plan = config?.plan ?? defaults.plan
+  const execute = config?.execute ?? defaults.execute
+  const verify = config?.verify === null ? undefined : config?.verify ?? defaults.verify
+  const ready = Boolean(plan && execute)
   return {
-    enabled: base.enabled, ready: base.enabled && base.status === 'ready', mode: 'inherit',
-    plan: base.plan, execute: base.execute, verify: base.verify, maxReplans: base.maxReplans,
+    enabled: Boolean(config?.enabled) && ready,
+    ready: Boolean(config?.enabled) && ready,
+    plan, execute, verify,
+    maxReplans: config?.maxReplans ?? defaults.maxReplans,
   }
 }
 
-function choiceKey(choice?: StageModelChoice) {
+function choiceKey(choice?: StageModelChoice | null) {
   return choice ? `${choice.provider}::${choice.modelId}` : ''
 }
 
-export function StageRoutingFields({ options, value, onChange, disabled, verifyInherit, className }: {
+function providerChoices(options: readonly StageRoutingOption[]) {
+  const seen = new Map<string, { provider: string; providerName: string }>()
+  for (const option of options) {
+    if (!seen.has(option.provider)) seen.set(option.provider, { provider: option.provider, providerName: option.providerName })
+  }
+  return [...seen.values()]
+}
+
+export function SingleModelField({ options, value, onChange, disabled, ariaLabel }: {
+  options: readonly StageRoutingOption[]
+  value?: StageModelChoice
+  onChange: (next: StageModelChoice | undefined) => void
+  disabled?: boolean
+  ariaLabel: string
+}) {
+  const { t } = useI18n()
+  const providers = providerChoices(options)
+  const providerId = value?.provider ?? ''
+  const providerOptions = options.filter(option => option.provider === providerId)
+  const current = options.find(option => choiceKey(option) === choiceKey(value))
+  const levels = current?.thinkingLevels ?? ['off']
+  const level = nearestThinkingLevel(levels, value?.thinkingLevel ?? levels[0])
+
+  function selectProvider(nextId: string) {
+    const first = options.find(option => option.provider === nextId)
+    if (!first) {
+      onChange(undefined)
+      return
+    }
+    onChange({
+      provider: first.provider,
+      modelId: first.modelId,
+      thinkingLevel: nearestThinkingLevel(first.thinkingLevels, value?.thinkingLevel ?? first.thinkingLevels[0]),
+    })
+  }
+
+  function selectModel(modelId: string) {
+    const next = providerOptions.find(option => option.modelId === modelId)
+    if (!next) {
+      onChange(undefined)
+      return
+    }
+    onChange({
+      provider: next.provider,
+      modelId: next.modelId,
+      thinkingLevel: nearestThinkingLevel(next.thinkingLevels, value?.thinkingLevel ?? next.thinkingLevels[0]),
+    })
+  }
+
+  function selectLevel(next: ThinkingLevel) {
+    if (!value) return
+    onChange({ ...value, thinkingLevel: next })
+  }
+
+  return <div className="stage-single-model" role="group" aria-label={ariaLabel}>
+    <label>{t('profiles.defaultModelProvider')}
+      <select className="select" aria-label={t('profiles.defaultModelProvider')} value={providerId} disabled={disabled}
+        onChange={event => selectProvider(event.target.value)}>
+        <option value="">{t('models.chooseProvider')}</option>
+        {providerId && !providers.some(item => item.provider === providerId) && <option value={providerId}>{providerId}</option>}
+        {providers.map(item => <option key={item.provider} value={item.provider}>{item.providerName}</option>)}
+      </select>
+    </label>
+    <label>{t('profiles.defaultModelModel')}
+      <select className="select" aria-label={t('profiles.defaultModelModel')} value={value?.modelId ?? ''}
+        disabled={disabled || !providerId} onChange={event => selectModel(event.target.value)}>
+        <option value="">{t('models.stageChooseModel')}</option>
+        {value && !providerOptions.some(option => option.modelId === value.modelId) && <option value={value.modelId}>{value.modelId}</option>}
+        {providerOptions.map(option => <option key={option.modelId} value={option.modelId}>{option.name}</option>)}
+      </select>
+    </label>
+    {value && levels.length > 1 && <label>{t('chat.thinkingLevel')}
+      <select className="select" aria-label={`${t('profiles.defaultModelModel')} · ${t('chat.thinkingLevel')}`}
+        value={level} disabled={disabled} onChange={event => selectLevel(event.target.value as ThinkingLevel)}>
+        {levels.map(item => <option key={item} value={item}>{t(THINKING_LEVEL_LABELS[item])}</option>)}
+      </select>
+    </label>}
+  </div>
+}
+
+export function StageRoutingFields({ options, value, onChange, disabled, className }: {
   options: readonly StageRoutingOption[]
   value: StageRoleValues
   onChange: (next: StageRoleValues) => void
   disabled?: boolean
-  verifyInherit?: boolean
   className?: string
 }) {
   const { t } = useI18n()
@@ -67,14 +137,14 @@ export function StageRoutingFields({ options, value, onChange, disabled, verifyI
   function roleField(role: 'plan' | 'execute' | 'verify', labelKey: MessageKey, hintKey: MessageKey) {
     const label = t(labelKey)
     const current = value[role]
-    const key = choiceKey(current ?? undefined)
+    const key = choiceKey(current)
     const model = options.find(option => choiceKey(option) === key)
     const levels = model?.thinkingLevels ?? ['off']
     const level = nearestThinkingLevel(levels, current?.thinkingLevel ?? levels[0])
     function selectModel(nextKey: string) {
       const next = options.find(option => choiceKey(option) === nextKey)
       if (!next) {
-        onChange({ ...value, [role]: role === 'verify' ? (nextKey === '__off__' ? null : verifyInherit ? undefined : undefined) : undefined })
+        onChange({ ...value, [role]: role === 'verify' ? null : undefined })
         return
       }
       onChange({
@@ -89,7 +159,6 @@ export function StageRoutingFields({ options, value, onChange, disabled, verifyI
       if (!current) return
       onChange({ ...value, [role]: { ...current, thinkingLevel: next } })
     }
-    const modelValue = role === 'verify' && current === null ? '__off__' : key
     return <section className="stage-role-field" key={role}>
       <div className="stage-role-heading">
         <h5>{label}</h5>
@@ -97,14 +166,11 @@ export function StageRoutingFields({ options, value, onChange, disabled, verifyI
       </div>
       <div className="stage-role-controls">
         <label className="min-w-0">{label}
-          <select className="select" aria-label={label} value={modelValue} disabled={disabled}
+          <select className="select" aria-label={label} value={key} disabled={disabled}
             onChange={event => selectModel(event.target.value)}>
-            {role === 'verify' && verifyInherit
-              ? <>
-                <option value="">{t('profiles.routingInheritValue')}</option>
-                <option value="__off__">{t('profiles.routingNoVerify')}</option>
-              </>
-              : <option value="">{t('models.stageChooseModel')}</option>}
+            <option value="">
+              {role === 'verify' ? t('profiles.routingNoVerify') : t('models.stageChooseModel')}
+            </option>
             {[...grouped].map(([providerName, items]) => <optgroup key={providerName} label={providerName}>
               {items.map(option => <option key={choiceKey(option)} value={choiceKey(option)}>{option.name}</option>)}
             </optgroup>)}
