@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -95,7 +95,7 @@ test('Skill discovery updates browsing and profile validation, then persists aft
     await newDirectory.getByRole('button', { name: 'Add', exact: true }).click()
     await newDirectory.waitFor({ state: 'hidden' })
     await add.click()
-    await newDirectory.getByRole('combobox', { name: 'Scope' }).selectOption('userPaths')
+    await chooseOption(newDirectory.getByRole('combobox', { name: 'Scope' }), 'userPaths')
     await directoryPath.fill('~/user-skills')
     await newDirectory.getByRole('button', { name: 'Add', exact: true }).click()
     await newDirectory.waitFor({ state: 'hidden' })

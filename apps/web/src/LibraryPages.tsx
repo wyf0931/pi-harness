@@ -6,7 +6,7 @@ import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
-import { SelectMenu } from './SelectMenu.tsx'
+import { Select, SelectMenu } from './SelectMenu.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
@@ -77,7 +77,7 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
         </button>
         <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
-            aria-label={t('skills.showHiddenAria')}
+            aria-label={t('skills.showHiddenAria')} aria-checked={showHidden}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
@@ -285,8 +285,13 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
       finally { setBusy(false) }
     }}>
       <label>{t('common.name')}<input className="input" name="name" defaultValue={initial?.name} autoFocus required /></label>
-      <label>{t('sidebar.workspaceLabel')}<select className="select" name="workspace" defaultValue={initial?.workspace ?? workspace} required>
-        {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('sidebar.workspaceLabel')}</span>
+        <Select ariaLabel={t('sidebar.workspaceLabel')} name="workspace" required
+          defaultValue={initial?.workspace ?? workspace}>
+          {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </Select>
+      </div>
       <div className="control-form-field">
         <span className="control-form-label">{t('chat.agentProfile')}</span>
         <SelectMenu className="automation-agent-picker" ariaLabel={t('chat.agentProfile')}

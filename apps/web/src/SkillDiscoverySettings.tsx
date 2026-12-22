@@ -5,6 +5,7 @@ import type { SkillDiscoveryPolicy, SkillInstallTarget, SkillRegistrySource } fr
 import { controls } from './control-api.ts'
 import { capture, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 const [piWorkspace, agentsWorkspace] = DEFAULT_SKILL_DISCOVERY.workspacePaths
 type Scope = 'userPaths' | 'workspacePaths'
@@ -193,12 +194,12 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
           <div className="skill-directory-label">
             <label htmlFor={heading + '-install-target'}>{t('skills.defaultInstallDir')}</label>
           </div>
-          <select id={heading + '-install-target'} className="select select-sm skill-install-target"
-            aria-label={t('skills.defaultInstallDir')} value={installTarget}
-            onChange={event => update({ ...policy, installTarget: event.target.value === 'agents-workspace' ? 'agents-workspace' : 'agents-user' })}>
+          <Select id={heading + '-install-target'} size="sm" className="skill-install-target"
+            ariaLabel={t('skills.defaultInstallDir')} value={installTarget}
+            onChange={value => update({ ...policy, installTarget: value === 'agents-workspace' ? 'agents-workspace' : 'agents-user' })}>
             <option value="agents-user">{t('skills.installTargetGlobal')}</option>
             <option value="agents-workspace">{t('skills.installTargetWorkspace')}</option>
-          </select>
+          </Select>
         </div>
         {registries.map(reg => (
           <div className="skill-directory-row" key={reg.id}>
@@ -273,10 +274,13 @@ function CustomDirectoryDialog({ directory, busy, error, close, submit }: {
       const path = fieldValue(capture(event), 'path').trim()
       if (path) void submit({ path, scope })
     }}>
-      {!directory && <label>{t('skills.scope')}<select className="select" value={scope} disabled={busy}
-        onChange={event => setScope(event.target.value === 'userPaths' ? 'userPaths' : 'workspacePaths')}>
-        <option value="workspacePaths">{t('skills.workspaceLevel')}</option><option value="userPaths">{t('skills.userLevel')}</option>
-      </select></label>}
+      {!directory && <div className="control-form-field">
+        <span className="control-form-label">{t('skills.scope')}</span>
+        <Select ariaLabel={t('skills.scope')} value={scope} disabled={busy}
+          onChange={value => setScope(value === 'userPaths' ? 'userPaths' : 'workspacePaths')}>
+          <option value="workspacePaths">{t('skills.workspaceLevel')}</option><option value="userPaths">{t('skills.userLevel')}</option>
+        </Select>
+      </div>}
       <label>{t('skills.directoryPath')}<input className="input" name="path" required spellCheck={false} disabled={busy}
         defaultValue={directory?.path} placeholder={scope === 'userPaths' ? '~/my-skills' : 'custom-skills'} /></label>
       <p className="control-muted">{scope === 'userPaths' ? t('skills.userPathHint') : t('skills.workspacePathHint')}</p>

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { LocalMarkdownMemoryBackend, Mem0MemoryBackend } from '../packages/pi-adapter/memory.ts'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -554,9 +554,9 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await memDialog.getByRole('button', { name: 'Add memory' }).last().click()
     const memoryEntry = memDialog.locator('.memory-entry-card', { hasText: 'API error format' })
     await memoryEntry.waitFor()
-    await categoryFilter.selectOption('fact')
+    await chooseOption(categoryFilter, 'fact')
     await memDialog.getByText('No matching memories found.').waitFor()
-    await categoryFilter.selectOption('')
+    await chooseOption(categoryFilter, '')
     await memoryEntry.waitFor()
 
     await page.setViewportSize({ width: 390, height: 844 })
@@ -578,9 +578,7 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     // Profile selector: Default has 0 entries, Memory Architect has 1 entry
     const profileSelect = settingsDialog.getByLabel('Memory profile')
     assert.equal(await settingsDialog.locator('.memory-entry-card').count(), 0)
-    const architectOption = await profileSelect.locator('option', { hasText: 'Memory Architect' }).getAttribute('value')
-    assert.ok(architectOption)
-    await profileSelect.selectOption(architectOption)
+    await chooseOption(profileSelect, 'Memory Architect')
     await settingsDialog.locator('.memory-entry-card', { hasText: 'API error format' }).waitFor()
 
     // Configure Mem0 backend pointed to mock server, test connection & save

@@ -4,6 +4,7 @@ import type {
 } from '../../../packages/protocol/index.ts'
 import { THINKING_LEVEL_LABELS, useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export type StageRoleValues = {
   plan?: StageModelChoice
@@ -96,9 +97,10 @@ export function StageRoutingFields({ options, value, onChange, disabled, verifyI
         <p className="control-muted">{t(hintKey)}</p>
       </div>
       <div className="stage-role-controls">
-        <label className="min-w-0">{label}
-          <select className="select" aria-label={label} value={modelValue} disabled={disabled}
-            onChange={event => selectModel(event.target.value)}>
+        <div className="control-form-field min-w-0">
+          <span className="control-form-label">{label}</span>
+          <Select ariaLabel={label} value={modelValue} disabled={disabled}
+            onChange={value => selectModel(value)}>
             {role === 'verify' && verifyInherit
               ? <>
                 <option value="">{t('profiles.routingInheritValue')}</option>
@@ -108,14 +110,15 @@ export function StageRoutingFields({ options, value, onChange, disabled, verifyI
             {[...grouped].map(([providerName, items]) => <optgroup key={providerName} label={providerName}>
               {items.map(option => <option key={choiceKey(option)} value={choiceKey(option)}>{option.name}</option>)}
             </optgroup>)}
-          </select>
-        </label>
-        {current && levels.length > 1 && <label className="stage-effort-field">{t('chat.thinkingLevel')}
-          <select className="select" aria-label={`${label} · ${t('chat.thinkingLevel')}`} value={level} disabled={disabled}
-            onChange={event => selectLevel(event.target.value as ThinkingLevel)}>
+          </Select>
+        </div>
+        {current && levels.length > 1 && <div className="control-form-field stage-effort-field">
+          <span className="control-form-label">{t('chat.thinkingLevel')}</span>
+          <Select ariaLabel={`${label} · ${t('chat.thinkingLevel')}`} value={level} disabled={disabled}
+            onChange={value => selectLevel(value as ThinkingLevel)}>
             {levels.map(item => <option key={item} value={item}>{t(THINKING_LEVEL_LABELS[item])}</option>)}
-          </select>
-        </label>}
+          </Select>
+        </div>}
       </div>
     </section>
   }

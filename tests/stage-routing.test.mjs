@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -371,8 +371,8 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     await form.getByRole('switch', { name: 'Enable stage model orchestration' }).check()
     const planValue = `${f.provider}::planner-model`
     const executeValue = `${f.provider}::executor-model`
-    await form.getByLabel('Planner model', { exact: true }).selectOption(planValue)
-    await form.getByLabel('Executor model', { exact: true }).selectOption(executeValue)
+    await chooseOption(form.getByLabel('Planner model', { exact: true }), planValue)
+    await chooseOption(form.getByLabel('Executor model', { exact: true }), executeValue)
     const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/models/stage-routing') && response.ok())
     await form.getByRole('button', { name: 'Save orchestration', exact: true }).click()
     await savedResponse
@@ -390,9 +390,9 @@ test('Settings and Chat UI configure stage routing and switch it on per conversa
     const profileDialog = page.getByRole('dialog', { name: 'Edit Default agent' })
     await profileDialog.getByRole('tab', { name: 'Routing', exact: true }).click()
     const routingPanel = profileDialog.getByRole('tabpanel', { name: 'Routing' })
-    await routingPanel.getByRole('combobox', { name: 'Stage model routing' }).selectOption('custom')
-    await routingPanel.getByLabel('Planner model', { exact: true }).selectOption(planValue)
-    await routingPanel.getByLabel('Executor model', { exact: true }).selectOption(executeValue)
+    await chooseOption(routingPanel.getByRole('combobox', { name: 'Stage model routing' }), 'custom')
+    await chooseOption(routingPanel.getByLabel('Planner model', { exact: true }), planValue)
+    await chooseOption(routingPanel.getByLabel('Executor model', { exact: true }), executeValue)
     const profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
     await profileDialog.getByRole('button', { name: 'Save', exact: true }).click()
     await profileSaved

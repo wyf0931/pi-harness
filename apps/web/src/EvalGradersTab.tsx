@@ -5,6 +5,7 @@ import { controls } from './control-api.ts'
 import { DeleteDialog, DialogActions, errorText, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 export function EvalGradersTab() {
   const { t } = useI18n()
@@ -117,14 +118,15 @@ function CreatePresetDialog({ close, saved }: { close: () => void; saved: () => 
         <input className="input" value={description} placeholder={t('evals.graders.descPlaceholder')}
           onChange={event => setDescription(event.target.value)} />
       </label>
-      <label>{t('evals.graders.kindLabel')}
-        <select className="select" value={kind} onChange={event => setKind(event.target.value as EvalGrader['kind'])}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.graders.kindLabel')}</span>
+        <Select ariaLabel={t('evals.graders.kindLabel')} value={kind} onChange={value => setKind(value as EvalGrader['kind'])}>
           <option value="deterministic">{t('evals.graders.kindDeterministic')}</option>
           <option value="trajectory">{t('evals.graders.kindTrajectory')}</option>
           <option value="outcome">{t('evals.graders.kindOutcome')}</option>
           <option value="llm_judge">{t('evals.graders.kindLlmJudge')}</option>
-        </select>
-      </label>
+        </Select>
+      </div>
       {kind === 'llm_judge' ? <label>{t('evals.graders.judgeInstructions')}
         <textarea className="textarea" rows={3} required value={instructions} onChange={event => setInstructions(event.target.value)} />
       </label> : <label>{kind === 'deterministic' ? t('evals.graders.substringToCheck') : kind === 'trajectory' ? t('evals.graders.requiredTools') : t('evals.graders.verifyCommand')}

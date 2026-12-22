@@ -12,6 +12,7 @@ import { controls } from './control-api.ts'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { Select } from './SelectMenu.tsx'
 
 function formatPercent(rate: number) {
   return `${Math.round(rate * 100)}%`
@@ -142,23 +143,25 @@ export function EvalCompareTab({
     </div> : <>
       <div className="control-card eval-compare-selectors">
         <div className="eval-inline-fields">
-          <label>{t('evals.compare.baselineRun')}
-            <select className="select select-sm" value={baseId} onChange={event => setBaseId(event.target.value)}>
+          <div className="control-form-field">
+            <span className="control-form-label">{t('evals.compare.baselineRun')}</span>
+            <Select size="sm" ariaLabel={t('evals.compare.baselineRun')} value={baseId} onChange={setBaseId}>
               {completedRuns.map(run => {
                 const isBase = baselines.some(b => b.runId === run.id)
                 return <option key={run.id} value={run.id}>
                   {isBase ? t('evals.compare.baselineTag') : ''}{run.datasetName} v{run.datasetVersion} · {run.harness.targetName} · {run.harness.modelLabel} ({formatPercent(run.summary.passRate)})
                 </option>
               })}
-            </select>
-          </label>
-          <label>{t('evals.compare.candidateRun')}
-            <select className="select select-sm" value={candidateId} onChange={event => setCandidateId(event.target.value)}>
+            </Select>
+          </div>
+          <div className="control-form-field">
+            <span className="control-form-label">{t('evals.compare.candidateRun')}</span>
+            <Select size="sm" ariaLabel={t('evals.compare.candidateRun')} value={candidateId} onChange={setCandidateId}>
               {completedRuns.map(run => <option key={run.id} value={run.id}>
                 {run.datasetName} v{run.datasetVersion} · {run.harness.targetName} · {run.harness.modelLabel} ({formatPercent(run.summary.passRate)})
               </option>)}
-            </select>
-          </label>
+            </Select>
+          </div>
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { LOCALES, useI18n } from './i18n/index.ts'
 import type { Locale } from './i18n/index.ts'
 import { DEFAULT_THEME_ID, resolveTheme, themes } from './themes.ts'
 import type { ThemeId } from './themes.ts'
+import { Select } from './SelectMenu.tsx'
 
 export type ColorMode = 'light' | 'dark' | 'system'
 
@@ -164,11 +165,12 @@ export function LanguagePreference() {
     <div className="control-heading"><h2>{t('appearance.language')}</h2></div>
     <div className="control-form appearance-controls">
       <p className="control-muted">{t('appearance.languageDescription')}</p>
-      <label className="appearance-palette">{t('appearance.language')}
-        <select className="select" value={locale} onChange={event => setLocale(event.target.value as Locale)}>
+      <div className="control-form-field appearance-palette">
+        <span className="control-form-label">{t('appearance.language')}</span>
+        <Select ariaLabel={t('appearance.language')} value={locale} onChange={value => setLocale(value as Locale)}>
           {LOCALES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
     </div>
   </section>
 }
@@ -197,11 +199,12 @@ export function Appearance() {
           })}
         </div>
       </fieldset>
-      <label className="appearance-palette">{t('appearance.theme')}
-        <select className="select" value={settings.theme} onChange={event => update({ theme: resolveTheme(event.target.value) })}>
+      <div className="control-form-field appearance-palette">
+        <span className="control-form-label">{t('appearance.theme')}</span>
+        <Select ariaLabel={t('appearance.theme')} value={settings.theme} onChange={value => update({ theme: resolveTheme(value) })}>
           {themes.map(theme => <option key={theme.id} value={theme.id}>{theme.label}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
       <fieldset className="appearance-fonts">
         <legend>{t('appearance.fontSizes')}</legend>
         <div className="appearance-font-sliders">

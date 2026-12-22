@@ -86,7 +86,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         </button>
         <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
-            aria-label={t('extensions.showHiddenAria')}
+            aria-label={t('extensions.showHiddenAria')} aria-checked={showHidden}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>

@@ -17,6 +17,7 @@ import { EvalSettingsDialog, FileImportDialog, HuggingFaceImportDialog } from '.
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { runDuration } from './RunStatus.tsx'
+import { Select } from './SelectMenu.tsx'
 
 type EvalTab = 'datasets' | 'runs' | 'compare' | 'graders'
 
@@ -770,6 +771,7 @@ function CaseDialog({ datasetId, initial, close, saved }: {
   const [expectedOutput, setExpectedOutput] = useState(initial?.expectedOutput ?? '')
   const [graders, setGraders] = useState<EvalGrader[]>(initial?.graders ? structuredClone(initial.graders) : [])
   const [presets, setPresets] = useState<EvalGraderPreset[]>([])
+  const [presetChoice, setPresetChoice] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -844,15 +846,16 @@ function CaseDialog({ datasetId, initial, close, saved }: {
             <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => setGraders(g => [...g, newGrader('llm_judge')])}>
               {t('evals.addJudgeGrader')}
             </button>
-            {presets.length > 0 && <select className="select select-xs" defaultValue=""
-              onChange={event => {
-                const found = presets.find(p => p.id === event.target.value)
+            {presets.length > 0 && <Select className="eval-preset-select" size="xs" ariaLabel={t('evals.fromPresetOption')}
+              value={presetChoice}
+              onChange={value => {
+                const found = presets.find(p => p.id === value)
                 if (found) setGraders(g => [...g, { ...structuredClone(found.grader), id: crypto.randomUUID() }])
-                event.target.value = ''
+                setPresetChoice('')
               }}>
               <option value="" disabled>{t('evals.fromPresetOption')}</option>
               {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>}
+            </Select>}
           </div>
         </div>
         {graders.map((grader, index) => <GraderEditor
@@ -883,16 +886,17 @@ function GraderEditor({ grader, onChange, onRemove }: {
         <button type="button" className="btn btn-ghost btn-xs destructive-trigger" onClick={onRemove}>{t('common.remove')}</button>
       </div>
       <div className="eval-inline-fields">
-        <label>{t('evals.modeLabel')}
-          <select className="select select-sm" value={det.mode}
-            onChange={event => onChange({ ...det, mode: event.target.value as EvalDeterministicMode })}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.modeLabel')}</span>
+          <Select size="sm" ariaLabel={t('evals.modeLabel')} value={det.mode}
+            onChange={value => onChange({ ...det, mode: value as EvalDeterministicMode })}>
             <option value="contains">{t('evals.modeContains')}</option>
             <option value="not_contains">{t('evals.modeNotContains')}</option>
             <option value="regex">{t('evals.modeRegex')}</option>
             <option value="json_schema">{t('evals.modeJsonSchema')}</option>
             <option value="command">{t('evals.modeCommand')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
         <label>{t('evals.nameOptional')}
           <input className="input input-sm" value={det.name ?? ''} placeholder={t('evals.graderLabelPlaceholder')}
             onChange={event => onChange({ ...det, name: event.target.value })} />
@@ -985,10 +989,11 @@ function GraderEditor({ grader, onChange, onRemove }: {
       <button type="button" className="btn btn-ghost btn-xs destructive-trigger" onClick={onRemove}>{t('common.remove')}</button>
     </div>
     <div className="eval-inline-fields">
-      <label>{t('evals.judgeMode')}
-        <select className="select select-sm" value={judge.judgeType}
-          onChange={event => {
-            const nextType = event.target.value as 'bool' | 'score' | 'choice'
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.judgeMode')}</span>
+        <Select size="sm" ariaLabel={t('evals.judgeMode')} value={judge.judgeType}
+          onChange={value => {
+            const nextType = value as 'bool' | 'score' | 'choice'
             if (nextType === 'bool') {
               onChange({
                 id: judge.id, kind: 'llm_judge', name: judge.name, instructions: judge.instructions,
@@ -1009,8 +1014,8 @@ function GraderEditor({ grader, onChange, onRemove }: {
           <option value="bool">{t('evals.judgeModeBool')}</option>
           <option value="score">{t('evals.judgeModeScore')}</option>
           <option value="choice">{t('evals.judgeModeChoice')}</option>
-        </select>
-      </label>
+        </Select>
+      </div>
       <label>{t('evals.nameOptional')}
         <input className="input input-sm" value={judge.name ?? ''} placeholder={t('evals.rubricNamePlaceholder')}
           onChange={event => onChange({ ...judge, name: event.target.value })} />
@@ -1190,58 +1195,60 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
 
   return <Overlay title={t('evals.startRunTitle')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
-      <label>{t('evals.dataset')}
-        <select className="select" value={datasetId} required disabled={busy}
-          onChange={event => setDatasetId(event.target.value)}>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.dataset')}</span>
+        <Select ariaLabel={t('evals.dataset')} value={datasetId} required disabled={busy} onChange={setDatasetId}>
           {datasets.map(item => <option key={item.id} value={item.id}>
             {item.name} ({t('evals.casesCount', { count: item.cases.length })})
           </option>)}
-        </select>
-      </label>
-      <label>{t('evals.targetAgentLabel')}
-        <select className="select" value={targetKey} required disabled={busy}
-          onChange={event => setTargetKey(event.target.value)}>
+        </Select>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.targetAgentLabel')}</span>
+        <Select ariaLabel={t('evals.targetAgentLabel')} value={targetKey} required disabled={busy} onChange={setTargetKey}>
           <optgroup label={t('nav.profiles')}>
             {profiles.map(item => <option key={item.id} value={`profile:${item.id}`}>{item.name}</option>)}
           </optgroup>
           {teams.length > 0 && <optgroup label={t('nav.teams')}>
             {teams.map(item => <option key={item.id} value={`team:${item.id}`}>{item.name}</option>)}
           </optgroup>}
-        </select>
-      </label>
-      <label>{t('chat.model')}
-        <select className="select" value={modelKey} disabled={busy || availableModels.length === 0}
-          onChange={event => setModelKey(event.target.value)}>
+        </Select>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('chat.model')}</span>
+        <Select ariaLabel={t('chat.model')} value={modelKey} disabled={busy || availableModels.length === 0} onChange={setModelKey}>
           {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-        </select>
-      </label>
+        </Select>
+      </div>
       <div className="eval-inline-fields">
-        <label>{t('sidebar.workspaceLabel')}
-          <select className="select" value={selectedWorkspace} required disabled={busy}
-            onChange={event => setSelectedWorkspace(event.target.value)}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sidebar.workspaceLabel')}</span>
+          <Select ariaLabel={t('sidebar.workspaceLabel')} value={selectedWorkspace} required disabled={busy} onChange={setSelectedWorkspace}>
             {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
+          </Select>
+        </div>
         <label>{t('evals.trialsPerCase')}
           <input className="input" type="number" min={1} max={10} value={trials} disabled={busy}
             onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />
         </label>
       </div>
       <div className="eval-inline-fields">
-        <label>{t('evals.judgeOverrideOptional')}
-          <select className="select select-sm" value={judgeKey} disabled={busy} onChange={event => setJudgeKey(event.target.value)}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.judgeOverrideOptional')}</span>
+          <Select size="sm" ariaLabel={t('evals.judgeOverrideOptional')} value={judgeKey} disabled={busy} onChange={setJudgeKey}>
             <option value="">{t('evals.judgeOverrideDefault')}</option>
             {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select>
-        </label>
-        <label>{t('evals.workspaceIsolation')}
-          <select className="select select-sm" value={isolation} disabled={busy}
-            onChange={event => setIsolation(event.target.value as EvalIsolationMode)}>
+          </Select>
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.workspaceIsolation')}</span>
+          <Select size="sm" ariaLabel={t('evals.workspaceIsolation')} value={isolation} disabled={busy}
+            onChange={value => setIsolation(value as EvalIsolationMode)}>
             <option value="none">{t('evals.isolationNone')}</option>
             <option value="temp_copy">{t('evals.isolationTempCopy')}</option>
             <option value="git_worktree">{t('evals.isolationGitWorktree')}</option>
-          </select>
-        </label>
+          </Select>
+        </div>
       </div>
       <div className="eval-inline-fields">
         <label>{t('evals.maxConcurrency')}
@@ -1372,16 +1379,18 @@ function StartMatrixDialog({ datasets, workspace, workspaces, profiles, teams, c
   return <Overlay title={t('evals.matrixDialogTitle')} close={close} className="eval-case-dialog">
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="eval-inline-fields">
-        <label>{t('evals.dataset')}
-          <select className="select select-sm" value={datasetId} required onChange={event => setDatasetId(event.target.value)}>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.dataset')}</span>
+          <Select size="sm" ariaLabel={t('evals.dataset')} value={datasetId} required onChange={setDatasetId}>
             {datasets.map(d => <option key={d.id} value={d.id}>{d.name} ({t('evals.casesCount', { count: d.cases.length })})</option>)}
-          </select>
-        </label>
-        <label>{t('sidebar.workspaceLabel')}
-          <select className="select select-sm" value={selectedWorkspace} required onChange={event => setSelectedWorkspace(event.target.value)}>
+          </Select>
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('sidebar.workspaceLabel')}</span>
+          <Select size="sm" ariaLabel={t('sidebar.workspaceLabel')} value={selectedWorkspace} required onChange={setSelectedWorkspace}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.label}</option>)}
-          </select>
-        </label>
+          </Select>
+        </div>
         <label>{t('evals.trialsK')}
           <input className="input input-sm" type="number" min={1} max={10} value={trials}
             onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />

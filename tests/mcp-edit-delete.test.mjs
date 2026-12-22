@@ -9,7 +9,7 @@ import { listSkills } from '../apps/server/skills.ts'
 import { openPi } from '../packages/pi-adapter/index.ts'
 import { configureModels } from '../packages/pi-adapter/models.ts'
 import { openPreferences } from '../packages/pi-adapter/preferences.ts'
-import { fixture, json } from './host.mjs'
+import { chooseOption, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -154,7 +154,7 @@ test('Chrome Plugins -> MCP servers is a pure catalog (no connect/disconnect or 
     dialog = page.getByRole('dialog', { name: 'Add MCP server' })
     await dialog.getByRole('tab', { name: 'Manual setup' }).click()
     await dialog.getByLabel('Name').fill('ui_http')
-    await dialog.getByRole('combobox', { name: 'Transport' }).selectOption('http')
+    await chooseOption(dialog.getByRole('combobox', { name: 'Transport' }), 'http')
     await dialog.getByLabel('URL').fill('https://example.com/mcp')
     await dialog.getByLabel('Headers').fill('{"Authorization":"Bearer tok123"}')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()

@@ -5,6 +5,7 @@ import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
+import { Select } from './SelectMenu.tsx'
 
 export function McpPage() {
   const { t } = useI18n()
@@ -282,10 +283,13 @@ function McpDialog({ initial, close, saved }: {
       }}>
         <div className="mcp-manual-grid">
           <label>{t('common.name')}<input className="input" name="name" required defaultValue={initial?.name} disabled={isEdit} /></label>
-          <label>{t('mcp.transport')}<select className="select" aria-label={t('mcp.transport')} value={transport}
-            onChange={event => { setTransport(event.target.value === 'http' ? 'http' : 'stdio'); setClearSecret(false) }}>
-            <option value="stdio">stdio</option><option value="http">Streamable HTTP</option>
-          </select></label>
+          <div className="control-form-field">
+            <span className="control-form-label">{t('mcp.transport')}</span>
+            <Select ariaLabel={t('mcp.transport')} value={transport}
+              onChange={value => { setTransport(value === 'http' ? 'http' : 'stdio'); setClearSecret(false) }}>
+              <option value="stdio">stdio</option><option value="http">Streamable HTTP</option>
+            </Select>
+          </div>
         </div>
         {transport === 'stdio' ? <>
           <label>{t('mcp.command')}<input className="input" name="command" placeholder={t('mcp.commandPlaceholder')} required

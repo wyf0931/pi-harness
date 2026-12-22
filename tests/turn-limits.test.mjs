@@ -10,7 +10,7 @@ import { AgentDoc, createRegistry, Harness } from '@earendil-works/pi-durable'
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { eventUntil, fixture, json } from './host.mjs'
+import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -102,7 +102,7 @@ test('Settings keeps independent chat and Team limits and applies them to existi
     await enter.waitFor()
     const deliverySaved = page.waitForResponse(response =>
       response.url().endsWith('/api/settings/busy-enter') && response.ok())
-    await enter.selectOption('steer')
+    await chooseOption(enter, 'steer')
     await deliverySaved
     assert.equal((await settings()).busyEnter, 'steer')
     const chatField = dialog.getByLabel('Chat maximum tool rounds')
