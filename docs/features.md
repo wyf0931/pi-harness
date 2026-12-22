@@ -924,8 +924,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Plugins → MCP servers 的 Installed 列表使用与 Skills / Extensions / Commands 一致的 .control-grid，容器 ≥620px 时 1 行 2 列、窄屏与 390px 回落 1 列，gap 10px；长名称、长工具名与展开的工具列表在 2 列和 390px 下不溢出卡片或页面，编辑/删除操作可见可用，hint/错误/空态仍在网格外，现有添加/编辑/删除/Reload/工具展开功能不回归。",
     "verification": "npm run test:plugins-layout",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:plugins-layout",
+      "verifiedAt": "2026-12-22T06:17:33.123Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
   },
   {
     "id": "F63",
@@ -933,8 +940,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Plugins → Extensions 卡片将可折叠 Details 入口移动到 tools/hooks/commands 统计同一行右侧，统计在左、Details + chevron 在右两端对齐，卡片高度减少一行；展开后 Entry/Tools/Commands/Skipped APIs 在卡片内完整显示并占满卡片宽度，不破坏两列网格，保持原生 details/summary 键盘 Tab/Enter/Space 与语义；无 commands 或较短统计、extension.error 错误态及 390px 窄屏下 Details 仍可点击且不与错误文案重叠；不改变 Agents / Teams 等复用 .profile-details 的卡片布局，三种 palette 与 Light/Dark 对齐正常。",
     "verification": "npm run test:plugins-layout",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:plugins-layout",
+      "verifiedAt": "2026-12-22T06:17:46.212Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
   }
 ]
 ```

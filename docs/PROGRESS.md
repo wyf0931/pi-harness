@@ -1,3 +1,15 @@
+## 2026-12-22 · #141 / #142 Plugins 卡片布局统一
+
+任务分支 `wyf0931/plugins-mcp-servers-installed-plugins-1-2` 提交 `bf9e05f` 已同步 `develop`（`42b9eba`）并以 `git merge --no-ff` 合入本地 `develop`（`f984900`），同一分支修复两项 Plugins 布局问题。
+
+#141：`apps/web/src/McpPage.tsx` 的 Installed 列表改为在 `.control-grid` 内渲染 MCP 卡片，与 Skills / Extensions / Commands 共享 620px 断点与 10px gap 的两列网格；`apps/web/src/styles.css` 为 `.mcp-card` 增加 `min-width: 0`，并让 `.mcp-tool-list` 的标签在长工具名下可换行、不撑破列宽；hint、错误、空态与添加/编辑/删除/Reload 仍位于网格外或保持原行为。
+
+#142：`apps/web/src/ExtensionsPage.tsx` 将 Extensions 卡片的 tools / hooks / commands 统计移入原生 `<details>` 的 `<summary>`，统计在左、Details + chevron 在右，通过 `.extension-details-summary` / `.extension-counts` / `.extension-details-toggle` 仅作用于 Extensions 卡片；`extension.error` 时错误仍单独显示且 Details 触发入口保留，展开后详情在卡片内占满宽度，键盘 Tab/Enter/Space 与 chevron 旋转保持原生行为，Agents / Teams 等复用 `.profile-details` 的卡片不受影响；顺带为 Show hidden 开关补 `aria-checked`。
+
+验证：新增 `tests/plugins-card-layout.test.mjs`（`npm run test:plugins-layout`）覆盖 MCP Installed 2 列计算样式与 10px gap、长名称/展开工具列表不溢出、编辑入口可用、390px 单列无横向溢出；Extensions 统计与 Details 同行/两端对齐、0 commands、键盘 Enter/Space、展开详情占满宽度、错误态不重叠、390px 窄屏、三种 palette 与 Light/Dark 对齐以及 Agents 详情保持 inline。任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:plugins-layout`（2/2）、`npm run test:mcp-edit-delete`（2/2）、`npm run test:catalog-visibility`（2/2）、`npm run test:pi-extensions`（3/3）与 `npm run test:surface-cards`（3/3）；`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F62` / `F63`（各 2/2）。
+
+未验证条件：真实 Omatelier.app 窗口中的最终视觉与人工 UAT 待确认；本次未重新构建/安装桌面 App 与 dmg；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动保留未纳入提交。
+
 ## 2026-12-22 · #115 UAT 反馈：编排分组与 Provider 模型共用弹层滚动区（F59）
 
 按 UAT 截图反馈，模型弹层内 `Orchestration` 分组原先位于独立滚动区外，模型较多时弹层超出版面顶部导致编排开关与角色信息被裁切、无法查看和切回。现将 `Orchestration` 分组移入与 Provider 模型列表共用的 `.model-groups` 滚动容器（`max-height: min(300px, 39dvh)`），标题行开关与 `Planner / Executor / Verifier` 角色行随同一滚动条滚动，可随时回到顶部查看或再次切换；保留开启编排时普通模型不显示选中态、选择普通模型退出编排及切换期间弹层不关闭的交互。`tests/stage-routing.test.mjs` 增加共享滚动容器与 `overflow-y: auto` 断言，`docs/DESIGN.md` 同步。任务分支 `fix/orchestration-picker-shared-scroll` 提交 `a69bd45` 已以 `git merge --no-ff` 合入本地 `develop`（`047be3e`）；`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F59`（2/2）。未验证条件：真实 Omatelier.app 窗口中大量模型下的滚动手感与视觉待人工 UAT；未重新构建桌面 App/dmg。
