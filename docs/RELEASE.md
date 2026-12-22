@@ -40,8 +40,14 @@ ohmyagent 遵循 **[Semantic Versioning 2.0.0](https://semver.org/)** 与 **[Kee
 
 | 工作流 | 文件 | 触发条件 | 职责 |
 | --- | --- | --- | --- |
-| **CI 验证** | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | `push` / `pull_request`（`develop`、`main`） | 在 `ubuntu-latest` 快速执行 `check`、`lint`、`validate:themes`、`build`、`test:release-system`、`test:homebrew`；**绝不发版** |
-| **Tag 发布** | [.github/workflows/release.yml](../.github/workflows/release.yml) | **仅** `push: tags: ['v*.*.*']` 或 `workflow_dispatch` | 校验 `tag === v${package.json.version}` → 构建单文件 Bun CLI 与 macOS App/dmg → 运行 `test:release-system` / `test:homebrew` / `test:cli` / `test:distribution` → 生成 `.sha256` 与 `SHA256SUMS.txt` → 提取 `CHANGELOG.md` 对应章节发布 GitHub Release（自动区分 `--prerelease` 与 `--latest`）→ 稳定版派发 Homebrew cask 更新 |
+| **CI 验证** | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | `push` / `pull_request`（`develop`、`main`） | `ubuntu-latest` 执行 `check`、`lint`、`validate:themes`、`build`、`test:release-system`、`test:homebrew`；`macos-15`（Apple Silicon arm64）执行 `build:desktop` 并校验 `ohmyagent-<version>-darwin-arm64.dmg`；**绝不发版** |
+| **Tag 发布** | [.github/workflows/release.yml](../.github/workflows/release.yml) | **仅** `push: tags: ['v*.*.*']` 或 `workflow_dispatch` | 校验 `tag === v${package.json.version}` → 在 `macos-15` arm64 runner 构建单文件 Bun CLI 与 macOS App/dmg 并校验 `uname -m arm64` / dmg SHA-256 / `hdiutil verify` / `desktop bundle layout` → 运行 `test:release-system` / `test:homebrew` / `test:cli` / `test:distribution` → 生成 `.sha256` 与包含 tar.gz + dmg 的 `SHA256SUMS.txt` → 提取 `CHANGELOG.md` 对应章节发布 GitHub Release（自动区分 `--prerelease` 与 `--latest`）→ 稳定版派发 Homebrew cask 更新 |
+
+同一 Tag 的 GitHub Release 发布资产：
+
+- `ohmyagent-<version>-darwin-arm64.tar.gz` 与 `.tar.gz.sha256`：独立 Bun 单文件 CLI，供 `install.sh` / `oma update`。
+- `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`：macOS Apple Silicon（M 系列）桌面 App，由 `macos-15` arm64 runner 构建并验证签名、挂载内容与首启说明；当前为 ad-hoc 签名、未公证。
+- `SHA256SUMS.txt`：同时列出 tar.gz 与 dmg 的校验和。
 
 ## 4. 标准发版 SOP（在 UAT 确认且 `main` 已对齐后执行）
 
@@ -62,7 +68,7 @@ npm run release -- patch --push
 npm run release -- patch --local-publish
 ```
 
-本地发布会同时构建并上传 `tar.gz` 与 `dmg`（含各自 `.sha256`），稳定版发布后尝试派发 tap 的 `release-published` 事件。
+本地发布会在本机 Apple Silicon macOS 上同时构建并上传 `tar.gz` 与 `dmg`（含各自 `.sha256` 与 `SHA256SUMS.txt`），稳定版发布后尝试派发 tap 的 `release-published` 事件。
 
 ### Homebrew tap（App cask）
 

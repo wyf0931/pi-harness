@@ -13,7 +13,9 @@ if (process.platform !== 'darwin') {
   throw new Error('The Omatelier desktop app can only be built on macOS.')
 }
 const platformKey = `${process.platform}-${process.arch}`
-const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : process.arch
+let arch = process.arch
+if (process.arch === 'arm64') arch = 'aarch64'
+else if (process.arch === 'x64') arch = 'x86_64'
 const targetTriple = `${arch}-apple-darwin`
 const desktopRoot = join(root, 'apps/desktop/src-tauri')
 const sidecarDir = join(desktopRoot, 'binaries')
@@ -128,6 +130,13 @@ const dmgBytes = await readFile(dmgPath)
 const digest = createHash('sha256').update(dmgBytes).digest('hex')
 const shaPath = `${dmgPath}.sha256`
 await writeFile(shaPath, `${digest}  ${basename(dmgPath)}\n`)
+const sumsPath = join(outDir, 'SHA256SUMS.txt')
+let existingSums = []
+if (existsSync(sumsPath)) {
+  const sums = await readFile(sumsPath, 'utf8')
+  existingSums = sums.split('\n').filter(line => line.trim() && !line.trimEnd().endsWith(`  ${basename(dmgPath)}`))
+}
+await writeFile(sumsPath, `${[...existingSums, `${digest}  ${basename(dmgPath)}`].join('\n')}\n`)
 console.log(deliveredApp)
 console.log(dmgPath)
 console.log(shaPath)

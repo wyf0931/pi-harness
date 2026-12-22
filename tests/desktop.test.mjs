@@ -303,6 +303,9 @@ export default function register(pi: any) {
   const dmgBytes = await readFile(dmg)
   const digest = createHash('sha256').update(dmgBytes).digest('hex')
   assert.equal((await readFile(shaFile, 'utf8')).trim(), `${digest}  ohmyagent-${version}-${platformKey}.dmg`)
+  const sums = await readFile(resolve('dist/release/SHA256SUMS.txt'), 'utf8')
+  const dmgSumsLine = `${digest}  ohmyagent-${version}-${platformKey}.dmg`
+  assert.equal(sums.split('\n').filter(line => line === dmgSumsLine).length, 1, 'SHA256SUMS.txt must contain exactly one dmg checksum line')
 
   const mount = await mkdtemp(join(tmpdir(), 'omatelier-dmg-mount-'))
   let attached = false
