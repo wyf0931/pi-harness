@@ -106,8 +106,9 @@ function parseCustomEntries(payload: unknown, registry: SkillRegistrySource): Sk
 }
 
 async function fetchSkillsSh(registry: SkillRegistrySource, query: string): Promise<SkillCatalogEntry[]> {
+  const searchTerm = query.trim()
+  if (!searchTerm) return []
   const baseUrl = (registry.url ?? 'https://skills.sh').replace(/\/$/, '')
-  const searchTerm = query.trim() || 'agent'
   const payload = await fetchJsonWithTimeout(`${baseUrl}/api/search?q=${encodeURIComponent(searchTerm)}&limit=20`, 5000)
   const raw = Array.isArray(payload)
     ? payload

@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Refresh the Official Registry index (#138, F52): replace placeholder Agents/Commands/Skills with four portable Agent Profiles (`coder`, `Data Collector`, `AI Newser`, `Standardization Researcher`), 18 self-authored/Research skills mirrored from [`wyf0931/skills`](https://github.com/wyf0931/skills), three MCP servers (`chrome-devtools` via npm, `deepseek-tools` via `npx github:wyf0931/pi-deepseek-tools` with `${DEEPSEEK_API_KEY}`, `aihot` over public Streamable HTTP without a personal actor UUID), and two prompt commands (`kiss`, `outlines`); mature external skills remain on the `skills.sh` source without copies, Agent `recommendedExtensions` stay empty for entries not in the public extensions index, and `npm run validate:registry` now rejects personal paths, credential patterns, and `aihot_actor` parameters.
+- Refresh the Official Registry index (#138, F52): replace placeholder Agents/Commands/Skills with four portable Agent Profiles (`coder`, `Data Collector`, `AI Newser`, `Standardization Researcher`), self-authored/Research skills mirrored from [`wyf0931/skills`](https://github.com/wyf0931/skills), three MCP servers (`chrome-devtools` via npm, `deepseek-tools` via `npx github:wyf0931/pi-deepseek-tools` with `${DEEPSEEK_API_KEY}`, `aihot` over public Streamable HTTP without a personal actor UUID), and two prompt commands (`kiss`, `outlines`); mature external skills remain on the `skills.sh` source without copies, Agent `recommendedExtensions` stay empty for entries not in the public extensions index, and `npm run validate:registry` now rejects personal paths, credential patterns, and `aihot_actor` parameters.
 
 - Edit scheduled tasks and choose the executing Agent Profile (#136, F60): the Automations table and dialog support editing name, workspace, interval, prompt, and Agent; edits persist across restarts while preserving task identity, enabled state, and run records, recompute `nextAt` only for enabled tasks whose interval changed, and leave in-flight runs on their dispatched configuration snapshot. Host dispatch resolves and runs the selected Agent Profile (migrating legacy tasks without `profileId` to Default) and reports a readable failure when the selected profile was deleted; the dialog uses the shared `SelectMenu` with profile load error handling.
 
@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 
 ### Changed
+
+- Keep default Discover catalogs curated (#138, F52): remove the placeholder `filesystem`, `memory-graph`, and `fetch` MCP samples; retire `elite-coder`, `spec-pipeline`, and `spa-web-scraping` from the official Skills index, `wyf0931/skills`, and Agent recommendations; and query `skills.sh` only after a Skills search term is entered so default Skills Discover lists only the remaining Official Index entries.
 
 - Refine Chat layout widths: the message column is now `min(100cqw - 64px, clamp(736px, 64cqw, 880px))` (736px at the default 1280px window) and the composer card is 32px wider (768px, max 912px), aligning both outer edges while keeping control/detail pages at their existing 960px desktop width. The desktop default window height is now 820px to match the reference.
 

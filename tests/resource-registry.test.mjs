@@ -45,22 +45,22 @@ test('Unified registry: official discover, install, immediate availability, and 
     // 1. Skills
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    for (const removed of ['code-review', 'systematic-debugging', 'pr-summary']) {
+    for (const removed of ['code-review', 'systematic-debugging', 'pr-summary', 'elite-coder', 'spec-pipeline', 'spa-web-scraping']) {
       assert.ok(!skillCatalog.json.entries.some(e => e.name === removed && e.sourceKind === 'official'))
     }
-    for (const external of ['defuddle', 'pdf', 'docx', 'playwright-cli']) {
+    for (const external of ['defuddle', 'pdf', 'docx', 'playwright-cli', 'agent-browser', 'find-skills', 'microsoft-foundry']) {
       assert.ok(!skillCatalog.json.entries.some(e => e.name === external && e.sourceKind === 'official'),
         `external skill ${external} must come from skills.sh, not official index`)
     }
     const researchDiscovery = skillCatalog.json.entries.find(e => e.name === 'research-discovery' && e.sourceKind === 'official')
-    const eliteCoder = skillCatalog.json.entries.find(e => e.name === 'elite-coder' && e.sourceKind === 'official')
-    assert.ok(researchDiscovery && eliteCoder)
+    const arxivHub = skillCatalog.json.entries.find(e => e.name === 'arxiv-hub' && e.sourceKind === 'official')
+    assert.ok(researchDiscovery && arxivHub)
     assert.ok(researchDiscovery.preview.includes('# 研究主题探索'))
-    assert.ok(eliteCoder.preview.includes('# Elite Coder Playbook'))
+    assert.ok(arxivHub.preview.includes('# ArXiv Hub'))
     assert.ok(researchDiscovery.securityNotice.length > 0)
     assert.equal(researchDiscovery.installRef, 'wyf0931/skills/research-discovery@1.0.0')
 
-    for (const entry of [researchDiscovery, eliteCoder]) {
+    for (const entry of [researchDiscovery, arxivHub]) {
       const inst = await apiJson(host.url, '/api/registry/skill/install', {
         name: entry.name,
         sourceId: entry.sourceId,
@@ -74,7 +74,7 @@ test('Unified registry: official discover, install, immediate availability, and 
     }
     const skillsAfter = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
     assert.ok(skillsAfter.json.some(s => s.name === 'research-discovery'))
-    assert.ok(skillsAfter.json.some(s => s.name === 'elite-coder'))
+    assert.ok(skillsAfter.json.some(s => s.name === 'arxiv-hub'))
 
     // Conflict protection on duplicate install
     const dupSkill = await apiJson(host.url, '/api/registry/skill/install', {
@@ -90,14 +90,14 @@ test('Unified registry: official discover, install, immediate availability, and 
 
     // Uninstall one skill without affecting the other
     const uninstSkill = await apiJson(host.url, '/api/registry/skill/uninstall', {
-      name: 'elite-coder',
+      name: 'arxiv-hub',
       workspace: workspaceId,
     })
     assert.equal(uninstSkill.status, 200)
     assert.equal(uninstSkill.json.removed, true)
     const skillsAfterRemove = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
     assert.ok(skillsAfterRemove.json.some(s => s.name === 'research-discovery'))
-    assert.ok(!skillsAfterRemove.json.some(s => s.name === 'elite-coder'))
+    assert.ok(!skillsAfterRemove.json.some(s => s.name === 'arxiv-hub'))
 
     // 2. Commands
     const cmdCatalog = await apiJson(host.url, `/api/registry/command/catalog?workspace=${workspaceId}`)
@@ -137,12 +137,14 @@ test('Unified registry: official discover, install, immediate availability, and 
     // 3. MCP servers (must install disconnected / disabled by default)
     const mcpCatalog = await apiJson(host.url, '/api/registry/mcp/catalog')
     assert.equal(mcpCatalog.status, 200)
-    const fsServer = mcpCatalog.json.entries.find(e => e.name === 'filesystem')
-    const memServer = mcpCatalog.json.entries.find(e => e.name === 'memory-graph')
+    for (const removed of ['filesystem', 'memory-graph', 'fetch']) {
+      assert.ok(!mcpCatalog.json.entries.some(e => e.name === removed), `placeholder MCP ${removed} must be removed`)
+    }
     const chromeDevtools = mcpCatalog.json.entries.find(e => e.name === 'chrome-devtools')
     const deepseekTools = mcpCatalog.json.entries.find(e => e.name === 'deepseek-tools')
     const aihot = mcpCatalog.json.entries.find(e => e.name === 'aihot')
-    assert.ok(fsServer && memServer && chromeDevtools && deepseekTools && aihot)
+    assert.ok(chromeDevtools && deepseekTools && aihot)
+    assert.equal(mcpCatalog.json.entries.length, 3)
     assert.equal(chromeDevtools.payload.command, 'npx')
     assert.deepEqual(chromeDevtools.payload.args, ['-y', 'chrome-devtools-mcp@latest'])
     const chromePayload = JSON.stringify(chromeDevtools.payload)
@@ -156,7 +158,7 @@ test('Unified registry: official discover, install, immediate availability, and 
     assert.ok(!aihot.payload.url.includes('aihot_actor'))
     assert.deepEqual(aihot.payload.headers, {})
 
-    for (const entry of [fsServer, memServer, chromeDevtools, deepseekTools, aihot]) {
+    for (const entry of [chromeDevtools, deepseekTools, aihot]) {
       const inst = await apiJson(host.url, '/api/registry/mcp/install', {
         name: entry.name,
         sourceId: entry.sourceId,
@@ -168,23 +170,27 @@ test('Unified registry: official discover, install, immediate availability, and 
       assert.equal(inst.status, 200)
     }
     const mcpAfter = await apiJson(host.url, '/api/mcp')
-    for (const name of ['filesystem', 'memory-graph', 'chrome-devtools', 'deepseek-tools', 'aihot']) {
+    for (const name of ['chrome-devtools', 'deepseek-tools', 'aihot']) {
       const installed = mcpAfter.json.servers.find(s => s.name === name)
       assert.ok(installed, `${name} should be registered`)
       assert.equal(installed.source, 'harness')
       assert.equal(installed.scope, 'global')
     }
     const profilesBeforeAgent = await apiJson(host.url, '/api/profiles')
-    assert.ok(profilesBeforeAgent.json.every(p => !p.mcpServers.includes('filesystem')),
-      'MCP server must not be auto-mounted onto any profile on install')
     assert.ok(profilesBeforeAgent.json.every(p => ['chrome-devtools', 'deepseek-tools', 'aihot'].every(n => !p.mcpServers.includes(n))),
-      'new MCP servers must not be auto-mounted onto any profile on install')
+      'MCP servers must not be auto-mounted onto any profile on install')
 
-    const uninstMcp = await apiJson(host.url, '/api/registry/mcp/uninstall', { name: 'memory-graph' })
+    const uninstMcp = await apiJson(host.url, '/api/registry/mcp/uninstall', { name: 'aihot' })
     assert.equal(uninstMcp.status, 200)
     const mcpAfterRemove = await apiJson(host.url, '/api/mcp')
-    assert.ok(mcpAfterRemove.json.servers.some(s => s.name === 'filesystem'))
-    assert.ok(!mcpAfterRemove.json.servers.some(s => s.name === 'memory-graph'))
+    assert.ok(mcpAfterRemove.json.servers.some(s => s.name === 'chrome-devtools'))
+    assert.ok(!mcpAfterRemove.json.servers.some(s => s.name === 'aihot'))
+    for (const name of ['chrome-devtools', 'deepseek-tools']) {
+      const removedMcp = await apiJson(host.url, '/api/registry/mcp/uninstall', { name })
+      assert.equal(removedMcp.status, 200)
+    }
+    const mcpAfterCleanup = await apiJson(host.url, '/api/mcp')
+    assert.ok(mcpAfterCleanup.json.servers.every(s => !['chrome-devtools', 'deepseek-tools', 'aihot'].includes(s.name)))
 
     // 4. Extensions
     const extCatalog = await apiJson(host.url, `/api/registry/extension/catalog?workspace=${workspaceId}`)
@@ -240,13 +246,19 @@ test('Unified registry: official discover, install, immediate availability, and 
     }
     assert.equal(agents['Standardization Researcher'].payload.recommendedSkills.length, 13)
     assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
-    assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 15)
+    assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 14)
     assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 4)
+    assert.equal(agents.coder.payload.recommendedSkills.length, 11)
+    for (const retired of ['elite-coder', 'spec-pipeline', 'spa-web-scraping']) {
+      assert.ok(!agents.coder.payload.recommendedSkills.includes(retired))
+      assert.ok(!agents['Data Collector'].payload.recommendedSkills.includes(retired))
+      assert.ok(!JSON.stringify(agents).includes(retired), `retired skill ${retired} must be removed from agent catalog`)
+    }
     assert.equal(agents.coder.payload.tools.includes('delegate_agent'), true)
     assert.equal(agents['Data Collector'].payload.tools.includes('delegate_agent'), false)
     assert.ok(agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('defuddle')))
-    // elite-coder was uninstalled above, so coder must warn about it while research-discovery resolves
-    assert.ok(agents.coder.missingDependencies?.some(d => d.includes('elite-coder')))
+    assert.ok(agents.coder.missingDependencies?.some(d => d.includes('playwright-cli')))
+    assert.ok(!agents.coder.missingDependencies?.some(d => d.includes('elite-coder')))
     assert.ok(!agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('research-discovery')))
 
     const instResearcher = await apiJson(host.url, '/api/registry/agent/install', {
@@ -447,6 +459,72 @@ test('Unified registry: upgrade detection, local modification protection, downgr
   } finally {
     await host.close()
     await new Promise(resolve => customServer.close(resolve))
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Skills Discover: empty query shows only official skills and queries skills.sh only after search', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-registry-skills-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-skills-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-skills-ws-'))
+  let requests = 0
+  let lastRequestUrl = ''
+  const skillsShServer = createServer((req, res) => {
+    requests++
+    lastRequestUrl = req.url ?? ''
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      skills: [{
+        name: 'search-fixture',
+        source: 'acme/skills',
+        description: 'Search fixture skill from skills.sh.',
+      }],
+    }))
+  })
+  await new Promise(resolve => skillsShServer.listen(0, '127.0.0.1', resolve))
+  const { port } = skillsShServer.address()
+  const host = await startHost({ port: 0, dataDir, logger: false })
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'SkillsWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+    const srcRes = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [
+        { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+        { id: 'skills-sh', name: 'skills.sh', kind: 'skills-sh', url: `http://127.0.0.1:${port}`, enabled: true },
+      ],
+      installScope: 'workspace',
+    })
+    assert.equal(srcRes.status, 200)
+
+    const empty = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
+    assert.equal(empty.status, 200)
+    assert.equal(requests, 0, 'empty Discover query must not call skills.sh')
+    assert.ok(empty.json.entries.length > 0)
+    assert.ok(empty.json.entries.every(e => e.sourceKind === 'official'))
+    for (const removed of ['elite-coder', 'spec-pipeline', 'spa-web-scraping', 'agent-browser', 'find-skills', 'microsoft-foundry']) {
+      assert.ok(!empty.json.entries.some(e => e.name === removed), `${removed} must not appear in default Skills Discover`)
+    }
+
+    const searched = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}&q=fixture`)
+    assert.equal(searched.status, 200)
+    assert.equal(requests, 1)
+    const searchUrl = new URL(lastRequestUrl, 'http://localhost')
+    assert.equal(searchUrl.searchParams.get('q'), 'fixture')
+    assert.equal(searchUrl.searchParams.get('limit'), '20')
+    const hit = searched.json.entries.find(e => e.name === 'search-fixture')
+    assert.ok(hit)
+    assert.equal(hit.sourceKind, 'skills-sh')
+    assert.equal(hit.installRef, 'acme/skills@search-fixture')
+  } finally {
+    await host.close()
+    await new Promise(resolve => skillsShServer.close(resolve))
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }
