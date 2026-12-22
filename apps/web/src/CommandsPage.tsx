@@ -50,7 +50,7 @@ export function CommandsPage({ workspace }: { workspace: string }) {
         <div className="control-grid">
           {group.items.map(item => {
             const custom = 'body' in item || 'skillId' in item ? item : undefined
-            return <article key={item.name} className="control-card command-card">
+            return <article key={item.name} className="control-card surface-card command-card">
               <div className="command-card-head">
                 <h3 className="command-card-name">/{item.name}</h3>
                 <span className="plugin-meta-tag">{item.source}</span>

@@ -59,7 +59,7 @@ export function McpPage() {
       {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
       {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
       {data?.servers.map(server => {
-        return <article key={server.name} className="control-card mcp-card">
+        return <article key={server.name} className="control-card surface-card mcp-card">
           <div className="mcp-card-main">
             <span className="plugin-icon-box mcp-icon-box" aria-hidden="true">
               <Plug size={16} />
