@@ -197,29 +197,29 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
     }}>
     <input ref={input} className="input model-search" type="search" aria-label={t('chat.searchModels')}
       placeholder={t('chat.searchModelsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
-    {stageRouting && <section className="model-orchestration" aria-label={t('chat.stageRouting')} data-active={stageRouting.enabled || undefined}>
-      <div className="model-orchestration-head">
-        <span className="model-orchestration-title">{t('chat.stageRouting')}</span>
-        {stageRouting.ready && stageRouting.onToggle && <input className="toggle toggle-sm" type="checkbox" role="switch"
-          aria-label={t('chat.stageRoutingToggle')} checked={stageRouting.enabled} disabled={saving}
-          onChange={event => stageRouting.onToggle?.(event.target.checked)} />}
-      </div>
-      {stageRouting.ready ? <div className="model-orchestration-roles">
-        <div className="model-orchestration-role">
-          <span className="model-orchestration-role-label">{t('chat.orchestrationPlanner')}:</span>
-          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.plan) ?? '—'}</span>
-        </div>
-        <div className="model-orchestration-role">
-          <span className="model-orchestration-role-label">{t('chat.orchestrationExecutor')}:</span>
-          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.execute) ?? '—'}</span>
-        </div>
-        {stageRouting.verify && <div className="model-orchestration-role">
-          <span className="model-orchestration-role-label">{t('chat.orchestrationVerifier')}:</span>
-          <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.verify) ?? '—'}</span>
-        </div>}
-      </div> : <p className="model-orchestration-hint">{t('chat.stageRoutingUnavailable')}</p>}
-    </section>}
     <div className="model-groups">
+      {stageRouting && <section className="model-orchestration" aria-label={t('chat.stageRouting')} data-active={stageRouting.enabled || undefined}>
+        <div className="model-orchestration-head">
+          <span className="model-orchestration-title">{t('chat.stageRouting')}</span>
+          {stageRouting.ready && stageRouting.onToggle && <input className="toggle toggle-sm" type="checkbox" role="switch"
+            aria-label={t('chat.stageRoutingToggle')} checked={stageRouting.enabled} disabled={saving}
+            onChange={event => stageRouting.onToggle?.(event.target.checked)} />}
+        </div>
+        {stageRouting.ready ? <div className="model-orchestration-roles">
+          <div className="model-orchestration-role">
+            <span className="model-orchestration-role-label">{t('chat.orchestrationPlanner')}:</span>
+            <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.plan) ?? '—'}</span>
+          </div>
+          <div className="model-orchestration-role">
+            <span className="model-orchestration-role-label">{t('chat.orchestrationExecutor')}:</span>
+            <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.execute) ?? '—'}</span>
+          </div>
+          {stageRouting.verify && <div className="model-orchestration-role">
+            <span className="model-orchestration-role-label">{t('chat.orchestrationVerifier')}:</span>
+            <span className="model-orchestration-role-model">{modelNameOf(data, stageRouting.verify) ?? '—'}</span>
+          </div>}
+        </div> : <p className="model-orchestration-hint">{t('chat.stageRoutingUnavailable')}</p>}
+      </section>}
       {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
       {error && <p role="alert">{error}</p>}
       {groups?.length === 0 && <p>{needle ? t('chat.noMatchingModels') : t('chat.configureProviderHint')}</p>}
