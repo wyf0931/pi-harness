@@ -2069,11 +2069,15 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .trace-stage-usage-label { color: var(--muted); font-weight: 500; }
 .trace-stage-chip { padding: 2px 8px; border-radius: var(--radius-selector); background: var(--surface-control); color: var(--muted); font-size: 11px; white-space: nowrap; }
 .model-stage-pill { flex: none; padding: 1px 6px; border-radius: var(--radius-selector); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
-.model-stage-routing { margin-top: 4px; padding: 8px; border-radius: 8px; background: var(--surface); }
-.model-stage-routing-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.model-stage-routing-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.model-stage-routing-title { font-size: 12px; font-weight: 600; color: var(--ink); }
-.model-stage-routing-summary { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.model-orchestration { margin-top: 4px; padding: 8px; border-radius: 8px; background: var(--surface); }
+.model-orchestration[data-active] { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.model-orchestration-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.model-orchestration-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.model-orchestration-roles { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.model-orchestration-role { display: flex; align-items: baseline; gap: 5px; min-width: 0; font-size: 12px; }
+.model-orchestration-role-label { flex: none; color: var(--muted); }
+.model-orchestration-role-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.model-orchestration-hint { margin: 5px 0 0; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .model-stage-pill + .model-trigger-name { min-width: 0; }
 .stage-message { display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; border-radius: var(--radius-field); background: var(--surface); color: var(--ink); font-size: 12.5px; max-width: 100%; }
 .stage-message-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
