@@ -75,6 +75,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
 - **F59 · 阶段模型编排**（[#115](https://github.com/wyf0931/pi-harness/issues/115)）：在 Settings → Models → Orchestration 配置规划 / 执行 / 可选验证模型、思考深度与最大重规划次数，在 Agent 编辑器 Routing 标签页按智能体继承、关闭或覆盖角色，并在 Chat 模型弹层按对话开关分阶段模型。规划阶段只读摸底并提交含步骤与验收标准的计划，执行阶段使用完整工具实现，验证阶段按验收标准复核并在失败时回退执行；阶段切换通过结构化 handoff 传递原请求、计划、验收标准与失败证据，内部 handoff 不污染聊天气泡。禁用或配置不完整时保持单一模型与零额外调用；Trace 标注阶段/动作并按时段聚合 Token 用量，聊天显示阶段卡片，设置与会话配置跨重启保留。验收命令为 `npm run test:stage-routing`。
 - **F60 · 定时任务编辑与 Agent**（[#136](https://github.com/wyf0931/pi-harness/issues/136)）：Scheduled tasks 支持编辑已创建任务（名称、Workspace、重复间隔、Prompt 与 Agent Profile），预填当前值并在保存后即时更新且跨重启持久化；保留任务 ID、启用状态与运行记录，启用任务修改间隔时按当前时间重算 `nextAt`，未修改间隔及暂停任务保留原 `nextAt`；进行中的 Run 使用派发时配置快照，编辑不创建会话；Host 按任务指定 Profile 创建自动化会话，缺失 Profile 返回可读错误并记录失败，旧任务缺少 `profileId` 时迁移为 Default；新建/编辑弹窗使用共享 `SelectMenu` 选择 Agent，列表展示 Agent 列，Profile 加载失败时显示错误并禁用提交。验收命令为 `npm run test:automation-edit`。
 - **F61 · 卡片 Surface over Border 统一**（[#139](https://github.com/wyf0931/pi-harness/issues/139)）：Agents Installed / Discover、Extensions Installed、Teams 与 Registry Discover 五类资源卡片统一采用无边框 `--surface` 底块，hover（仅 `hover: hover` 设备）切换 `--surface-hover`，圆角沿用 `--radius-box`；Skills / MCP servers / Commands 列表卡片共享同一 `.surface-card` 语义类，弹窗、表单字段集、tooltip、team-artifact 与评测容器继续使用有边界的 `.control-card`。Light / Dark、Meta / Pinterest / Apple 三套 palette 与 390px 窄屏保持对比度与布局，Agents 编辑/删除/记忆/展开详情及 Discover 安装/升级/卸载/来源管理不回归。验收命令为 `npm run test:surface-cards`。
+- **F62 · MCP Installed 两列网格**（[#141](https://github.com/wyf0931/pi-harness/issues/141)）：Plugins → MCP servers 的 Installed 列表使用与 Skills / Extensions / Commands 一致的 `.control-grid`，容器宽度 ≥620px 时 1 行 2 列、窄屏回落 1 列，gap 10px；长名称、长工具名与展开的工具列表在 2 列与 390px 下不溢出卡片或页面，编辑/删除操作保持可见可用，顶部 hint / 错误 / 空态位于网格外。验收命令为 `npm run test:plugins-layout`。
+- **F63 · Extensions 详情与统计同行**（[#142](https://github.com/wyf0931/pi-harness/issues/142)）：Plugins → Extensions 卡片将可折叠 Details 入口移动到 tools / hooks / commands 统计同一行右侧，统计在左、Details + chevron 在右并两端对齐，卡片高度减少一行；展开后 Entry / Tools / Commands / Skipped APIs 详情在卡片内占满宽度显示，保持原生 `<details>/<summary>` 的键盘 Tab/Enter/Space、chevron 旋转与语义；无 commands 或较短统计、`extension.error` 错误态以及 390px 窄屏下 Details 均可点击且不与错误文案重叠；不改变 Agents / Teams 复用 `.profile-details` 的卡片布局。验收命令为 `npm run test:plugins-layout`。
 
 ```json
 [
@@ -915,6 +917,24 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 3,
       "fail": 0
     }
+  },
+  {
+    "id": "F62",
+    "issue": 141,
+    "stage": "active",
+    "behavior": "Plugins → MCP servers 的 Installed 列表使用与 Skills / Extensions / Commands 一致的 .control-grid，容器 ≥620px 时 1 行 2 列、窄屏与 390px 回落 1 列，gap 10px；长名称、长工具名与展开的工具列表在 2 列和 390px 下不溢出卡片或页面，编辑/删除操作可见可用，hint/错误/空态仍在网格外，现有添加/编辑/删除/Reload/工具展开功能不回归。",
+    "verification": "npm run test:plugins-layout",
+    "state": "pending",
+    "evidence": null
+  },
+  {
+    "id": "F63",
+    "issue": 142,
+    "stage": "active",
+    "behavior": "Plugins → Extensions 卡片将可折叠 Details 入口移动到 tools/hooks/commands 统计同一行右侧，统计在左、Details + chevron 在右两端对齐，卡片高度减少一行；展开后 Entry/Tools/Commands/Skipped APIs 在卡片内完整显示并占满卡片宽度，不破坏两列网格，保持原生 details/summary 键盘 Tab/Enter/Space 与语义；无 commands 或较短统计、extension.error 错误态及 390px 窄屏下 Details 仍可点击且不与错误文案重叠；不改变 Agents / Teams 等复用 .profile-details 的卡片布局，三种 palette 与 Light/Dark 对齐正常。",
+    "verification": "npm run test:plugins-layout",
+    "state": "pending",
+    "evidence": null
   }
 ]
 ```

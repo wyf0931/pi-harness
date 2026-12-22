@@ -76,7 +76,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         </button>
         <label className="aux-toggle-label visibility-toggle">
           <input className="toggle toggle-sm" type="checkbox" role="switch"
-            aria-label={t('extensions.showHiddenAria')}
+            aria-label={t('extensions.showHiddenAria')} aria-checked={showHidden}
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
@@ -114,14 +114,16 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
           {extension.hidden ? ` · ${t('common.hidden')}` : ''}
         </p>
         {extension.description && <p className="control-muted">{extension.description}</p>}
-        {!extension.error && <p className="control-muted">
-          {t('extensions.toolsCount', { count: extension.tools.length })}
-          {' · '}{t('extensions.hooksCount', { count: extension.events.length })}
-          {extension.commands.length > 0 ? ` · ${t('extensions.commandsCount', { count: extension.commands.length })}` : ''}
-        </p>}
         {extension.error && <p role="alert">{extension.error}</p>}
-        <details className="profile-details">
-          <summary>{t('extensions.details')} <ChevronDown size={14} aria-hidden="true" /></summary>
+        <details className="profile-details extension-details">
+          <summary className="extension-details-summary">
+            {!extension.error && <span className="control-muted extension-counts">
+              {t('extensions.toolsCount', { count: extension.tools.length })}
+              {' · '}{t('extensions.hooksCount', { count: extension.events.length })}
+              {extension.commands.length > 0 ? ` · ${t('extensions.commandsCount', { count: extension.commands.length })}` : ''}
+            </span>}
+            <span className="extension-details-toggle">{t('extensions.details')} <ChevronDown size={14} aria-hidden="true" /></span>
+          </summary>
           <p className="control-muted">{t('extensions.entry')} · {extension.entryPath}</p>
           {extension.tools.length > 0 && <p className="control-muted">{t('extensions.tools')} · {extension.tools.join(', ')}</p>}
           {extension.commands.length > 0 && <p className="control-muted">{t('extensions.commands')} · {extension.commands.join(', ')}</p>}
