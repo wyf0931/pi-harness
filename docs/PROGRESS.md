@@ -1,3 +1,16 @@
+## 2026-12-22 · GitHub Release 增加 macOS Apple Silicon dmg
+
+任务分支 `wyf0931/release-dmg-arm64` 提交 `369cc76` 已以 `git merge --no-ff` 合入本地 `develop`（`8fd531a`）。
+
+- `.github/workflows/release.yml`：在 `macos-15`（Apple Silicon arm64）runner 上显式构建并验证 `ohmyagent-<version>-darwin-arm64.dmg`：断言 `uname -s` 为 Darwin 且 `uname -m` 为 arm64，检查 dmg 与 `.dmg.sha256` 存在、校验 SHA-256、执行 `hdiutil verify` 与 `desktop bundle layout` 测试；Publish job 同时上传 `tar.gz`、`.tar.gz.sha256`、`dmg`、`.dmg.sha256` 与 `SHA256SUMS.txt`，并将 tag 解析后的 commit SHA 通过 build outputs 传给 `gh release create --target`（避免 0.3.0/0.4.0 曾出现的 tag 作为 target_commitish 失败）。稳定版发布后继续派发 Homebrew tap。
+- `.github/workflows/ci.yml`：新增 `desktop-dmg` job（`runs-on: macos-15`），每次 push/PR 构建 `Omatelier.app` 与 dmg 并执行相同的 arm64 / checksum / `hdiutil verify` / `desktop bundle layout` 验证。
+- `scripts/build-desktop.mjs`：生成 dmg `.sha256` 的同时把 dmg 校验和写入 `SHA256SUMS.txt`（保留已有 tar.gz 校验和并去重）。
+- 测试与文档：`tests/desktop.test.mjs` 校验 `SHA256SUMS.txt` 包含 dmg 行；`tests/homebrew.test.mjs` 校验 release/CI 的 arm64 dmg 构建与验证步骤；README、docs/RELEASE.md、docs/BOOTSTRAP.md、AGENTS.md 与 CHANGELOG.md 同步说明 GitHub Release 的 Apple Silicon dmg 产物与 CI 守护。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:homebrew`（3/3）、`npm run test:release-system`（5/5）、`npm run build:desktop`（本机 arm64 构建 app 与 dmg）、`OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop`（8/8）、`OHMYAGENT_TEST_PREBUILT=1 npm run test:cli`（2/2）与 `npm run test:distribution`（1/1）；`develop` 通过 `npm run verify:feature -- F58`（3/3）与 `npm run verify:feature -- F54`（8/8，含本轮新增的 dmg 校验和断言）。本机生成 dmg 的 SHA-256 校验与 `hdiutil verify` 均通过，`SHA256SUMS.txt` 同时包含 tar.gz 与 dmg 行。
+
+未验证条件：GitHub Actions 远端 `macos-15` arm64 runner 上的 release workflow 与新增 `desktop-dmg` CI job 尚未实际推送运行；既有 `v0.5.0` Release 仍只有 tar.gz 资产，需下一次按新 workflow 发版后验证线上 dmg 资产、cask 自动更新与 `brew install --cask`。未改动/重装 `/Applications/Omatelier.app`（验证 F54 时为避免单实例冲突临时退出并已重新打开用户应用）；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动保留未纳入提交。
+
 ## 2026-12-22 · #141 / #142 Plugins 卡片布局统一
 
 任务分支 `wyf0931/plugins-mcp-servers-installed-plugins-1-2` 提交 `bf9e05f` 已同步 `develop`（`42b9eba`）并以 `git merge --no-ff` 合入本地 `develop`（`f984900`），同一分支修复两项 Plugins 布局问题。
