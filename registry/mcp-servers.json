@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "mcp",
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-22",
   "entries": [
     {
       "name": "filesystem",
@@ -10,11 +10,18 @@
       "version": "1.0.0",
       "installRef": "official/mcp-filesystem@1.0.0",
       "homepage": "https://github.com/modelcontextprotocol/servers",
-      "tags": ["files", "stdio"],
+      "tags": [
+        "files",
+        "stdio"
+      ],
       "payload": {
         "transport": "stdio",
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "."
+        ],
         "env": {}
       }
     },
@@ -25,11 +32,17 @@
       "version": "1.0.0",
       "installRef": "official/mcp-memory-graph@1.0.0",
       "homepage": "https://github.com/modelcontextprotocol/servers",
-      "tags": ["memory", "stdio"],
+      "tags": [
+        "memory",
+        "stdio"
+      ],
       "payload": {
         "transport": "stdio",
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-memory"],
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-memory"
+        ],
         "env": {}
       }
     },
@@ -40,12 +53,82 @@
       "version": "1.0.0",
       "installRef": "official/mcp-fetch@1.0.0",
       "homepage": "https://github.com/modelcontextprotocol/servers",
-      "tags": ["web", "stdio"],
+      "tags": [
+        "web",
+        "stdio"
+      ],
       "payload": {
         "transport": "stdio",
         "command": "uvx",
-        "args": ["mcp-server-fetch"],
+        "args": [
+          "mcp-server-fetch"
+        ],
         "env": {}
+      }
+    },
+    {
+      "name": "chrome-devtools",
+      "description": "Chrome DevTools MCP server for live browser DOM, console, network, and performance debugging over stdio.",
+      "maintainer": "ChromeDevTools",
+      "version": "1.0.0",
+      "installRef": "official/mcp-chrome-devtools@1.0.0",
+      "homepage": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+      "tags": [
+        "browser",
+        "devtools",
+        "stdio"
+      ],
+      "payload": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "chrome-devtools-mcp@latest"
+        ],
+        "env": {}
+      }
+    },
+    {
+      "name": "deepseek-tools",
+      "description": "DeepSeek Tools MCP server for web search, fetch, OCR, TTS, and ASR over stdio.",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/mcp-deepseek-tools@1.0.0",
+      "homepage": "https://github.com/wyf0931/pi-deepseek-tools",
+      "tags": [
+        "search",
+        "web",
+        "ocr",
+        "stdio"
+      ],
+      "payload": {
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "github:wyf0931/pi-deepseek-tools"
+        ],
+        "env": {
+          "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}"
+        }
+      }
+    },
+    {
+      "name": "aihot",
+      "description": "AIHOT news MCP server over Streamable HTTP for latest AI news, search, hot topics, and digests.",
+      "maintainer": "AIHOT",
+      "version": "1.0.0",
+      "installRef": "official/mcp-aihot@1.0.0",
+      "homepage": "https://aihot.news",
+      "tags": [
+        "news",
+        "ai",
+        "http"
+      ],
+      "payload": {
+        "transport": "http",
+        "url": "https://aihot.news/api/mcp",
+        "headers": {}
       }
     }
   ]
