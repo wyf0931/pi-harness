@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Unify Discover layouts across Agents and Plugins (Extensions / Skills / MCP / Commands): move search, Registries, and Reload controls into the heading row beside the Installed / Discover tabs, drop the redundant install-target description line from the Discover panel, and remove its unused i18n key.
+
 - Keep focus rings keyboard-only after pointer interaction (#140): track pointer/keyboard modality so WebKit programmatic focus no longer draws blue/theme outlines when opening/closing Chat files, plugin registry dialogs, or their close buttons, suppress the dialog/tabpanel default focus outline, and restore dialog focus to the actual trigger control instead of the surrounding tab panel.
 
 - Align Agents Installed / Discover, Extensions Installed, Teams, and all Registry Discover cards with the **Surface over Border** card style (#139): list and grid cards explicitly use the shared borderless `.surface-card` surface (`--surface`, hover `--surface-hover` only on hover-capable devices) instead of inheriting `.control-card` borders and `--input`, while dialogs, forms, tooltips, team artifacts, and other bounded containers keep `.control-card`.

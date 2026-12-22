@@ -29,14 +29,14 @@ function KindIcon({ kind }: { kind: RegistryResourceKind }) {
   return <UserRound size={16} aria-hidden="true" />
 }
 
-export function RegistryDiscover({
+export function useRegistryDiscover({
   kind,
   workspace,
   query,
   onQueryChange,
   revision = 0,
   onChanged,
-  hideSearch = false,
+  enabled = true,
 }: {
   kind: RegistryResourceKind
   workspace?: string
@@ -44,7 +44,7 @@ export function RegistryDiscover({
   onQueryChange?: (value: string) => void
   revision?: number
   onChanged: () => void | Promise<void>
-  hideSearch?: boolean
+  enabled?: boolean
 }) {
   const { t } = useI18n()
   const [localQuery, setLocalQuery] = useState('')
@@ -60,9 +60,8 @@ export function RegistryDiscover({
   const [managingSources, setManagingSources] = useState(false)
   const [busyId, setBusyId] = useState('')
 
-  const pluralLabel = t(KIND_KEYS[kind].plural)
-
   const load = useCallback(async (search = effectiveQuery) => {
+    if (!enabled) return
     setLoading(true)
     setError('')
     try {
@@ -72,11 +71,11 @@ export function RegistryDiscover({
     } finally {
       setLoading(false)
     }
-  }, [kind, effectiveQuery, workspace])
+  }, [enabled, kind, effectiveQuery, workspace])
 
   useEffect(() => {
-    void load()
-  }, [load, revision])
+    if (enabled) void load()
+  }, [enabled, load, revision])
 
   async function executeConfirm(entry: RegistryCatalogEntry, mode: 'install' | 'upgrade', force: boolean) {
     setBusyId(entry.id)
@@ -141,32 +140,75 @@ export function RegistryDiscover({
     }
   }
 
+  return {
+    kind,
+    workspace,
+    catalog,
+    loading,
+    error,
+    notice,
+    confirming,
+    setConfirming,
+    uninstalling,
+    setUninstalling,
+    managingSources,
+    setManagingSources,
+    busyId,
+    effectiveQuery,
+    setEffectiveQuery,
+    load,
+    executeConfirm,
+    executeUninstall,
+    onChanged,
+  }
+}
+
+export type RegistryDiscoverController = ReturnType<typeof useRegistryDiscover>
+
+export function RegistryDiscoverToolbar({ controller }: { controller: RegistryDiscoverController }) {
+  const { t } = useI18n()
+  const { kind, effectiveQuery, setEffectiveQuery, loading, load, setManagingSources } = controller
+  const pluralLabel = t(KIND_KEYS[kind].plural)
+  return <>
+    <label className="control-search">
+      <Search size={15} />
+      <input aria-label={t('registry.searchPlaceholder', { kind: pluralLabel })}
+        placeholder={t('registry.searchPlaceholder', { kind: pluralLabel })}
+        value={effectiveQuery}
+        onChange={event => setEffectiveQuery(event.target.value)} />
+    </label>
+    <button className="btn btn-ghost btn-sm" type="button" onClick={() => setManagingSources(true)}>
+      <Globe size={14} aria-hidden="true" /> {t('registry.registriesButton')}
+    </button>
+    <button className="btn btn-ghost btn-sm" type="button" disabled={loading} onClick={() => void load()}>
+      <RefreshCw size={14} aria-hidden="true" /> {loading ? t('common.reloading') : t('common.reload')}
+    </button>
+  </>
+}
+
+export function RegistryDiscover({ controller }: { controller: RegistryDiscoverController }) {
+  const { t } = useI18n()
+  const {
+    kind,
+    catalog,
+    loading,
+    error,
+    notice,
+    confirming,
+    setConfirming,
+    uninstalling,
+    setUninstalling,
+    managingSources,
+    setManagingSources,
+    busyId,
+    load,
+    executeConfirm,
+    executeUninstall,
+  } = controller
+  const pluralLabel = t(KIND_KEYS[kind].plural)
   const displayName = (name: string) => kind === 'command' ? `/${name}` : name
 
   return <div className="registry-discover">
-    <div className="registry-discover-bar">
-      <p className="control-muted registry-discover-dest">
-        {catalog
-          ? <>{t('skills.installTarget')} <code>{catalog.installDestination}</code></>
-          : t('registry.loadingRegistries', { kind: pluralLabel })}
-      </p>
-      <div className="control-actions">
-        {!hideSearch && <label className="control-search">
-          <Search size={15} />
-          <input aria-label={t('registry.searchPlaceholder', { kind: pluralLabel })}
-            placeholder={t('registry.searchPlaceholder', { kind: pluralLabel })}
-            value={effectiveQuery}
-            onChange={event => setEffectiveQuery(event.target.value)} />
-        </label>}
-        <button className="btn btn-ghost btn-sm" type="button" onClick={() => setManagingSources(true)}>
-          <Globe size={14} aria-hidden="true" /> {t('registry.registriesButton')}
-        </button>
-        <button className="btn btn-ghost btn-sm" type="button" disabled={loading} onClick={() => void load()}>
-          <RefreshCw size={14} aria-hidden="true" /> {loading ? t('common.reloading') : t('common.reload')}
-        </button>
-      </div>
-    </div>
-
     {error && <p role="alert" className="control-message">{error}</p>}
     {notice && <p role="status" className="control-muted">{notice}</p>}
     {catalog?.warnings.map(warning => (

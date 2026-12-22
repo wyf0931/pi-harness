@@ -4,7 +4,7 @@ import type { McpServerDetails } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 
 export function McpPage() {
   const { t } = useI18n()
@@ -15,6 +15,11 @@ export function McpPage() {
   const [loadingEdit, setLoadingEdit] = useState('')
   const [reloading, setReloading] = useState(false)
   const { data, setData, error, setError } = useLoad(controls.mcp)
+  const registry = useRegistryDiscover({
+    kind: 'mcp',
+    enabled: view === 'discover',
+    onChanged: async () => { setData(await controls.mcp()) },
+  })
 
   async function reload() {
     setReloading(true)
@@ -43,7 +48,9 @@ export function McpPage() {
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'installed' && <div className="control-actions">
+      {view === 'discover' ? <div className="control-actions">
+        <RegistryDiscoverToolbar controller={registry} />
+      </div> : <div className="control-actions">
         <button className="btn btn-ghost btn-sm" type="button" disabled={busy}
           onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
@@ -51,10 +58,7 @@ export function McpPage() {
         <CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServerAction')} onClick={() => setAdding(true)} />
       </div>}
     </div>
-    {view === 'discover' ? <RegistryDiscover
-      kind="mcp"
-      onChanged={async () => { setData(await controls.mcp()) }}
-    /> : <>
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
       <p className="control-muted">{t('mcp.catalogHint')}</p>
       {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
       {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}

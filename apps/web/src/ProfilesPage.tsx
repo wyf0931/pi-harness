@@ -10,7 +10,7 @@ import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
-import { RegistryDiscover } from './RegistryDiscover.tsx'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { StageRoutingFields } from './StageRoutingFields.tsx'
@@ -63,6 +63,12 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
   const [deleting, setDeleting] = useState<AgentProfile>()
   const sandbox = useLoad(api.sandboxSettings)
+  const registry = useRegistryDiscover({
+    kind: 'agent',
+    workspace,
+    enabled: view === 'discover',
+    onChanged: async () => { changed?.() },
+  })
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
@@ -72,13 +78,11 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'installed' && <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />}
+      {view === 'discover'
+        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
+        : <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />}
     </div>
-    {view === 'discover' ? <RegistryDiscover
-      kind="agent"
-      workspace={workspace}
-      onChanged={async () => { changed?.() }}
-    /> : <div className="control-grid">
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <div className="control-grid">
       {profiles.map(profile => {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
         return <article className="control-card surface-card profile-card" key={profile.id}>
