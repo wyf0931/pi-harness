@@ -906,8 +906,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Agents 页面 Installed / Discover 卡片、Extensions Installed、Teams 与 Registry Discover 五类资源卡片统一采用 Surface over Border 视觉：无外边框、background 为 --surface、圆角为 --radius-box、hover（仅 hover: hover 设备）切换 --surface-hover，不再继承 .control-card 的 1px 边框与 --input 底色；Skills / MCP servers / Commands 列表卡片共享同一 .surface-card 语义类，弹窗、表单字段集、tooltip、team-artifact 与评测容器保留有边界的 .control-card。Light / Dark 与 Meta / Pinterest / Apple 三套 palette 下对比度与 hover 正常，390px 窄屏不溢出，Agents 编辑/删除/记忆/展开详情及 Discover 安装/升级/卸载/来源管理不回归。",
     "verification": "npm run test:surface-cards",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:surface-cards",
+      "verifiedAt": "2026-12-22T04:46:41.755Z",
+      "exitCode": 0,
+      "tests": 3,
+      "pass": 3,
+      "fail": 0
+    }
   }
 ]
 ```
