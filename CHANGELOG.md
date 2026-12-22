@@ -36,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Move Plugins → Extensions card **Details** into the same row as the tools / hooks / commands counts (#142): counts stay on the left and the Details + chevron trigger aligns right, saving one line of card height while expanded Entry / Tools / Commands / Skipped APIs content spans the card below, keeps native `<details>/<summary>` keyboard behavior, and works in error and 390px narrow states without changing Agents or Teams cards.
+
+- Use the shared two-column `.control-grid` for Plugins → MCP servers **Installed** cards (#141): desktop cards align 1×2 with the same 10px gap as Skills / Extensions / Commands while narrow 390px layouts fall back to one column, long names and expanded tool lists stay inside the card, and edit/delete actions remain usable.
+
 - Keep focus rings keyboard-only after pointer interaction (#140): track pointer/keyboard modality so WebKit programmatic focus no longer draws blue/theme outlines when opening/closing Chat files, plugin registry dialogs, or their close buttons, suppress the dialog/tabpanel default focus outline, and restore dialog focus to the actual trigger control instead of the surrounding tab panel.
 
 - Align Agents Installed / Discover, Extensions Installed, Teams, and all Registry Discover cards with the **Surface over Border** card style (#139): list and grid cards explicitly use the shared borderless `.surface-card` surface (`--surface`, hover `--surface-hover` only on hover-capable devices) instead of inheriting `.control-card` borders and `--input`, while dialogs, forms, tooltips, team artifacts, and other bounded containers keep `.control-card`.

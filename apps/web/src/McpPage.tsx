@@ -58,7 +58,8 @@ export function McpPage() {
       <p className="control-muted">{t('mcp.catalogHint')}</p>
       {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
       {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
-      {data?.servers.map(server => {
+      {data && data.servers.length > 0 && <div className="control-grid">
+      {data.servers.map(server => {
         return <article key={server.name} className="control-card surface-card mcp-card">
           <div className="mcp-card-main">
             <span className="plugin-icon-box mcp-icon-box" aria-hidden="true">
@@ -96,6 +97,7 @@ export function McpPage() {
           </details>}
         </article>
       })}
+      </div>}
     </>}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
     {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined) }} />}
