@@ -19,7 +19,9 @@ function assert(condition, message) {
 
 for (const { file, kind } of FILES) {
   const fullPath = resolve(file)
-  const raw = JSON.parse(await readFile(fullPath, 'utf8'))
+  const text = await readFile(fullPath, 'utf8')
+  assert(!/\/Users\/|\/home\/[a-z]|aihot_actor=|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{16,}/i.test(text), `${file}: contains personal path, credential, or private actor parameter`)
+  const raw = JSON.parse(text)
   assert(raw && typeof raw === 'object', `${file}: root must be an object`)
   assert(raw.schemaVersion === 1, `${file}: schemaVersion must be 1`)
   assert(raw.kind === kind, `${file}: kind must be "${kind}"`)

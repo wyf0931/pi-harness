@@ -44,7 +44,7 @@ test('Official Index, custom registry, conflict protection, and uninstall work e
 
     const catalog = await fetchSkillRegistryCatalog(policy, new Set(), '', workspace)
     assert.equal(catalog.installTarget, 'agents-workspace')
-    assert.ok(catalog.entries.some(entry => entry.name === 'code-review' && entry.sourceKind === 'official'))
+    assert.ok(catalog.entries.some(entry => entry.name === 'research-discovery' && entry.sourceKind === 'official'))
     assert.ok(catalog.entries.some(entry => entry.name === 'custom-audit' && entry.sourceKind === 'custom'))
     assert.ok(catalog.warnings.some(warning => warning.startsWith('Broken Index:')))
 

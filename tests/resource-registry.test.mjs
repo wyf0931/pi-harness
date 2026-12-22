@@ -18,6 +18,9 @@ async function apiJson(baseUrl, path, body) {
 }
 
 test('Unified registry: official discover, install, immediate availability, and isolated uninstall across all 5 resource kinds', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-registry-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
   const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-data-'))
   const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-ws-'))
   const host = await startHost({ port: 0, dataDir, logger: false })
@@ -42,13 +45,22 @@ test('Unified registry: official discover, install, immediate availability, and 
     // 1. Skills
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    const codeReview = skillCatalog.json.entries.find(e => e.name === 'code-review' && e.sourceKind === 'official')
-    const debugging = skillCatalog.json.entries.find(e => e.name === 'systematic-debugging' && e.sourceKind === 'official')
-    assert.ok(codeReview && debugging)
-    assert.ok(codeReview.preview.includes('# Code Review'))
-    assert.ok(codeReview.securityNotice.length > 0)
+    for (const removed of ['code-review', 'systematic-debugging', 'pr-summary']) {
+      assert.ok(!skillCatalog.json.entries.some(e => e.name === removed && e.sourceKind === 'official'))
+    }
+    for (const external of ['defuddle', 'pdf', 'docx', 'playwright-cli']) {
+      assert.ok(!skillCatalog.json.entries.some(e => e.name === external && e.sourceKind === 'official'),
+        `external skill ${external} must come from skills.sh, not official index`)
+    }
+    const researchDiscovery = skillCatalog.json.entries.find(e => e.name === 'research-discovery' && e.sourceKind === 'official')
+    const eliteCoder = skillCatalog.json.entries.find(e => e.name === 'elite-coder' && e.sourceKind === 'official')
+    assert.ok(researchDiscovery && eliteCoder)
+    assert.ok(researchDiscovery.preview.includes('# 研究主题探索'))
+    assert.ok(eliteCoder.preview.includes('# Elite Coder Playbook'))
+    assert.ok(researchDiscovery.securityNotice.length > 0)
+    assert.equal(researchDiscovery.installRef, 'wyf0931/skills/research-discovery@1.0.0')
 
-    for (const entry of [codeReview, debugging]) {
+    for (const entry of [researchDiscovery, eliteCoder]) {
       const inst = await apiJson(host.url, '/api/registry/skill/install', {
         name: entry.name,
         sourceId: entry.sourceId,
@@ -61,40 +73,45 @@ test('Unified registry: official discover, install, immediate availability, and 
       assert.equal(inst.status, 200)
     }
     const skillsAfter = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
-    assert.ok(skillsAfter.json.some(s => s.name === 'code-review'))
-    assert.ok(skillsAfter.json.some(s => s.name === 'systematic-debugging'))
+    assert.ok(skillsAfter.json.some(s => s.name === 'research-discovery'))
+    assert.ok(skillsAfter.json.some(s => s.name === 'elite-coder'))
 
     // Conflict protection on duplicate install
     const dupSkill = await apiJson(host.url, '/api/registry/skill/install', {
-      name: codeReview.name,
-      sourceId: codeReview.sourceId,
-      sourceKind: codeReview.sourceKind,
-      installRef: codeReview.installRef,
-      version: codeReview.version,
-      payload: codeReview.payload,
+      name: researchDiscovery.name,
+      sourceId: researchDiscovery.sourceId,
+      sourceKind: researchDiscovery.sourceKind,
+      installRef: researchDiscovery.installRef,
+      version: researchDiscovery.version,
+      payload: researchDiscovery.payload,
       workspace: workspaceId,
     })
     assert.equal(dupSkill.status, 409)
 
     // Uninstall one skill without affecting the other
     const uninstSkill = await apiJson(host.url, '/api/registry/skill/uninstall', {
-      name: 'systematic-debugging',
+      name: 'elite-coder',
       workspace: workspaceId,
     })
     assert.equal(uninstSkill.status, 200)
     assert.equal(uninstSkill.json.removed, true)
     const skillsAfterRemove = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
-    assert.ok(skillsAfterRemove.json.some(s => s.name === 'code-review'))
-    assert.ok(!skillsAfterRemove.json.some(s => s.name === 'systematic-debugging'))
+    assert.ok(skillsAfterRemove.json.some(s => s.name === 'research-discovery'))
+    assert.ok(!skillsAfterRemove.json.some(s => s.name === 'elite-coder'))
 
     // 2. Commands
     const cmdCatalog = await apiJson(host.url, `/api/registry/command/catalog?workspace=${workspaceId}`)
     assert.equal(cmdCatalog.status, 200)
-    const reviewDiff = cmdCatalog.json.entries.find(e => e.name === 'review-diff')
-    const explainFile = cmdCatalog.json.entries.find(e => e.name === 'explain-file')
-    assert.ok(reviewDiff && explainFile)
+    for (const removed of ['review-diff', 'explain-file', 'write-tests', 'blog-editor']) {
+      assert.ok(!cmdCatalog.json.entries.some(e => e.name === removed))
+    }
+    const kiss = cmdCatalog.json.entries.find(e => e.name === 'kiss')
+    const outlines = cmdCatalog.json.entries.find(e => e.name === 'outlines')
+    assert.ok(kiss && outlines)
+    assert.match(kiss.payload.body, /KISS/)
+    assert.match(outlines.payload.body, /Markdown/)
 
-    for (const entry of [reviewDiff, explainFile]) {
+    for (const entry of [kiss, outlines]) {
       const inst = await apiJson(host.url, '/api/registry/command/install', {
         name: entry.name,
         description: entry.description,
@@ -108,23 +125,38 @@ test('Unified registry: official discover, install, immediate availability, and 
       assert.equal(inst.status, 200)
     }
     const cmdsAfter = await apiJson(host.url, `/api/commands/catalog?workspace=${workspaceId}`)
-    assert.ok(cmdsAfter.json.commands.some(c => c.name === 'review-diff'))
-    assert.ok(cmdsAfter.json.commands.some(c => c.name === 'explain-file'))
+    assert.ok(cmdsAfter.json.commands.some(c => c.name === 'kiss'))
+    assert.ok(cmdsAfter.json.commands.some(c => c.name === 'outlines'))
 
-    const uninstCmd = await apiJson(host.url, '/api/registry/command/uninstall', { name: 'explain-file' })
+    const uninstCmd = await apiJson(host.url, '/api/registry/command/uninstall', { name: 'outlines' })
     assert.equal(uninstCmd.status, 200)
     const cmdsAfterRemove = await apiJson(host.url, `/api/commands/catalog?workspace=${workspaceId}`)
-    assert.ok(cmdsAfterRemove.json.commands.some(c => c.name === 'review-diff'))
-    assert.ok(!cmdsAfterRemove.json.commands.some(c => c.name === 'explain-file'))
+    assert.ok(cmdsAfterRemove.json.commands.some(c => c.name === 'kiss'))
+    assert.ok(!cmdsAfterRemove.json.commands.some(c => c.name === 'outlines'))
 
     // 3. MCP servers (must install disconnected / disabled by default)
     const mcpCatalog = await apiJson(host.url, '/api/registry/mcp/catalog')
     assert.equal(mcpCatalog.status, 200)
     const fsServer = mcpCatalog.json.entries.find(e => e.name === 'filesystem')
     const memServer = mcpCatalog.json.entries.find(e => e.name === 'memory-graph')
-    assert.ok(fsServer && memServer)
+    const chromeDevtools = mcpCatalog.json.entries.find(e => e.name === 'chrome-devtools')
+    const deepseekTools = mcpCatalog.json.entries.find(e => e.name === 'deepseek-tools')
+    const aihot = mcpCatalog.json.entries.find(e => e.name === 'aihot')
+    assert.ok(fsServer && memServer && chromeDevtools && deepseekTools && aihot)
+    assert.equal(chromeDevtools.payload.command, 'npx')
+    assert.deepEqual(chromeDevtools.payload.args, ['-y', 'chrome-devtools-mcp@latest'])
+    const chromePayload = JSON.stringify(chromeDevtools.payload)
+    assert.ok(!chromePayload.includes('--user-data-dir') && !chromePayload.includes('/Users/'))
+    assert.equal(deepseekTools.payload.command, 'npx')
+    assert.ok(deepseekTools.payload.args.includes('github:wyf0931/pi-deepseek-tools'))
+    assert.equal(deepseekTools.payload.env.DEEPSEEK_API_KEY, '${DEEPSEEK_API_KEY}')
+    assert.ok(!JSON.stringify(deepseekTools.payload).includes('/Users/'))
+    assert.equal(aihot.payload.transport, 'http')
+    assert.equal(aihot.payload.url, 'https://aihot.news/api/mcp')
+    assert.ok(!aihot.payload.url.includes('aihot_actor'))
+    assert.deepEqual(aihot.payload.headers, {})
 
-    for (const entry of [fsServer, memServer]) {
+    for (const entry of [fsServer, memServer, chromeDevtools, deepseekTools, aihot]) {
       const inst = await apiJson(host.url, '/api/registry/mcp/install', {
         name: entry.name,
         sourceId: entry.sourceId,
@@ -136,13 +168,17 @@ test('Unified registry: official discover, install, immediate availability, and 
       assert.equal(inst.status, 200)
     }
     const mcpAfter = await apiJson(host.url, '/api/mcp')
-    const installedFs = mcpAfter.json.servers.find(s => s.name === 'filesystem')
-    assert.ok(installedFs)
-    assert.equal(installedFs.source, 'harness')
-    assert.equal(installedFs.scope, 'global')
+    for (const name of ['filesystem', 'memory-graph', 'chrome-devtools', 'deepseek-tools', 'aihot']) {
+      const installed = mcpAfter.json.servers.find(s => s.name === name)
+      assert.ok(installed, `${name} should be registered`)
+      assert.equal(installed.source, 'harness')
+      assert.equal(installed.scope, 'global')
+    }
     const profilesBeforeAgent = await apiJson(host.url, '/api/profiles')
     assert.ok(profilesBeforeAgent.json.every(p => !p.mcpServers.includes('filesystem')),
       'MCP server must not be auto-mounted onto any profile on install')
+    assert.ok(profilesBeforeAgent.json.every(p => ['chrome-devtools', 'deepseek-tools', 'aihot'].every(n => !p.mcpServers.includes(n))),
+      'new MCP servers must not be auto-mounted onto any profile on install')
 
     const uninstMcp = await apiJson(host.url, '/api/registry/mcp/uninstall', { name: 'memory-graph' })
     assert.equal(uninstMcp.status, 200)
@@ -187,54 +223,77 @@ test('Unified registry: official discover, install, immediate availability, and 
     // 5. Agents (Profiles) + session creation + missing dependency warning
     const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
     assert.equal(agentCatalog.status, 200)
-    const reviewerAgent = agentCatalog.json.entries.find(e => e.name === 'Code Reviewer')
-    const debuggerAgent = agentCatalog.json.entries.find(e => e.name === 'Debug Investigator')
-    assert.ok(reviewerAgent && debuggerAgent)
-    // systematic-debugging was uninstalled above, so Debug Investigator should warn about it
-    assert.ok(debuggerAgent.missingDependencies?.some(d => d.includes('systematic-debugging')))
+    for (const removed of ['Code Reviewer', 'Debug Investigator', 'Technical Writer']) {
+      assert.ok(!agentCatalog.json.entries.some(e => e.name === removed))
+    }
+    const expectedAgents = ['Standardization Researcher', 'Data Collector', 'AI Newser', 'coder']
+    const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
+    for (const name of expectedAgents) assert.ok(agents[name], `missing agent ${name}`)
+    assert.deepEqual(agents['Standardization Researcher'].payload.recommendedMcpServers, ['deepseek-tools'])
+    assert.deepEqual(agents['Data Collector'].payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
+    assert.deepEqual(agents['AI Newser'].payload.recommendedMcpServers, ['aihot', 'deepseek-tools'])
+    assert.deepEqual(agents.coder.payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
+    for (const name of expectedAgents) {
+      assert.deepEqual(agents[name].payload.recommendedExtensions, [])
+      assert.ok(!JSON.stringify(agents[name].payload).includes('/Users/'), `${name} leaks a personal path`)
+      assert.ok(!/Apple M4|48GB|本地环境与已安装工具/.test(agents[name].payload.instructions), `${name} keeps machine-specific environment text`)
+    }
+    assert.equal(agents['Standardization Researcher'].payload.recommendedSkills.length, 13)
+    assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
+    assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 15)
+    assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 4)
+    assert.equal(agents.coder.payload.tools.includes('delegate_agent'), true)
+    assert.equal(agents['Data Collector'].payload.tools.includes('delegate_agent'), false)
+    assert.ok(agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('defuddle')))
+    // elite-coder was uninstalled above, so coder must warn about it while research-discovery resolves
+    assert.ok(agents.coder.missingDependencies?.some(d => d.includes('elite-coder')))
+    assert.ok(!agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('research-discovery')))
 
-    const instReviewer = await apiJson(host.url, '/api/registry/agent/install', {
-      name: reviewerAgent.name,
-      description: reviewerAgent.description,
-      sourceId: reviewerAgent.sourceId,
-      sourceKind: reviewerAgent.sourceKind,
-      installRef: reviewerAgent.installRef,
-      version: reviewerAgent.version,
-      payload: reviewerAgent.payload,
+    const instResearcher = await apiJson(host.url, '/api/registry/agent/install', {
+      name: agents.coder.name,
+      description: agents.coder.description,
+      sourceId: agents.coder.sourceId,
+      sourceKind: agents.coder.sourceKind,
+      installRef: agents.coder.installRef,
+      version: agents.coder.version,
+      payload: agents.coder.payload,
       workspace: workspaceId,
     })
-    assert.equal(instReviewer.status, 200)
-    assert.ok(instReviewer.json.targetId)
+    assert.equal(instResearcher.status, 200)
+    assert.ok(instResearcher.json.targetId)
 
     // Installed Agent can immediately be used to create a new chat session
     const sessionRes = await apiJson(host.url, '/api/sessions', {
       workspace: workspaceId,
-      profile: instReviewer.json.targetId,
+      profile: instResearcher.json.targetId,
     })
     assert.equal(sessionRes.status, 201)
-    assert.equal(sessionRes.json.profile?.id, instReviewer.json.targetId)
+    assert.equal(sessionRes.json.profile?.id, instResearcher.json.targetId)
 
-    const instDebugger = await apiJson(host.url, '/api/registry/agent/install', {
-      name: debuggerAgent.name,
-      description: debuggerAgent.description,
-      sourceId: debuggerAgent.sourceId,
-      sourceKind: debuggerAgent.sourceKind,
-      installRef: debuggerAgent.installRef,
-      version: debuggerAgent.version,
-      payload: debuggerAgent.payload,
+    const instNewser = await apiJson(host.url, '/api/registry/agent/install', {
+      name: agents['AI Newser'].name,
+      description: agents['AI Newser'].description,
+      sourceId: agents['AI Newser'].sourceId,
+      sourceKind: agents['AI Newser'].sourceKind,
+      installRef: agents['AI Newser'].installRef,
+      version: agents['AI Newser'].version,
+      payload: agents['AI Newser'].payload,
       workspace: workspaceId,
     })
-    assert.equal(instDebugger.status, 200)
-    assert.ok(instDebugger.json.warnings?.some(w => w.includes('systematic-debugging')))
+    assert.equal(instNewser.status, 200)
+    assert.ok(instNewser.json.warnings?.some(w => w.includes('hackernews-hub')))
 
-    const uninstAgent = await apiJson(host.url, '/api/registry/agent/uninstall', { name: 'Debug Investigator' })
+    const uninstAgent = await apiJson(host.url, '/api/registry/agent/uninstall', { name: 'AI Newser' })
     assert.equal(uninstAgent.status, 200)
     assert.equal(uninstAgent.json.removed, true)
     const profilesAfter = await apiJson(host.url, '/api/profiles')
-    assert.ok(profilesAfter.json.some(p => p.name === 'Code Reviewer'))
-    assert.ok(!profilesAfter.json.some(p => p.name === 'Debug Investigator'))
+    assert.ok(profilesAfter.json.some(p => p.name === 'coder'))
+    assert.ok(!profilesAfter.json.some(p => p.name === 'AI Newser'))
   } finally {
     await host.close()
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }
@@ -287,7 +346,7 @@ test('Unified registry: upgrade detection, local modification protection, downgr
     // Catalog should return entries from Official + Team, plus non-blocking warnings for malformed entry & offline index
     const cat1 = await apiJson(host.url, `/api/registry/command/catalog?workspace=${workspaceId}`)
     assert.equal(cat1.status, 200)
-    assert.ok(cat1.json.entries.some(e => e.name === 'review-diff' && e.sourceKind === 'official'))
+    assert.ok(cat1.json.entries.some(e => e.name === 'kiss' && e.sourceKind === 'official'))
     const teamCmd = cat1.json.entries.find(e => e.name === 'team-check' && e.sourceKind === 'custom')
     assert.ok(teamCmd)
     assert.ok(cat1.json.warnings.some(w => w.includes('Team Index') && w.includes('malformed')))

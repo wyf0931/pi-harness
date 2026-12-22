@@ -44,9 +44,16 @@ Every index file (both official files in `registry/` and third-party HTTP(S) JSO
 - **`extension`**: `{ "filename": "index.js", "content": "<JavaScript or TypeScript Pi extension module>" }`
 - **`agent`**: `{ "instructions": "<system instructions>", "tools": ["read", "grep", ...], "memory": { "enabled": false, "mode": "deferred" }, "recommendedSkills": [], "recommendedMcpServers": [], "recommendedExtensions": [] }`
 
+## Official Content Sources
+
+- Self-authored and Research skills in `skills.json` mirror <https://github.com/wyf0931/skills>; mature external skills are discovered and installed through the `skills.sh` source and are not duplicated here.
+- `agents.json` holds portable Agent Profiles derived from local profiles with machine-specific paths, hardware notes, and local environment details removed. Profiles reference skills by name; external skills remain discoverable through `skills.sh` and missing dependencies are reported on install.
+- `mcp-servers.json` entries must be portable: no personal paths, credentials, cookies, or user-specific query parameters. Use environment placeholders such as `${DEEPSEEK_API_KEY}` (see the UI's `mcp.env` hint) for required secrets.
+- `commands.json` contains generic prompt commands only; personal blog publishing commands remain local.
+
 ## Validation & Security
 
-- Run `npm run validate:registry` to verify all official index files against the schema before committing.
+- Run `npm run validate:registry` to verify all official index files against the schema before committing. It also rejects personal absolute paths, known credential patterns, and `aihot_actor` user-specific parameters.
 - These JSON files are imported statically by the Host and embedded into the standalone `oma` CLI binary so official discovery works offline.
 - Third-party HTTP(S) registries can use the exact same JSON format (legacy `skills` array format is also accepted for Skills).
 - Installing any resource requires explicit user review of its source, destination, and content preview. MCP servers are always installed disconnected (`enabled: false`), and upgrades never silently overwrite locally modified resources.
