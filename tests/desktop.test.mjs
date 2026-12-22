@@ -676,7 +676,17 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     assert.ok(Math.abs(chatWidths.transcript - 736) < 1, `Expected 736px message column, got ${chatWidths.transcript}`)
     assert.ok(Math.abs(chatWidths.composer - 768) < 1, `Expected 768px composer, got ${chatWidths.composer}`)
 
-    await page.getByRole('button', { name: 'Chat files', exact: true }).press('Enter')
+    const chatFilesToggle = page.getByRole('button', { name: 'Chat files', exact: true })
+    const chatFilesPanel = page.getByRole('dialog', { name: 'Chat files' })
+    await chatFilesToggle.click()
+    await chatFilesPanel.waitFor()
+    assert.equal(await chatFilesToggle.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    assert.equal(await chatFilesPanel.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await chatFilesToggle.click()
+    await chatFilesPanel.waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.activeElement?.classList.contains('chat-files-toggle'))
+    assert.equal(await chatFilesToggle.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await chatFilesToggle.press('Enter')
     const panel = page.getByRole('dialog', { name: 'Chat files' })
     const inputTab = panel.getByRole('tabpanel', { name: /^Input/ })
     await inputTab.getByText('webkit.txt', { exact: true }).waitFor()
@@ -691,6 +701,9 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     assert.deepEqual(await readFile(await download.path()), upload)
     await preview.getByRole('button', { name: 'Back to chat files' }).press('Enter')
     await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await chatFilesToggle.evaluate(element => element === document.activeElement &&
+      element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'solid'), true)
 
     // A workspace file becomes Open Folder in the desktop app; the command receives the canonical workspace root and file.
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Desktop open folder fixture')
@@ -737,6 +750,34 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     assert.deepEqual(await page.evaluate(() => window.__revealCalls[1]), expectedTarget)
     await libraryDialog.getByRole('button', { name: 'Close dialog' }).click()
     assert.equal(await libraryRow.getByRole('link', { name: 'Download webkit-output.txt' }).count(), 0)
+
+    // WebKit programmatic focus should not draw pointer-triggered rings in registry dialogs or on the surface behind them.
+    const pluginUrl = new URL(host.url)
+    pluginUrl.search = '?page=plugins&tab=skills'
+    const pluginPage = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    pluginPage.setDefaultTimeout(15_000)
+    await pluginPage.goto(pluginUrl.href)
+    await pluginPage.getByRole('tab', { name: 'Skills', exact: true }).waitFor()
+    await pluginPage.getByRole('tab', { name: 'Discover', exact: true }).click()
+    const registries = pluginPage.getByRole('button', { name: 'Registries', exact: true })
+    await registries.waitFor()
+    await registries.click()
+    const registryDialog = pluginPage.locator('.control-dialog')
+    await registryDialog.waitFor()
+    assert.equal(await registryDialog.getByRole('button', { name: 'Close dialog' }).evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    assert.equal(await registryDialog.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await registryDialog.getByRole('button', { name: 'Close dialog' }).click()
+    await registryDialog.waitFor({ state: 'hidden' })
+    assert.equal(await registries.evaluate(element => element === document.activeElement && getComputedStyle(element).outlineStyle === 'none'), true)
+    assert.equal(await pluginPage.getByRole('tabpanel', { name: 'Skills' }).evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await registries.focus()
+    await pluginPage.keyboard.press('Enter')
+    await registryDialog.waitFor()
+    assert.equal(await registryDialog.getByRole('button', { name: 'Close dialog' }).evaluate(element => getComputedStyle(element).outlineStyle), 'solid')
+    await pluginPage.keyboard.press('Escape')
+    await registryDialog.waitFor({ state: 'hidden' })
+    assert.equal(await registries.evaluate(element => element === document.activeElement &&
+      element.matches(':focus-visible') && getComputedStyle(element).outlineStyle === 'solid'), true)
     assert.deepEqual(pageErrors, [])
   } finally {
     await browser?.close()

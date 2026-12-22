@@ -186,6 +186,153 @@ test('sidebar menus and icon buttons use a hover fill and retain an inset keyboa
   } finally { await browser?.close(); await working.close() }
 })
 
+test('pointer focus stays ring-free in Chat files and registry dialogs while keyboard focus keeps the ring', { timeout: 60_000 }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const [workspace] = await json(host, '/workspaces')
+    const session = await json(host, '/sessions', { status: 201, body: { workspace: workspace.id } })
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const settle = locator => locator.evaluate(async element => {
+      await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+    })
+    const tokens = () => page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+      document.body.append(probe)
+      probe.style.color = 'var(--accent)'
+      const accent = getComputedStyle(probe).color
+      probe.style.backgroundColor = 'var(--hover)'
+      const hover = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { accent, hover }
+    })
+    const activeFocus = () => page.evaluate(() => {
+      const element = document.activeElement
+      const style = getComputedStyle(element)
+      return {
+        role: element?.getAttribute('role'), text: element?.textContent?.trim().slice(0, 24),
+        focusVisible: element?.matches(':focus-visible'), modality: document.documentElement.dataset.inputModality,
+        outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, outlineColor: style.outlineColor,
+        outlineOffset: style.outlineOffset,
+      }
+    })
+
+    await page.goto(`${host.url}?page=plugins&tab=skills`)
+    await page.getByRole('tab', { name: 'Skills', exact: true }).waitFor()
+    await page.getByRole('tab', { name: 'Discover', exact: true }).click()
+    const registries = page.getByRole('button', { name: 'Registries', exact: true })
+    await registries.waitFor()
+    const dialog = page.locator('.control-dialog')
+    const { accent } = await tokens()
+
+    await registries.click()
+    await dialog.waitFor()
+    const openedByPointer = await activeFocus()
+    assert.equal(openedByPointer.modality, 'pointer')
+    assert.equal(openedByPointer.outlineStyle, 'none')
+    assert.equal(await dialog.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await dialog.getByRole('button', { name: 'Close dialog' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    const closedByPointer = await activeFocus()
+    assert.equal(closedByPointer.modality, 'pointer')
+    assert.equal(closedByPointer.role, null)
+    assert.equal(closedByPointer.text, 'Registries')
+    assert.equal(closedByPointer.outlineStyle, 'none')
+    assert.equal(await page.getByRole('tabpanel', { name: 'Skills' }).evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+
+    await registries.focus()
+    await page.keyboard.press('Enter')
+    await dialog.waitFor()
+    const openedByKeyboard = await activeFocus()
+    assert.equal(openedByKeyboard.modality, 'keyboard')
+    assert.equal(openedByKeyboard.outlineStyle, 'solid')
+    assert.equal(openedByKeyboard.outlineColor, accent)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    const closedByKeyboard = await activeFocus()
+    assert.equal(closedByKeyboard.text, 'Registries')
+    assert.equal(closedByKeyboard.focusVisible, true)
+    assert.equal(closedByKeyboard.outlineStyle, 'solid')
+    assert.equal(closedByKeyboard.outlineColor, accent)
+
+    await page.goto(`${host.url}?session=${session.id}`)
+    const toggle = page.locator('.chat-files-toggle')
+    const panel = page.locator('.chat-files')
+    await toggle.waitFor()
+    const { hover } = await tokens()
+    const togglePaint = () => toggle.evaluate(element => {
+      const style = getComputedStyle(element)
+      return {
+        expanded: element.getAttribute('aria-expanded'), backgroundColor: style.backgroundColor,
+        borderTopColor: style.borderTopColor, outlineStyle: style.outlineStyle,
+      }
+    })
+
+    await toggle.click()
+    await page.locator('.chat-files[open]').waitFor()
+    await page.mouse.move(1, 1)
+    await settle(toggle)
+    const openPaint = await togglePaint()
+    assert.equal(openPaint.expanded, 'true')
+    assert.equal(openPaint.backgroundColor, hover)
+    assert.equal(openPaint.borderTopColor, 'rgba(0, 0, 0, 0)')
+    assert.equal(openPaint.outlineStyle, 'none')
+    assert.equal(await panel.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    assert.equal(await panel.evaluate(element =>
+      getComputedStyle(element).borderLeftColor === getComputedStyle(document.querySelector('.sidebar')).borderRightColor), true)
+
+    await toggle.click()
+    await panel.waitFor({ state: 'hidden' })
+    await page.mouse.move(1, 1)
+    await settle(toggle)
+    await page.waitForTimeout(250)
+    const closedPaint = await togglePaint()
+    assert.equal(closedPaint.expanded, 'false')
+    assert.equal(closedPaint.backgroundColor, 'rgba(0, 0, 0, 0)')
+    assert.equal(closedPaint.outlineStyle, 'none')
+
+    await toggle.focus()
+    await page.keyboard.press('Enter')
+    await page.locator('.chat-files[open]').waitFor()
+    assert.equal(await panel.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    await page.waitForTimeout(50)
+    const toggleKeyboard = await toggle.evaluate(element => {
+      const style = getComputedStyle(element)
+      return { focused: element === document.activeElement, outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth, outlineColor: style.outlineColor }
+    })
+    assert.equal(toggleKeyboard.focused, true)
+    assert.equal(toggleKeyboard.outlineStyle, 'solid')
+    assert.equal(toggleKeyboard.outlineWidth, '2px')
+    assert.equal(toggleKeyboard.outlineColor, accent)
+
+    for (const palette of ['meta', 'pinterest', 'apple']) {
+      await page.evaluate(value => { document.documentElement.dataset.palette = value }, palette)
+      const paletteAccent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent'))
+      assert.ok(paletteAccent.trim())
+      await toggle.click()
+      await page.locator('.chat-files[open]').waitFor()
+      await settle(toggle)
+      assert.equal((await togglePaint()).outlineStyle, 'none', palette)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'hidden' })
+      await page.waitForTimeout(50)
+      assert.equal((await togglePaint()).outlineStyle, 'solid', palette)
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.chat-files-toggle').click()
+    await page.locator('.chat-files[open]').waitFor()
+    assert.equal(await toggle.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    assert.equal(await panel.evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+  } finally { await browser?.close(); await working.close() }
+})
+
 test('Chrome sidebar items keep one text color on hover across themes', { timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser

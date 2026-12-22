@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentPropsWithoutRef, FormEvent, ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useI18n } from './i18n/index.ts'
+import { dialogOpener } from './input-modality.ts'
 import type { MessageKey } from './i18n/index.ts'
 
 export function errorText(error: unknown) {
@@ -94,13 +95,15 @@ export function Overlay({ title, close, children, className = '', busy = false }
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
-    const opener = document.activeElement
+    const opener = dialogOpener()
     element?.showModal()
     return () => {
       element?.close()
-      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) {
-        opener.focus({ preventScroll: true })
-      }
+      const active = document.activeElement
+      const keptElsewhere = active instanceof HTMLElement && active.isConnected &&
+        active !== document.body && active !== element && active !== opener &&
+        !element?.contains(active) && !active.matches('[role="tabpanel"]')
+      if (!keptElsewhere && opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [])
   return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title}
