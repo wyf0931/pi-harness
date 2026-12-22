@@ -1,6 +1,6 @@
 # <img src="apps/web/public/omatelier.svg" width="36" alt=""> Omatelier
 
-Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在浏览器里为不同任务组合模型、技能、工具和 MCP 服务，设置沙箱权限，再用评估用例比较效果。从修改代码到整理研究资料，都可以使用自己的模型密钥。
+Omatelier 是本地优先的私人 AI Agent 工作台。在 macOS App 或浏览器里为不同任务组合模型、技能、工具和 MCP 服务，设置沙箱权限，再用评估用例比较效果。从修改代码到整理研究资料，都可以使用自己的模型密钥。
 
 [ohmyagent.ai](https://ohmyagent.ai) · [品牌与图标](docs/brand.md)
 
@@ -8,11 +8,35 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
 
 - **BYOK（自带密钥，不绑定厂商）** · 不预置或强制绑定任何模型服务商，也不经由中转服务。用户按需接入内置或自定义 Provider，凭据仅存于本机，随时可自由切换或移除。
 - **本地优先，macOS 优先** · 会话记录、凭据、工作区文件与运行 Trace 全部保存在本机，服务默认仅监听本机回环地址。当前优先打磨 **macOS（Apple Silicon）** 的端到端体验，其余平台在完成独立验收后再逐步支持。
-- **Bun 单文件二进制分发** · 通过 Bun 编译为单一可执行文件，内置服务端、WebUI 资源与运行时，无需 Node.js 或源码仓库；安装与升级统一通过一键脚本与 `oma update` 完成。
+- **macOS App 优先，Bun 单文件内核** · 通过 Bun 编译为单一可执行文件，内置服务端、WebUI 资源与运行时，无需 Node.js 或源码仓库；App 提供 dmg 与 Homebrew cask（仅 app，不发布 CLI formula），独立 CLI 仍通过一键脚本与 `oma update` 分发。
 
 ## 快速开始
 
-1. **一键安装** · 当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**，通过官方安装脚本自动获取 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 最新稳定版单文件 CLI（Bun 编译，内置服务端、前端资源与运行时，无需 Node.js 或源码仓库）：
+当前已验证平台为 **macOS Apple Silicon（`darwin-arm64`）**。桌面 App 与 CLI 共用 `~/Library/Application Support/ohmyagent/`，会话、Profile、Workspace 与设置可互通。
+
+1. **安装**
+
+   **macOS App（Homebrew cask，仅 App）** · Homebrew 通道只发布 App cask，不提供 CLI formula。首个包含 `ohmyagent-<版本>-darwin-arm64.dmg` 的稳定版 Release 发布后，可这样安装与升级：
+
+   ```sh
+   brew tap wyf0931/omatelier
+   brew install --cask omatelier
+   brew upgrade --cask omatelier
+   ```
+
+   > `v0.5.0` 及更早 Release 只有 CLI 产物；在包含 dmg 的稳定版发布前请使用下方 dmg 安装方式。cask 的版本与 SHA-256 由 tap 仓库 workflow 从同一 Tag Release 自动生成，不手工修改。
+
+   **macOS App（dmg）** · 从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 下载 `ohmyagent-<版本>-darwin-arm64.dmg`。打开后把 `Omatelier.app` 拖入「应用程序」即可双击使用，无需终端。应用内置同一份 `oma` sidecar，首次启动自动拉起本地 Host 并在窗口中加载完整工作台；关闭窗口或 `Cmd+Q` 会停止 sidecar，重复双击只会聚焦已有窗口。App 与 CLI 共用数据目录，卸载 App（未使用 `--zap`）不会删除该目录；App 更新通过新版 dmg 或 `brew upgrade --cask` 完成，`oma update` 只更新 `~/.local/share/ohmyagent` 中的 CLI，两者版本可能不同。
+
+   当前桌面构建使用 ad-hoc 签名与 Hardened Runtime（未启用 App Sandbox，也未公证）。如果 macOS 首次打开提示未验证开发者，请右键点击 `Omatelier.app` 选择「打开」并确认，或执行：
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Omatelier.app
+   ```
+
+   `brew install --cask --no-quarantine omatelier` 会跳过 Gatekeeper 隔离检查，存在安全风险，仅在信任发布来源时使用。`brew uninstall --cask omatelier` 保留用户数据；`brew uninstall --cask --zap omatelier` 会删除与 CLI 共用的 `~/Library/Application Support/ohmyagent` 以及 `~/Library/Logs/Omatelier` 等 App 缓存与日志，执行前请确认。
+
+   **独立 CLI（可选）** · 桌面 App 已内置同一份服务；如需要在终端使用 `oma`，通过官方安装脚本获取最新稳定版单文件 CLI（Bun 编译，内置服务端、前端资源与运行时，无需 Node.js 或源码仓库）：
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/wyf0931/pi-harness/main/scripts/install.sh | sh
@@ -27,34 +51,8 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
 
    也可以直接从 [GitHub Releases](https://github.com/wyf0931/pi-harness/releases/latest) 手动下载 `ohmyagent-<版本>-darwin-arm64.tar.gz`，解压后运行 `./ohmyagent/oma install`。
 
-   **macOS 桌面应用** · 同一 Releases 页面提供 `ohmyagent-<版本>-darwin-arm64.dmg`。打开后把 `Omatelier.app` 拖入「应用程序」即可双击使用，无需终端。应用内置同一份 `oma` sidecar，首次启动自动拉起本地 Host 并在窗口中加载完整工作台；关闭窗口或 `Cmd+Q` 会停止 sidecar，重复双击只会聚焦已有窗口。App 与 `oma` CLI 共用 `~/Library/Application Support/ohmyagent/`，因此 CLI 中已有的会话、Profile、Workspace 与设置可直接在 App 中继续使用；卸载 App 不会删除该目录。App 更新通过下载新版 dmg 完成，`oma update` 只更新 `~/.local/share/ohmyagent` 中的 CLI，两者版本可能不同。
-
-   当前桌面构建使用 ad-hoc 签名与 Hardened Runtime（未启用 App Sandbox）。如果 macOS 首次打开提示未验证开发者，请右键点击 `Omatelier.app` 选择「打开」并确认，或执行：
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Omatelier.app
-   ```
-
-   **Homebrew 安装（仅 App cask）** · 通过 tap 安装与升级 macOS App。Omatelier 的 Homebrew 通道只发布 App cask，不提供 CLI formula；CLI 继续使用上面的 `install.sh` 与 `oma update`：
-
-   ```sh
-   brew tap wyf0931/omatelier
-   brew install --cask omatelier
-   brew upgrade --cask omatelier
-   brew uninstall --cask omatelier        # 保留用户数据
-   brew uninstall --cask --zap omatelier  # 清理 App 数据、缓存与日志
-   ```
-
-   cask 的版本与 SHA-256 由 tap 仓库 workflow 从最新稳定版 GitHub Release 的 `ohmyagent-<版本>-darwin-arm64.dmg` 与 `.sha256` 自动生成，不手工修改。`brew uninstall --cask --zap` 会删除与 CLI 共用的 `~/Library/Application Support/ohmyagent`（以及 `~/Library/Logs/Omatelier` 等），执行前请确认。当前 App 未公证，`brew install --cask --no-quarantine omatelier` 会跳过 Gatekeeper 隔离检查，存在安全风险，仅在信任发布来源时使用；常规方式仍是右键「打开」或执行上面的 `xattr` 命令。
-
-2. **启动 WebUI** · 安装后在任意目录运行：
-
-   ```sh
-   oma webui
-   ```
-
-   执行后将启动本机回环 WebUI（默认 `http://127.0.0.1:4317`）、输出可访问地址并自动在默认浏览器中打开页面；按 `Ctrl+C` 优雅停止服务。
-3. **开始聊天** · 在浏览器中打开 [本地工作台](http://127.0.0.1:4317)，在 **Settings → Models** 配置模型和自己的 Provider 凭据，再用 **New chat** 选择工作区并发送消息。
+2. **开始使用** · 双击 `Omatelier.app`；或在终端运行 `oma webui` 启动本机回环 WebUI（默认 `http://127.0.0.1:4317`），输出地址并自动在默认浏览器中打开页面，按 `Ctrl+C` 优雅停止服务。
+3. **开始聊天** · 在 App 窗口或浏览器打开 [本地工作台](http://127.0.0.1:4317)，在 **Settings → Models** 配置模型和自己的 Provider 凭据，再用 **New chat** 选择工作区并发送消息。
 
 如果 `~/.local/bin` 尚未加入 `PATH`，可直接运行 `~/.local/bin/oma webui` 或 `~/.local/bin/ohmyagent webui`（若本地已有非本项目的 `oma`，安装会保留原文件并提示使用 `ohmyagent`）。`oma` 与 `ohmyagent` 参数完全一致，无子命令运行 `oma` 等同于 `oma webui`。
 
@@ -100,12 +98,15 @@ Omatelier 是本地优先的私人 AI Agent 工作台。用 `oma` 启动，在�
 
 | 操作 | 命令 |
 | --- | --- |
-| 查看版本 | `oma --version` |
-| 更新到最新稳定版 | `oma update` |
-| 更新到最新预发布版 | `oma update --pre` |
-| 卸载 | `oma uninstall` |
+| 升级 App（Homebrew） | `brew upgrade --cask omatelier` |
+| 卸载 App（保留数据） | `brew uninstall --cask omatelier` |
+| 卸载 App 并清理数据、缓存与日志 | `brew uninstall --cask --zap omatelier` |
+| 查看 CLI 版本 | `oma --version` |
+| 更新 CLI 到最新稳定版 | `oma update` |
+| 更新 CLI 到最新预发布版 | `oma update --pre` |
+| 卸载 CLI | `oma uninstall` |
 
-更新和卸载会保留数据库、Provider 配置和工作区。版本变更记录见 [CHANGELOG.md](CHANGELOG.md)，发版流程见 [版本管理与发布规范](docs/RELEASE.md)。macOS 默认数据目录为 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 或 `--data-dir` 指定安装目录以外的位置。
+App 通过新版 dmg 或 Homebrew 升级；CLI 的更新和卸载会保留数据库、Provider 配置与工作区，App 的普通卸载同样保留数据，只有 `--zap` 会清理与 CLI 共用的 `~/Library/Application Support/ohmyagent/`。版本变更记录见 [CHANGELOG.md](CHANGELOG.md)，发版流程见 [版本管理与发布规范](docs/RELEASE.md)。macOS 默认数据目录为 `~/Library/Application Support/ohmyagent/`，也可通过 `PI_DATA_DIR` 或 `--data-dir` 指定安装目录以外的位置。
 
 ## 从源码启动
 
