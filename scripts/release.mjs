@@ -262,25 +262,22 @@ async function runMain() {
   if (parsed.localPublish) {
     const platformKey = `${process.platform}-${process.arch}`
     const releaseEnv = { ...process.env, OHMYAGENT_BUILD_VERSION: nextVersion }
-    runInherited(cwd, 'npm', ['run', 'build:distribution'], releaseEnv)
-    runInherited(cwd, 'npm', ['run', 'build:desktop'], { ...releaseEnv, OHMYAGENT_SKIP_CLI_BUILD: '1' })
+    runInherited(cwd, 'npm', ['run', 'build:sidecar'], releaseEnv)
+    runInherited(cwd, 'npm', ['run', 'build:desktop'], { ...releaseEnv, OHMYAGENT_SKIP_SIDECAR_BUILD: '1' })
     if (parsed.verify) {
       const verifyEnv = { ...releaseEnv, OHMYAGENT_TEST_PREBUILT: '1' }
-      runInherited(cwd, 'npm', ['run', 'test:cli'], verifyEnv)
-      runInherited(cwd, 'npm', ['run', 'test:distribution'], verifyEnv)
+      runInherited(cwd, 'npm', ['run', 'test:sidecar'], verifyEnv)
       runInherited(cwd, 'npm', ['run', 'test:desktop'], verifyEnv)
     }
     git(cwd, ['push', 'origin', branch], { stdio: 'inherit' })
     git(cwd, ['push', 'origin', tag], { stdio: 'inherit' })
 
-    const archive = join(cwd, 'dist', 'release', `ohmyagent-${nextVersion}-${platformKey}.tar.gz`)
-    const shaFile = `${archive}.sha256`
     const dmg = join(cwd, 'dist', 'release', `ohmyagent-${nextVersion}-${platformKey}.dmg`)
     const dmgShaFile = `${dmg}.sha256`
     const sumsFile = join(cwd, 'dist', 'release', 'SHA256SUMS.txt')
     const ghArgs = [
       'release', 'create', tag,
-      archive, shaFile, dmg, dmgShaFile, sumsFile,
+      dmg, dmgShaFile, sumsFile,
       '--repo', REPO_SLUG,
       '--target', releaseSha,
       '--title', tag,

@@ -10,24 +10,14 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { shouldAutoOpen } from '../release/open-browser.ts'
 import { eventUntil, json } from './host.mjs'
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
-test('browser auto-open policy respects flags, CI, SSH, and env', () => {
-  assert.deepEqual(shouldAutoOpen(undefined, {}), { open: true })
-  assert.equal(shouldAutoOpen(false, {}).open, false)
-  assert.equal(shouldAutoOpen(true, { OMA_NO_OPEN: '1', CI: '1' }).open, true)
-  assert.equal(shouldAutoOpen(undefined, { OMA_NO_OPEN: '1' }).open, false)
-  assert.equal(shouldAutoOpen(undefined, { CI: '1' }).open, false)
-  assert.equal(shouldAutoOpen(undefined, { SSH_CONNECTION: '1 2 3 4' }).open, false)
-})
-
-test('Bun standalone CLI runs `oma webui` with embedded assets, CodeMode worker, Pi Extensions, and clean error/exit handling', { timeout: 180_000 }, async () => {
+test('Bun single-file sidecar runs `oma webui` with embedded assets, CodeMode worker, Pi Extensions, and clean error/exit handling', { timeout: 180_000 }, async () => {
   const binary = resolve('dist/release/oma')
   if (!process.env.OHMYAGENT_TEST_PREBUILT) {
-    execFileSync('npm', ['run', 'build:cli'], { stdio: 'inherit' })
+    execFileSync('npm', ['run', 'build:sidecar'], { stdio: 'inherit' })
   }
   assert.ok(existsSync(binary), 'Expected compiled binary at dist/release/oma')
 
@@ -215,11 +205,15 @@ export default function register(pi: any) {
     }
     const cli = (args) => execFileSync(isolatedBin, args, { encoding: 'utf8', cwd: work, env })
 
-    // Verify CLI help, version, and error paths
+    // Verify sidecar help, version, and error paths (removed standalone CLI commands must fail)
     assert.match(cli(['--version']).trim(), /^\d+\.\d+\.\d+$/)
     assert.match(cli(['--help']), /oma webui/)
     assert.match(cli(['webui', '--help']), /--no-open/)
     assert.match(cli(['webui', '--help']), /--print-json/)
+    assert.doesNotMatch(cli(['--help']), /\boma (install|update|uninstall)\b/)
+    assert.throws(() => cli(['install']), /Unknown command/)
+    assert.throws(() => cli(['update']), /Unknown command/)
+    assert.throws(() => cli(['uninstall']), /Unknown command/)
     assert.throws(() => cli(['unknown-cmd']), /Unknown command/)
     assert.throws(() => cli(['webui', '--port', 'not-a-port']), /Invalid port/)
     assert.throws(() => cli(['webui', '--port', '70000']), /out of range/)

@@ -123,13 +123,13 @@ ohmyagent 基于 Pi Durable 原生 `@earendil-works/pi-telemetry` 实现了标�
 
 #### 方式 B：通过标准 OpenTelemetry 环境变量配置
 
-适合 CLI / 自动化脚本启动场景：
+适合本地开发或自动化脚本启动 Host 场景：
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318" \
 OTEL_SERVICE_NAME="ohmyagent" \
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20your-token" \
-oma webui
+npm start
 ```
 
 支持的标准变量：

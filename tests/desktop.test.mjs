@@ -135,7 +135,7 @@ test('oma webui --print-json prints a JSON startup handshake', { skip: !isMac, t
   }
 })
 
-test('Omatelier.app shares CLI data, enforces single instance, and cleans up the sidecar on exit', { skip: !isMac, timeout: 120_000 }, async () => {
+test('Omatelier.app shares sidecar data, enforces single instance, and cleans up the sidecar on exit', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-app-'))
   const home = join(temp, 'home')
