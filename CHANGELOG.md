@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Align Chat detail Markdown typography with DeepSeek Harness (#152): extract theme-decoupled `--markdown-*` rhythm and semantic color tokens in `:root`, adopt a 16px block rhythm with zeroed edge margins, add heading/list/task-list/link/blockquote/hairline rules, scale inline code to `0.875em` (with `8px` radius and `0.5px` border, following body font size), derive secondary scale tokens shared by tables and `.turn-thought`, add a `.md-code-block` card with language header, line-wrap toggle, and copy button (`11px/19px`, `16px` radius, `6px 22px 20px` padding), add `[data-markdown-variant="compact"]` token overrides, and keep Markdown `<img>` disallowed for security.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

@@ -13,15 +13,24 @@ test('Chrome applies independent content and code sizes with a responsive headin
     const host = await working.start()
     const session = await json(host, '/sessions', { body: {}, status: 201 })
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] })
     await page.addInitScript(() => {
       if (!localStorage.getItem('ohmyagent.appearance')) {
         localStorage.setItem('ohmyagent.appearance', JSON.stringify({ theme: 'meta', appearance: 'light' }))
       }
     })
+    const codeSample = 'long-'.repeat(150)
     const reply = [
       '# Heading one', '', '## Heading two', '', '### Heading three', '', '#### Heading four', '',
-      'See `app.py:235`，这里使用 `app.render_template`。', '', '长路径 `' + '目录/' + 'a'.repeat(256) + '` 结束。', '', '```text', 'long-'.repeat(150), '```',
+      '- First item', '- Second item', '',
+      'Task list:', '',
+      '- [x] Done task', '- [ ] Open task', '',
+      'See `app.py:235`，这里使用 `app.render_template` and [Omatelier](https://example.com).', '',
+      '> Quoted insight', '',
+      '---', '',
+      '长路径 `' + '目录/' + 'a'.repeat(256) + '` 结束。', '',
+      '```ts', codeSample, '```', '',
+      'Closing paragraph.',
     ].join('\n')
     const snapshot = {
       busy: false, queue: [], partial: '',
@@ -46,25 +55,116 @@ test('Chrome applies independent content and code sizes with a responsive headin
     })
     const composer = page.getByRole('textbox', { name: 'Message', exact: true })
     const bubble = page.getByText('Example question', { exact: true })
-    const paragraph = markdown.locator('p').first()
+    const paragraph = markdown.locator('p').filter({ hasText: 'app.py:235' }).first()
+    const closing = markdown.locator('p').last()
     const inlineCode = paragraph.locator('code')
-    const longCode = markdown.locator('p').last().locator('code')
-    const code = markdown.locator('pre')
+    const longCode = markdown.locator('p').filter({ hasText: '长路径' }).locator('code')
+    const codeCard = markdown.locator('.md-code-block')
+    const code = codeCard.locator('pre')
+    const link = paragraph.locator('a')
+    const list = markdown.locator('ul').first()
+    const taskList = markdown.locator('ul.contains-task-list')
+    const quote = markdown.locator('blockquote')
+    const rule = markdown.locator('hr')
+
     assert.deepEqual(await headingSizes(), [21, 19, 18, 14])
     assert.deepEqual(await typography(paragraph), ['14px', '24px'])
-    assert.deepEqual(await typography(code), ['11px', '18px'])
-    assert.deepEqual(await typography(code.locator('code')), ['11px', '18px'])
-    assert.deepEqual(await typography(inlineCode.first()), ['14px', '14px'])
+    assert.deepEqual(await typography(code), ['11px', '19px'])
+    assert.deepEqual(await typography(code.locator('code')), ['11px', '19px'])
+    assert.deepEqual(await typography(inlineCode.first()), ['12.25px', 'normal'])
     assert.equal(await paragraph.evaluate(element => element.getBoundingClientRect().height), 24)
     const inlineStyle = () => inlineCode.first().evaluate(element => {
-      const { backgroundColor, paddingInlineStart, verticalAlign } = getComputedStyle(element)
-      return [backgroundColor, paddingInlineStart, verticalAlign]
+      const { backgroundColor, paddingInlineStart, borderTopLeftRadius, borderTopWidth, verticalAlign } = getComputedStyle(element)
+      return [backgroundColor, paddingInlineStart, borderTopLeftRadius, borderTopWidth, verticalAlign]
     })
     const lightStyle = await inlineStyle()
     assert.notEqual(lightStyle[0], 'rgba(0, 0, 0, 0)')
-    assert.ok(Number.parseFloat(lightStyle[1]) > 0)
-    assert.equal(lightStyle[2], 'baseline')
+    assert.equal(lightStyle[1], '5px')
+    assert.equal(lightStyle[2], '8px')
+    assert.notEqual(lightStyle[3], '0px')
+    assert.equal(lightStyle[4], 'baseline')
     assert.deepEqual(await typography(composer), ['14px', '24px'])
+
+    // Block rhythm, headings, lists, links, blockquote, hr.
+    assert.equal(await markdown.locator('> :first-child').evaluate(el => getComputedStyle(el).marginTop), '0px')
+    assert.equal(await closing.evaluate(el => getComputedStyle(el).marginBottom), '0px')
+    assert.deepEqual(await paragraph.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.marginTop, cs.marginBottom]
+    }), ['16px', '16px'])
+    assert.deepEqual(await markdown.locator('h2').evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.fontWeight, cs.marginTop, cs.marginBottom]
+    }), ['700', '32px', '16px'])
+    assert.equal(await markdown.locator('h4').evaluate(el => getComputedStyle(el).marginBottom), '8px')
+    assert.deepEqual(await list.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.marginTop, cs.paddingLeft, getComputedStyle(el.querySelectorAll('li')[1]).marginTop]
+    }), ['8px', '18px', '6px'])
+    assert.deepEqual(await taskList.evaluate(el => {
+      const cs = getComputedStyle(el)
+      const cb = el.querySelector('input[type="checkbox"]')
+      return [cs.listStyleType, getComputedStyle(cb).marginRight]
+    }), ['none', '8px'])
+    assert.deepEqual(await link.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.fontWeight, cs.textDecorationLine]
+    }), ['500', 'none'])
+    await link.hover()
+    assert.deepEqual(await link.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.textDecorationLine, cs.textDecorationStyle, cs.textUnderlineOffset]
+    }), ['underline', 'dotted', '3px'])
+    await page.mouse.move(0, 0)
+    assert.deepEqual(await quote.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.borderLeftWidth, cs.paddingLeft, cs.marginTop]
+    }), ['2px', '14px', '16px'])
+    assert.deepEqual(await rule.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.marginTop, cs.marginBottom, cs.borderTopWidth, cs.height]
+    }), ['32px', '32px', '0px', '0.5px'])
+
+    // Code block card metrics, copy & line-wrap controls.
+    assert.equal(await codeCard.evaluate(el => getComputedStyle(el).borderTopLeftRadius), '16px')
+    assert.equal(await codeCard.locator('.md-code-block__lang').textContent(), 'ts')
+    assert.deepEqual(await code.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft, cs.whiteSpace]
+    }), ['6px', '22px', '20px', '22px', 'pre'])
+    await codeCard.getByRole('button', { name: 'Copy code' }).click()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), codeSample)
+    const wrapButton = codeCard.getByRole('button', { name: 'Wrap lines' })
+    await wrapButton.click()
+    assert.equal(await codeCard.getAttribute('data-wrap'), 'true')
+    assert.equal(await code.evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap')
+    await codeCard.getByRole('button', { name: 'Disable line wrap' }).click()
+    assert.equal(await codeCard.getAttribute('data-wrap'), 'false')
+    assert.equal(await code.evaluate(el => getComputedStyle(el).whiteSpace), 'pre')
+
+    // Multi-theme semantic color tokens (Light/Dark × Meta/Pinterest/Apple).
+    for (const palette of ['meta', 'pinterest', 'apple']) {
+      for (const appearance of ['light', 'dark']) {
+        await page.evaluate(({ palette, appearance }) => {
+          document.documentElement.dataset.palette = palette
+          document.documentElement.dataset.appearance = appearance
+        }, { palette, appearance })
+        const colors = await markdown.evaluate(root => {
+          const ic = getComputedStyle(root.querySelector('p code')).backgroundColor
+          const cb = getComputedStyle(root.querySelector('.md-code-block')).backgroundColor
+          const qr = getComputedStyle(root.querySelector('blockquote')).borderLeftColor
+          const lk = getComputedStyle(root.querySelector('a')).color
+          return { ic, cb, qr, lk }
+        })
+        for (const [key, value] of Object.entries(colors)) {
+          assert.notEqual(value, 'rgba(0, 0, 0, 0)', `${palette} ${appearance} ${key} should not be transparent`)
+        }
+      }
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.palette = 'meta'
+      document.documentElement.dataset.appearance = 'light'
+    })
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
@@ -100,8 +200,8 @@ test('Chrome applies independent content and code sizes with a responsive headin
     assert.deepEqual(await typography(paragraph), ['22px', '32px'])
     assert.deepEqual(await typography(bubble), ['22px', '32px'])
     assert.deepEqual(await typography(composer), ['22px', '32px'])
-    assert.deepEqual(await typography(code), ['16px', '23px'])
-    assert.deepEqual(await typography(inlineCode.first()), ['22px', '22px'])
+    assert.deepEqual(await typography(code), ['16px', '24px'])
+    assert.deepEqual(await typography(inlineCode.first()), ['19.25px', 'normal'])
     assert.equal(await paragraph.evaluate(element => element.getBoundingClientRect().height), 32)
     await page.locator('button.turn-process-toggle').click()
     await page.locator('.tool-card summary').click()
@@ -110,7 +210,7 @@ test('Chrome applies independent content and code sizes with a responsive headin
     await page.reload()
     await code.waitFor()
     assert.deepEqual(await headingSizes(), [29, 27, 26, 22])
-    assert.deepEqual(await typography(code), ['16px', '23px'])
+    assert.deepEqual(await typography(code), ['16px', '24px'])
     await page.evaluate(() => {
       const preferences = JSON.parse(localStorage.getItem('ohmyagent.appearance') ?? '{}')
       localStorage.setItem('ohmyagent.appearance', JSON.stringify({ ...preferences, appearance: 'dark' }))
@@ -120,8 +220,8 @@ test('Chrome applies independent content and code sizes with a responsive headin
     const darkStyle = await inlineStyle()
     assert.notEqual(darkStyle[0], 'rgba(0, 0, 0, 0)')
     assert.notEqual(darkStyle[0], lightStyle[0])
-    assert.deepEqual(await typography(inlineCode.first()), ['22px', '22px'])
-    await page.setViewportSize({ width: 375, height: 720 })
+    assert.deepEqual(await typography(inlineCode.first()), ['19.25px', 'normal'])
+    await page.setViewportSize({ width: 390, height: 720 })
     const wrapping = await longCode.evaluate(element => ({
       lines: element.getClientRects().length,
       scrollWidth: element.parentElement.scrollWidth,
