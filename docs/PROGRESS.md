@@ -1,3 +1,15 @@
+## 2026-12-23 · #146 桌面 Rust 壳 rustfmt 门禁与工具链固定
+
+任务分支 `wyf0931/chore-desktop-rust-shell-rustfmt-build.rs-main.r` 提交 `3937497`（合入前两次同步 `develop`，合并提交 `ee8d651` / `f9b18d5` / `a5c0067`）已以 `git merge --no-ff` 合入本地 `develop`（`5cce470`）。
+
+- 新增 `apps/desktop/src-tauri/rust-toolchain.toml` 固定 Rust `1.91.1` 与 `rustfmt` 组件；`cargo fmt` 统一 `build.rs` 与 `src/main.rs` 格式（仅格式改动）。
+- 新增本地脚本 `npm run check:rust`（`cd apps/desktop/src-tauri && cargo fmt --check`）；`.github/workflows/ci.yml` 的 `desktop-dmg` job 与 `.github/workflows/release.yml` 均把 `dtolnay/rust-toolchain` 固定到 `toolchain: '1.91.1'` + `components: rustfmt`，并在构建前执行 `npm run check:rust`。
+- `tests/desktop.test.mjs` 新增回归用例校验工具链固定、CI/release 门禁与本地脚本，并在本机有 `cargo` 时实际执行 `cargo fmt --check`；同步 `docs/BOOTSTRAP.md`、`apps/desktop/README.md` 与 `CHANGELOG.md`。
+
+验证：任务分支与合入后的 `develop`（`5cce470`）通过 `npm run check:rust`、`npm run check`、`npm run lint`、`npm run build`、`git diff --check`；同步 `develop` 前的任务分支通过 `npm run build:desktop`、`OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop`（9/9，含桌面布局/菜单/签名/dmg/WebKit 冒烟）与 `OHMYAGENT_TEST_PREBUILT=1 npm run test:cli`（2/2）。合入最新 `develop` 后重新打包因本机残留 dmg 挂载点（`hdiutil: couldn't unmount`）中止，按用户要求不再重复打包。
+
+未验证条件：GitHub Actions 远端 `desktop-dmg` / release workflow 上新增的 `cargo fmt --check` 门禁尚未实际推送运行；合入最新 `develop` 后未重新运行完整 `npm run test:desktop` 打包链，桌面 App / dmg 的实际构建与人工 UAT 待用户确认。
+
 ## 2026-12-23 · #148 macOS App skills.sh 安装找不到 npx（GUI 启动 Host 的 PATH 问题）
 
 任务分支 `wyf0931/desktop-app-skills.sh-gui-host-npx-executable-no` 提交 `736ceba`（合入前同步最新 `develop` `d6aeddf` 并解决 `CHANGELOG.md` 冲突，合并提交 `66183c9`）已以 `git merge --no-ff` 合入本地 `develop`（`92e39fe`）。
