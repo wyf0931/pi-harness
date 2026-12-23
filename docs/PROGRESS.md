@@ -1,3 +1,20 @@
+## 2026-12-23 · 快捷键绑定与 Settings → Shortcuts 管理页（#143 / F64）
+
+任务分支 `feat/shortcuts-settings` 提交 `797064f` 已以 `git merge --no-ff` 合入本地 `develop`（`b858738`）。
+
+- 参考 DeepSeek Harness 0.3.0-rc.4 macOS 桌面默认键位，按现有功能拟定并实现快捷键绑定清单（见 `docs/shortcuts.md`）：
+  - 可编辑：新会话 `⌘N`、搜索会话 `⌘K`、添加工作区 `⌘O`、重命名会话 `⌥⌘G`、展开／收起左侧栏 `⌘B`、展开／收起文件面板 `⌥⌘B`、打开设置 `⌘,`、快捷键速查 `⌘/`（打开 Settings → Shortcuts）。
+  - 固定只读：消息发送 `Enter`、换行 `Shift+Enter`、互补 Queue／Steer `⌘Enter`（`⌃Enter` 也可）、`/` 命令菜单、500 ms 内双按 `Esc` 停止生成、增大字号 `⌘=`／`⇧⌘=`、减小字号 `⌘-`、菜单 `↑`/`↓`/`Enter`/`Esc`。
+  - 未实现功能（分叉/归档会话、已读未读、工作区文件树、浏览器、终端、分栏、面板全屏、刷新、关闭窗口、在本地打开、`@` 引用菜单、审批）未列入。
+- 新增 `apps/web/src/shortcuts.ts` 快捷键注册表、Mac/非 Mac 键位格式化与匹配（按 `event.code` 兼容 `Option` 组合键）、冲突与修饰键校验、localStorage `ohmyagent.shortcuts` 持久化与重置；`App`、`SidebarPanels`、`Conversation`、`SlashMenu` 接入实际行为，Composer 支持 `⌘/⌃Enter` 互补投递与双 `Esc` 停止生成。
+- 新增 `apps/web/src/ShortcutsSettings.tsx` 与 Settings “Shortcuts” tab：按分类展示可编辑与固定绑定、录制新组合键、显示 Modified/Fixed 标记、单项/全部重置、冲突提示与窄屏布局；同步 en / zh-CN 文案与 `styles.css`。
+- 桌面壳 **Open in Browser** 菜单快捷键改为 `CmdOrCtrl+Alt+O`（`⌥⌘O`），避免与添加工作区 `⌘O` 冲突；同步 `tests/desktop.test.mjs`。
+- 登记 F64（issue #143）与 `npm run test:shortcuts`；新增 `tests/shortcuts.test.mjs` 覆盖键位定义/格式化、Settings Shortcuts 展示与跳过项、冲突校验、录制、持久化、重置、实际快捷键（搜索/添加工作区/设置/速查/重命名/文件面板/新会话/字号/左侧栏）、互补 Queue/Steer 与双 Esc 停止、390px 布局；同步 `CHANGELOG.md`、`docs/features.md`、`docs/shortcuts.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:shortcuts`（2/2）、`npm run test:i18n`（7/7）、`npm run test:ui-consistency`（2/2）、`npm run test:cli`（2/2）与 `npm run test:desktop`（8/8，含 Tauri 重新构建、dmg、桌面菜单与 WebKit 冒烟）；`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F64`（2/2）。
+
+未验证条件：真实 Omatelier.app 窗口（需重新构建/安装 App 与 dmg）中的快捷键手感、Option 组合键实际键盘布局与人工视觉 UAT 待确认；Web 与 Windows/Linux 平台键位映射仅由单测与 Playwright Control 组合覆盖，未在真实 Windows/Linux 浏览器验证；快捷键设置仅持久化于浏览器 localStorage，未做跨设备同步；未重新构建/安装 `/Applications/Omatelier.app`；develop 工作区 `apps/desktop/src-tauri/src/main.rs` 既有 rustfmt 未提交改动保留未纳入提交。
+
 ## 2026-12-23 · Extensions Discover 迁移到可安装 npm Pi 包
 
 任务分支 `wyf0931/extension-discover` 提交 `e7a2eef` 已以 `git merge --no-ff` 合入本地 `develop`（`ebc31f0`）。
