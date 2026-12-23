@@ -652,16 +652,16 @@ fn reveal_path(root: String, path: String) -> Result<(), String> {
     }
     let canonical_root = fs::canonicalize(&root_path)
         .map_err(|_| "The workspace folder is unavailable.".to_string())?;
-    let canonical_target = fs::canonicalize(&target_path)
-        .map_err(|_| "The file is unavailable.".to_string())?;
+    let canonical_target =
+        fs::canonicalize(&target_path).map_err(|_| "The file is unavailable.".to_string())?;
     if canonical_root.parent().is_none() || !canonical_root.is_dir() {
         return Err("The workspace folder is invalid.".to_string());
     }
     if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
         return Err("The file is outside the workspace folder.".to_string());
     }
-    let metadata = fs::metadata(&canonical_target)
-        .map_err(|_| "The file is unavailable.".to_string())?;
+    let metadata =
+        fs::metadata(&canonical_target).map_err(|_| "The file is unavailable.".to_string())?;
     if !metadata.is_file() {
         return Err("Only regular files can be revealed.".to_string());
     }
