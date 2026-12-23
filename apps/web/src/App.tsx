@@ -7,20 +7,22 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
 import { resolveClientEffectiveSandbox } from './SandboxSettings.tsx'
-import type { ControlPage, PluginTab } from './plugins.tsx'
+import type { ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
+import { useAppearance } from './Appearance.tsx'
+import { emitShortcutAction, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
 
 const stageActionLabelKeys: Record<StageAction, MessageKey> = {
@@ -43,6 +45,9 @@ export function App() {
   const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
   const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>()
+  const [appearance, updateAppearance] = useAppearance()
+  const shortcutState = useShortcutState()
 
   const onPop = useCallback(() => { setDrawer(false); setError('') }, [])
   const navigation = useNavigation(onPop)
@@ -151,16 +156,47 @@ export function App() {
 
   useEffect(() => {
     function onShortcut(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat ||
-          event.key.toLowerCase() !== 'b' || document.querySelector('dialog[open]') ||
-          document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) return
-      event.preventDefault()
-      if (matchMedia('(max-width: 710px)').matches) setDrawer(value => !value)
-      else setCollapsed(value => !value)
+      if (event.repeat || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]:modal')) return
+      if (matchesShortcut(event, 'Mod+=') || matchesShortcut(event, 'Shift+Mod+=')) {
+        event.preventDefault()
+        updateAppearance({
+          contentFontSize: Math.min(22, appearance.contentFontSize + 1),
+          codeFontSize: Math.min(16, appearance.codeFontSize + 1),
+        })
+        return
+      }
+      if (matchesShortcut(event, 'Mod+-')) {
+        event.preventDefault()
+        updateAppearance({
+          contentFontSize: Math.max(10, appearance.contentFontSize - 1),
+          codeFontSize: Math.max(10, appearance.codeFontSize - 1),
+        })
+        return
+      }
+      const action = matchCustomShortcut(event, shortcutState.bindings)
+      if (!action) return
+      let handled = true
+      if (action === 'session.new') {
+        if (!settings || !workspace) handled = false
+        else startDraft()
+      } else if (action === 'sidebar.toggle') {
+        if (matchMedia('(max-width: 710px)').matches) setDrawer(value => !value)
+        else setCollapsed(value => !value)
+      } else if (action === 'settings.open') {
+        openSettingsSection()
+      } else if (action === 'shortcuts.cheatsheet') {
+        openSettingsSection('shortcuts')
+      } else if (action === 'files.toggle') {
+        if (page !== null) handled = false
+        else emitShortcutAction(action)
+      } else {
+        emitShortcutAction(action)
+      }
+      if (handled) event.preventDefault()
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [])
+  }, [shortcutState.bindings, settings, workspace, page, appearance.contentFontSize, appearance.codeFontSize])
 
   function select(session: Session | null, run?: string) {
     setPrefill({ text: '', id: '' })
@@ -239,8 +275,16 @@ export function App() {
 
   function selectWorkspace(id: string) { setWorkspace(id); select(null) }
   function openPage(target: ControlPage) {
-    if (target === 'settings') navigate({ kind: 'settings' }, { chat, settingsFrom: control })
-    else if (target !== page) navigate({ kind: 'control', page: target }, { chat })
+    if (target === 'settings') {
+      setSettingsSection(undefined)
+      navigate({ kind: 'settings' }, { chat, settingsFrom: control })
+    } else if (target !== page) navigate({ kind: 'control', page: target }, { chat })
+    setDrawer(false)
+  }
+
+  function openSettingsSection(section?: SettingsSection) {
+    setSettingsSection(section)
+    navigate({ kind: 'settings' }, { chat, settingsFrom: control })
     setDrawer(false)
   }
 
@@ -327,7 +371,7 @@ export function App() {
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
-      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
+      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
@@ -401,6 +445,19 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
+  useEffect(() => {
+    function onShortcut(event: Event) {
+      if ((event as CustomEvent<string>).detail !== 'files.toggle' || !visible || tracing || !session) return
+      if (filesOpen) closeFiles()
+      else {
+        setDrawerTab('files')
+        setFilesOpen(true)
+      }
+    }
+    window.addEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+    return () => window.removeEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+  }, [visible, tracing, session, filesOpen])
 
   useEffect(() => {
     if (!session) return
@@ -563,7 +620,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setChangingModel(false) }
   }
 
-  async function send(event?: FormEvent) {
+  async function send(event?: FormEvent, deliveryOverride?: BusyInputMode) {
     event?.preventDefault()
     const draftText = draft.trim()
     if (!hasMessage || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
@@ -579,7 +636,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         draftStage.ready ? { enabled: draftStageEnabled } : undefined)
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
-      const mode = target.team ? undefined : busyPreference
+      const mode = target.team ? undefined : (deliveryOverride ?? busyPreference)
       const files = attachments.length
         ? await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
         : undefined
@@ -616,6 +673,24 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     catch (error) { setError(errorText(error)) }
     finally { setPosting(false) }
   }
+
+  useEffect(() => {
+    if (!visible || !busy) return
+    let lastEscape = 0
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return
+      const now = performance.now()
+      if (lastEscape > 0 && now - lastEscape <= 500) {
+        lastEscape = 0
+        event.preventDefault()
+        void stop()
+      } else {
+        lastEscape = now
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, busy, session?.id, posting])
 
   useEffect(() => {
     setEditingTitle(false)
@@ -793,8 +868,11 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           onKeyDown={event => {
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              const complementary = busy && busyPreference
+                ? (busyPreference === 'steer' ? 'followUp' : 'steer')
+                : undefined
               event.preventDefault()
-              void send()
+              void send(undefined, event.metaKey || event.ctrlKey ? complementary : undefined)
             }
           }} />
         </div>

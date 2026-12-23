@@ -9,6 +9,7 @@ import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoi
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
 export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands'
 export type ContentPage = Exclude<ControlPage, 'settings'>
+export type SettingsSection = 'general' | 'conversation' | 'sandbox' | 'models' | 'skills' | 'memory' | 'shortcuts'
 export type ControlProps = {
   page: ContentPage
   pluginTab: PluginTab
@@ -52,7 +53,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }

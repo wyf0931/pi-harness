@@ -949,6 +949,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 2,
       "fail": 0
     }
+  },
+  {
+    "id": "F64",
+    "issue": 143,
+    "stage": "active",
+    "behavior": "快捷键绑定：参考 DSH macOS 桌面默认键位但只保留 Omatelier 已有功能，提供可编辑快捷键（新会话 ⌘N、搜索会话 ⌘K、添加工作区 ⌘O、重命名会话 ⌥⌘G、左侧栏 ⌘B、文件面板 ⌥⌘B、设置 ⌘,、快捷键速查 ⌘/）与固定只读动作（消息输入 Enter/Shift+Enter/⌘Enter 或 ⌃Enter 互补 Queue/Steer、`/` 命令菜单、500ms 内双击 Esc 停止生成，增大/减小字号，菜单 ↑/↓/Enter/Esc）；Settings → Shortcuts 展示全部分组，支持录制新组合键、冲突与缺少修饰键校验、单项/全部重置、修改标记与 localStorage 持久化，固定动作用 Fixed 标记且不可编辑；不存在对应功能的 DSH 动作不显示；Web/Windows/Linux 将 Mod 映射为 Ctrl。",
+    "verification": "npm run test:shortcuts",
+    "state": "pending"
   }
 ]
 ```
