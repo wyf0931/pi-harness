@@ -1,3 +1,15 @@
+## 2026-12-23 · #149 Orchestration「Maximum re-plans / fix loops」表单字段样式统一
+
+任务分支 `wyf0931/settings-models-orchestration-maximum-re-plans-f` 提交 `e552050` 已以 `git merge --no-ff` 合入本地 `develop`（`b28c479`）。
+
+- `apps/web/src/StageRoutingFields.tsx` 抽出共享 `StageMaxReplansField`，统一使用 `.control-form-field` + `.control-form-label` 字段结构并保留 `<label>` 点击聚焦与 `aria-label`；`ModelsPage.tsx` 的 `StageRoutingForm` 为 `<form>` 补上 `control-form`，与 `ProfilesPage.tsx` 的 Agents → Model（Routing）编辑弹窗共同复用该字段。
+- `styles.css` 将 `.stage-max-replans-field .control-muted` 提示文案设为 `12px` / `font-weight: 400`，与 stage 角色卡片说明一致；标签继承 `.control-form-field` 的 `12px` / `500` / `--muted`，数字输入框在 `.control-form` 下使用统一 `.input` 样式；`.stage-routing-form` 保留 `12px` 间距。
+- `tests/stage-routing.test.mjs` 在 Settings → Models → Orchestration 与 Agents → Model 两处断言标签/提示计算样式与参考字段一致、输入框圆角/边框/字号/高度一致（各自上下文背景符合 `--canvas` / 同一表单 `.input`）、点击标签聚焦输入框、390px 窄屏无横向溢出；同步 `CHANGELOG.md`。
+
+验证：任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run test:stage-routing`（2/2）；`develop` 通过 `npm run verify:feature -- F59`（2/2）。
+
+未验证条件：真实 Omatelier.app / 浏览器中 Settings → Models → Orchestration 与 Agents → Model 的中英文、Light/Dark 与 Meta / Pinterest / Apple 主题人工视觉 UAT 待确认；本次未重新构建桌面 App / dmg，未运行依赖真实模型的测试。
+
 ## 2026-12-23 · 快捷键绑定与 Settings → Shortcuts 管理页（#143 / F64）
 
 任务分支 `feat/shortcuts-settings` 提交 `797064f` 已以 `git merge --no-ff` 合入本地 `develop`（`b858738`）。
