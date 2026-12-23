@@ -10,7 +10,7 @@ import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
-import { StageRoutingFields } from './StageRoutingFields.tsx'
+import { StageMaxReplansField, StageRoutingFields } from './StageRoutingFields.tsx'
 import type { StageRoleValues } from './StageRoutingFields.tsx'
 
 const modelTabs = ['chat', ...AUXILIARY_MODEL_KINDS, 'stage'] as const
@@ -220,7 +220,7 @@ function StageRoutingForm({ settings, busy, submit }: {
     JSON.stringify({ plan: roles.plan, execute: roles.execute, verify: roles.verify }) !==
     JSON.stringify({ plan: settings.plan, execute: settings.execute, verify: settings.verify })
   const canSave = !busy && changed && replansValid && Boolean(roles.plan && roles.execute)
-  return <form className="aux-model-card stage-routing-form" aria-label={t('models.stageTitle')} onSubmit={async event => {
+  return <form className="aux-model-card control-form stage-routing-form" aria-label={t('models.stageTitle')} onSubmit={async event => {
     event.preventDefault()
     if (!canSave) return
     setSaved(false)
@@ -239,11 +239,8 @@ function StageRoutingForm({ settings, busy, submit }: {
     </div>
     <p className="control-muted">{t('models.stageHint')}</p>
     <StageRoutingFields options={settings.options} value={roles} disabled={busy} onChange={next => { setRoles(next); setSaved(false) }} />
-    <label className="control-form">{t('models.stageMaxReplans')}
-      <input className="input" type="number" min={0} max={10} step={1} value={maxReplans} disabled={busy}
-        aria-label={t('models.stageMaxReplans')} onChange={event => { setMaxReplans(event.target.value); setSaved(false) }} />
-      <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
-    </label>
+    <StageMaxReplansField value={maxReplans} disabled={busy}
+      onChange={next => { setMaxReplans(next); setSaved(false) }} />
     <div className="control-actions">
       <span role="status">{saved ? t('common.saved') : ''}</span>
       <button className="btn btn-primary" type="submit" disabled={!canSave}>
