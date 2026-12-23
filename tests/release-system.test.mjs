@@ -75,6 +75,7 @@ test('repository version SSOT and CHANGELOG.md stay synchronized', async () => {
 
 test('scripts/release.mjs executes dry-run, preminor -> prerelease -> graduate, changelog promotion, and tag guards in isolated git repo', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'ohmyagent-release-script-'))
+  const remote = await mkdtemp(join(tmpdir(), 'ohmyagent-release-remote-'))
   const releaseScript = resolve('scripts/release.mjs')
   const git = (args) => execFileSync('git', args, { cwd: temp, encoding: 'utf8' }).trim()
   const runRelease = (args) => execFileSync('node', [releaseScript, ...args], {
@@ -154,8 +155,20 @@ test('scripts/release.mjs executes dry-run, preminor -> prerelease -> graduate, 
     const finalChangelog = await readFile(join(temp, 'CHANGELOG.md'), 'utf8')
     assert.match(finalChangelog, /\[Unreleased\]: https:\/\/github\.com\/wyf0931\/pi-harness\/compare\/v0\.3\.0\.\.\.HEAD/)
     assert.match(finalChangelog, /\[0\.3\.0\]: https:\/\/github\.com\/wyf0931\/pi-harness\/compare\/v0\.3\.0-rc\.2\.\.\.v0\.3\.0/)
+
+    // 4) --push pushes both main and the release tag without crashing on inherited stdio
+    execFileSync('git', ['init', '--bare', remote], { encoding: 'utf8' })
+    git(['remote', 'add', 'origin', remote])
+    await writeFile(join(temp, 'push.txt'), 'push')
+    git(['add', 'push.txt'])
+    git(['commit', '-m', 'fix(cli): push release refs cleanly'])
+    runRelease(['patch', '--push', '--no-verify', '--date', '2026-12-19'])
+    assert.equal(JSON.parse(await readFile(join(temp, 'package.json'), 'utf8')).version, '0.3.1')
+    assert.equal(execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim(), git(['rev-parse', 'HEAD']))
+    assert.equal(execFileSync('git', ['--git-dir', remote, 'tag', '--list', 'v0.3.1'], { encoding: 'utf8' }).trim(), 'v0.3.1')
   } finally {
     await rm(temp, { recursive: true, force: true })
+    await rm(remote, { recursive: true, force: true })
   }
 })
 
