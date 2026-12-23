@@ -5,6 +5,7 @@ import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import officialSkillsJson from '../../registry/skills.json' with { type: 'json' }
 import { DEFAULT_SKILL_REGISTRIES } from '../../packages/protocol/index.ts'
+import { isMissingExecutableError, missingExecutableMessage, resolveExternalExecutable } from './executables.ts'
 import type {
   SkillCatalogEntry,
   SkillDiscoveryPolicy,
@@ -73,12 +74,16 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 5000): Promise<unkn
   }
 }
 
+function payloadSkillItems(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload
+  if (payload && typeof payload === 'object' && Array.isArray((payload as { skills?: unknown[] }).skills)) {
+    return (payload as { skills: unknown[] }).skills
+  }
+  return []
+}
+
 function parseCustomEntries(payload: unknown, registry: SkillRegistrySource): SkillCatalogEntry[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : (payload && typeof payload === 'object' && Array.isArray((payload as { skills?: unknown[] }).skills))
-      ? (payload as { skills: unknown[] }).skills
-      : []
+  const raw = payloadSkillItems(payload)
   const entries: SkillCatalogEntry[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
@@ -110,21 +115,19 @@ async function fetchSkillsSh(registry: SkillRegistrySource, query: string): Prom
   if (!searchTerm) return []
   const baseUrl = (registry.url ?? 'https://skills.sh').replace(/\/$/, '')
   const payload = await fetchJsonWithTimeout(`${baseUrl}/api/search?q=${encodeURIComponent(searchTerm)}&limit=20`, 5000)
-  const raw = Array.isArray(payload)
-    ? payload
-    : (payload && typeof payload === 'object' && Array.isArray((payload as { skills?: unknown[] }).skills))
-      ? (payload as { skills: unknown[] }).skills
-      : []
+  const raw = payloadSkillItems(payload)
   const entries: SkillCatalogEntry[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const record = item as Record<string, unknown>
     const name = typeof record.name === 'string' ? record.name.trim() : ''
     if (!name) continue
-    const sourceRepo = typeof record.source === 'string' ? record.source.trim()
-      : typeof record.topSource === 'string' ? record.topSource.trim() : ''
+    let sourceRepo = ''
+    if (typeof record.source === 'string') sourceRepo = record.source.trim()
+    else if (typeof record.topSource === 'string') sourceRepo = record.topSource.trim()
     const installRef = sourceRepo ? `${sourceRepo}@${name}` : name
-    const description = typeof record.description === 'string' ? record.description.trim() : (sourceRepo ? `From ${sourceRepo}` : '')
+    let description = typeof record.description === 'string' ? record.description.trim() : ''
+    if (!description && sourceRepo) description = `From ${sourceRepo}`
     const maintainer = sourceRepo.includes('/') ? sourceRepo.split('/')[0] : undefined
     entries.push({
       id: `skills-sh:${installRef}`,
@@ -148,9 +151,10 @@ export async function fetchSkillRegistryCatalog(
 ): Promise<SkillRegistryCatalog> {
   const registries = normalizeRegistries(policy.registries)
   const installTarget: SkillInstallTarget = policy.installTarget === 'agents-workspace' ? 'agents-workspace' : 'agents-user'
-  const installDirectory = installTarget === 'agents-workspace'
-    ? (workspacePath ? join(workspacePath, '.agents', 'skills') : '<workspace>/.agents/skills')
-    : join(homedir(), '.agents', 'skills')
+  let installDirectory = join(homedir(), '.agents', 'skills')
+  if (installTarget === 'agents-workspace') {
+    installDirectory = workspacePath ? join(workspacePath, '.agents', 'skills') : '<workspace>/.agents/skills'
+  }
 
   const entries: SkillCatalogEntry[] = []
   const warnings: string[] = []
@@ -160,7 +164,7 @@ export async function fetchSkillRegistryCatalog(
     try {
       if (registry.kind === 'official') {
         const matched = OFFICIAL_SKILLS_INDEX.filter(item =>
-          !needle || (item.name + ' ' + item.description).toLowerCase().includes(needle))
+          !needle || `${item.name} ${item.description}`.toLowerCase().includes(needle))
         entries.push(...matched)
       } else if (registry.kind === 'skills-sh') {
         const items = await fetchSkillsSh(registry, query)
@@ -168,7 +172,7 @@ export async function fetchSkillRegistryCatalog(
       } else if (registry.kind === 'custom' && registry.url) {
         const payload = await fetchJsonWithTimeout(registry.url, 5000)
         const items = parseCustomEntries(payload, registry).filter(item =>
-          !needle || (item.name + ' ' + item.description).toLowerCase().includes(needle))
+          !needle || `${item.name} ${item.description}`.toLowerCase().includes(needle))
         entries.push(...items)
       }
     } catch (cause) {
@@ -220,7 +224,7 @@ export async function installRegistrySkill(
 
   if (content) {
     await mkdir(skillDir, { recursive: true })
-    await writeFile(join(skillDir, 'SKILL.md'), content + '\n', 'utf8')
+    await writeFile(join(skillDir, 'SKILL.md'), `${content}\n`, 'utf8')
     return { name: request.name, installedPath: skillDir }
   }
 
@@ -228,10 +232,22 @@ export async function installRegistrySkill(
     await mkdir(baseDir, { recursive: true })
     const args = ['--yes', 'skills', 'add', request.installRef, '-y']
     if (target === 'agents-user') args.push('-g')
-    await execFileAsync('npx', args, {
-      cwd: target === 'agents-workspace' && workspacePath ? workspacePath : homedir(),
-      timeout: 60_000,
-    })
+    const { command, env } = resolveExternalExecutable('npx')
+    try {
+      await execFileAsync(command, args, {
+        cwd: target === 'agents-workspace' && workspacePath ? workspacePath : homedir(),
+        env,
+        timeout: 60_000,
+      })
+    } catch (error) {
+      if (isMissingExecutableError(error)) {
+        throw new Error(missingExecutableMessage('npx', 'install skills from skills.sh'))
+      }
+      const failure = error as { stderr?: string; stdout?: string; message?: string }
+      const detail = String(failure.stderr || failure.stdout || failure.message || '').trim()
+      const suffix = detail ? `: ${detail.slice(-1200)}` : ''
+      throw new Error(`npx skills add failed${suffix}`)
+    }
     return { name: request.name, installedPath: skillDir }
   }
 
