@@ -1340,7 +1340,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return true
       }, ctx)
     },
-    stop: (conversation: NonNullable<Awaited<ReturnType<typeof find>>>) => conversation.abort(ctx),
+    async stop(conversation: NonNullable<Awaited<ReturnType<typeof find>>>): Promise<void> {
+      await conversation.abort(ctx)
+    },
     async history(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, before: number) {
       const page = await conversation.entries({ maxEntryId: before as EntryId }, 100, undefined, ctx)
       const entries = [...page.items].reverse()

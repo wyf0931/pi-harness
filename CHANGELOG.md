@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade `@earendil-works/pi-durable`, `@earendil-works/pi-ai`, `@earendil-works/pi-codemode`, `@earendil-works/pi-mcp`, `@earendil-works/pi-schema`, and `@earendil-works/chord` (plus transitive `@earendil-works/pi-telemetry`) from `1.8.0` to `1.11.0` (#145). Encapsulate `Conversation.abort()`'s new `ConversationAbortResult` return value inside `packages/pi-adapter` so `pi.stop()` keeps its `Promise<void>` contract. Upstream brings new built-in models, CodeMode `api()` discovery, pending namespaces, and parked-script durability, incremental prompt/tool patching, MCP stdio shutdown cleanup, Qwen Token Plan thinking-off fixes, and in-place `pi.live` v4 / `pi.tool` v5 document migrations (no SQLite table schema changes).
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
