@@ -336,7 +336,7 @@ test('desktop menu includes the native Edit submenu roles and keeps custom short
   assert.doesNotMatch(editMenu[1], /CmdOrCtrl\+Shift\+C|copy_url/)
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   for (const [id, label, accelerator] of [
-    ['open_browser', 'Open in Browser', 'CmdOrCtrl+O'],
+    ['open_browser', 'Open in Browser', 'CmdOrCtrl+Alt+O'],
     ['reveal_data', 'Reveal Data Folder', 'CmdOrCtrl+Shift+D'],
     ['copy_url', 'Copy Local URL', 'CmdOrCtrl+Shift+C'],
     ['quit', 'Quit Omatelier', 'CmdOrCtrl+Q'],

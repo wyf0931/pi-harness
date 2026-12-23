@@ -64,6 +64,7 @@ const checks = new Map([
   ['F61', ['run', 'test:surface-cards']],
   ['F62', ['run', 'test:plugins-layout']],
   ['F63', ['run', 'test:plugins-layout']],
+  ['F64', ['run', 'test:shortcuts']],
 ])
 
 const [, , id, ...extra] = process.argv

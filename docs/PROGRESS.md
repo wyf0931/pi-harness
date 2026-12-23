@@ -1,3 +1,48 @@
+## 2026-12-23 · #145 升级 Pi Durable 及 @earendil-works/* 依赖（1.8.0 → 1.11.0）
+
+任务分支 `wyf0931/pi-durable-earendil-works-1.8.0-1.11.0` 提交 `cb6490c`（合入前同步最新 `develop` `b28c479` 并解决 `CHANGELOG.md` 冲突，合并提交 `787a0e8`）已以 `git merge --no-ff` 合入本地 `develop`（`0ce6d5a`）。
+
+- 依赖升级：`package.json` 与 `package-lock.json` 将 `@earendil-works/chord`、`@earendil-works/pi-ai`、`@earendil-works/pi-codemode`、`@earendil-works/pi-durable`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`（及传递依赖 `@earendil-works/pi-telemetry`）由 `1.8.0` 升级到 `1.11.0`；`@earendil-works/pi-images` 保持 `0.1.1`，`package.json` 项目版本号保持 `0.7.0`。
+- 上游变更与适配：`packages/durable` 唯一 breaking change 为 `Conversation.abort()` / `ConversationHandle.abort()` 返回值从 `void` 改为 `ConversationAbortResult`（`{ withdrawn }`）。`packages/pi-adapter/index.ts` 将 `stop()` 改为 `async stop(...): Promise<void> { await conversation.abort(ctx) }`，保持适配器对外返回契约。`pi.live` 升级至 v4（`retry` 增加 `from`）、`pi.tool` 升级至 v5（pending namespaces / `subject`），均由 Pi Durable 自动原地迁移；`packages/durable/src/storage` 在 v1.8.0..v1.11.0 间无变更，SQLite 表结构不变。同期引入的新模型、CodeMode `api()` 发现 / pending namespaces / parked-script 持久化、增量 prompt/tool 补丁、MCP stdio 关闭清理与 Qwen Token Plan thinking-off 修复已记入 `CHANGELOG.md`。
+
+验证：
+- 静态与构建：任务分支与 `develop`（`npm ci` 后）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；全部 20 个 `@earendil-works/*` 子路径导出解析正常。
+- SQLite 1.8.0 → 1.11.0 向后兼容（隔离临时目录，未触碰 `~/Library/Application Support/ohmyagent/`）：在 1.8.0 `develop` Host 创建会话并完成 `list_workspace_files` 工具调用与回复后，用 1.11.0 Host 原地打开同一 `sessions.sqlite`，验证会话列表、历史、Trace 与 SSE 快照完整，续发新一轮对话并重启 1.11.0 Host 确认持久化（`SQLITE_COMPAT_OK`）。
+- 回归与端到端：任务分支通过 `test:agent-delegation`（2/2）、`test:guardrails-trace`（2/2）、`test:resource-registry`（4/4）、`test:git-worktree`（3/3）、`test:stage-routing`（2/2，含合入 `#149` 后复跑）、`test:session-stats`（5/5）、`test:context-usage`（3/3）、`test:pi-extensions`（3/3）、`test:turn-process`（2/2）、`test:mcp-edit-delete`（2/2）、`test:os-sandbox`（4/4）、`test:profile-memory`（4/4）、`test:custom-provider-models`（5/5）、`test:automation-edit`（6/6）、`test:session-files`（2/2）、`test:evaluations`（2/2）、`test:evaluations-lifecycle`（3/3）、`token-usage`（3/3）、`i18n`（7/7）、`shortcuts`（2/2）、`surface-cards`（3/3）、`plugins-card-layout`（2/2）、`ui-consistency`（2/2）、`slash-projection`（2/2）、`profile-workspace`（3/3）、`catalog-visibility`（2/2）、`sidebar-running-status`（2/2）、`tests/trace.test.mjs` 确定性用例（1/1）、`test:cli`（2/2，Bun 单文件产物 2184 modules）、`npm run build:desktop` 与 `tests/desktop.test.mjs`（8/8，含单实例、硬签名、sidecar `SharedArrayBuffer`、dmg 校验和/挂载、WebKit 冒烟）；已执行 `./ops.sh clean`。
+- 真实模型（实际模型：SenseNova `sensenova-6.9-flash`，`PI_TEST_MODEL=sensenova-6.9-flash`）：`tests/profile-tools.test.mjs`（3/3，含文件工具边界、CodeMode SIGKILL 恢复不重放已完成子调用、MCP `search_tools` 延迟发现与隔离）、`tests/runtime-time-context.test.mjs`（3/3）、`tests/thinking-level.test.mjs`（3/3，1 条 DeepSeek-only 跳过）。
+- `develop` 串行功能验收（14 项全部 passing）：`F31`（2/2）、`F32`（2/2）、`F37`（2/2）、`F41`（3/3）、`F43`（2/2）、`F45`（4/4）、`F46`（2/2）、`F48`（4/4）、`F50`（3/3）、`F52`（4/4）、`F56`（3/3）、`F57`（5/5）、`F59`（2/2）、`F60`（6/6）。
+
+未验证条件：真实用户数据目录 `~/Library/Application Support/ohmyagent/` 迁移与 Omatelier.app / 浏览器人工视觉 UAT 待确认；未重新安装 `/Applications/Omatelier.app`（`tests/desktop.test.mjs` 运行期间因单实例检测退出了用户原本运行的 App，结束时已尝试恢复打开）；依赖 Qwen 凭据的用例未覆盖（`tests/durable.test.mjs` 及 `teams`/`artifacts`/`trace`/`queue-dock` 中 Qwen 用例因 `qwen-token-plan-cn` 未配置失败）；既有 `<runtime_context>` mock 断言问题保留未改动（`tests/retry-policy.test.mjs:128`、`tests/turn-limits.test.mjs` 45s 超时、`tests/auxiliary-models.test.mjs:35` `JSON.parse`）。
+
+## 2026-12-23 · #149 Orchestration「Maximum re-plans / fix loops」表单字段样式统一
+
+任务分支 `wyf0931/settings-models-orchestration-maximum-re-plans-f` 提交 `e552050` 已以 `git merge --no-ff` 合入本地 `develop`（`b28c479`）。
+
+- `apps/web/src/StageRoutingFields.tsx` 抽出共享 `StageMaxReplansField`，统一使用 `.control-form-field` + `.control-form-label` 字段结构并保留 `<label>` 点击聚焦与 `aria-label`；`ModelsPage.tsx` 的 `StageRoutingForm` 为 `<form>` 补上 `control-form`，与 `ProfilesPage.tsx` 的 Agents → Model（Routing）编辑弹窗共同复用该字段。
+- `styles.css` 将 `.stage-max-replans-field .control-muted` 提示文案设为 `12px` / `font-weight: 400`，与 stage 角色卡片说明一致；标签继承 `.control-form-field` 的 `12px` / `500` / `--muted`，数字输入框在 `.control-form` 下使用统一 `.input` 样式；`.stage-routing-form` 保留 `12px` 间距。
+- `tests/stage-routing.test.mjs` 在 Settings → Models → Orchestration 与 Agents → Model 两处断言标签/提示计算样式与参考字段一致、输入框圆角/边框/字号/高度一致（各自上下文背景符合 `--canvas` / 同一表单 `.input`）、点击标签聚焦输入框、390px 窄屏无横向溢出；同步 `CHANGELOG.md`。
+
+验证：任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run test:stage-routing`（2/2）；`develop` 通过 `npm run verify:feature -- F59`（2/2）。
+
+未验证条件：真实 Omatelier.app / 浏览器中 Settings → Models → Orchestration 与 Agents → Model 的中英文、Light/Dark 与 Meta / Pinterest / Apple 主题人工视觉 UAT 待确认；本次未重新构建桌面 App / dmg，未运行依赖真实模型的测试。
+
+## 2026-12-23 · 快捷键绑定与 Settings → Shortcuts 管理页（#143 / F64）
+
+任务分支 `feat/shortcuts-settings` 提交 `797064f` 已以 `git merge --no-ff` 合入本地 `develop`（`b858738`）。
+
+- 参考 DeepSeek Harness 0.3.0-rc.4 macOS 桌面默认键位，按现有功能拟定并实现快捷键绑定清单（见 `docs/shortcuts.md`）：
+  - 可编辑：新会话 `⌘N`、搜索会话 `⌘K`、添加工作区 `⌘O`、重命名会话 `⌥⌘G`、展开／收起左侧栏 `⌘B`、展开／收起文件面板 `⌥⌘B`、打开设置 `⌘,`、快捷键速查 `⌘/`（打开 Settings → Shortcuts）。
+  - 固定只读：消息发送 `Enter`、换行 `Shift+Enter`、互补 Queue／Steer `⌘Enter`（`⌃Enter` 也可）、`/` 命令菜单、500 ms 内双按 `Esc` 停止生成、增大字号 `⌘=`／`⇧⌘=`、减小字号 `⌘-`、菜单 `↑`/`↓`/`Enter`/`Esc`。
+  - 未实现功能（分叉/归档会话、已读未读、工作区文件树、浏览器、终端、分栏、面板全屏、刷新、关闭窗口、在本地打开、`@` 引用菜单、审批）未列入。
+- 新增 `apps/web/src/shortcuts.ts` 快捷键注册表、Mac/非 Mac 键位格式化与匹配（按 `event.code` 兼容 `Option` 组合键）、冲突与修饰键校验、localStorage `ohmyagent.shortcuts` 持久化与重置；`App`、`SidebarPanels`、`Conversation`、`SlashMenu` 接入实际行为，Composer 支持 `⌘/⌃Enter` 互补投递与双 `Esc` 停止生成。
+- 新增 `apps/web/src/ShortcutsSettings.tsx` 与 Settings “Shortcuts” tab：按分类展示可编辑与固定绑定、录制新组合键、显示 Modified/Fixed 标记、单项/全部重置、冲突提示与窄屏布局；同步 en / zh-CN 文案与 `styles.css`。
+- 桌面壳 **Open in Browser** 菜单快捷键改为 `CmdOrCtrl+Alt+O`（`⌥⌘O`），避免与添加工作区 `⌘O` 冲突；同步 `tests/desktop.test.mjs`。
+- 登记 F64（issue #143）与 `npm run test:shortcuts`；新增 `tests/shortcuts.test.mjs` 覆盖键位定义/格式化、Settings Shortcuts 展示与跳过项、冲突校验、录制、持久化、重置、实际快捷键（搜索/添加工作区/设置/速查/重命名/文件面板/新会话/字号/左侧栏）、互补 Queue/Steer 与双 Esc 停止、390px 布局；同步 `CHANGELOG.md`、`docs/features.md`、`docs/shortcuts.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:shortcuts`（2/2）、`npm run test:i18n`（7/7）、`npm run test:ui-consistency`（2/2）、`npm run test:cli`（2/2）与 `npm run test:desktop`（8/8，含 Tauri 重新构建、dmg、桌面菜单与 WebKit 冒烟）；`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F64`（2/2）。
+
+未验证条件：真实 Omatelier.app 窗口（需重新构建/安装 App 与 dmg）中的快捷键手感、Option 组合键实际键盘布局与人工视觉 UAT 待确认；Web 与 Windows/Linux 平台键位映射仅由单测与 Playwright Control 组合覆盖，未在真实 Windows/Linux 浏览器验证；快捷键设置仅持久化于浏览器 localStorage，未做跨设备同步；未重新构建/安装 `/Applications/Omatelier.app`；develop 工作区 `apps/desktop/src-tauri/src/main.rs` 既有 rustfmt 未提交改动保留未纳入提交。
+
 ## 2026-12-23 · Extensions Discover 迁移到可安装 npm Pi 包
 
 任务分支 `wyf0931/extension-discover` 提交 `e7a2eef` 已以 `git merge --no-ff` 合入本地 `develop`（`ebc31f0`）。

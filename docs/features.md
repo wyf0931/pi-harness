@@ -478,11 +478,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-files",
-      "verifiedAt": "2026-12-21T15:13:08.089Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:14.255Z",
+      "exitCode": 0
     }
   },
   {
@@ -509,11 +506,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:turn-process",
-      "verifiedAt": "2026-12-03T18:56:18.129Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:05.747Z",
+      "exitCode": 0
     }
   },
   {
@@ -570,7 +564,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:mcp-edit-delete",
-      "verifiedAt": "2026-12-15T16:43:01.596Z",
+      "verifiedAt": "2026-12-23T15:53:19.588Z",
       "exitCode": 0
     }
   },
@@ -620,11 +614,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:pi-extensions",
-      "verifiedAt": "2026-12-21T13:29:32.225Z",
-      "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:29.260Z",
+      "exitCode": 0
     }
   },
   {
@@ -648,11 +639,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:cli",
-      "verifiedAt": "2026-12-21T13:29:46.142Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:41.368Z",
+      "exitCode": 0
     }
   },
   {
@@ -676,7 +664,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profile-memory",
-      "verifiedAt": "2026-12-15T10:32:20.835Z",
+      "verifiedAt": "2026-12-23T15:53:52.887Z",
       "exitCode": 0
     }
   },
@@ -689,7 +677,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:evaluations",
-      "verifiedAt": "2026-12-15T08:27:20.294Z",
+      "verifiedAt": "2026-12-23T15:54:13.592Z",
       "exitCode": 0
     }
   },
@@ -715,7 +703,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:os-sandbox",
-      "verifiedAt": "2026-12-16T16:29:33.253Z",
+      "verifiedAt": "2026-12-23T15:54:27.783Z",
       "exitCode": 0
     }
   },
@@ -741,7 +729,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:git-worktree",
-      "verifiedAt": "2026-12-16T16:29:22.535Z",
+      "verifiedAt": "2026-12-23T15:54:48.805Z",
       "exitCode": 0
     }
   },
@@ -767,11 +755,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-23T05:37:34.474Z",
-      "exitCode": 0,
-      "tests": 4,
-      "pass": 4,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:54:52.687Z",
+      "exitCode": 0
     }
   },
   {
@@ -831,11 +816,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:context-usage",
-      "verifiedAt": "2026-12-21T15:45:11.256Z",
-      "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:01.470Z",
+      "exitCode": 0
     }
   },
   {
@@ -847,11 +829,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-stats",
-      "verifiedAt": "2026-12-21T16:44:11.869Z",
-      "exitCode": 0,
-      "tests": 5,
-      "pass": 5,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:10.614Z",
+      "exitCode": 0
     }
   },
   {
@@ -879,11 +858,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:stage-routing",
-      "verifiedAt": "2026-12-22T14:54:11.273Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:18.376Z",
+      "exitCode": 0
     }
   },
   {
@@ -895,11 +871,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-edit",
-      "verifiedAt": "2026-12-21T17:07:14.235Z",
-      "exitCode": 0,
-      "tests": 6,
-      "pass": 6,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:34.404Z",
+      "exitCode": 0
     }
   },
   {
@@ -944,6 +917,22 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "evidence": {
       "command": "npm run test:plugins-layout",
       "verifiedAt": "2026-12-22T06:17:46.212Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F64",
+    "issue": 143,
+    "stage": "active",
+    "behavior": "快捷键绑定：参考 DSH macOS 桌面默认键位但只保留 Omatelier 已有功能，提供可编辑快捷键（新会话 ⌘N、搜索会话 ⌘K、添加工作区 ⌘O、重命名会话 ⌥⌘G、左侧栏 ⌘B、文件面板 ⌥⌘B、设置 ⌘,、快捷键速查 ⌘/）与固定只读动作（消息输入 Enter/Shift+Enter/⌘Enter 或 ⌃Enter 互补 Queue/Steer、`/` 命令菜单、500ms 内双击 Esc 停止生成，增大/减小字号，菜单 ↑/↓/Enter/Esc）；Settings → Shortcuts 展示全部分组，支持录制新组合键、冲突与缺少修饰键校验、单项/全部重置、修改标记与 localStorage 持久化，固定动作用 Fixed 标记且不可编辑；不存在对应功能的 DSH 动作不显示；Web/Windows/Linux 将 Mod 映射为 Ctrl。",
+    "verification": "npm run test:shortcuts",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:shortcuts",
+      "verifiedAt": "2026-12-23T06:07:11.767Z",
       "exitCode": 0,
       "tests": 2,
       "pass": 2,

@@ -411,6 +411,45 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     const form = dialog.getByRole('form', { name: 'Default orchestration models' })
     await form.waitFor()
     assert.equal(await form.getByRole('switch').count(), 0)
+    const textPaint = locator => locator.evaluate(element => {
+      const style = getComputedStyle(element)
+      return [style.fontSize, style.fontWeight, style.color]
+    })
+    const inputPaint = locator => locator.evaluate(element => {
+      const style = getComputedStyle(element)
+      return [style.borderRadius, style.backgroundColor, style.borderTopWidth, style.borderTopStyle, style.fontSize, style.height]
+    })
+    const replansField = form.locator('.stage-max-replans-field')
+    const replansLabel = replansField.locator('.control-form-label')
+    const replansHint = replansField.locator('.control-muted')
+    const referenceLabel = form.locator('.stage-role-controls .control-form-label').first()
+    const referenceHint = form.locator('.stage-role-heading p').first()
+    assert.equal(await replansLabel.innerText(), 'Maximum re-plans / fix loops')
+    assert.equal(await referenceLabel.innerText(), 'Planner model')
+    assert.deepEqual(await textPaint(replansLabel), await textPaint(referenceLabel))
+    assert.deepEqual((await textPaint(replansLabel)).slice(0, 2), ['12px', '500'])
+    assert.deepEqual(await textPaint(replansHint), await textPaint(referenceHint))
+    assert.equal((await textPaint(replansHint))[0], '12px')
+    assert.equal(await form.evaluate(element => getComputedStyle(element).getPropertyValue('row-gap').trim()), '12px')
+    const replansInput = form.getByLabel('Maximum re-plans / fix loops', { exact: true })
+    await page.mouse.move(0, 0)
+    const settingsReplansInputPaint = await inputPaint(replansInput)
+    assert.equal(settingsReplansInputPaint[0], '10px')
+    const canvasColor = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--canvas)'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })
+    assert.equal(settingsReplansInputPaint[1], canvasColor)
+    await replansLabel.click()
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Maximum re-plans / fix loops')
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    assert.equal(await replansField.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true)
+    await page.setViewportSize({ width: 1280, height: 720 })
     const planValue = `${f.provider}::planner-model`
     const executeValue = `${f.provider}::executor-model`
     const verifyValue = `${f.provider}::verifier-model`
@@ -434,6 +473,8 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     await page.getByRole('heading', { name: 'Agents', exact: true }).waitFor()
     await page.getByRole('button', { name: 'Edit Default agent', exact: true }).click()
     const profileDialog = page.getByRole('dialog', { name: 'Edit Default agent' })
+    await page.mouse.move(0, 0)
+    const profileInputPaint = await inputPaint(profileDialog.locator('input[name="description"]'))
     await profileDialog.getByRole('tab', { name: 'Model', exact: true }).click()
     const modelPanel = profileDialog.getByRole('tabpanel', { name: 'Model' })
     const orchestrationSwitch = modelPanel.getByRole('switch', { name: 'Enable orchestration for this agent' })
@@ -456,7 +497,18 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     assert.equal(await modelPanel2.getByRole('combobox', { name: 'Planner model', exact: true }).getAttribute('data-value'), planValue)
     assert.equal(await modelPanel2.getByRole('combobox', { name: 'Executor model', exact: true }).getAttribute('data-value'), executeValue)
     assert.equal(await modelPanel2.getByRole('combobox', { name: 'Verifier model', exact: true }).getAttribute('data-value'), verifyValue)
-    assert.equal(await modelPanel2.getByLabel('Maximum re-plans / fix loops', { exact: true }).inputValue(), '2')
+    const profileReplansField = modelPanel2.locator('.stage-max-replans-field')
+    assert.deepEqual(await textPaint(profileReplansField.locator('.control-form-label')),
+      await textPaint(modelPanel2.locator('.stage-role-controls .control-form-label').first()))
+    assert.deepEqual(await textPaint(profileReplansField.locator('.control-muted')),
+      await textPaint(modelPanel2.locator('.stage-role-heading p').first()))
+    const profileReplansInput = modelPanel2.getByLabel('Maximum re-plans / fix loops', { exact: true })
+    assert.equal(await profileReplansInput.inputValue(), '2')
+    await page.mouse.move(0, 0)
+    const profileReplansInputPaint = await inputPaint(profileReplansInput)
+    assert.deepEqual(profileReplansInputPaint, profileInputPaint)
+    assert.deepEqual(profileReplansInputPaint.filter((_, index) => index !== 1),
+      settingsReplansInputPaint.filter((_, index) => index !== 1))
     profileSaved = page.waitForResponse(response => response.url().includes('/api/profiles/') && response.ok())
     await profileDialog2.getByRole('button', { name: 'Save', exact: true }).click()
     await profileSaved

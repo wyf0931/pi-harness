@@ -473,7 +473,7 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
 
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
     let open = MenuItemBuilder::with_id("open_browser", "Open in Browser")
-        .accelerator("CmdOrCtrl+O")
+        .accelerator("CmdOrCtrl+Alt+O")
         .build(app)?;
     let reveal = MenuItemBuilder::with_id("reveal_data", "Reveal Data Folder")
         .accelerator("CmdOrCtrl+Shift+D")
