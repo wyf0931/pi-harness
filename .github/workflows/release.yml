@@ -74,8 +74,8 @@ jobs:
           echo "OHMYAGENT_BUILD_VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run check && npm run lint && npm run validate:themes
-      - run: npm run build:distribution
-      - run: npm run test:release-system && npm run test:homebrew && npm run test:cli && npm run test:distribution
+      - run: npm run build:sidecar
+      - run: npm run test:release-system && npm run test:homebrew && npm run test:sidecar
         env:
           OHMYAGENT_TEST_PREBUILT: "1"
       - uses: dtolnay/rust-toolchain@stable
@@ -85,7 +85,7 @@ jobs:
       - name: Check Rust formatting
         run: npm run check:rust
       - name: Build macOS Apple Silicon desktop app and dmg
-        run: OHMYAGENT_SKIP_CLI_BUILD=1 npm run build:desktop
+        run: OHMYAGENT_SKIP_SIDECAR_BUILD=1 npm run build:desktop
       - name: Verify Apple Silicon dmg
         run: |
           if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
@@ -110,8 +110,6 @@ jobs:
         with:
           name: ohmyagent-release-${{ steps.version.outputs.version }}
           path: |
-            dist/release/ohmyagent-*-darwin-arm64.tar.gz
-            dist/release/ohmyagent-*-darwin-arm64.tar.gz.sha256
             dist/release/ohmyagent-*-darwin-arm64.dmg
             dist/release/ohmyagent-*-darwin-arm64.dmg.sha256
             dist/release/SHA256SUMS.txt
@@ -137,8 +135,6 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           IS_PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          archive="ohmyagent-$VERSION-darwin-arm64.tar.gz"
-          sha="$archive.sha256"
           dmg="ohmyagent-$VERSION-darwin-arm64.dmg"
           dmg_sha="$dmg.sha256"
           sums="SHA256SUMS.txt"
@@ -151,14 +147,14 @@ jobs:
             notes_args=(--notes-file RELEASE_NOTES.md)
           fi
           if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-            gh release upload "$TAG" "$archive" "$sha" "$dmg" "$dmg_sha" "$sums" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$dmg" "$dmg_sha" "$sums" --repo "$GITHUB_REPOSITORY" --clobber
             if [ "$draft" = true ]; then
               gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "$channel_flag"
             fi
             exit 0
           fi
           # Pass the tag's commit SHA: GitHub rejects a tag name as target_commitish (HTTP 422).
-          gh release create "$TAG" "$archive" "$sha" "$dmg" "$dmg_sha" "$sums" \
+          gh release create "$TAG" "$dmg" "$dmg_sha" "$sums" \
             --repo "$GITHUB_REPOSITORY" \
             --target "${{ needs.build.outputs.commit }}" \
             --title "$TAG" \

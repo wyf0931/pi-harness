@@ -54,7 +54,7 @@
 
 ## 暂停
 
-暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
+- **F29 · 独立 CLI 分发归档**（[#54](https://github.com/wyf0931/pi-harness/issues/54)，[#144](https://github.com/wyf0931/pi-harness/issues/144)）：产品全面转向 macOS Desktop App（F54 / F58），独立 CLI 安装/更新/卸载与 `.tar.gz` 分发通道已在 #144 移除；Bun 单文件构建仅保留给桌面 sidecar（F43）。仅在重新决定恢复独立 CLI 通道时恢复。
 
 ## 体验修正（不新增功能 ID）
 
@@ -446,8 +446,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F29",
     "issue": 54,
-    "stage": "planned",
-    "behavior": "macOS arm64 用户可从独立安装包启动本地工作台，首次运行创建自己的数据。ohmyagent 和 oma 支持相同命令，安装会保留已有的同名程序。更新和卸载保留数据库、配置和工作区。",
+    "stage": "paused",
+    "behavior": "已暂停/移除（#144）：原 macOS arm64 独立 CLI 安装包、更新与卸载流程已退役，产品全面转向 macOS Desktop App（F54）与 Homebrew App cask（F58）；Bun 单文件二进制仅作为桌面 sidecar 保留（F43）。",
     "verification": "npm run test:distribution",
     "state": "passing",
     "evidence": {
@@ -634,8 +634,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F43",
     "issue": 80,
     "stage": "active",
-    "behavior": "Bun 编译生成的独立单文件 CLI 提供 `oma webui` 子命令（兼容无子命令快捷启动与 `ohmyagent` 别名），不依赖源码仓库或 Node 运行时即可启动本地 WebUI、输出可访问地址并按策略自动打开默认浏览器（支持 `--port`、`--host`、`--no-open`、`--data-dir`、`--help`、`--version`、端口占用与参数错误提示及 `SIGINT`/`SIGTERM` 优雅退出），同时完整运行嵌入式前端、Pi Durable SQLite、CodeMode QuickJS Worker 与外部社区 Pi Extension。",
-    "verification": "npm run test:cli",
+    "behavior": "Bun 编译生成的单文件 Host sidecar（供 Omatelier.app 内置启动）提供 `oma webui` 与最小启动参数（`--port`、`--host`、`--no-open`、`--data-dir`、`--print-json`、`--help`、`--version`，已移除独立 CLI 的 `install`/`update`/`uninstall` 子命令），不依赖源码仓库或 Node 运行时即可启动本机回环 Host 并完整运行嵌入式前端、Pi Durable SQLite、CodeMode QuickJS Worker 与外部社区 Pi Extension。",
+    "verification": "npm run test:sidecar",
     "state": "passing",
     "evidence": {
       "command": "npm run test:cli",
@@ -646,7 +646,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F44",
     "stage": "active",
-    "behavior": "建立 SemVer 2.0.0 单一事实来源版本与发布体系：支持稳定版与预发布版（`-rc.N`/`-beta.N`/`-alpha.N`）精确比较与升版、`scripts/release.mjs` 自动同步 `package.json`/`package-lock.json`/`CHANGELOG.md` 并生成 annotated tag 与 Release Notes、`scripts/install.sh` 一键安装（含稳定/预发布/指定版本与 SHA-256 校验）、以及 `oma update --pre` 预发布更新与 CI/Tag 发布工作流解耦。",
+    "behavior": "建立 SemVer 2.0.0 单一事实来源版本与发布体系：支持稳定版与预发布版（`-rc.N`/`-beta.N`/`-alpha.N`）精确比较与升版、`scripts/release.mjs` 自动同步 `package.json`/`package-lock.json`/`CHANGELOG.md` 并生成 annotated tag 与 Release Notes，并与 CI/Tag 桌面 dmg 发布工作流解耦。",
     "verification": "npm run test:release-system",
     "state": "passing",
     "evidence": {
@@ -779,7 +779,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F54",
     "issue": 119,
     "stage": "active",
-    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。Library 与 Chat files 对工作区文件提供 Open Folder，经 Host 路径校验与桌面壳 reveal_path 在 Finder 中显示文件。",
+    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 Bun 单文件 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；使用 ~/Library/Application Support/ohmyagent 保存会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。Library 与 Chat files 对工作区文件提供 Open Folder，经 Host 路径校验与桌面壳 reveal_path 在 Finder 中显示文件。",
     "verification": "npm run test:desktop",
     "state": "passing",
     "evidence": {
