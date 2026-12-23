@@ -1,3 +1,20 @@
+## 2026-12-24 · #152 对齐 DeepSeek Harness Chat detail Markdown 排版与主题解耦令牌
+
+任务分支 `wyf0931/deepseek-harness-chat-detail-markdown-markdown` 提交 `5c5d1e4` 已以 `git merge --no-ff` 合入本地 `develop`（`cc0286c`，仅解决 `CHANGELOG.md` `## [Unreleased]` 冲突）。
+
+- 在 `:root` 抽取主题解耦的 `--markdown-*` 语义排版/节奏/颜色令牌（不向 `:root[data-palette]` 添加非色板属性，保持 19-token 主题 schema 校验通过），并抽取共享次级字号/行高派生令牌 `--content-font-size-secondary` / `--content-font-delta-secondary` / `--code-font-delta` 供表格与 `.turn-thought` 复用。
+- 对齐正文与块级排版：16px 统一块间距（文档首尾归零）、h1–h3（21/30、19/28、18/26，700，32/16）与 h4–h6（正文大小，600，16/16，紧接列表收紧为 8px）、列表（缩进 18px、项间 6px、嵌套 4px、项内段落 8px）与 GFM 任务列表、链接（默认无下划线、500、hover/focus-visible 3px 偏移点状下划线）、引用块（2px 左竖线、14px 左内边距）、分隔线（0.5px、上下 32px）、行内代码（0.875em 跟随正文、8px 圆角、0.5px 描边、`display: inline` + `box-decoration-break: clone` 保持长路径换行与单行行高 24px），以及 `[data-markdown-variant="compact"]` 紧凑变体令牌覆写。出于本地优先安全考虑，Markdown 继续禁用 `<img>`（`disallowedElements={['img']}`）。
+- 新增 `apps/web/src/MarkdownCodeBlock.tsx` 与中英文文案（`chat.copyCode`、`chat.codeCopied`、`chat.wrapCode`、`chat.unwrapCode`），并接入 `MarkdownContent`、`AssistantMarkdown`、`ArtifactContents`：非空 fenced 代码块渲染为 `.md-code-block` 卡片（16px 圆角、0.5px 描边、语言标签、自动换行开关与复制按钮，`pre` 默认 11px/19px 随代码字号平移，内边距 `6px 22px 20px`）。`.reply-actions` 调整为 `margin-block-start: 12px; margin-inline-start: -8px` 使首图标与正文左边缘视觉对齐。
+- 更新 `tests/typography.test.mjs`、`tests/artifact-markdown-preview.test.mjs`、`docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：
+- 任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run validate:themes`（3 个主题 × 19 tokens × 5 contrast rules），以及 `tests/typography.test.mjs`（修复测试夹具中普通列表与任务列表被 CommonMark 合并为同一个 `<ul>` 后通过）、`tests/markdown-table.test.mjs`、`tests/artifact-markdown-preview.test.mjs`、`tests/i18n.test.mjs`、`tests/turn-process.test.mjs`、`tests/mermaid.test.mjs`（15/15）。
+- `develop`（`cc0286c`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run validate:themes` 与上述 6 个测试文件（15/15）。
+
+已知既有问题（与本任务无关，未修改）：`tests/themes.test.mjs:98` 在点击 Light/Dark 后断言 `meta Light select focus border should match --accent` 失败（实际 `rgba(0, 0, 0, 0)`，因 `SelectMenu.tsx` 使用 `btn btn-ghost select-menu-trigger`，被 `:root[data-input-modality="pointer"] .btn-ghost:is(:focus, :focus-visible) { border-color: transparent }` 覆盖），已在任务分支与 `develop` 复现。
+
+未验证条件：未重新构建/安装桌面 App 与 dmg（按优化后流程默认不打包）；真实 Omatelier.app 窗口人工视觉 UAT 与 Safari/WebKit 字体渲染差异待确认。
+
 ## 2026-12-24 · 优化验证流程：去重构建、静默输出、默认不打包
 
 任务分支 `chore/optimize-verification-workflow` 提交 `8fb3565` 已以 `git merge --no-ff` 合入本地 `develop`（`0a057ac`）。
