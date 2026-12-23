@@ -1,3 +1,18 @@
+## 2026-12-23 · #144 移除独立 CLI 分发通道，全面转向 macOS Desktop App
+
+任务分支 `chore/remove-standalone-cli-144` 提交 `4fab825` 已以 `git merge --no-ff` 合入本地 `develop`（`c0700b8`）。
+
+- 移除独立 CLI 分发与代码：删除 `scripts/install.sh`、`release/open-browser.ts`、`tests/distribution.test.mjs`；精简 `release/cli.ts`（372 行净减）为桌面壳内置 sidecar 最小入口，仅保留 `webui`、`--port`、`--host`、`--data-dir`、`--no-open`（兼容桌面壳）、`--verbose`、`--print-json`、`--version`、`--help`，`install`/`update`/`uninstall` 均返回 `Unknown command`。保留 `release/semver.ts` 供发版脚本与 workflow 使用。
+- 构建、发布与脚本：`scripts/build-distribution.mjs` 仅编译 Bun 单文件 sidecar `dist/release/oma`，不再生成 `.tar.gz`/`.tar.gz.sha256`/tarball `SHA256SUMS.txt`；`package.json` 将 `build:cli` / `build:distribution` / `test:cli` / `test:distribution` 替换为 `build:sidecar` / `test:sidecar`；`scripts/build-desktop.mjs` 支持 `OHMYAGENT_SKIP_SIDECAR_BUILD`（兼容旧环境变量 `OHMYAGENT_SKIP_CLI_BUILD`）并更新 dmg `READ ME.txt`；`.github/workflows/release.yml` 与 `scripts/release.mjs` 仅产出并上传 `.dmg`、`.dmg.sha256`、`SHA256SUMS.txt`（保留 `#146` Rust 工具链固定与 `npm run check:rust`）；`scripts/update-homebrew-cask.mjs` 移除 caveats 中的 `oma CLI` 描述；`scripts/verify-feature.mjs` 移除 `F29` 并将 `F43` 切换为 `test:sidecar`。
+- 测试与核心文档：`tests/cli.test.mjs` 重命名为 `tests/sidecar.test.mjs` 并增加 `install`/`update`/`uninstall` 被拒绝断言；`tests/release-system.test.mjs` 移除 `install.sh` 用例（4/4）；`tests/homebrew.test.mjs` 更新 cask caveats 与无 `.tar.gz` workflow 断言（3/3）；`tests/desktop.test.mjs` 更新测试标题。清理 `README.md`、`AGENTS.md`、`apps/desktop/README.md`、`docs/BOOTSTRAP.md`、`docs/RELEASE.md`、`docs/DECISIONS.md`、`docs/distribution-research.md`、`docs/guardrails-and-observability-guide.md`、`docs/features.md`（F29 标为 `paused` 并更新 F43/F44/F54 描述）与 `CHANGELOG.md`（`### Removed`），数据目录 `~/Library/Application Support/ohmyagent` 保持不变。
+
+验证：
+- 静态与审查：任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；全仓 `grep` 审计无面向用户的 `install.sh` / `oma update` / 独立 CLI 安装指引。
+- 任务分支回归：`npm run test:sidecar`（1/1）、`npm run test:release-system`（4/4）、`npm run test:homebrew`（3/3）、`npm run test:ops`（3/3）、`npm run build:desktop`、`OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop`（10/10，含 `#146` Rust 工具链/rustfmt 门禁、单实例、硬签名、sidecar `SharedArrayBuffer`、dmg 校验和/挂载、WebKit 冒烟）；已执行 `./ops.sh clean`。
+- `develop` 串行功能验收：`F43`（1/1）、`F44`（4/4）、`F58`（3/3）、`F54`（10/10，重新完整构建 App/dmg）全部 passing，并执行 `./ops.sh clean`。
+
+未验证条件：未重新安装 `/Applications/Omatelier.app`（`test:desktop` 单实例测试后需手动或由用户重新打开）；未实际推送运行 GitHub Actions 远端 release workflow（dmg-only 发布）或执行线上 `brew install --cask omatelier` / `brew upgrade --cask omatelier`；人工视觉 UAT 待确认。
+
 ## 2026-12-23 · #146 桌面 Rust 壳 rustfmt 门禁与工具链固定
 
 任务分支 `wyf0931/chore-desktop-rust-shell-rustfmt-build.rs-main.r` 提交 `3937497`（合入前两次同步 `develop`，合并提交 `ee8d651` / `f9b18d5` / `a5c0067`）已以 `git merge --no-ff` 合入本地 `develop`（`5cce470`）。
