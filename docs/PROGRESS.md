@@ -1,3 +1,16 @@
+## 2026-12-23 · #148 macOS App skills.sh 安装找不到 npx（GUI 启动 Host 的 PATH 问题）
+
+任务分支 `wyf0931/desktop-app-skills.sh-gui-host-npx-executable-no` 提交 `736ceba`（合入前同步最新 `develop` `d6aeddf` 并解决 `CHANGELOG.md` 冲突，合并提交 `66183c9`）已以 `git merge --no-ff` 合入本地 `develop`（`92e39fe`）。
+
+- 共享外部可执行文件解析：新增 `apps/server/executables.ts` 的 `resolveExternalExecutable()`，保留原 PATH 顺序并去重补充 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/share/pi-node/current/bin`、`~/.volta/bin`、`~/.nvm/current/bin` 与 `~/.nvm/versions/node/*/bin`、fnm（`~/.local/share/fnm`、`~/.fnm`、macOS Application Support、`FNM_DIR`）及 asdf shims（含 `ASDF_DATA_DIR`）；支持 `OMA_NPM_BIN` 与 `OMA_NPX_BIN` 覆盖，并在 `OMA_NPM_BIN` 同目录存在可执行 `npx` 时自动推导。`apps/server/skill-registry.ts` 的 `npx --yes skills add ...` 改用该助手注入 command 与 env；`apps/server/resource-registry.ts` 的 npm 调用复用同一 PATH/覆盖解析。
+- 可操作错误：`npx`/`npm` 缺失时返回说明需要 Node.js、设置 `OMA_NPX_BIN`（或 `OMA_NPM_BIN`）/`OMA_NPM_BIN` 并重启 Omatelier 后重试的错误，不再直接暴露 `Executable not found in $PATH`；其他 `npx skills add` 失败附带截断后的上游 stderr/stdout 摘要。
+- 桌面壳 PATH 兜底：`apps/desktop/src-tauri/src/main.rs` 的 `spawn_sidecar()` 通过 `/bin/zsh -lc` 解析登录 shell PATH（3 秒超时、stdout 用 `__OMA_LOGIN_PATH__` 标记隔离、stderr 丢弃、失败/超时回退原 PATH），与原 PATH 去重合并后注入 sidecar，保留 `OMA_*` 覆盖且不 `env_clear()`。
+- 测试与文档：`tests/skill-registry.test.mjs` 新增/扩展覆盖 PATH 补全与去重、仅系统 PATH + 隔离 HOME 下 nvm `npx` 成功写入 `~/.agents/skills/socratic-tutor/SKILL.md`、`OMA_NPX_BIN` 覆盖、`OMA_NPM_BIN` 同目录派生、缺失时可操作错误（共 5/5）；`tests/desktop.test.mjs` 新增登录 shell PATH 兜底的静态断言；同步 `CHANGELOG.md` 与 `apps/desktop/README.md`。
+
+验证：任务分支（同步 `develop` `d6aeddf` 前）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`node --test tests/skill-registry.test.mjs`（5/5）、`npm run test:resource-registry`（4/4）、`npm run test:cli`（2/2，Bun 单文件产物）、`npm run test:desktop`（9/9，含 Rust sidecar 构建、单实例、签名、dmg 与 WebKit 冒烟）。`develop`（`92e39fe`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`tests/skill-registry.test.mjs`（5/5）、`npm run test:resource-registry`（4/4）与 `npm run test:cli`（2/2）。`npm run test:skill-discovery` 在本次改动前的基线 `develop`（`4831509`）与本次分支均在首条用例等待 Plugins → Skills 的 `explain-fixture` 标题处超时失败，与本次改动无关，未修改该用例；`develop` 上 `npm run test:desktop` 在用户要求无需打包后中止，未重新安装 `/Applications/Omatelier.app`。
+
+未验证条件：真实 Omatelier.app 重启后从 Finder 路径启动并从 Plugins → Skills → Discover 安装 skills.sh 技能的人工 UAT 待用户确认；未用真实 `npx skills add` 访问 skills.sh 网络（自动化使用隔离 HOME 下的 fake npx）；`npm run test:skill-discovery` 的既有基线失败待单独处理；工作区 `apps/desktop/src-tauri` 的既有 `cargo fmt --check` 差异（`build.rs` 与 `reveal_path` 既有格式）未纳入本次改动。
+
 ## 2026-12-23 · #145 升级 Pi Durable 及 @earendil-works/* 依赖（1.8.0 → 1.11.0）
 
 任务分支 `wyf0931/pi-durable-earendil-works-1.8.0-1.11.0` 提交 `cb6490c`（合入前同步最新 `develop` `b28c479` 并解决 `CHANGELOG.md` 冲突，合并提交 `787a0e8`）已以 `git merge --no-ff` 合入本地 `develop`（`0ce6d5a`）。
