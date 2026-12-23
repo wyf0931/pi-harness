@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Add a customizable keyboard shortcut layer adapted from DeepSeek Harness defaults (#143, F64) for existing Omatelier features: `⌘N` new session, `⌘K` search sessions, `⌘O` add workspace, `⌥⌘G` rename session, `⌘B` left sidebar, `⌥⌘B` files panel, `⌘,` settings, `⌘/` shortcut cheatsheet, plus fixed message input, menu, and font-size shortcuts; add **Settings → Shortcuts** to record, conflict-check, reset, and review editable and fixed bindings, and move the desktop **Open in Browser** menu accelerator to `⌥⌘O` so `⌘O` remains available for Add workspace.
+
 - Refresh the official Extensions Discover index: remove the `workspace-notes` and `commit-guard` placeholder samples and list three npm-backed Pi extensions (`pi-lens`, `@narumitw/pi-goal`, `@juicesharp/rpiv-todo`). Extension registry entries now support an npm `packageName` payload in addition to inline modules, install through npm into `~/.pi/agent/npm` and register `npm:<packageName>` in Pi `settings.json` `packages`, detect already-installed Pi packages, and uninstall the matching Pi package; custom inline extension registries keep working.
 
 ## [0.6.0] - 2026-12-23
