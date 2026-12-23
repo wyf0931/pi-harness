@@ -79,6 +79,11 @@ jobs:
         env:
           OHMYAGENT_TEST_PREBUILT: "1"
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.91.1'
+          components: rustfmt
+      - name: Check Rust formatting
+        run: npm run check:rust
       - name: Build macOS Apple Silicon desktop app and dmg
         run: OHMYAGENT_SKIP_CLI_BUILD=1 npm run build:desktop
       - name: Verify Apple Silicon dmg

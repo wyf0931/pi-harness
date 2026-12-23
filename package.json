@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
     "build": "vite build",
     "check": "tsc --noEmit",
+    "check:rust": "cd apps/desktop/src-tauri && cargo fmt --check",
     "test": "npm run build && node --test tests/durable.test.mjs",
     "test:browser": "npm run build && node --test tests/browser.test.mjs",
     "test:reply-actions": "npm run build && node --test tests/token-usage.test.mjs && node --test --test-name-pattern=\"Chrome reply actions\" tests/browser.test.mjs",

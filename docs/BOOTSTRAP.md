@@ -36,6 +36,7 @@ npm run dev
 ```sh
 npm run check
 npm run lint
+npm run check:rust   # 改动桌面壳时执行；使用 apps/desktop/src-tauri/rust-toolchain.toml 固定的 Rust 1.91.1 + rustfmt
 git diff --check
 npm run verify:feature -- F02
 ```

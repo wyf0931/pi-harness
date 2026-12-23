@@ -384,6 +384,28 @@ test('desktop shell reveals workspace files through a validated native command',
   assert.match(buildScript, /AppManifest::new\(\)\.commands\(&\[[\s\S]*?"reveal_path"/)
 })
 
+test('desktop Rust shell pins its toolchain and enforces rustfmt formatting', async t => {
+  const toolchain = await readFile(resolve('apps/desktop/src-tauri/rust-toolchain.toml'), 'utf8')
+  assert.match(toolchain, /channel\s*=\s*"1\.91\.1"/)
+  assert.match(toolchain, /components\s*=\s*\[[^\]]*"rustfmt"/)
+  assert.match(packageJson.scripts['check:rust'], /cargo fmt .*--check/)
+  const ci = await readFile(resolve('.github/workflows/ci.yml'), 'utf8')
+  const desktopJob = ci.match(/desktop-dmg:[\s\S]*/)
+  assert.ok(desktopJob, 'Missing desktop-dmg job in CI')
+  assert.match(desktopJob[0], /toolchain:\s*['"]?1\.91\.1['"]?/)
+  assert.match(desktopJob[0], /components:\s*rustfmt/)
+  assert.match(desktopJob[0], /npm run check:rust/)
+  const release = await readFile(resolve('.github/workflows/release.yml'), 'utf8')
+  assert.match(release, /toolchain:\s*['"]?1\.91\.1['"]?/)
+  assert.match(release, /npm run check:rust/)
+  const fmt = spawnSync('cargo', ['fmt', '--check'], { cwd: resolve('apps/desktop/src-tauri'), encoding: 'utf8' })
+  if (fmt.error?.code === 'ENOENT') {
+    t.skip('cargo is not installed')
+    return
+  }
+  assert.equal(fmt.status, 0, `${fmt.stdout}\n${fmt.stderr}`)
+})
+
 test('WebKit smoke covers load, attachment upload, SSE streaming, download, open folder, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-webkit-'))

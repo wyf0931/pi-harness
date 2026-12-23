@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Pin the desktop Rust toolchain to `1.91.1` with `rustfmt` in `apps/desktop/src-tauri/rust-toolchain.toml`, format `build.rs` and `src/main.rs` with `cargo fmt`, and add a `cargo fmt --check` gate (`npm run check:rust`) to local checks, the CI `desktop-dmg` job, and the release build so Rust formatting cannot drift again.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
