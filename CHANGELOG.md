@@ -6,9 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade `@earendil-works/pi-durable`, `@earendil-works/pi-ai`, `@earendil-works/pi-codemode`, `@earendil-works/pi-mcp`, `@earendil-works/pi-schema`, and `@earendil-works/chord` (plus transitive `@earendil-works/pi-telemetry`) from `1.8.0` to `1.11.0` (#145). Encapsulate `Conversation.abort()`'s new `ConversationAbortResult` return value inside `packages/pi-adapter` so `pi.stop()` keeps its `Promise<void>` contract. Upstream brings new built-in models, CodeMode `api()` discovery, pending namespaces, and parked-script durability, incremental prompt/tool patching, MCP stdio shutdown cleanup, Qwen Token Plan thinking-off fixes, and in-place `pi.live` v4 / `pi.tool` v5 document migrations (no SQLite table schema changes).
+
 ### Fixed
 
 - Fix skills.sh installation failing in the macOS desktop app with `Executable not found in $PATH: "npx"` (#148): the Host now resolves `npm`/`npx` through a shared helper that augments GUI-launched PATH with Homebrew, `/usr/local/bin`, pi-node, Volta, nvm, fnm, and asdf locations, honors `OMA_NPX_BIN` and `OMA_NPM_BIN` (including inferring `npx` beside `OMA_NPM_BIN`), and returns an actionable Node.js / restart error when `npx` is missing. The desktop shell also merges the login shell PATH into the sidecar environment with a timeout and safe fallback while keeping `OMA_*` overrides.
+
+- Unify the **Maximum re-plans / fix loops** field in **Settings → Models → Orchestration** and **Agents → Model**: use the shared settings form field structure and `.control-form` container so the label matches other field labels (`12px`, `500`, `--muted`), the hint is `12px` like the stage card descriptions, and the number input shares the same `.input` styling (#149).
 
 ## [0.7.0] - 2026-12-23
 
