@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Unify the **Maximum re-plans / fix loops** field in **Settings → Models → Orchestration** and **Agents → Model**: use the shared settings form field structure and `.control-form` container so the label matches other field labels (`12px`, `500`, `--muted`), the hint is `12px` like the stage card descriptions, and the number input shares the same `.input` styling (#149).
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
