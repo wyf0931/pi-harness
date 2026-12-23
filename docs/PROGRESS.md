@@ -1,3 +1,13 @@
+## 2026-12-24 · 优化验证流程：去重构建、静默输出、默认不打包
+
+任务分支 `chore/optimize-verification-workflow` 提交 `8fb3565` 已以 `git merge --no-ff` 合入本地 `develop`（`0a057ac`）。
+
+- 新增 `scripts/build-web.mjs` 并接入 `package.json` 的 `"build"`：默认使用 `vite build --logLevel warn` 去除大段 chunk 列表噪声（保留警告与错误）；设置 `OMA_SKIP_BUILD=1` 且 `dist/web/index.html` 已存在时直接跳过重复构建。
+- 升级 `scripts/verify-feature.mjs` 支持一次传入多个功能 ID（`npm run verify:feature -- <ID1> <ID2>`）：提前校验全部 ID 与台账一致，多 ID 时先执行一次共享 `npm run build`，随后透传 `OMA_SKIP_BUILD=1` 串行跑完所有检查并原子写回 `docs/features.md`；完全兼容单 ID 调用。
+- 更新 `AGENTS.md` 与 `docs/git-workflow.md`：明确**默认不打包**（普通功能/缺陷任务完成自测并合入本地 `develop` 即结束，不执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；仅涉及打包/分发/桌面壳/sidecar/构建链路的任务才按需打包）；收紧任务分支与 `develop` 无冲突合入后的测试范围，只跑直接受影响的测试与核心验证器。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`（静默输出）、`OMA_SKIP_BUILD=1 npm run build`（瞬时跳过）、`git diff --check`、`npm run test:homebrew`（3/3）与 `OMA_SKIP_BUILD=1 npm run test:release-system`（4/4）；`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与批量 `npm run verify:feature -- F44 F58`（单次构建，F44 4/4、F58 3/3 全部 passing）。未执行桌面/sidecar 打包（按新规则跳过）。
+
 ## 2026-12-23 · #144 移除独立 CLI 分发通道，全面转向 macOS Desktop App
 
 任务分支 `chore/remove-standalone-cli-144` 提交 `4fab825` 已以 `git merge --no-ff` 合入本地 `develop`（`c0700b8`）。

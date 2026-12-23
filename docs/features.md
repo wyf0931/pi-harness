@@ -651,7 +651,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:release-system",
-      "verifiedAt": "2026-12-23T16:05:08.738Z",
+      "verifiedAt": "2026-12-23T16:16:14.389Z",
       "exitCode": 0
     }
   },
@@ -839,7 +839,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:homebrew",
-      "verifiedAt": "2026-12-23T16:05:09.345Z",
+      "verifiedAt": "2026-12-23T16:16:14.868Z",
       "exitCode": 0
     }
   },
