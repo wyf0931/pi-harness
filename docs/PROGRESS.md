@@ -1,3 +1,15 @@
+## 2026-12-23 · Extensions Discover 迁移到可安装 npm Pi 包
+
+任务分支 `wyf0931/extension-discover` 提交 `e7a2eef` 已以 `git merge --no-ff` 合入本地 `develop`（`ebc31f0`）。
+
+- `registry/extensions.json` 删除占位样例 `workspace-notes`、`commit-guard`，改为 `pi-lens@4.7.0`、`@narumitw/pi-goal@0.58.4`、`@juicesharp/rpiv-todo@2.16.0` 三个 npm Pi 包条目；`installRef` 为 `npm:<package>@<version>`，payload 为 `{ "packageName": ..., "version": ... }`。
+- `packages/protocol` 扩展 `ExtensionRegistryPayload` 支持内联模块与 npm 包两种形状，`InstalledRegistryRecord` 记录 `packageName`；`apps/server/resource-registry.ts` 通过 npm 安装到 `~/.pi/agent/npm` 并将 `npm:<packageName>` 写入 Pi `settings.json` `packages`，支持按 `packageName` 识别已安装 Pi 包、卸载时调用 `npm uninstall` 并移除 settings 登记、npm 包版本的本机改动检测与冲突/升级记录；自定义索引的内联扩展安装/卸载保持兼容。新增 `OMA_NPM_BIN` 覆盖与常见 npm 路径回退，并在预览中显示 npm 包与登记目的地。
+- `scripts/validate-registry.mjs` 与 `registry/README.md` 校验/记录 npm 扩展 payload；`tests/resource-registry.test.mjs` 用隔离 `PI_CODING_AGENT_DIR` 与假 npm 覆盖三个官方包安装、settings 登记、Pi 包发现、重复安装 409、卸载与 npm 调用，并新增自定义内联扩展安装/卸载回归；`tests/surface-cards.test.mjs` 改用本地 workspace 扩展作为 Installed 卡片 fixture，继续覆盖 Discover 卡片视觉。同步 `CHANGELOG.md`、`docs/features.md`（F52）与 `registry/README.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:resource-registry`（4/4）、`npm run test:surface-cards`（3/3）与 `npm run test:cli`（2/2，Bun 单文件产物）；另在隔离临时 `PI_CODING_AGENT_DIR` 中用真实 npm 安装并卸载 `@narumitw/pi-goal@0.58.4`，验证 settings `packages` 写入与 Pi 包加载。`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run verify:feature -- F52`（4/4）与 `npm run test:surface-cards`（3/3）。
+
+未验证条件：真实 Omatelier.app / 浏览器中 Discover 三个扩展卡片的预览、安装确认与人工 UAT 待确认；真实 npm 安装仅验证了 `@narumitw/pi-goal`（`pi-lens` 与 `@juicesharp/rpiv-todo` 走同一路径，测试由假 npm 覆盖）；未重新构建/安装桌面 App 与 dmg，未运行依赖真实模型的测试；工作区 `apps/desktop/src-tauri/src/main.rs` 既有未提交格式改动保留未纳入提交。
+
 ## 2026-12-22 · #115 UAT 反馈：编排配置改为智能体级，移除全局开关与继承（F59）
 
 确认原实现问题：此前 Settings → Models → Orchestration 存在全局 `enabled` 开关，Profile 使用 `inherit` 模式（默认智能体也继承），因此打开全局开关后 Default 智能体、新建智能体及使用 Default 的定时任务都会隐式进入编排。按 UAT 要求改为智能体级：
