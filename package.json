@@ -77,6 +77,7 @@
     "test:resource-registry": "npm run validate:registry && npm run build && node --test tests/resource-registry.test.mjs",
     "test:surface-cards": "npm run build && node --test tests/surface-cards.test.mjs",
     "test:plugins-layout": "npm run build && node --test tests/plugins-card-layout.test.mjs",
+    "test:shortcuts": "npm run build && node --test tests/shortcuts.test.mjs",
     "validate:registry": "node scripts/validate-registry.mjs",
     "validate:themes": "node scripts/validate-themes.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
