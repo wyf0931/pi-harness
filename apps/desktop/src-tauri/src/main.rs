@@ -322,6 +322,85 @@ fn shutdown_sidecar(state: &AppState) {
     state.log("[desktop] Host sidecar stopped");
 }
 
+fn login_shell_path() -> Option<String> {
+    let shell = Path::new("/bin/zsh");
+    if !shell.is_file() {
+        return None;
+    }
+    let mut child = Command::new(shell)
+        .args(["-lc", "printf '\\n__OMA_LOGIN_PATH__%s\\n' \"$PATH\""])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buffer = String::new();
+        let _ = stdout.read_to_string(&mut buffer);
+        let _ = tx.send(buffer);
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                break;
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let output = rx.recv_timeout(Duration::from_secs(1)).ok()?;
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("__OMA_LOGIN_PATH__"))
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+}
+
+fn push_unique_path(entries: &mut Vec<String>, raw: &str) {
+    let entry = raw.trim();
+    if entry.is_empty() || entries.iter().any(|existing| existing == entry) {
+        return;
+    }
+    entries.push(entry.to_string());
+}
+
+fn merge_sidecar_path(current: Option<&str>, login_shell: Option<&str>) -> Option<String> {
+    let mut entries = Vec::new();
+    if let Some(current) = current {
+        for entry in current.split(':') {
+            push_unique_path(&mut entries, entry);
+        }
+    }
+    if let Some(login_shell) = login_shell {
+        for entry in login_shell.split(':') {
+            push_unique_path(&mut entries, entry);
+        }
+    }
+    if entries.is_empty() {
+        None
+    } else {
+        Some(entries.join(":"))
+    }
+}
+
 fn spawn_sidecar(app: AppHandle, state: Arc<AppState>) -> io::Result<()> {
     if state.shutting_down.load(Ordering::SeqCst) {
         return Ok(());
@@ -350,6 +429,11 @@ fn spawn_sidecar(app: AppHandle, state: Arc<AppState>) -> io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let current_path = std::env::var("PATH").ok();
+    let login_path = login_shell_path();
+    if let Some(path) = merge_sidecar_path(current_path.as_deref(), login_path.as_deref()) {
+        command.env("PATH", path);
+    }
     if let Ok(home) = std::env::var("HOME") {
         command.current_dir(home);
     }

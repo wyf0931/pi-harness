@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Fix skills.sh installation failing in the macOS desktop app with `Executable not found in $PATH: "npx"` (#148): the Host now resolves `npm`/`npx` through a shared helper that augments GUI-launched PATH with Homebrew, `/usr/local/bin`, pi-node, Volta, nvm, fnm, and asdf locations, honors `OMA_NPX_BIN` and `OMA_NPM_BIN` (including inferring `npx` beside `OMA_NPM_BIN`), and returns an actionable Node.js / restart error when `npx` is missing. The desktop shell also merges the login shell PATH into the sidecar environment with a timeout and safe fallback while keeping `OMA_*` overrides.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
