@@ -207,7 +207,7 @@ test('Chrome Library Preview renders Markdown for extensionless published report
       getComputedStyle(element).fontSize,
       getComputedStyle(element.parentElement).fontSize,
       getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)',
-    ]), ['14px', '14px', true])
+    ]), ['12.25px', '14px', true])
     await dialog.locator('.markdown table').getByRole('cell', { name: '已优化' }).waitFor()
     assert.equal(await dialog.locator('pre.skill-preview').count(), 0)
 
