@@ -123,6 +123,20 @@ export function SingleModelField({ options, value, onChange, disabled, ariaLabel
   </div>
 }
 
+export function StageMaxReplansField({ value, onChange, disabled }: {
+  value: string
+  onChange: (next: string) => void
+  disabled?: boolean
+}) {
+  const { t } = useI18n()
+  return <label className="control-form-field stage-max-replans-field">
+    <span className="control-form-label">{t('models.stageMaxReplans')}</span>
+    <input className="input" type="number" min={0} max={10} step={1} value={value} disabled={disabled}
+      aria-label={t('models.stageMaxReplans')} onChange={event => onChange(event.target.value)} />
+    <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
+  </label>
+}
+
 export function StageRoutingFields({ options, value, onChange, disabled, className }: {
   options: readonly StageRoutingOption[]
   value: StageRoleValues

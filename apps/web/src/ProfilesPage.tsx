@@ -14,7 +14,7 @@ import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from '
 import { Select } from './SelectMenu.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
-import { SingleModelField, StageRoutingFields } from './StageRoutingFields.tsx'
+import { SingleModelField, StageMaxReplansField, StageRoutingFields } from './StageRoutingFields.tsx'
 import type { StageRoleValues } from './StageRoutingFields.tsx'
 
 const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: MessageKey }> = {
@@ -359,11 +359,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         {routingEnabled && <>
           {models.data && <StageRoutingFields options={models.data.stageRouting.options}
             value={routingRoles} disabled={busy} onChange={setRoutingRoles} />}
-          <label className="control-form">{t('models.stageMaxReplans')}
-            <input className="input" type="number" min={0} max={10} step={1} value={routingMaxReplans} disabled={busy}
-              aria-label={t('models.stageMaxReplans')} onChange={event => setRoutingMaxReplans(event.target.value)} />
-            <span className="control-muted">{t('models.stageMaxReplansHint')}</span>
-          </label>
+          <StageMaxReplansField value={routingMaxReplans} disabled={busy} onChange={setRoutingMaxReplans} />
         </>}
       </div>
       <div {...panel('Skills')}>

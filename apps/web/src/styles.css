@@ -2155,6 +2155,7 @@ pre { line-height: calc(var(--code-font-size) + 7px); }
 .stage-role-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px); gap: 8px; align-items: end; }
 .stage-role-controls > label, .stage-role-controls > .control-form-field { min-width: 0; }
 .stage-routing-form { display: grid; gap: 12px; }
+.stage-max-replans-field .control-muted { font-size: 12px; font-weight: 400; }
 .stage-routing-form .control-actions { margin-top: 2px; }
 .trace-stage-usage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-top: .5px solid var(--line); font-size: 12px; }
 .trace-stage-usage-label { color: var(--muted); font-weight: 500; }
