@@ -146,7 +146,8 @@ function parseCliArgs(argv) {
 }
 
 function git(cwd, args, options = {}) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', ...options }).trim()
+  const output = execFileSync('git', args, { cwd, encoding: 'utf8', ...options })
+  return typeof output === 'string' ? output.trim() : ''
 }
 
 function runInherited(cwd, command, args, env = process.env) {
