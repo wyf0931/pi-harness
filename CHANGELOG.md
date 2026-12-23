@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - Refresh the Official Registry index (#138, F52): replace placeholder Agents/Commands/Skills with four portable Agent Profiles (`coder`, `Data Collector`, `AI Newser`, `Standardization Researcher`), self-authored/Research skills mirrored from [`wyf0931/skills`](https://github.com/wyf0931/skills), three MCP servers (`chrome-devtools` via npm, `deepseek-tools` via `npx github:wyf0931/pi-deepseek-tools` with `${DEEPSEEK_API_KEY}`, `aihot` over public Streamable HTTP without a personal actor UUID), and two prompt commands (`kiss`, `outlines`); mature external skills remain on the `skills.sh` source without copies, Agent `recommendedExtensions` stay empty for entries not in the public extensions index, and `npm run validate:registry` now rejects personal paths, credential patterns, and `aihot_actor` parameters.
@@ -188,7 +190,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/wyf0931/pi-harness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wyf0931/pi-harness/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/wyf0931/pi-harness/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wyf0931/pi-harness/compare/v0.3.0...v0.4.0
