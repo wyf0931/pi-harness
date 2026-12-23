@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import officialAgentsJson from '../../registry/agents.json' with { type: 'json' }
 import officialCommandsJson from '../../registry/commands.json' with { type: 'json' }
 import officialExtensionsJson from '../../registry/extensions.json' with { type: 'json' }
@@ -64,6 +65,8 @@ type RawRegistryEntry = {
 const ALLOWED_EXT_FILES = new Set(['index.js', 'index.mjs', 'index.ts'])
 const PROFILE_TOOL_SET = new Set<string>(PROFILE_TOOLS)
 const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
+const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
+const NPM_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 const SECURITY_NOTICES: Record<RegistryResourceKind, string> = {
   skill: 'Skills add instruction files that agents can follow during sessions. Review the SKILL.md content before installing.',
@@ -116,6 +119,147 @@ function piAgentDir(): string {
   return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent')
 }
 
+function isNpmExtensionPayload(payload: ExtensionRegistryPayload | RegistryEntryPayload | undefined): payload is { packageName: string; version?: string } {
+  return Boolean(payload && typeof payload === 'object' && typeof (payload as { packageName?: unknown }).packageName === 'string')
+}
+
+function piNpmDir(): string {
+  return join(piAgentDir(), 'npm')
+}
+
+function piNpmPackageDir(packageName: string): string {
+  return join(piNpmDir(), 'node_modules', ...packageName.split('/'))
+}
+
+function npmPackageFromSpec(value: string): string | undefined {
+  if (!value.startsWith('npm:')) return undefined
+  const spec = value.slice(4).trim()
+  if (!spec) return undefined
+  const packageName = spec.startsWith('@')
+    ? spec.replace(/^(@[^/@]+\/[^/@]+)(?:@.+)?$/, '$1')
+    : spec.replace(/^([^/@]+)(?:@.+)?$/, '$1')
+  return NPM_PACKAGE_NAME_RE.test(packageName) ? packageName : undefined
+}
+
+async function readPiSettingsFile(): Promise<Record<string, unknown>> {
+  const file = join(piAgentDir(), 'settings.json')
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Pi settings at ${file} must be a JSON object.`)
+    }
+    return parsed as Record<string, unknown>
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw error
+  }
+}
+
+async function writePiSettingsFile(settings: Record<string, unknown>): Promise<void> {
+  await mkdir(piAgentDir(), { recursive: true })
+  await writeFile(join(piAgentDir(), 'settings.json'), JSON.stringify(settings, null, 2) + '\n', 'utf8')
+}
+
+function npmExecutable(): { command: string; env: NodeJS.ProcessEnv } {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  const extra = ['/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.local/share/pi-node/current/bin'), join(homedir(), '.volta/bin')]
+  const current = (env.PATH ?? '').split(delimiter).filter(Boolean)
+  env.PATH = [...new Set([...current, ...extra])].join(delimiter)
+  return { command: process.env.OMA_NPM_BIN?.trim() || 'npm', env }
+}
+
+function runNpm(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+  const { command, env } = npmExecutable()
+  return new Promise((resolvePromise, reject) => {
+    execFile(command, args, { cwd, env, timeout: 180_000, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error: Error | null, stdout: string, stderr: string) => {
+      if (error) {
+        const detail = String(stderr || stdout || error.message || '').trim()
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
+        reject(new Error(missing
+          ? 'npm is required to install Pi extension packages but was not found. Set OMA_NPM_BIN to the npm executable.'
+          : `npm ${args[0]} failed${detail ? ': ' + detail.slice(-1200) : ''}`))
+        return
+      }
+      resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+    })
+  })
+}
+
+async function ensurePiNpmProject(): Promise<void> {
+  const dir = piNpmDir()
+  await mkdir(dir, { recursive: true })
+  const manifest = join(dir, 'package.json')
+  if (!await stat(manifest).catch(() => undefined)) {
+    await writeFile(manifest, JSON.stringify({ name: 'pi-extensions', private: true, dependencies: {} }, null, 2) + '\n', 'utf8')
+  }
+}
+
+async function installNpmPiPackage(packageName: string, version: string | undefined, overwrite: boolean): Promise<string> {
+  const settings = await readPiSettingsFile()
+  const packages = Array.isArray(settings.packages) ? [...settings.packages] : []
+  const alreadyListed = packages.some(entry => {
+    const raw = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && typeof (entry as { source?: unknown }).source === 'string'
+        ? (entry as { source: string }).source
+        : ''
+    return npmPackageFromSpec(raw) === packageName
+  })
+  const installedDir = await stat(piNpmPackageDir(packageName)).catch(() => undefined)
+  if ((installedDir || alreadyListed) && !overwrite) {
+    throw new RegistryConflictError(`Extension "${packageName}" is already installed in Pi packages.`, 'conflict')
+  }
+  await ensurePiNpmProject()
+  const spec = version ? `${packageName}@${version}` : packageName
+  await runNpm(['install', '--no-audit', '--no-fund', '--save', '--save-exact', spec], piNpmDir())
+  const marker = `npm:${packageName}`
+  let found = false
+  const nextPackages = packages.map(entry => {
+    const raw = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && typeof (entry as { source?: unknown }).source === 'string'
+        ? (entry as { source: string }).source
+        : ''
+    if (npmPackageFromSpec(raw) !== packageName) return entry
+    found = true
+    return typeof entry === 'string' ? marker : entry
+  })
+  if (!found) nextPackages.push(marker)
+  const nextSettings = { ...settings, packages: nextPackages }
+  await writePiSettingsFile(nextSettings)
+  return piNpmPackageDir(packageName)
+}
+
+async function uninstallNpmPiPackage(packageName: string): Promise<{ removed: boolean }> {
+  const settings = await readPiSettingsFile()
+  const packages = Array.isArray(settings.packages) ? [...settings.packages] : []
+  const nextPackages = packages.filter(entry => {
+    const raw = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && typeof (entry as { source?: unknown }).source === 'string'
+        ? (entry as { source: string }).source
+        : ''
+    return npmPackageFromSpec(raw) !== packageName
+  })
+  const settingsChanged = nextPackages.length !== packages.length
+  if (settingsChanged) {
+    await writePiSettingsFile({ ...settings, packages: nextPackages })
+  }
+  const packageDir = piNpmPackageDir(packageName)
+  const existed = Boolean(await stat(packageDir).catch(() => undefined))
+  if (existed) {
+    try {
+      await runNpm(['uninstall', '--no-audit', '--no-fund', packageName], piNpmDir())
+    } catch {
+      await rm(packageDir, { recursive: true, force: true })
+    }
+    if (await stat(packageDir).catch(() => undefined)) {
+      await rm(packageDir, { recursive: true, force: true })
+    }
+  }
+  return { removed: existed || settingsChanged }
+}
+
 function resolveExtensionInstallDir(scope: RegistryInstallScope, workspacePath?: string): string {
   if (scope === 'workspace') {
     if (!workspacePath) throw new Error('Select a workspace before installing a workspace-level extension.')
@@ -145,6 +289,7 @@ function officialEntriesFor(kind: RegistryResourceKind): RawRegistryEntry[] {
       : kind === 'mcp' ? officialMcpJson
         : kind === 'extension' ? officialExtensionsJson
           : officialAgentsJson
+  // SAFETY: all official registry JSON files are validated by scripts/validate-registry.mjs to match RawRegistryEntry.
   return source.entries as unknown as RawRegistryEntry[]
 }
 
@@ -179,6 +324,13 @@ function validateAndNormalizePayload(kind: RegistryResourceKind, raw: unknown): 
     return undefined
   }
   if (kind === 'extension') {
+    if (typeof obj.packageName === 'string') {
+      const packageName = obj.packageName.trim()
+      if (!NPM_PACKAGE_NAME_RE.test(packageName)) return undefined
+      const version = typeof obj.version === 'string' && obj.version.trim() ? obj.version.trim() : undefined
+      if (version && !NPM_VERSION_RE.test(version)) return undefined
+      return { packageName, ...(version ? { version } : {}) }
+    }
     const filename = typeof obj.filename === 'string' && ALLOWED_EXT_FILES.has(obj.filename)
       ? obj.filename as 'index.js' | 'index.mjs' | 'index.ts'
       : 'index.js'
@@ -303,6 +455,9 @@ function hashPayload(kind: RegistryResourceKind, description: string, payload: R
   }
   if (kind === 'extension') {
     const p = payload as ExtensionRegistryPayload
+    if (isNpmExtensionPayload(p)) {
+      return sha256(JSON.stringify({ packageName: p.packageName, version: p.version ?? '' }))
+    }
     return sha256(p.content.trim())
   }
   const p = payload as AgentRegistryPayload
@@ -323,6 +478,10 @@ function formatPreview(kind: RegistryResourceKind, name: string, description: st
   }
   if (kind === 'extension') {
     const p = payload as ExtensionRegistryPayload
+    if (isNpmExtensionPayload(p)) {
+      const spec = `${p.packageName}${p.version ? '@' + p.version : ''}`
+      return `npm package: ${spec}\n\nInstalls the Pi extension package into the Pi npm directory and registers "${'npm:' + p.packageName}" in ~/.pi/agent/settings.json.`
+    }
     return `// ${p.filename}\n${p.content.trim()}`
   }
   const p = payload as AgentRegistryPayload
@@ -407,7 +566,7 @@ export function manageResourceRegistry(deps: {
     return { sources: normalized, installScope: getInstallScope(kind) }
   }
 
-  function destinationFor(kind: RegistryResourceKind, scope: RegistryInstallScope, workspacePath?: string, name?: string): string {
+  function destinationFor(kind: RegistryResourceKind, scope: RegistryInstallScope, workspacePath?: string, name?: string, payload?: RegistryEntryPayload): string {
     if (kind === 'skill') {
       const base = scope === 'workspace'
         ? (workspacePath ? join(workspacePath, '.agents', 'skills') : '<workspace>/.agents/skills')
@@ -415,6 +574,7 @@ export function manageResourceRegistry(deps: {
       return name ? join(base, sanitizeSkillSlug(name), 'SKILL.md') : base
     }
     if (kind === 'extension') {
+      if (isNpmExtensionPayload(payload)) return piNpmPackageDir(payload.packageName)
       const base = scope === 'workspace'
         ? (workspacePath ? join(workspacePath, '.pi', 'extensions') : '<workspace>/.pi/extensions')
         : join(piAgentDir(), 'extensions')
@@ -458,6 +618,7 @@ export function manageResourceRegistry(deps: {
     name: string,
     scope: RegistryInstallScope,
     workspacePath?: string,
+    packageName?: string,
   ): Promise<string | undefined> {
     if (kind === 'skill') {
       try {
@@ -483,6 +644,16 @@ export function manageResourceRegistry(deps: {
       return hashPayload('mcp', '', payload)
     }
     if (kind === 'extension') {
+      if (packageName) {
+        try {
+          const pkg = JSON.parse(await readFile(join(piNpmPackageDir(packageName), 'package.json'), 'utf8')) as Record<string, unknown>
+          const installedName = typeof pkg.name === 'string' && pkg.name.trim() ? pkg.name.trim() : packageName
+          const installedVersion = typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : undefined
+          return hashPayload('extension', '', { packageName: installedName, ...(installedVersion ? { version: installedVersion } : {}) })
+        } catch {
+          return undefined
+        }
+      }
       try {
         const baseDir = resolveExtensionInstallDir(scope, workspacePath)
         const dir = safeSubdir(baseDir, name)
@@ -525,6 +696,10 @@ export function manageResourceRegistry(deps: {
       ? await extensions.list(workspacePath)
       : []
     const installedExtNames = new Set(installedExtensions.map(e => e.name.toLowerCase()))
+    const installedExtPackages = new Map<string, string | undefined>()
+    for (const ext of installedExtensions) {
+      if (ext.packageName) installedExtPackages.set(ext.packageName.toLowerCase(), ext.version)
+    }
     const installedProfiles = kind === 'agent' ? profiles.list() : []
 
     const entries: RegistryCatalogEntry[] = []
@@ -537,6 +712,7 @@ export function manageResourceRegistry(deps: {
       source: RegistrySource,
     ): Promise<RegistryCatalogEntry> => {
       const record = findInstallRecord(kind, raw.name, installScope)
+      const npmPackage = kind === 'extension' && isNpmExtensionPayload(raw.payload) ? raw.payload.packageName : undefined
       let isInstalled = false
       let targetId = record?.targetId
 
@@ -548,20 +724,23 @@ export function manageResourceRegistry(deps: {
         isInstalled = installedMcpNames.has(raw.name)
       } else if (kind === 'extension') {
         const slug = sanitizeSkillSlug(raw.name)
-        isInstalled = installedExtNames.has(raw.name.toLowerCase()) || installedExtNames.has(slug)
+        isInstalled = Boolean(npmPackage && installedExtPackages.has(npmPackage.toLowerCase()))
+          || installedExtNames.has(raw.name.toLowerCase()) || installedExtNames.has(slug)
       } else if (kind === 'agent') {
         const found = installedProfiles.find(p => p.name.toLowerCase() === raw.name.toLowerCase())
         isInstalled = Boolean(found)
         if (found) targetId = found.id
       }
 
-      const installedVersion = isInstalled ? record?.version : undefined
+      const installedVersion = isInstalled
+        ? (record?.version ?? (npmPackage ? installedExtPackages.get(npmPackage.toLowerCase()) : undefined))
+        : undefined
       const cmp = installedVersion ? compareRegistryVersions(raw.version, installedVersion) : 0
-      const upgradeAvailable = Boolean(isInstalled && installedVersion && cmp > 0)
-      const installedNewer = Boolean(isInstalled && installedVersion && cmp < 0)
+      const upgradeAvailable = Boolean(isInstalled && record && installedVersion && cmp > 0)
+      const installedNewer = Boolean(isInstalled && record && installedVersion && cmp < 0)
       let locallyModified = false
       if (isInstalled && record?.contentHash) {
-        const localHash = await currentLocalHash(kind, raw.name, record.scope, workspacePath)
+        const localHash = await currentLocalHash(kind, raw.name, record.scope, workspacePath, record.packageName)
         if (localHash && localHash !== record.contentHash) locallyModified = true
       }
 
@@ -594,7 +773,7 @@ export function manageResourceRegistry(deps: {
         tags: raw.tags,
         payload: raw.payload,
         preview: formatPreview(kind, raw.name, raw.description, raw.payload),
-        destination: destinationFor(kind, installScope, workspacePath, raw.name),
+        destination: destinationFor(kind, installScope, workspacePath, raw.name, raw.payload),
         securityNotice: SECURITY_NOTICES[kind],
         installed: isInstalled,
         ...(installedVersion ? { installedVersion } : {}),
@@ -718,7 +897,7 @@ export function manageResourceRegistry(deps: {
           'installed_newer',
         )
       }
-      const localHash = await currentLocalHash(kind, request.name, record.scope, workspacePath)
+      const localHash = await currentLocalHash(kind, request.name, record.scope, workspacePath, record.packageName)
       if (localHash && record.contentHash && localHash !== record.contentHash && !force) {
         throw new RegistryConflictError(
           `"${request.name}" has local modifications. Confirm force upgrade to overwrite local changes.`,
@@ -841,6 +1020,27 @@ export function manageResourceRegistry(deps: {
 
     if (kind === 'extension') {
       const p = resolved.payload as ExtensionRegistryPayload
+      if (isNpmExtensionPayload(p)) {
+        const version = p.version ?? resolved.version
+        const targetDir = await installNpmPiPackage(p.packageName, version, overwrite)
+        await extensions.reload(workspacePath)
+        await saveInstallRecord({
+          kind: 'extension',
+          name: request.name,
+          sourceId,
+          sourceName,
+          sourceKind: request.sourceKind,
+          installRef: request.installRef,
+          version,
+          contentHash: hashPayload('extension', '', { packageName: p.packageName, version }),
+          scope: 'user',
+          targetId: targetDir,
+          packageName: p.packageName,
+          installedAt: existingRecord?.installedAt ?? now,
+          updatedAt: now,
+        })
+        return { kind: 'extension', name: request.name, version, destination: targetDir }
+      }
       const baseDir = resolveExtensionInstallDir(scope, workspacePath)
       const extDir = safeSubdir(baseDir, request.name)
       const exists = await stat(extDir).catch(() => undefined)
@@ -979,6 +1179,32 @@ export function manageResourceRegistry(deps: {
       return { removed: result === 'ok' }
     }
     if (kind === 'extension') {
+      const officialPayload = officialEntriesFor('extension').find(entry => entry.name.toLowerCase() === request.name.trim().toLowerCase())?.payload
+      let npmPackage = record?.packageName
+        ?? (record?.installRef ? npmPackageFromSpec(record.installRef) : undefined)
+        ?? (isNpmExtensionPayload(officialPayload) ? officialPayload.packageName : undefined)
+      if (!npmPackage && !record) {
+        const settings: Record<string, unknown> = await readPiSettingsFile().catch(() => ({}))
+        const entries = Array.isArray(settings.packages) ? settings.packages : []
+        for (const entry of entries) {
+          const raw = typeof entry === 'string'
+            ? entry
+            : entry && typeof entry === 'object' && typeof (entry as { source?: unknown }).source === 'string'
+              ? (entry as { source: string }).source
+              : ''
+          const listed = npmPackageFromSpec(raw)
+          if (listed && listed.toLowerCase() === request.name.trim().toLowerCase()) {
+            npmPackage = listed
+            break
+          }
+        }
+      }
+      if (npmPackage) {
+        const result = await uninstallNpmPiPackage(npmPackage)
+        await extensions.reload(workspacePath)
+        await removeInstallRecord('extension', request.name, scope)
+        return result
+      }
       const baseDir = resolveExtensionInstallDir(scope, workspacePath)
       const extDir = safeSubdir(baseDir, request.name)
       const exists = await stat(extDir).catch(() => undefined)

@@ -1296,10 +1296,19 @@ export type CommandRegistryPayload = {
 export type McpRegistryPayload =
   | { transport: 'stdio'; command: string; args: string[]; env?: Record<string, string> }
   | { transport: 'http'; url: string; headers?: Record<string, string> }
-export type ExtensionRegistryPayload = {
-  filename: 'index.js' | 'index.mjs' | 'index.ts'
-  content: string
-}
+export type ExtensionRegistryPayload =
+  | {
+    filename: 'index.js' | 'index.mjs' | 'index.ts'
+    content: string
+    packageName?: never
+    version?: never
+  }
+  | {
+    packageName: string
+    version?: string
+    filename?: never
+    content?: never
+  }
 export type AgentRegistryPayload = {
   instructions: string
   tools?: ProfileTool[]
@@ -1327,6 +1336,7 @@ export type InstalledRegistryRecord = {
   contentHash: string
   scope: RegistryInstallScope
   targetId?: string
+  packageName?: string
   installedAt: number
   updatedAt: number
 }

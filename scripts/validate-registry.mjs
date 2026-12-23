@@ -12,6 +12,8 @@ const FILES = [
 const COMMAND_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 const ALLOWED_EXT_FILES = new Set(['index.js', 'index.mjs', 'index.ts'])
+const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
+const NPM_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -57,8 +59,15 @@ for (const { file, kind } of FILES) {
         throw new Error(`${prefix}: mcp transport must be "stdio" or "http"`)
       }
     } else if (kind === 'extension') {
-      assert(ALLOWED_EXT_FILES.has(entry.payload.filename), `${prefix}: extension filename must be one of ${[...ALLOWED_EXT_FILES].join(', ')}`)
-      assert(typeof entry.payload.content === 'string' && entry.payload.content.trim().length > 0, `${prefix}: extension payload.content is required`)
+      if (entry.payload.packageName !== undefined) {
+        assert(typeof entry.payload.packageName === 'string' && NPM_PACKAGE_NAME_RE.test(entry.payload.packageName.trim()), `${prefix}: extension payload.packageName must be a valid npm package name`)
+        if (entry.payload.version !== undefined) {
+          assert(typeof entry.payload.version === 'string' && NPM_VERSION_RE.test(entry.payload.version.trim()), `${prefix}: extension payload.version must be a SemVer version`)
+        }
+      } else {
+        assert(ALLOWED_EXT_FILES.has(entry.payload.filename), `${prefix}: extension filename must be one of ${[...ALLOWED_EXT_FILES].join(', ')}`)
+        assert(typeof entry.payload.content === 'string' && entry.payload.content.trim().length > 0, `${prefix}: extension payload.content is required`)
+      }
     } else if (kind === 'agent') {
       assert(typeof entry.payload.instructions === 'string' && entry.payload.instructions.trim().length > 0, `${prefix}: agent payload.instructions is required`)
       if (entry.payload.tools !== undefined) {

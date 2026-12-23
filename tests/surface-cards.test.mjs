@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,21 +78,17 @@ async function seedWorkspace(host) {
       members: [{ profileId: agent.id, role: 'Inspector', artifact: 'Style report', handoff: 'Keep it concise.' }],
     },
   })
-  const extensions = await json(host, `/registry/extension/catalog?workspace=${workspace.id}`)
-  const extension = extensions.entries.find(entry => entry.name === 'workspace-notes')
-  assert.ok(extension)
-  await json(host, '/registry/extension/install', {
-    body: {
-      name: extension.name,
-      description: extension.description,
-      sourceId: extension.sourceId,
-      sourceKind: extension.sourceKind,
-      installRef: extension.installRef,
-      version: extension.version,
-      payload: extension.payload,
-      workspace: workspace.id,
-    },
+  const localExtDir = join(workspace.path, '.pi', 'extensions')
+  await mkdir(localExtDir, { recursive: true })
+  await writeFile(join(localExtDir, 'workspace-notes.ts'), `export default function workspaceNotes(pi) {
+  pi.registerTool({
+    name: 'read_workspace_notes_fixture',
+    description: 'Fixture extension for surface card checks.',
+    parameters: { type: 'object', properties: {} },
+    async execute() { return { content: [{ type: 'text', text: 'ok' }] } },
   })
+}
+`)
   await json(host, '/commands/save', {
     body: {
       workspace: workspace.id,
