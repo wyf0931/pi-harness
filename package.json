@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env apps/server/index.ts --dev",
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
-    "build": "vite build",
+    "build": "node scripts/build-web.mjs",
     "check": "tsc --noEmit",
     "check:rust": "cd apps/desktop/src-tauri && cargo fmt --check",
     "test": "npm run build && node --test tests/durable.test.mjs",
