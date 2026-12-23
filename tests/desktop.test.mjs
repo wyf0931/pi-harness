@@ -345,6 +345,28 @@ test('desktop menu includes the native Edit submenu roles and keeps custom short
   }
 })
 
+test('desktop shell resolves a login-shell PATH fallback for the sidecar without clearing OMA overrides', async () => {
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  const loginStart = source.indexOf('fn login_shell_path')
+  const mergeStart = source.indexOf('fn merge_sidecar_path')
+  const spawnStart = source.indexOf('fn spawn_sidecar')
+  assert.ok(loginStart >= 0 && mergeStart > loginStart && spawnStart > mergeStart, 'Missing login PATH helpers in the desktop shell')
+  const login = source.slice(loginStart, mergeStart)
+  assert.match(login, /Path::new\("\/bin\/zsh"\)/)
+  assert.match(login, /\.args\(\["-lc",[\s\S]*?__OMA_LOGIN_PATH__/)
+  assert.match(login, /Duration::from_secs\(3\)/)
+  assert.match(login, /child\.kill\(\)/)
+  assert.match(login, /\.stderr\(Stdio::null\(\)\)/)
+  const merge = source.slice(mergeStart, spawnStart)
+  assert.match(merge, /split\(':'\)/)
+  const spawn = source.slice(spawnStart, source.indexOf('\nfn wait_for_host'))
+  assert.match(spawn, /login_shell_path\(\)/)
+  assert.match(spawn, /merge_sidecar_path\(current_path\.as_deref\(\), login_path\.as_deref\(\)\)/)
+  assert.match(spawn, /\.env\("PATH", path\)/)
+  assert.match(spawn, /\.env\("OMA_NO_OPEN", "1"\)/)
+  assert.doesNotMatch(spawn, /\.env_clear\(\)/)
+})
+
 test('desktop shell can query native fullscreen state from the local WebUI', async () => {
   const capability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/remote-drag.json'), 'utf8'))
   assert.ok(capability.permissions.includes('core:window:allow-is-fullscreen'))
