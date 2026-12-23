@@ -41,7 +41,7 @@ Every index file (both official files in `registry/` and third-party HTTP(S) JSO
 - **`mcp`**:
   - `stdio`: `{ "transport": "stdio", "command": "npx", "args": ["-y", "..."], "env": {} }`
   - `http`: `{ "transport": "http", "url": "https://...", "headers": {} }`
-- **`extension`**: `{ "filename": "index.js", "content": "<JavaScript or TypeScript Pi extension module>" }`
+- **`extension`**: either an inline module `{ "filename": "index.js", "content": "<JavaScript or TypeScript Pi extension module>" }` or an npm-backed Pi package `{ "packageName": "pi-lens", "version": "4.7.0" }` (installed into `~/.pi/agent/npm` and registered in `~/.pi/agent/settings.json` `packages` as `npm:<packageName>`).
 - **`agent`**: `{ "instructions": "<system instructions>", "tools": ["read", "grep", ...], "memory": { "enabled": false, "mode": "deferred" }, "recommendedSkills": [], "recommendedMcpServers": [], "recommendedExtensions": [] }`
 
 ## Official Content Sources

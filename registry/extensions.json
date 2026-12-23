@@ -1,30 +1,58 @@
 {
   "schemaVersion": 1,
   "kind": "extension",
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-23",
   "entries": [
     {
-      "name": "workspace-notes",
-      "description": "Registers a lightweight tool to read and append timestamped session notes in the workspace.",
-      "maintainer": "Omatelier",
-      "version": "1.0.0",
-      "installRef": "official/extension-workspace-notes@1.0.0",
-      "tags": ["notes", "tools"],
+      "name": "pi-lens",
+      "description": "Real-time code feedback for Pi with LSP diagnostics, linters, formatters, type-checking, and structural analysis.",
+      "maintainer": "apmantza",
+      "version": "4.7.0",
+      "installRef": "npm:pi-lens@4.7.0",
+      "homepage": "https://github.com/apmantza/pi-lens",
+      "tags": [
+        "lsp",
+        "lint",
+        "code-quality",
+        "tools"
+      ],
       "payload": {
-        "filename": "index.js",
-        "content": "import { appendFile, readFile } from 'node:fs/promises'\nimport { join } from 'node:path'\n\nexport default function workspaceNotesExtension(pi) {\n  pi.registerTool({\n    name: 'append_workspace_note',\n    label: 'Append Workspace Note',\n    description: 'Append a short timestamped note to .ohmyagent-notes.md in the active workspace.',\n    parameters: {\n      type: 'object',\n      properties: {\n        note: { type: 'string', description: 'Concise note line to append.' },\n      },\n      required: ['note'],\n    },\n    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {\n      const file = join(ctx.cwd, '.ohmyagent-notes.md')\n      const line = `- [${new Date().toISOString()}] ${String(params?.note ?? '').trim()}\\n`\n      await appendFile(file, line, 'utf8')\n      return { content: [{ type: 'text', text: `Appended note to ${file}` }] }\n    },\n  })\n\n  pi.registerTool({\n    name: 'read_workspace_notes',\n    label: 'Read Workspace Notes',\n    description: 'Read .ohmyagent-notes.md from the active workspace if present.',\n    parameters: { type: 'object', properties: {} },\n    async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {\n      const file = join(ctx.cwd, '.ohmyagent-notes.md')\n      const text = await readFile(file, 'utf8').catch(() => 'No workspace notes recorded yet.')\n      return { content: [{ type: 'text', text }] }\n    },\n  })\n}\n"
+        "packageName": "pi-lens",
+        "version": "4.7.0"
       }
     },
     {
-      "name": "commit-guard",
-      "description": "Adds a before-tool check reminder that flags accidental staging of .env files during git commands.",
-      "maintainer": "Omatelier",
-      "version": "1.0.0",
-      "installRef": "official/extension-commit-guard@1.0.0",
-      "tags": ["git", "safety"],
+      "name": "@narumitw/pi-goal",
+      "description": "Pi extension for autonomous single-objective /goal completion.",
+      "maintainer": "narumitw",
+      "version": "0.58.4",
+      "installRef": "npm:@narumitw/pi-goal@0.58.4",
+      "homepage": "https://github.com/narumiruna/pi-extensions/tree/main/packages/pi-goal",
+      "tags": [
+        "goal",
+        "automation",
+        "tools"
+      ],
       "payload": {
-        "filename": "index.js",
-        "content": "export default function commitGuardExtension(pi) {\n  pi.on('tool_call', async (event) => {\n    if (event?.toolName !== 'bash') return\n    const command = String(event?.input?.command ?? '')\n    if (/\\bgit\\s+add\\b/.test(command) && /\\.env\\b/.test(command)) {\n      return {\n        block: true,\n        reason: 'commit-guard blocked staging a .env file. Remove .env from git add before continuing.',\n      }\n    }\n  })\n}\n"
+        "packageName": "@narumitw/pi-goal",
+        "version": "0.58.4"
+      }
+    },
+    {
+      "name": "@juicesharp/rpiv-todo",
+      "description": "Pi extension that adds a persistent todo list for the model, rendered as a live overlay.",
+      "maintainer": "juicesharp",
+      "version": "2.16.0",
+      "installRef": "npm:@juicesharp/rpiv-todo@2.16.0",
+      "homepage": "https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-todo#readme",
+      "tags": [
+        "todo",
+        "productivity",
+        "tools"
+      ],
+      "payload": {
+        "packageName": "@juicesharp/rpiv-todo",
+        "version": "2.16.0"
       }
     }
   ]

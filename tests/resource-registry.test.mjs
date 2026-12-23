@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { startHost } from '../apps/server/host.ts'
 
@@ -23,6 +23,66 @@ test('Unified registry: official discover, install, immediate availability, and 
   process.env.PI_CODING_AGENT_DIR = agentDir
   const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-data-'))
   const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-ws-'))
+  const binDir = await mkdtemp(join(tmpdir(), 'oma-registry-bin-'))
+  const npmLog = join(binDir, 'npm.log')
+  const fakeNpm = join(binDir, 'npm')
+  await writeFile(fakeNpm, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const [cmd, ...args] = process.argv.slice(2)
+const cwd = process.cwd()
+if (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, JSON.stringify({ cmd, args, cwd }) + '\\n')
+function parseSpec(spec) {
+  if (spec.startsWith('@')) {
+    const parts = spec.split('@')
+    return { name: '@' + parts[1], version: parts[2] }
+  }
+  const index = spec.indexOf('@')
+  return index === -1 ? { name: spec, version: undefined } : { name: spec.slice(0, index), version: spec.slice(index + 1) }
+}
+const packageDir = name => path.join(cwd, 'node_modules', ...name.split('/'))
+if (cmd === 'install') {
+  const { name, version } = parseSpec(args.at(-1))
+  const dir = packageDir(name)
+  fs.mkdirSync(dir, { recursive: true })
+  const tool = name.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '') + '_tool'
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    name, version: version || '1.0.0', type: 'module', pi: { extensions: ['./index.js'] },
+  }, null, 2) + '\\n')
+  fs.writeFileSync(path.join(dir, 'index.js'), [
+    "export default function fixtureExtension(pi) {",
+    "  pi.registerTool({",
+    "    name: '" + tool + "',",
+    "    description: 'fixture tool',",
+    "    parameters: { type: 'object', properties: {} },",
+    "    async execute() { return { content: [{ type: 'text', text: 'ok' }] } },",
+    "  })",
+    "}",
+    "",
+  ].join('\\n'))
+  const manifestPath = path.join(cwd, 'package.json')
+  const root = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : { name: 'pi-extensions', private: true, dependencies: {} }
+  root.dependencies = { ...(root.dependencies || {}), [name]: version ? '^' + version : 'latest' }
+  fs.writeFileSync(manifestPath, JSON.stringify(root, null, 2) + '\\n')
+} else if (cmd === 'uninstall') {
+  const name = args.at(-1)
+  fs.rmSync(packageDir(name), { recursive: true, force: true })
+  const manifestPath = path.join(cwd, 'package.json')
+  if (fs.existsSync(manifestPath)) {
+    const root = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    if (root.dependencies) delete root.dependencies[name]
+    fs.writeFileSync(manifestPath, JSON.stringify(root, null, 2) + '\\n')
+  }
+} else {
+  process.exit(2)
+}
+`, { mode: 0o755 })
+  const previousPath = process.env.PATH
+  const previousNpmBin = process.env.OMA_NPM_BIN
+  const previousNpmLog = process.env.FAKE_NPM_LOG
+  process.env.PATH = [binDir, previousPath ?? ''].filter(Boolean).join(delimiter)
+  process.env.OMA_NPM_BIN = fakeNpm
+  process.env.FAKE_NPM_LOG = npmLog
   const host = await startHost({ port: 0, dataDir, logger: false })
 
   try {
@@ -192,14 +252,31 @@ test('Unified registry: official discover, install, immediate availability, and 
     const mcpAfterCleanup = await apiJson(host.url, '/api/mcp')
     assert.ok(mcpAfterCleanup.json.servers.every(s => !['chrome-devtools', 'deepseek-tools', 'aihot'].includes(s.name)))
 
-    // 4. Extensions
+    // 4. Extensions (official npm package index; placeholder inline samples removed)
     const extCatalog = await apiJson(host.url, `/api/registry/extension/catalog?workspace=${workspaceId}`)
     assert.equal(extCatalog.status, 200)
-    const notesExt = extCatalog.json.entries.find(e => e.name === 'workspace-notes')
-    const guardExt = extCatalog.json.entries.find(e => e.name === 'commit-guard')
-    assert.ok(notesExt && guardExt)
+    for (const removed of ['workspace-notes', 'commit-guard']) {
+      assert.ok(!extCatalog.json.entries.some(e => e.name === removed), `placeholder extension ${removed} must be removed`)
+    }
+    const expectedExtensions = [
+      ['pi-lens', '4.7.0'],
+      ['@narumitw/pi-goal', '0.58.4'],
+      ['@juicesharp/rpiv-todo', '2.16.0'],
+    ]
+    assert.equal(extCatalog.json.entries.length, expectedExtensions.length)
+    const extensionEntries = expectedExtensions.map(([name, version]) => {
+      const entry = extCatalog.json.entries.find(e => e.name === name)
+      assert.ok(entry, `missing extension ${name}`)
+      assert.equal(entry.version, version)
+      assert.equal(entry.installRef, `npm:${name}@${version}`)
+      assert.equal(entry.payload.packageName, name)
+      assert.equal(entry.payload.version, version)
+      assert.match(entry.preview, /npm package:/)
+      assert.equal(entry.installed, false)
+      return entry
+    })
 
-    for (const entry of [notesExt, guardExt]) {
+    for (const entry of extensionEntries) {
       const inst = await apiJson(host.url, '/api/registry/extension/install', {
         name: entry.name,
         description: entry.description,
@@ -210,21 +287,51 @@ test('Unified registry: official discover, install, immediate availability, and 
         payload: entry.payload,
         workspace: workspaceId,
       })
-      assert.equal(inst.status, 200)
+      assert.equal(inst.status, 200, JSON.stringify(inst.json))
+      assert.ok(inst.json.destination.includes('node_modules'))
+    }
+    const piSettings = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
+    for (const [name] of expectedExtensions) {
+      assert.ok(piSettings.packages.includes(`npm:${name}`), `settings.json must register npm:${name}`)
+      assert.ok((await readFile(join(agentDir, 'npm', 'node_modules', ...name.split('/'), 'package.json'), 'utf8')).includes(name))
     }
     const extsAfter = await apiJson(host.url, `/api/extensions?workspace=${workspaceId}`)
-    const loadedNotes = extsAfter.json.find(e => e.name === 'workspace-notes')
-    assert.ok(loadedNotes)
-    assert.ok(loadedNotes.tools.includes('append_workspace_note'))
+    for (const [name] of expectedExtensions) {
+      const loaded = extsAfter.json.find(e => e.packageName === name)
+      assert.ok(loaded, `${name} must be discovered as a Pi package`)
+      assert.equal(loaded.loaded, true)
+    }
+    const extCatalogAfter = await apiJson(host.url, `/api/registry/extension/catalog?workspace=${workspaceId}`)
+    assert.ok(extCatalogAfter.json.entries.every(entry => entry.installed))
+    const duplicateExt = await apiJson(host.url, '/api/registry/extension/install', {
+      name: extensionEntries[0].name,
+      description: extensionEntries[0].description,
+      sourceId: extensionEntries[0].sourceId,
+      sourceKind: extensionEntries[0].sourceKind,
+      installRef: extensionEntries[0].installRef,
+      version: extensionEntries[0].version,
+      payload: extensionEntries[0].payload,
+      workspace: workspaceId,
+    })
+    assert.equal(duplicateExt.status, 409)
 
     const uninstExt = await apiJson(host.url, '/api/registry/extension/uninstall', {
-      name: 'commit-guard',
+      name: '@juicesharp/rpiv-todo',
       workspace: workspaceId,
     })
     assert.equal(uninstExt.status, 200)
+    assert.equal(uninstExt.json.removed, true)
     const extsAfterRemove = await apiJson(host.url, `/api/extensions?workspace=${workspaceId}`)
-    assert.ok(extsAfterRemove.json.some(e => e.name === 'workspace-notes'))
-    assert.ok(!extsAfterRemove.json.some(e => e.name === 'commit-guard'))
+    assert.ok(extsAfterRemove.json.some(e => e.packageName === 'pi-lens'))
+    assert.ok(extsAfterRemove.json.some(e => e.packageName === '@narumitw/pi-goal'))
+    assert.ok(!extsAfterRemove.json.some(e => e.packageName === '@juicesharp/rpiv-todo'))
+    const piSettingsAfterRemove = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
+    assert.ok(!piSettingsAfterRemove.packages.includes('npm:@juicesharp/rpiv-todo'))
+    assert.ok(piSettingsAfterRemove.packages.includes('npm:pi-lens'))
+    const npmCalls = (await readFile(npmLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    assert.ok(npmCalls.some(call => call.cmd === 'install' && call.args.includes('pi-lens@4.7.0')))
+    assert.ok(npmCalls.some(call => call.cmd === 'install' && call.args.includes('@narumitw/pi-goal@0.58.4')))
+    assert.ok(npmCalls.some(call => call.cmd === 'uninstall' && call.args.includes('@juicesharp/rpiv-todo')))
 
     // 5. Agents (Profiles) + session creation + missing dependency warning
     const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
@@ -303,6 +410,82 @@ test('Unified registry: official discover, install, immediate availability, and 
     assert.ok(!profilesAfter.json.some(p => p.name === 'AI Newser'))
   } finally {
     await host.close()
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+    if (previousNpmBin === undefined) delete process.env.OMA_NPM_BIN
+    else process.env.OMA_NPM_BIN = previousNpmBin
+    if (previousNpmLog === undefined) delete process.env.FAKE_NPM_LOG
+    else process.env.FAKE_NPM_LOG = previousNpmLog
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
+    await rm(binDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Extensions Discover installs and uninstalls inline custom registry extensions', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-registry-inline-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-inline-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-inline-ws-'))
+  const customServer = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({
+      schemaVersion: 1,
+      kind: 'extension',
+      entries: [{
+        name: 'inline-note',
+        description: 'Inline custom registry extension fixture.',
+        maintainer: 'acme',
+        version: '1.0.0',
+        installRef: 'acme/inline-note@1.0.0',
+        payload: {
+          filename: 'index.js',
+          content: "export default function inlineNote(pi) { pi.registerTool({ name: 'inline_note_tool', description: 'fixture', parameters: { type: 'object', properties: {} }, async execute() { return { content: [{ type: 'text', text: 'ok' }] } } }) }\n",
+        },
+      }],
+    }))
+  })
+  await new Promise(resolve => customServer.listen(0, '127.0.0.1', resolve))
+  const host = await startHost({ port: 0, dataDir, logger: false })
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'InlineWS', create: false })
+    const workspaceId = wsRes.json.id
+    await apiJson(host.url, '/api/registry/extension/sources', {
+      sources: [
+        { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+        { id: 'inline', name: 'Inline Index', kind: 'custom', url: `http://127.0.0.1:${customServer.address().port}/extensions.json`, enabled: true },
+      ],
+      installScope: 'workspace',
+    })
+    const catalog = await apiJson(host.url, `/api/registry/extension/catalog?workspace=${workspaceId}`)
+    const entry = catalog.json.entries.find(item => item.name === 'inline-note')
+    assert.ok(entry)
+    const install = await apiJson(host.url, '/api/registry/extension/install', {
+      name: entry.name,
+      description: entry.description,
+      sourceId: entry.sourceId,
+      sourceKind: entry.sourceKind,
+      installRef: entry.installRef,
+      version: entry.version,
+      payload: entry.payload,
+      workspace: workspaceId,
+    })
+    assert.equal(install.status, 200)
+    const discovered = await apiJson(host.url, `/api/extensions?workspace=${workspaceId}`)
+    assert.ok(discovered.json.some(item => item.name === 'inline-note' && item.tools.includes('inline_note_tool')))
+    const uninstall = await apiJson(host.url, '/api/registry/extension/uninstall', { name: 'inline-note', workspace: workspaceId })
+    assert.equal(uninstall.status, 200)
+    assert.equal(uninstall.json.removed, true)
+    const after = await apiJson(host.url, `/api/extensions?workspace=${workspaceId}`)
+    assert.ok(!after.json.some(item => item.name === 'inline-note'))
+  } finally {
+    await host.close()
+    await new Promise(resolve => customServer.close(resolve))
+    customServer.closeAllConnections()
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir
     await rm(agentDir, { recursive: true, force: true })

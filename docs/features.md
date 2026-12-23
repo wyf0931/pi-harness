@@ -762,7 +762,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F52",
     "issue": 108,
     "stage": "active",
-    "behavior": "统一扩展注册中心：在项目根目录 registry/ 统一维护 Skills、Commands、MCP servers、Extensions、Agents 五类官方 JSON 索引并支持自定义 HTTP(S) JSON 索引源；Plugins 四标签页与 Profiles 页提供一致的 Installed / Discover 视图，支持安装前来源与内容预览确认、安全边界（MCP 默认全局注册不自动挂载 Profile）、版本记录与升级（检测本地改动与已安装更高版本不静默覆盖/降级）、按类卸载不影响同类型其他条目，以及网络失败/条目损坏/同名冲突的明确非阻塞提示。",
+    "behavior": "统一扩展注册中心：在项目根目录 registry/ 统一维护 Skills、Commands、MCP servers、Extensions、Agents 五类官方 JSON 索引并支持自定义 HTTP(S) JSON 索引源（官方 Extensions 索引使用 npm Pi 包 payload 安装 `pi-lens`、`@narumitw/pi-goal`、`@juicesharp/rpiv-todo` 到 Pi npm 目录并登记 `settings.json` `packages`，同时保留自定义索引的内联扩展安装）；Plugins 四标签页与 Profiles 页提供一致的 Installed / Discover 视图，支持安装前来源与内容预览确认、安全边界（MCP 默认全局注册不自动挂载 Profile）、版本记录与升级（检测本地改动与已安装更高版本不静默覆盖/降级）、按类卸载不影响同类型其他条目，以及网络失败/条目损坏/同名冲突的明确非阻塞提示。",
     "verification": "npm run test:resource-registry",
     "state": "passing",
     "evidence": {
