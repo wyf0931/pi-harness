@@ -349,16 +349,18 @@ if (cmd === 'install') {
       'Project Manager',
       'UI/UX Designer',
       'coder',
+      'Chief of Staff',
+      'QA & Eval Engineer',
     ]
     assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
     for (const name of expectedAgents) assert.ok(agents[name], `missing agent ${name}`)
     assert.equal(agents.Chat.installed, true)
-    assert.equal(agents.Chat.installRef, 'official/agent-chat@1.0.0')
+    assert.equal(agents.Chat.installRef, 'official/agent-chat@1.1.0')
     assert.equal(agents.Chat.payload.tools.includes('ask_user'), true)
     assert.equal(agents.Chat.payload.tools.includes('delegate_agent'), true)
     assert.equal(agents.Chat.payload.tools.includes('search_tools'), true)
-    assert.deepEqual(agents.Chat.payload.recommendedSkills, [])
+    assert.deepEqual(agents.Chat.payload.recommendedSkills, ['shared-context-protocol'])
     assert.deepEqual(agents.Chat.payload.recommendedMcpServers, [])
     assert.deepEqual(agents.Researcher.payload.recommendedMcpServers, ['deepseek-tools', 'chrome-devtools'])
     assert.deepEqual(agents['Standardization Researcher'].payload.recommendedMcpServers, ['deepseek-tools'])
@@ -368,15 +370,18 @@ if (cmd === 'install') {
     assert.deepEqual(agents['Project Manager'].payload.recommendedMcpServers, [])
     assert.deepEqual(agents['UI/UX Designer'].payload.recommendedMcpServers, ['chrome-devtools'])
     assert.deepEqual(agents.coder.payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
+    assert.deepEqual(agents['Chief of Staff'].payload.recommendedMcpServers, [])
+    assert.deepEqual(agents['QA & Eval Engineer'].payload.recommendedMcpServers, ['chrome-devtools'])
     for (const name of expectedAgents) {
       assert.deepEqual(agents[name].payload.recommendedExtensions, [])
       assert.ok(!JSON.stringify(agents[name].payload).includes('/Users/'), `${name} leaks a personal path`)
       assert.ok(!/Apple M4|48GB|本地环境与已安装工具/.test(agents[name].payload.instructions), `${name} keeps machine-specific environment text`)
+      assert.ok(agents[name].payload.recommendedSkills.includes('shared-context-protocol'), `${name} must include shared-context-protocol`)
     }
-    assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.0.0')
-    assert.equal(agents.Researcher.version, '1.0.0')
+    assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.1.0')
+    assert.equal(agents.Researcher.version, '1.1.0')
     assert.deepEqual(agents.Researcher.payload.memory, { enabled: true, mode: 'deferred' })
-    assert.equal(agents.Researcher.payload.recommendedSkills.length, 16)
+    assert.equal(agents.Researcher.payload.recommendedSkills.length, 17)
     assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-protocol'))
     assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-synthesis'))
     assert.ok(!agents.Researcher.payload.recommendedSkills.includes('cn-empirical-journal-style'))
@@ -388,16 +393,23 @@ if (cmd === 'install') {
     assert.ok(agents.Researcher.payload.tools.includes('bash'))
     assert.ok(agents.Researcher.payload.tools.includes('codemode'))
     assert.ok(agents.Researcher.payload.tools.includes('search_tools'))
-    assert.equal(agents['Standardization Researcher'].payload.recommendedSkills.length, 13)
+    assert.equal(agents['Standardization Researcher'].payload.recommendedSkills.length, 14)
     assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
-    assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 14)
-    assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 4)
-    assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 6)
-    assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 3)
-    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
-    assert.equal(agents.coder.payload.recommendedSkills.length, 12)
-    assert.equal(agents.coder.version, '1.1.1')
-    assert.equal(agents.coder.installRef, 'official/agent-coder@1.1.1')
+    assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 15)
+    assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 5)
+    assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 8)
+    assert.ok(agents['Product Manager'].payload.tools.includes('ask_user'))
+    assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 5)
+    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 5)
+    assert.equal(agents.coder.payload.recommendedSkills.length, 16)
+    assert.equal(agents.coder.version, '1.2.0')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@1.2.0')
+    assert.ok(agents['Chief of Staff'].payload.tools.includes('get_agent'))
+    assert.ok(agents['Chief of Staff'].payload.tools.includes('create_agent'))
+    assert.ok(agents['Chief of Staff'].payload.tools.includes('update_agent'))
+    assert.equal(agents['Chief of Staff'].payload.tools.includes('bash'), false)
+    assert.equal(agents['QA & Eval Engineer'].payload.tools.includes('create_agent'), false)
+    assert.equal(agents['QA & Eval Engineer'].payload.tools.includes('delegate_agent'), false)
     for (const retired of ['elite-coder', 'spec-pipeline', 'spa-web-scraping']) {
       assert.ok(!agents.coder.payload.recommendedSkills.includes(retired))
       assert.ok(!agents['Data Collector'].payload.recommendedSkills.includes(retired))
@@ -1030,7 +1042,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 23)
+    assert.equal(skillCatalog.json.entries.length, 35)
 
     const newSkills = [
       'jtbd-odi-opportunity',
@@ -1100,7 +1112,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     const designer = agentCatalog.json.entries.find(e => e.name === 'UI/UX Designer')
     const coder = agentCatalog.json.entries.find(e => e.name === 'coder')
     assert.ok(pm && pmo && designer && coder)
-    assert.equal(pm.version, '1.1.0')
+    assert.equal(pm.version, '1.2.0')
     assert.ok(!pm.payload.tools.includes('bash'), 'Product Manager must not request bash by default')
     assert.ok(pm.payload.recommendedSkills.includes('product-prototype-blueprint'))
     assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd') || d.includes('product-prototype-blueprint')))
@@ -1149,7 +1161,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       allowUnresolvedDependencies: true,
     })
     assert.equal(upgradedCoder.status, 200, JSON.stringify(upgradedCoder.json))
-    assert.equal(upgradedCoder.json.version, '1.1.1')
+    assert.equal(upgradedCoder.json.version, '1.2.0')
     assert.ok(upgradedCoder.json.dependencies?.installed?.some(dep => dep.name === 'domain-ip-investigation'))
     assert.ok(upgradedCoder.json.dependencies?.reused?.some(dep => dep.name === 'principal-engineer-delivery'))
 

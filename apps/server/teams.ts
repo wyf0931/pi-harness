@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { MAX_TEAM_MEMBERS, TEAM_MODES } from '../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, TeamInput } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
 export const teamInput = z.object({
   name: z.string().trim().min(1).max(80),
   workflow: z.string().trim().max(8_000),
-  mode: z.enum(['sequential', 'parallel']),
+  mode: z.enum(TEAM_MODES),
   leaderProfileId: z.string().min(1).max(64),
   members: z.array(z.object({
     profileId: z.string().min(1).max(64),
     role: z.string().trim().min(1).max(80),
     artifact: z.string().trim().min(1).max(100),
     handoff: z.string().trim().max(2_000),
-  })).min(1).max(4),
+  })).min(1).max(MAX_TEAM_MEMBERS),
 })
 
 export function manageTeams(store: PreferenceStore, findProfile: (id: string) => AgentProfile | undefined) {
@@ -42,6 +43,29 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
         const team: AgentTeam = { ...input, id: randomUUID() }
         draft.teams = [...(draft.teams ?? []), team]
         return { team }
+      })
+    },
+    async save(id: string, input: TeamInput) {
+      if (new Set(input.members.map(member => member.role.toLowerCase())).size !== input.members.length) return { error: 'Each member needs a unique name.' }
+      return store.update(draft => {
+        const index = (draft.teams ?? []).findIndex(team => team.id === id)
+        if (index < 0) return { error: 'Team not found.' }
+        const resolved = resolve(input)
+        if (!resolved) return { error: 'Choose available profiles.' }
+        if (draft.teams?.some(team => team.id !== id && team.name.toLowerCase() === input.name.toLowerCase())) {
+          return { error: 'A team with this name already exists.' }
+        }
+        const team: AgentTeam = { ...input, id }
+        draft.teams = [...(draft.teams ?? [])]
+        draft.teams[index] = team
+        return { team }
+      })
+    },
+    async remove(id: string) {
+      return store.update(draft => {
+        const before = (draft.teams ?? []).length
+        draft.teams = (draft.teams ?? []).filter(team => team.id !== id)
+        return draft.teams.length < before ? 'removed' as const : 'missing' as const
       })
     },
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { AlertTriangle, ArrowUpCircle, BookOpen, Check, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, BookOpen, Check, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound, UsersRound } from 'lucide-react'
 import type {
   RegistryAgentDependency,
   RegistryCatalogEntry,
@@ -22,6 +22,7 @@ const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: Me
   mcp: { singular: 'registry.kindMcp', plural: 'registry.kindMcps' },
   extension: { singular: 'registry.kindExtension', plural: 'registry.kindExtensions' },
   agent: { singular: 'registry.kindAgent', plural: 'registry.kindAgents' },
+  team: { singular: 'registry.kindTeam', plural: 'registry.kindTeams' },
 }
 
 function KindIcon({ kind }: { kind: RegistryResourceKind }) {
@@ -29,6 +30,7 @@ function KindIcon({ kind }: { kind: RegistryResourceKind }) {
   if (kind === 'command') return <Terminal size={16} aria-hidden="true" />
   if (kind === 'mcp') return <Plug size={16} aria-hidden="true" />
   if (kind === 'extension') return <Puzzle size={16} aria-hidden="true" />
+  if (kind === 'team') return <UsersRound size={16} aria-hidden="true" />
   return <UserRound size={16} aria-hidden="true" />
 }
 
@@ -344,9 +346,11 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
       title={t('registry.uninstallTitle', { name: displayName(uninstalling.name) })}
       description={kind === 'agent'
         ? t('registry.uninstallDescAgent', { name: uninstalling.name })
-        : kind === 'skill'
-          ? t('registry.uninstallDescSkill', { name: uninstalling.name, reference: uninstalling.installRef })
-          : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
+        : kind === 'team'
+          ? t('registry.uninstallDescTeam', { name: uninstalling.name })
+          : kind === 'skill'
+            ? t('registry.uninstallDescSkill', { name: uninstalling.name, reference: uninstalling.installRef })
+            : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
       action="Remove"
       close={() => setUninstalling(undefined)}
       remove={() => executeUninstall(uninstalling)}

@@ -7,7 +7,10 @@ const FILES = [
   { file: 'registry/mcp-servers.json', kind: 'mcp' },
   { file: 'registry/extensions.json', kind: 'extension' },
   { file: 'registry/agents.json', kind: 'agent' },
+  { file: 'registry/teams.json', kind: 'team' },
 ]
+const TEAM_MODES = new Set(['sequential', 'parallel', 'orchestrator'])
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
 
 const COMMAND_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const MCP_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
@@ -72,6 +75,23 @@ for (const { file, kind } of FILES) {
       assert(typeof entry.payload.instructions === 'string' && entry.payload.instructions.trim().length > 0, `${prefix}: agent payload.instructions is required`)
       if (entry.payload.tools !== undefined) {
         assert(Array.isArray(entry.payload.tools), `${prefix}: agent payload.tools must be an array`)
+      }
+    } else if (kind === 'team') {
+      assert(TEAM_MODES.has(entry.payload.mode), `${prefix}: team payload.mode must be sequential, parallel, or orchestrator`)
+      assert(typeof entry.payload.leader === 'string' && entry.payload.leader.trim().length > 0, `${prefix}: team payload.leader is required`)
+      assert(!UUID_RE.test(entry.payload.leader), `${prefix}: team payload.leader must be a portable profile name, not a UUID`)
+      assert(typeof entry.payload.workflow === 'string', `${prefix}: team payload.workflow must be a string`)
+      assert(Array.isArray(entry.payload.members) && entry.payload.members.length >= 1 && entry.payload.members.length <= 8, `${prefix}: team payload.members must have 1–8 members`)
+      const roles = new Set()
+      for (const [mIdx, member] of entry.payload.members.entries()) {
+        assert(member && typeof member === 'object', `${prefix}.members[${mIdx}]: must be an object`)
+        assert(typeof member.agent === 'string' && member.agent.trim().length > 0 && !UUID_RE.test(member.agent), `${prefix}.members[${mIdx}]: portable agent name is required`)
+        assert(typeof member.role === 'string' && member.role.trim().length > 0, `${prefix}.members[${mIdx}]: role is required`)
+        const roleKey = member.role.trim().toLowerCase()
+        assert(!roles.has(roleKey), `${prefix}.members[${mIdx}]: duplicate role "${member.role}"`)
+        roles.add(roleKey)
+        assert(typeof member.artifact === 'string' && member.artifact.trim().length > 0, `${prefix}.members[${mIdx}]: artifact is required`)
+        assert(typeof member.handoff === 'string', `${prefix}.members[${mIdx}]: handoff must be a string`)
       }
     }
   }

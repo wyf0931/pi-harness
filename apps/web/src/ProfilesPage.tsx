@@ -24,6 +24,7 @@ const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: Messa
   delegation: { label: 'profiles.toolGroupDelegation', desc: 'profiles.toolGroupDelegationDesc' },
   discovery: { label: 'profiles.toolGroupDiscovery', desc: 'profiles.toolGroupDiscoveryDesc' },
   models: { label: 'profiles.toolGroupModels', desc: 'profiles.toolGroupModelsDesc' },
+  system: { label: 'profiles.toolGroupSystem', desc: 'profiles.toolGroupSystemDesc' },
   other: { label: 'profiles.toolGroupOther', desc: 'profiles.toolGroupOtherDesc' },
 }
 

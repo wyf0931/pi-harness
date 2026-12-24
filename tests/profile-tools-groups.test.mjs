@@ -14,8 +14,8 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models'])
-  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
+  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models', 'system'])
   assert.deepEqual(groups.map(group => group.tools), [
     ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'],
     ['write', 'edit', 'publish_artifact'],
@@ -23,8 +23,12 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['delegate_agent', 'list_agents', 'ask_user'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
+    ['get_agent', 'create_agent', 'update_agent'],
   ])
   assert.equal(groups.find(group => group.id === 'discovery').description, 'Find MCP and memory tools')
+  assert.equal(DEFAULT_PROFILE_TOOLS.includes('get_agent'), false)
+  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('create_agent'), false)
+  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('update_agent'), false)
 
   // New-agent defaults include every Read tool, publish_artifact, and codemode without widening DEFAULT_PROFILE_TOOLS.
   assert.deepEqual([...NEW_AGENT_DEFAULT_TOOLS], [...DEFAULT_PROFILE_TOOLS, 'codemode'])
@@ -262,6 +266,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
       { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
+      { name: 'System', description: 'Manage agent profiles (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()
@@ -279,7 +284,8 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       assert.equal(await group.locator('.profile-tool-group-description').textContent(), expected.description)
       seenValues.push(...values)
     }
-    assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).count(), 0)
+    assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).count(), 1)
+    assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).getByRole('checkbox', { name: 'Create agent' }).isChecked(), false)
 
     assert.equal(seenValues.length, PROFILE_TOOLS.length)
     assert.equal(new Set(seenValues).size, PROFILE_TOOLS.length)
