@@ -341,6 +341,7 @@ if (cmd === 'install') {
     }
     const expectedAgents = [
       'Chat',
+      'Researcher',
       'Standardization Researcher',
       'Data Collector',
       'AI Newser',
@@ -359,6 +360,7 @@ if (cmd === 'install') {
     assert.equal(agents.Chat.payload.tools.includes('search_tools'), true)
     assert.deepEqual(agents.Chat.payload.recommendedSkills, [])
     assert.deepEqual(agents.Chat.payload.recommendedMcpServers, [])
+    assert.deepEqual(agents.Researcher.payload.recommendedMcpServers, ['deepseek-tools', 'chrome-devtools'])
     assert.deepEqual(agents['Standardization Researcher'].payload.recommendedMcpServers, ['deepseek-tools'])
     assert.deepEqual(agents['Data Collector'].payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     assert.deepEqual(agents['AI Newser'].payload.recommendedMcpServers, ['aihot', 'deepseek-tools'])
@@ -371,6 +373,21 @@ if (cmd === 'install') {
       assert.ok(!JSON.stringify(agents[name].payload).includes('/Users/'), `${name} leaks a personal path`)
       assert.ok(!/Apple M4|48GB|本地环境与已安装工具/.test(agents[name].payload.instructions), `${name} keeps machine-specific environment text`)
     }
+    assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.0.0')
+    assert.equal(agents.Researcher.version, '1.0.0')
+    assert.deepEqual(agents.Researcher.payload.memory, { enabled: true, mode: 'deferred' })
+    assert.equal(agents.Researcher.payload.recommendedSkills.length, 16)
+    assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-protocol'))
+    assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-synthesis'))
+    assert.ok(!agents.Researcher.payload.recommendedSkills.includes('cn-empirical-journal-style'))
+    assert.ok(!agents.Researcher.payload.recommendedSkills.includes('sasq-journal-style'))
+    assert.ok(agents.Researcher.payload.tools.includes('ask_user'))
+    assert.ok(agents.Researcher.payload.tools.includes('publish_artifact'))
+    assert.ok(agents.Researcher.payload.tools.includes('delegate_agent'))
+    assert.ok(agents.Researcher.payload.tools.includes('list_agents'))
+    assert.ok(agents.Researcher.payload.tools.includes('bash'))
+    assert.ok(agents.Researcher.payload.tools.includes('codemode'))
+    assert.ok(agents.Researcher.payload.tools.includes('search_tools'))
     assert.equal(agents['Standardization Researcher'].payload.recommendedSkills.length, 13)
     assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
     assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 14)
@@ -1013,7 +1030,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 21)
+    assert.equal(skillCatalog.json.entries.length, 23)
 
     const newSkills = [
       'jtbd-odi-opportunity',
@@ -1742,6 +1759,175 @@ test('official Chat agent upgrades default slot in place and cannot be uninstall
     assert.match(uninstall.json.error, /default Chat agent cannot be uninstalled/i)
   } finally {
     await host.close()
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Official Deep Research suite: Researcher profile and companion skills contract, auto-dependency install, coexistence, and restart persistence', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-reg-researcher-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-reg-researcher-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-reg-researcher-ws-'))
+  let host = await startHost({ port: 0, dataDir, logger: false })
+
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'DeepResearchWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+
+    const skillSrc = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [{ id: 'official', name: 'Official Index', kind: 'official', enabled: true }],
+      installScope: 'workspace',
+    })
+    assert.equal(skillSrc.status, 200)
+
+    const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
+    assert.equal(skillCatalog.status, 200)
+    const protocol = skillCatalog.json.entries.find(e => e.name === 'deep-research-protocol' && e.sourceKind === 'official')
+    const synthesis = skillCatalog.json.entries.find(e => e.name === 'deep-research-synthesis' && e.sourceKind === 'official')
+    assert.ok(protocol && synthesis, 'both Deep Research skills must exist in official index')
+    assert.equal(protocol.installRef, 'wyf0931/skills/deep-research-protocol@1.0.0')
+    assert.equal(synthesis.installRef, 'wyf0931/skills/deep-research-synthesis@1.0.0')
+    assert.match(protocol.payload.content, /^---\nname: deep-research-protocol\n/)
+    assert.match(synthesis.payload.content, /^---\nname: deep-research-synthesis\n/)
+
+    // Structural contract: 7 phases, source tiers, epistemic tags, formula/sensitivity, 10-item gate, persistence
+    for (const marker of [
+      'Research Frame',
+      'Source & Search Strategy',
+      'T1 一手/原始证据',
+      'T4 媒体聚合与 SEO',
+      'Evidence Ledger',
+      '[Fact]',
+      '[Source Claim]',
+      '[Inference]',
+      '[Speculation]',
+      'Low / Base / High',
+      'Quality Gate',
+      'research/<slug>/',
+      'publish_artifact',
+      'deep-research-synthesis',
+    ]) {
+      assert.ok(protocol.payload.content.includes(marker), `deep-research-protocol must include "${marker}"`)
+    }
+
+    // Structural contract: ACH matrix, Strong Opinions Weakly Held 6-part thesis, 5 insight heuristics, 7 red-team checks
+    for (const marker of [
+      'ACH',
+      'H1 共识观点',
+      'H2 反方/失效观点',
+      'H3 结构性/非线性观点',
+      'Strong Opinions, Weakly Held',
+      '推翻条件（Flip Conditions / Kill Criteria）',
+      '异常与离群值',
+      '激励与瓶颈映射',
+      '二阶与三阶效应',
+      '外部视角与基准率',
+      '量级估算与敏感性',
+      '偷运前提',
+      '幸存者与选择偏误',
+      '引文洗白',
+      '无区分度',
+    ]) {
+      assert.ok(synthesis.payload.content.includes(marker), `deep-research-synthesis must include "${marker}"`)
+    }
+
+    for (const entry of [protocol, synthesis]) {
+      assert.ok(!/\/Users\/|\/home\/[a-z]|sk-[A-Za-z0-9]{16,}/i.test(entry.payload.content))
+    }
+
+    // Install Researcher alongside Standardization Researcher to verify coexistence & auto-dependency resolution
+    const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    assert.equal(agentCatalog.status, 200)
+    const researcher = agentCatalog.json.entries.find(e => e.name === 'Researcher')
+    const stdResearcher = agentCatalog.json.entries.find(e => e.name === 'Standardization Researcher')
+    assert.ok(researcher && stdResearcher)
+    assert.ok(researcher.payload.instructions.includes('Strong Opinions, Weakly Held'))
+    assert.ok(researcher.payload.instructions.includes('Standardization Researcher'))
+    assert.ok(!/your are/i.test(researcher.payload.instructions))
+
+    const inst = await apiJson(host.url, '/api/registry/agent/install', {
+      name: researcher.name,
+      description: researcher.description,
+      sourceId: researcher.sourceId,
+      sourceKind: researcher.sourceKind,
+      installRef: researcher.installRef,
+      version: researcher.version,
+      payload: researcher.payload,
+      workspace: workspaceId,
+      allowUnresolvedDependencies: true,
+    })
+    assert.equal(inst.status, 200, JSON.stringify(inst.json))
+    assert.ok(inst.json.targetId)
+    const installedDepNames = inst.json.dependencies?.installed?.map(d => d.name) ?? []
+    for (const expected of [
+      'deep-research-protocol',
+      'deep-research-synthesis',
+      'research-discovery',
+      'research-proposition',
+      'paper-paradigm',
+      'research-evidence',
+      'research-execution',
+      'arxiv-hub',
+      'hackernews-hub',
+      'reddit-hub',
+      'wikipedia-hub',
+      'deepseek-tools',
+      'chrome-devtools',
+    ]) {
+      assert.ok(installedDepNames.includes(expected), `Researcher install should auto-install ${expected}`)
+    }
+    assert.ok(inst.json.dependencies?.requiredEnv?.includes('DEEPSEEK_API_KEY'))
+
+    const instStd = await apiJson(host.url, '/api/registry/agent/install', {
+      name: stdResearcher.name,
+      description: stdResearcher.description,
+      sourceId: stdResearcher.sourceId,
+      sourceKind: stdResearcher.sourceKind,
+      installRef: stdResearcher.installRef,
+      version: stdResearcher.version,
+      payload: stdResearcher.payload,
+      workspace: workspaceId,
+      allowUnresolvedDependencies: true,
+    })
+    assert.equal(instStd.status, 200, JSON.stringify(instStd.json))
+
+    // Restart Host and verify persistence & coexistence
+    await host.close()
+    host = await startHost({ port: 0, dataDir, logger: false })
+
+    const profilesAfter = await apiJson(host.url, '/api/profiles')
+    assert.equal(profilesAfter.status, 200)
+    const savedResearcher = profilesAfter.json.find(p => p.name === 'Researcher')
+    const savedStd = profilesAfter.json.find(p => p.name === 'Standardization Researcher')
+    const savedChat = profilesAfter.json.find(p => p.id === 'default')
+    assert.ok(savedResearcher && savedStd && savedChat)
+    assert.deepEqual(savedResearcher.memory, { enabled: true, mode: 'deferred' })
+    assert.ok(savedResearcher.mcpServers.includes('deepseek-tools'))
+    assert.ok(savedResearcher.mcpServers.includes('chrome-devtools'))
+    assert.ok(savedResearcher.tools.includes('ask_user'))
+    assert.ok(savedResearcher.tools.includes('publish_artifact'))
+
+    const catalogAfter = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    assert.equal(catalogAfter.json.entries.find(e => e.name === 'Researcher')?.installed, true)
+    assert.equal(catalogAfter.json.entries.find(e => e.name === 'Standardization Researcher')?.installed, true)
+
+    // Uninstalling Researcher preserves Standardization Researcher and shared skills
+    const uninst = await apiJson(host.url, '/api/registry/agent/uninstall', { name: 'Researcher' })
+    assert.equal(uninst.status, 200)
+    const profilesFinal = await apiJson(host.url, '/api/profiles')
+    assert.ok(!profilesFinal.json.some(p => p.name === 'Researcher'))
+    assert.ok(profilesFinal.json.some(p => p.name === 'Standardization Researcher'))
+    const skillsFinal = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
+    assert.ok(skillsFinal.json.some(s => s.name === 'deep-research-protocol'))
+    assert.ok(skillsFinal.json.some(s => s.name === 'deep-research-synthesis'))
+  } finally {
+    await host.close()
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }
