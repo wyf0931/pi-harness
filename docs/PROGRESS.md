@@ -1,3 +1,15 @@
+## 2026-12-24 · #147 macOS Desktop 应用内版本检查与更新
+
+任务分支 `wyf0931/macos-desktop-pi-durable-engine-cordis` 提交 `2d4c02f` 已以 `git merge --no-ff` 合入本地 `develop`（`0b2824c`）。
+
+- **桌面壳（Rust）**：新增 `apps/desktop/src-tauri/src/updater.rs`（零额外 Cargo 依赖，复用系统 `curl` / `shasum` / `hdiutil` / `ditto`），支持 SemVer 2.0.0 比较、Stable / Beta 渠道切换、GitHub Releases API 检查、`darwin-arm64.dmg` / `darwin-x64.dmg` 资产与 `.sha256` / `SHA256SUMS.txt` 匹配、可取消的后台下载与实时字节进度、SHA-256 校验（失败删除文件且禁止安装）、Homebrew Cask 检测（`/Applications/Omatelier.app` 且存在 `Caskroom/omatelier`），以及可写 `.app` 原子替换（含失败回滚与重启）或打开 `.dmg` 降级。在 `Omatelier` 系统菜单栏新增 `Check for Updates…`，启动就绪后 4 秒静默后台检查；在 `build.rs`、`capabilities/remote-drag.json` 与 `main.rs` 注册 `update_status` / `check_for_updates` / `download_update` / `cancel_update_download` / `install_update` / `set_update_channel` / `open_update_url`。
+- **Web UI**：新增 `apps/web/src/SoftwareUpdateSettings.tsx`（接入 **Settings → General**，仅桌面端显示，复用 `.control-card.surface-card` 与共享 `Select`）、扩展 `apps/web/src/desktop.ts` 状态订阅与事件桥接、在侧栏 Settings 按钮上显示可用更新提示点（`.sidebar-update-dot`），安装重启前检查当前运行中会话并弹出确认警告，补齐中英文 i18n 文案与 `CHANGELOG.md`。
+- **关于 Pi Durable 插件化**：按 issue 结论当前不将 Pi Durable engine 做成 Cordis plugin，应用本体升级通过整体替换 `.app` + 优雅重启完成。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run check:rust`、`npm run build`、`git diff --check`、`npm run build:desktop`（完整 Bun sidecar + Tauri v2 release + ad-hoc 签名）、`cargo test`（3/3）、`tests/i18n.test.mjs`（7/7）、`tests/software-update.test.mjs`（1/1）与 `OHMYAGENT_TEST_PREBUILT=1` 桌面测试（bundle layout、menu、reveal_path、rustfmt、WebKit smoke 5/5）。`develop`（`0b2824c`）通过 `npm run check`、`npm run lint`、`npm run check:rust`、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（7/7）与 `tests/software-update.test.mjs`（1/1）。
+
+未验证条件：`tests/desktop.test.mjs` 的单实例用例因本机已有运行中的 `/Applications/Omatelier.app`（pid 99896）未中断用户应用而超时（其余 8 项在更新 capability 断言后全部通过）；真实 GitHub Releases 线上新版本端到端下载、SHA-256 校验与 `/Applications/Omatelier.app` 原地替换重启待下次发版后人工 UAT 验证。
+
 ## 2026-12-24 · #152 对齐 DeepSeek Harness Chat detail Markdown 排版与主题解耦令牌
 
 任务分支 `wyf0931/deepseek-harness-chat-detail-markdown-markdown` 提交 `5c5d1e4` 已以 `git merge --no-ff` 合入本地 `develop`（`cc0286c`，仅解决 `CHANGELOG.md` `## [Unreleased]` 冲突）。
