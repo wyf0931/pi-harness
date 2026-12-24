@@ -1,5 +1,5 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionForkInput, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
 import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
@@ -15,7 +15,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
-import { openPi } from '../../packages/pi-adapter/index.ts'
+import { openPi, SessionForkError } from '../../packages/pi-adapter/index.ts'
 import type { PiRuntimeOptions } from '../../packages/pi-adapter/index.ts'
 import { configureModels } from '../../packages/pi-adapter/models.ts'
 import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
@@ -119,6 +119,7 @@ server.addHook('onRequest', async (request, reply) => {
 server.setErrorHandler((error, request, reply) => {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: error.issues[0]?.message ?? 'Invalid request' })
   if (error instanceof GitWorktreeError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
+  if (error instanceof SessionForkError) return reply.code(error.statusCode).send({ error: error.message })
   const code = typeof error === 'object' && error !== null && 'statusCode' in error ? Number(error.statusCode) : 500
   if (code >= 400 && code < 500) return reply.code(code).send({ error: 'Invalid request' })
   request.log.error(error)
@@ -501,6 +502,13 @@ server.post('/api/sessions/:id/rename', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)
   const result = conversation && await pi.renameSession(conversation, body.title)
   return result ?? reply.code(404).send({ error: 'Session not found' })
+})
+
+server.post('/api/sessions/:id/fork', async (request, reply) => {
+  const body: SessionForkInput = z.object({ messageId: z.string().regex(/^[1-9]\d*:(?:0|[1-9]\d*)$/) }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return reply.code(201).send(await pi.fork(conversation, body.messageId))
 })
 
 const feedbackVote = z.object({ vote: z.enum(['up', 'down']).nullable() })

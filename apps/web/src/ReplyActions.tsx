@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, FlaskConical, ThumbsDown, ThumbsUp } from 'lucide-react'
-import type { AssistantMessage, ReplyVote } from '../../../packages/protocol/index.ts'
+import { Check, Copy, FlaskConical, GitBranch, ThumbsDown, ThumbsUp } from 'lucide-react'
+import type { AssistantMessage, ReplyVote, Session } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
-export function ReplyActions({ sessionId, message }: { sessionId: number; message: AssistantMessage }) {
+export function ReplyActions({ sessionId, message, forkDisabledReason, onForked }: {
+  sessionId: number
+  message: AssistantMessage
+  forkDisabledReason?: string
+  onForked?: (session: Session) => void
+}) {
   const { locale, t, formatReplyTimestamp } = useI18n()
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [forking, setForking] = useState(false)
   const { copy, status: copyStatus } = useClipboardFeedback()
   const copied = copyStatus === 'copied'
   const [feedbackError, setFeedbackError] = useState('')
+  const [forkError, setForkError] = useState('')
   const [savingEval, setSavingEval] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const { id, text, createdAt } = message
@@ -62,12 +69,33 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     finally { setSaving(false) }
   }
 
+  async function fork() {
+    if (forking || forkDisabledReason || !onForked) return
+    setForking(true)
+    setForkError('')
+    try {
+      const child = await api.forkSession(sessionId, id)
+      onForked(child)
+    } catch (cause) {
+      setForkError(errorText(cause))
+    } finally {
+      setForking(false)
+    }
+  }
+
+  const forkLabel = forking ? t('chat.forkingReply') : forkDisabledReason ?? t('chat.forkReply')
+
   return <>
     <div className="reply-actions" role="group" aria-label={t('chat.replyActionsAria')}>
       <button className="btn btn-ghost icon-button" type="button" aria-label={copied ? t('chat.replyCopied') : t('chat.copyReply')}
         title={copied ? t('chat.replyCopied') : t('chat.copyReply')} onClick={() => void copy(text)}>
         {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
       </button>
+      {onForked && <button className="btn btn-ghost icon-button" type="button" aria-label={forkLabel}
+        title={forkLabel} aria-busy={forking || undefined} disabled={Boolean(forkDisabledReason) || forking}
+        onClick={() => void fork()}>
+        {forking ? <span className="loading loading-spinner loading-xs" aria-hidden="true" /> : <GitBranch size={15} aria-hidden="true" />}
+      </button>}
       {([{ value: 'up', label: t('chat.likeReply'), Icon: ThumbsUp }, { value: 'down', label: t('chat.dislikeReply'), Icon: ThumbsDown }] as const)
         .map(({ value, label, Icon }) => <button key={value} className={`btn btn-ghost icon-button${vote === value ? ' btn-active' : ''}`}
           type="button" aria-label={label} title={label} aria-pressed={vote === value}
@@ -85,6 +113,7 @@ export function ReplyActions({ sessionId, message }: { sessionId: number; messag
     <span className="sr-only" role="status">{copied ? t('chat.replyCopied') : ''}</span>
     {copyStatus === 'failed' && <p role="alert">{t('chat.copyReplyFailed')}</p>}
     {feedbackError && <p role="alert">{feedbackError}</p>}
+    {forkError && <p role="alert">{forkError}</p>}
     {savingEval && <SaveToEvalDialog sessionId={sessionId} messageId={id} close={() => setSavingEval(false)} />}
   </>
 }

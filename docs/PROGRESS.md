@@ -1,3 +1,14 @@
+## 2026-12-24 · #135 Chat detail actions 增加手动 Fork 分叉会话（F65）
+
+任务分支 `wyf0931/chat-detail-actions-fork-deepseek-harness` 提交 `bef2cc0` 已以 `git merge --no-ff` 合入本地 `develop`（`bf931a8`）。
+
+- **协议与后端**：`packages/protocol/index.ts` 新增 `SessionForkSource`、`SessionForkInput` 与 `Session.forkedFrom`。`packages/pi-adapter/index.ts` 新增 `SessionForkError`、`nextForkTitle`（兼容 ASCII `(1)` 与全角 `（1）` 递增去重并限制 120 字符）、`collectConversationEntriesAscending`（使 forked 会话统计包含继承历史）以及 `fork(conversation, messageId)`：校验会话状态（拒绝已删除/内部委派/评测/Team/自动化/运行中）与可见的 completed assistant 锚点，调用 Pi Durable `conversation.fork(atEntryId, ...)` 在同一事务中创建独立普通会话，完整继承截至锚点的历史消息、`workspace`、`Profile`、`model`/`modelChoice`、`thinkingLevel`、`worktree`（共享原路径）、`ProfileScope` 与编排默认配置（重置运行时状态），记录 `forkedFrom` 元数据；`apps/server/host.ts` 新增 `POST /api/sessions/:id/fork` 并映射 `SessionForkError` 状态码。
+- **前端与 i18n**：`apps/web/src/ReplyActions.tsx` 在复制按钮旁新增 `GitBranch` 分叉图标按钮（`Fork into a new chat` / `分叉到新对话`），支持 loading 防重复点击、Team/非完成态禁用原因与 `role="alert"` 错误提示；`apps/web/src/App.tsx` 在 fork 成功后将新会话置于源会话相邻位置并自动切换打开，在子会话继承历史与新消息之间渲染 `.fork-divider`（分支图标 + `Inherited history above` / `以上为继承的历史消息` + 可点击跳回源会话的来源链接）；同步 `apps/web/src/api.ts`、`plugins.tsx`、`styles.css`、`i18n/en.ts`、`i18n/zh-CN.ts`、`CHANGELOG.md`、`docs/features.md`（F65）与 `scripts/verify-feature.mjs`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run build`、`git diff --check`、`tests/session-fork.test.mjs`（3/3，覆盖标题递增、API 错误路径、两次分叉与跨级分叉、上下文继承、双向对话隔离、重启持久化、删除隔离，以及 Chrome E2E 按钮/自动跳转/侧栏独立项/分隔行/继续对话/源会话回跳/中英文/390px）、`tests/i18n.test.mjs`（7/7）与 `tests/session-rename-actions.test.mjs`（2/2）。`develop`（`bf931a8`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F65`（3/3，已写入 `passing` 证据）。
+
+未验证条件：未重新打包桌面 App/dmg（按约定普通功能任务默认不打包）；未运行 WebKit/WKWebView 与真实模型 Provider 的端到端 fork 验收，待用户在 `develop` 进行人工 UAT 确认。
+
 ## 2026-12-24 · #147 macOS Desktop 应用内版本检查与更新
 
 任务分支 `wyf0931/macos-desktop-pi-durable-engine-cordis` 提交 `2d4c02f` 已以 `git merge --no-ff` 合入本地 `develop`（`0b2824c`）。
