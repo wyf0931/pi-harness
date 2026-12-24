@@ -31,7 +31,11 @@ export function TeamProgressTree({
   const { t } = useI18n()
   const doneCount = progress.nodes.filter(node => node.status === 'done').length
   const totalCount = progress.nodes.length
-  const modeLabel = progress.mode === 'parallel' ? t('teams.modeParallelShort') : t('teams.modeSequentialShort')
+  const modeLabel = progress.mode === 'orchestrator'
+    ? t('teams.orchestratorMode')
+    : progress.mode === 'parallel'
+      ? t('teams.modeParallelShort')
+      : t('teams.modeSequentialShort')
 
   return (
     <section className="team-progress-tree" aria-label={t('teams.progressTreeAria', { name: progress.teamName })} data-status={progress.status}>

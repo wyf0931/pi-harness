@@ -9,6 +9,19 @@ import type { RuntimeClock } from './runtime-context.ts'
 
 export type DelegationMode = 'team' | 'subagent'
 
+export type ChildConversationOptions = {
+  /** Allow `ask_user` in an authorized Team orchestrator leader (forwarded to parent chat). */
+  allowAskUser?: boolean
+  /** Allow `list_agents` and `delegate_agent` in an authorized Team orchestrator leader. */
+  allowSubagents?: boolean
+  /** Never enabled for child/team/subagent sessions (defense in depth against privilege escalation). */
+  allowAgentAdmin?: boolean
+  /** Mark child as the orchestrator Team leader so `ask_user` forwards to parent conversation. */
+  teamLeader?: boolean
+  /** Optional profile ID allowlist scoping `list_agents` / `delegate_agent` to the team roster. */
+  allowedProfiles?: string[]
+}
+
 export type ChildConversationSetup = (
   tx: Tx,
   parent: ConversationId,
@@ -17,6 +30,7 @@ export type ChildConversationSetup = (
   model: ModelRef | undefined,
   role: string,
   mode: DelegationMode,
+  options?: ChildConversationOptions,
 ) => Promise<void>
 
 export type DelegationDetails = {
@@ -137,7 +151,16 @@ export function delegationExtension(
   configureChild: ChildConversationSetup,
   prepareProfile?: (profile: AgentProfile) => Promise<void>,
   clock?: RuntimeClock,
+  resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
 ) {
+  async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
+    const all = listProfiles()
+    if (!resolveRoster) return all
+    const roster = await resolveRoster(conversationId, context)
+    if (!roster) return all
+    const allowed = new Set(roster)
+    return all.filter(profile => allowed.has(profile.id))
+  }
   return defineExtension({
     name: 'profile-delegation',
     tools: [
@@ -145,24 +168,24 @@ export function delegationExtension(
         name: 'list_agents',
         description: 'List available agent profiles that can be delegated self-contained subtasks via delegate_agent.',
         parameters: obj({}),
-        execute: async () => {
-          const profiles = listProfiles()
+        execute: async (_args, api, context) => {
+          const profiles = await scopedProfiles(api.conversationId, context)
           const text = profiles.map(summarizeProfile).join('\n')
           return { output: [{ type: 'text', text: text.slice(0, maxDelegatedOutput) || 'No agent profiles available.' }] }
         },
       }),
       defineTool({
         name: 'delegate_agent',
-        description: 'Delegate a self-contained subtask to a specialized agent profile in an isolated child conversation. Issue multiple delegate_agent calls in one turn to collaborate in parallel.',
+        description: 'Delegate a self-contained subtask to a specialized agent profile in an isolated child conversation. Issue multiple delegate_agent calls in one turn to collaborate in parallel. Pass concise context packs and workspace file pointers instead of pasting full upstream documents.',
         parameters: obj({
           agent: str({ description: 'Target agent profile name or ID (call list_agents first if unsure).' }),
-          task: str({ description: 'Clear, self-contained task instructions and expected deliverable for the subagent.' }),
-          context: opt(str({ description: 'Optional background context, constraints, or relevant file paths from the parent conversation.' })),
+          task: str({ description: 'Clear, self-contained task instructions, acceptance criteria, and expected deliverable for the subagent.' }),
+          context: opt(str({ description: 'Concise background context, constraints, and relevant workspace file paths (pointers over full dumps).' })),
           role: opt(str({ description: 'Optional role label for this delegation (defaults to the target profile name).' })),
         }),
         replay: 'safe',
         execute: async (args, api, context) => {
-          const profiles = listProfiles()
+          const profiles = await scopedProfiles(api.conversationId, context)
           const profile = resolveProfile(profiles, args.agent)
           if (!profile) {
             const available = profiles.map(item => item.name).join(', ')

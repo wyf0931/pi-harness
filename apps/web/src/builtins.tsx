@@ -130,7 +130,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
-      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} startChat={id => props.useProfile('team:' + id)} /> : null))
+      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} changed={props.changed} startChat={id => props.useProfile('team:' + id)} /> : null))
   } },
   { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'

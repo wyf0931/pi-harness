@@ -1,3 +1,67 @@
+## 2026-12-25 · 内置 `/handbook` 对话式项目手册初始化命令
+
+任务分支 `wyf0931/agent-team`（提交 `cba657f`，先 `ff-only` 同步 `develop` `4692118`）已以 `git merge --no-ff` 合入本地 `develop`（`1e26e3c`）。
+
+- **内置命令（`apps/server/commands.ts`）**：新增 `source: 'built-in'` 的 `/handbook [project goal or focus]` 命令，开箱即用且不可被自定义命令覆盖（返回 409）。引导 Agent 先扫描工作区（`README.md`/`AGENTS.md`/`package.json`/`pyproject.toml`/`docs/` 与既有 `HANDBOOK.md`/`PROGRESS.md`），仅针对无法从仓库推断的关键业务边界发起 ≤1 轮 `ask_user`（≤5 题，带推荐默认；跳过项记为 `[Assumption]`），随后自动生成或增量更新 `HANDBOOK.md` 与单写入 `PROGRESS.md`（严禁写入密钥与私密路径）并返回 ≤200 字摘要。
+- **团队与协议联动**：同步更新 `registry/teams.json`（`Engineering & RAG Squad` 第 1 步在缺少 `HANDBOOK.md` 时自动走 `/handbook` 流程）、`registry/skills.json`（`shared-context-protocol`）与 `CHANGELOG.md`。
+- **测试**：新增 `tests/handbook-command.test.mjs`（1/1，覆盖内置注册、409 防覆盖、`/api/commands/run` 展开并写入 `HANDBOOK.md`、Chrome `SlashMenu` 自动补全 `/handbook`）。
+
+验证：任务分支与合入后 `develop`（`1e26e3c`）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（skills 35 / commands 2 / mcp 3 / extensions 3 / agents 11 / teams 2）、`npm run build`（任务分支）、`git diff --check`、`tests/handbook-command.test.mjs`（1/1）与 `tests/team-registry.test.mjs`（2/2）。
+
+未验证条件：未用真实模型端到端运行 `/handbook` + `ask_user` 多题卡片交互；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`develop` 上人工 UAT 待确认。
+
+## 2026-12-25 · #174 修复 Desktop sidecar（Bun 运行时）下 `ls` / `find` / `grep` 报 `this.dir.close().catch` TypeError
+
+任务分支 `wyf0931/desktop-sidecar-ls-find-grep-bun-dir.close-undef`（提交 `497a002`）已以 `git merge --no-ff` 合入本地 `develop`（`7f54882`）。
+
+- **根因**：实测 Bun `1.3.14` 中 `opendir()` 返回的 `Dir.close()` 同步完成并返回 `undefined`（非 `Promise`），且 `opendir()` 会延迟至首次 `read()` 才抛出 `ENOENT`/`ENOTDIR`；上游 `@earendil-works/pi-durable@1.11.0`（当前 npm 最新版）的 `NodeDirReader.close()` 与 `NodeExecutionEnv.openDirReader()` abort 分支直接调用 `dir.close().catch(() => undefined)`，导致 `ls`、`find` 与目录 `grep` 在关闭目录句柄时抛出 `undefined is not an object (evaluating 'this.dir.close().catch')`。
+- **修复（`packages/pi-adapter/sandbox.ts`）**：新增 `SafeDirReader`、`openSafeDirReader` 与 `CompatNodeExecutionEnv`（覆写 `openDirReader`），不修改 `node_modules` 或全局对象；关闭句柄统一使用 `try { await Promise.resolve(dir.close()) } catch {}` 兼容 Node（`Promise`）与 Bun（同步 `undefined`），并在 `opendir` 前通过 `stat()` 显式返回 `not_found` / `not_directory` 错误，保持真实 I/O 错误不被吞掉；同时替换 `SandboxManager.createExecutionEnv` 沙箱关闭路径与 `SandboxedExecutionEnv` 内部 `inner` 两个 `NodeExecutionEnv` 实例，使沙箱开关双路径行为一致。同步 `CHANGELOG.md`。
+- **回归测试**：新增 `tests/file-tools-bun.test.mjs`（同时在 Node 与 Bun 1.3.14 下验证 `openSafeDirReader` 契约/幂等关闭/错误映射，以及沙箱关闭与开启下的 `ls`/`find`/`grep` 覆盖非空、空目录、嵌套目录、符号链接、`.git`、`node_modules`）；扩展 `tests/sidecar.test.mjs` 在编译后的独立 Bun `oma` 二进制中实测调用 `ls`/`find`/`grep`。
+
+验证：
+- 任务分支：`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/file-tools-bun.test.mjs`（2/2，Node v24.23.0 + Bun 1.3.14）、`tests/os-sandbox.test.mjs`（4/4）、`OHMYAGENT_SKIP_WEB_BUILD=1 npm run build:sidecar`（Bun 1.3.14）与 `OHMYAGENT_TEST_PREBUILT=1 npm run test:sidecar`（1/1，含 `ls`/`find`/`grep` 端到端）全部通过。
+
+未验证条件：
+- 未重新打包并安装 `Omatelier.app`（`build:desktop` / `test:desktop`）做桌面窗口人工 UAT，待用户在 `develop` 确认。
+
+## 2026-12-25 · #169–#173 Hub-and-Spoke Agent & RAG 交付团队、`Chief of Staff` 治理闭环与 Team Registry
+
+任务分支 `wyf0931/agent-team`（提交 `98fe9b3`、`44cd350`、`59254fd`、`8775730` 与测试隔离修复 `6881c12`，基于已合入 `#168` 的 `develop` `769296c`）已以 `git merge --no-ff` 合入本地 `develop`（主合入 `fbdc2af`，测试隔离补丁 `1b0531d`）。
+
+- **架构决策（已对照 Anthropic *Building Effective Agents* / *Worse Together*、Martin Fowler *Accidental Blackboard* 与生产级 RAG 评估共识）**：采用 **Hub-and-Spoke（总参 `Chief of Staff` + 隔离专家 Worker）+ 磁盘事实源（`HANDBOOK.md` + 单写入 `PROGRESS.md` + 产物文件指针）+ 独立 `QA & Eval Engineer`（Builder ≠ Verifier）**，替代扁平群聊、消息总线与自由竞争 Blackboard；护栏下沉到平台代码而非仅依赖提示词。
+- **运行时与安全底座（`#170`、`#172`）**：`TEAM_MODES` 新增 `'orchestrator'`、`MAX_TEAM_MEMBERS` 提至 8；`packages/pi-adapter/index.ts` 将单一 `allowDelegation` 拆细为 `allowAskUser` / `allowSubagents` / `allowAgentAdmin`（子会话/Team/子代理恒强制 `allowAgentAdmin: false`）；`orchestrator` Leader 的 `list_agents`/`delegate_agent` 由平台强制限定在 `teamRoster` 内，且其 `ask_user` 卡片经 Pi Durable Signal 转发至父 Team 会话挂起/恢复；`handoffText` 超 6000 字符附文件指针提示；`TeamsPage` 支持 Orchestrator 模式与 8 成员上限（中英文 i18n）。
+- **Agent 管理工具与 Opt-in `System` 分组（`#173`）**：`PROFILE_TOOLS` 新增 `get_agent`、`create_agent`、`update_agent`（**不进入** `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`）；`apps/web/src/profile-tools.ts` 新增仅承载高权限管理工具的 **System** 分组；实现于 `packages/pi-adapter/agent-management.ts`，支持技能/扩展/MCP 名称解析与 warnings、`expectedRevision` 乐观并发、默认 `Chat` 保护、防自我修改、防提权（禁止模型授予管理权限或自身不具备的工具）与最多 200 条无凭据 `agentAuditLog`。
+- **架构师级 `coder@1.2.0`、12 项新技能（共 35 项）与 2 个新官方角色（共 11 项）（`#169`、`#170`、`#172`、`#173`）**：新增 `shared-context-protocol`、`software-architecture-design`（含 LangGraph/LlamaIndex/OpenAI Agents SDK/CrewAI/SQLite FTS5/uv+FastAPI 决策矩阵与 MVP→生产触发器）、`langgraph-workflows`、`llamaindex-rag`、`openai-agents-sdk`、`crewai-orchestration`（注明已核实的官方仓库 `crewAIInc/skills`、`run-llama/llamaparse-agent-skills` 及公共目录供应链风险提示）、`sqlite-fts5-vector-rag`、`python-uv-fastapi-service`、`agent-requirement-clarification`、`agent-project-delivery`（无故事点敏捷 + UAT 增量闭环）、`agent-governance` 与 `qa-eval-verification`；新增官方 **`Chief of Staff`**（`official/agent-chief-of-staff@1.0.0`，无 `bash`）与 **`QA & Eval Engineer`**（`official/agent-qa-eval-engineer@1.0.0`，无管理/委派权限）；全量其余 9 个官方角色（含 `coder@1.2.0`、`Product Manager@1.2.0` 并补齐 `ask_user`、`Project Manager@1.1.0`、`UI/UX Designer@1.1.0`、`Chat@1.1.0`、`Researcher@1.1.0` 等）统一接入 `shared-context-protocol`。
+- **官方 Team Registry 与 Discover UI（`#171`）**：`REGISTRY_RESOURCE_KINDS` 新增 `'team'`；新增 `registry/teams.json`（`Agent & RAG Delivery Studio`、`Engineering & RAG Squad`，均采用 `orchestrator` 模式与可移植角色名，`validate-registry.mjs` 拒绝 UUID）；`resource-registry.ts` 支持离线快速自动补装缺失官方 Agent 并映射本地 UUID、`hashPayload`/`formatPreview`、本地修改保护、安全卸载不删 Agent；`TeamsPage` 新增 **Installed / Discover** 标签页；顺手修复 `App.tsx` 的 `refresh()` 未刷新 `profiles`/`teams` 的真实 UX 缺陷。
+
+验证：
+- 静态与构建：`npm run validate:registry`（skills 35 / commands 2 / mcp 3 / extensions 3 / agents 11 / teams 2）、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check` 全部通过。
+- 自动化测试：`tests/team-orchestrator.test.mjs`（1/1）、`tests/agent-delegation.test.mjs`（2/2）、`tests/user-questions.test.mjs`（4/4）、`tests/teams.test.mjs` Chrome 布局与 8 成员上限（1/1）、`tests/agent-management.test.mjs`（1/1）、`tests/profile-tools-groups.test.mjs` + `tests/profile-system-tools.test.mjs`（6/6）、`tests/i18n.test.mjs`（9/9）、`tests/team-registry.test.mjs`（2/2，API + Chrome Discover 390px）。合入 `develop` 后 `npm run verify:feature -- F52` 通过（`tests/resource-registry.test.mjs` 9/9，`F52 passing`；已隔离 `HOME` 避免污染真实 `~/.agents/skills/`）。
+- 真实模型 E2E（SenseNova `sensenova-6.9-flash`，隔离临时 Host 与工作区）：
+  - `Chief of Staff` 治理闭环（`#173`）**完整通过**：真实调用 `list_agents → create_agent("Citation Auditor", rev 1) → get_agent → update_agent(expectedRevision: 1 → rev 2) → delegate_agent` 核验 `example.txt` 精确文本。
+  - `Engineering & RAG Squad` Orchestrator（`#169`–`#172`）在 240s 观察窗口内自主产出 `HANDBOOK.md`、`PROGRESS.md`、`USER_STORIES.md`（无故事点 `Given/When/Then`）、`rrf.mjs` 与 `rrf.test.mjs`；实跑 `node --test rrf.test.mjs` **24/24 通过（37ms）**。
+
+未验证条件：
+- `Engineering & RAG Squad` 真实模型 E2E 在 240s 观察窗口结束时仍在执行 `ARCHITECTURE.md` / `QA_REPORT.md` 后续轮次，完整长项目（含 `Agent & RAG Delivery Studio` 7 角色全阶段与 `ask_user` 交互及多轮 UAT 迭代）待在 `develop` 人工 UAT 验收；
+- `tests/teams.test.mjs` 中两个历史 Qwen 文本协作测试未跑（本机未配置 Qwen 凭据）；
+- 默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；
+- 未改动用户真实的 `~/Library/Application Support/ohmyagent/preferences.json`（本地已有 `管理员` 等旧 Profile 未自动修改，UAT 时可从 Discover 安装/升级并按需决定去留）。
+
+## 2026-12-24 · #168 通用 Deep Research Agent（`Researcher`）与双技能综合架构
+
+任务分支 `wyf0931/deep-research-agent-researcher-profile-deep-rese`（提交 `43dbb81`，先 `ff-only` 同步 `develop` `0d8876c`）已以 `git merge --no-ff` 合入本地 `develop`（`a9384b2`）。
+
+- **官方 Registry 新增两项互补技能（`registry/skills.json`，共 23 项）**：
+  - `deep-research-protocol@1.0.0`（`wyf0931/skills/deep-research-protocol@1.0.0`）：覆盖 HN 社区与 DEFT/FINDER 常见失效模式对照、7 阶段端到端协议（Research Frame → T1–T4 来源分层与信息增益停止门禁 → 结构化证据账本与同源合并 → 分析与量化敏感性 → 倒金字塔决策简报 → 10 项交付前硬审计门禁 → `research/<slug>/` 持久化与并行委派），零重复既有 `research-*` 技能。
+  - `deep-research-synthesis@1.0.0`（`wyf0931/skills/deep-research-synthesis@1.0.0`）：提供竞争假设矩阵（ACH，标明无区分度证据）、六要素 *Strong Opinions, Weakly Held* 观点卡片（含置信度分档、钢人反方与可观察推翻条件）、五类洞察挖掘启发式（异常点/激励瓶颈/二阶效应/基准率/费米敏感性）、7 项对抗性红队审查（含偷运前提/幸存者偏误/古德哈特/引文洗白）及反模式升级对照。
+- **官方 Registry 新增 `Researcher`（`registry/agents.json`，共 9 项）**：`official/agent-researcher@1.0.0`，采用精炼 thin-harness 指令、16 项显式工具（含 `ask_user`、`publish_artifact`、`delegate_agent`、`list_agents`、`bash`、`codemode`、`search_tools`）、`memory: { enabled: true, mode: 'deferred' }`、16 项推荐技能（含 2 项新技能、5 项 `research-*`/`paper-paradigm`、4 项 hub 与 5 项提取/文档技能）与 `deepseek-tools` / `chrome-devtools` MCP，明确与 `Standardization Researcher`（标准化/CSSCI 学术写作）和 `Data Collector`（批量采集）分离；不含任何本机路径、凭据或硬件信息。
+- **本地实时落地**：将 `deep-research-protocol` 与 `deep-research-synthesis` 安装至 `~/.agents/skills/`（附 `.oma-source.json`），并通过运行中 Host 的 `POST /api/profiles/9dbc0c42-2075-412b-99fd-40796a4d59af` 原地升级本地 `Researcher` Profile（保留原 ID、旧会话兼容、`@juicesharp/rpiv-todo` 与 `@narumitw/pi-goal` 扩展、`worktreeDefault`、`stageRouting` 与两项 MCP，移除已退役 `spa-web-scraping`，绑定全部 11 项本地已索引推荐技能）。
+- **文档与测试**：同步 `registry/README.md`、`docs/DECISIONS.md` 与 `CHANGELOG.md`；`tests/resource-registry.test.mjs` 更新官方技能数（23）与 Agent 列表（9），并新增 `Official Deep Research suite` 契约与全流程测试（YAML frontmatter、7 阶段、T1–T4、认识标签、ACH、推翻条件、红队审查、自动安装依赖与 MCP 占位、与 `Standardization Researcher`/`Chat` 共存、重启持久化与隔离卸载）。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（skills 23 / agents 9）、`git diff --check`、`npm run build`、`tests/resource-registry.test.mjs` 与 `tests/i18n.test.mjs`（18/18）；合入后的 `develop`（`a9384b2`）通过 `npm run check`、`npm run lint`、`npm run validate:registry`、`git diff --check` 与 `npm run verify:feature -- F52`（9/9，F52 `passing`）。真实模型端到端验收：在隔离临时工作区与数据目录使用 `sensenova-6.9-flash` 驱动新安装的 `Researcher` 分析 6 份存在矛盾、含回声室转引与并发写尖刺的本地 dossier，完整产出 8,396 字 `research/storage-migration/report.md` 并通过 `publish_artifact` 发布至 Library，自动化 rubric 10/10 通过（识别 `E4→E3→E2` 同源回声室、认识标签、ACH 矩阵、Low/Base/High 敏感性、钢人反方、置信度分级与明确推翻条件，拒绝全量迁移并给出受控冷层试点建议）。
+
+未验证条件：本机 `~/.agents/skills/` 下既有 `research-discovery` / `research-proposition` / `paper-paradigm` / `research-evidence` / `research-execution` 为指向外部目录的软链接，当前运行时技能扫描未将其纳入 `/api/skills`（保持用户既有软链接未改动），故本地 `Researcher` 当前绑定 11/16 项技能（含两项新技能）；真实联网多轮 Deep Research（依赖在线 `deepseek-tools` 检索与多轮 `delegate_agent`）、其他 Provider 推理质量对比及外部 `wyf0931/skills` 仓库镜像同步尚未验证；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`（运行中 `Omatelier.app` 的内置 Discover 官方索引需待后续重新打包后包含新条目）；人工 UAT 待在 `develop` 确认。
+
 ## 2026-12-24 · #166 Automations 弹窗 Agent 与 Repeat every 1 行 2 列布局
 
 任务分支 `wyf0931/new-edit-automation-agent-repeat-every-1-2`（提交 `db89289`，同步 `develop` 合并提交 `f72b155`）已以 `git merge --no-ff` 合入本地 `develop`（`2722f47`，解决 `CHANGELOG.md` 与 `tests/automation-edit.test.mjs` 中与 `develop` 新条目/`Chat` 默认 Agent 命名的冲突）。

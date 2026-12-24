@@ -1,6 +1,6 @@
 # Official Extension Registry (`registry/`)
 
-`registry/` is the single source of truth for ohmyagent's built-in official discovery indexes across all five installable resource types:
+`registry/` is the single source of truth for ohmyagent's built-in official discovery indexes across all six installable resource types:
 
 | File | Resource Kind | Install Target |
 | --- | --- | --- |
@@ -9,6 +9,7 @@
 | [`mcp-servers.json`](./mcp-servers.json) | `mcp` | Host `preferences.json` (`mcp[name]`, installed disconnected by default) |
 | [`extensions.json`](./extensions.json) | `extension` | `~/.pi/agent/extensions/<slug>/` or `<workspace>/.pi/extensions/<slug>/` |
 | [`agents.json`](./agents.json) | `agent` | Host `preferences.json` (`profiles[]`, immediately available as an Agent Profile) |
+| [`teams.json`](./teams.json) | `team` | Host `preferences.json` (`teams[]`, resolves portable agent names to local Profile UUIDs) |
 
 ## Index Envelope Format
 
@@ -17,7 +18,7 @@ Every index file (both official files in `registry/` and third-party HTTP(S) JSO
 ```json
 {
   "schemaVersion": 1,
-  "kind": "skill | command | mcp | extension | agent",
+  "kind": "skill | command | mcp | extension | agent | team",
   "updatedAt": "2026-12-17",
   "entries": [
     {
@@ -43,13 +44,16 @@ Every index file (both official files in `registry/` and third-party HTTP(S) JSO
   - `http`: `{ "transport": "http", "url": "https://...", "headers": {} }`
 - **`extension`**: either an inline module `{ "filename": "index.js", "content": "<JavaScript or TypeScript Pi extension module>" }` or an npm-backed Pi package `{ "packageName": "pi-lens", "version": "4.7.0" }` (installed into `~/.pi/agent/npm` and registered in `~/.pi/agent/settings.json` `packages` as `npm:<packageName>`).
 - **`agent`**: `{ "instructions": "<system instructions>", "tools": ["read", "grep", ...], "memory": { "enabled": false, "mode": "deferred" }, "recommendedSkills": [], "recommendedMcpServers": [], "recommendedExtensions": [] }`
+- **`team`**: `{ "mode": "sequential | parallel | orchestrator", "leader": "<portable agent name>", "leaderRef": "official/agent-... ", "workflow": "<coordination instructions>", "members": [{ "agent": "<portable agent name>", "role": "<unique role>", "artifact": "<deliverable>", "handoff": "<summary/pointer rule>" }], "recommendedAgents": [] }` (never hardcode local Profile UUIDs; `validate-registry.mjs` rejects UUIDs in `leader` / `members[].agent`).
 
 ## Official Content Sources
 
 - Self-authored Product, Design, Engineering, Data, and Research skills in `skills.json` mirror <https://github.com/wyf0931/skills>; mature external skills are discovered and installed through the `skills.sh` source and are not duplicated here. Skills Discover lists only the official index until a search term is entered; `skills.sh` is queried only for non-empty searches.
 - `agents.json` holds portable Agent Profiles following a layered **thin-harness + frontier-model + specialized-skill** architecture: Profile `instructions` stay concise (role taste, hard boundaries, handoff contract, and skill routing) without stuffing general domain knowledge the model already knows, while exact schemas, formulas, thresholds, and execution checklists live in on-demand `SKILL.md` entries.
-- `Chat` (`official/agent-chat@1.0.0`) is the default general-purpose Agent (internally mapped to the reserved `default` slot for backward compatibility with existing sessions, automations, evaluations, and teams). Installing or upgrading `Chat` from Discover updates the default Agent profile in place while preserving user model, routing, and worktree preferences; it cannot be uninstalled while active as the default Agent.
-- The four product-delivery roles form an explicit pipeline: `Product Manager` (`jtbd-odi-opportunity`, `product-discovery-prd`, `product-prototype-blueprint`) → `Project Manager` (`user-story-delivery`) → `UI/UX Designer` (`ui-ux-design-spec`) → `coder` (`principal-engineer-delivery`). Each profile requests minimal-privilege tools for its role; missing recommended skills are reported on install.
+- The official **Agent & RAG Delivery Studio** (`official/team-agent-customization-studio@1.0.0`) and **Engineering & RAG Squad** (`official/team-engineering-squad@1.0.0`) use `orchestrator` (Hub-and-Spoke) mode: `Chief of Staff` (`official/agent-chief-of-staff@1.0.0`) coordinates specialists (`Researcher`, `Product Manager`, `UI/UX Designer`, `Project Manager`, architect-grade `coder@1.2.0`, and independent `QA & Eval Engineer@1.0.0`) using `shared-context-protocol` (`HANDBOOK.md` + single-writer `PROGRESS.md` + file pointers, no message bus). Uninstalling a team never deletes its referenced Agent Profiles.
+- `Chat` (`official/agent-chat@1.1.0`) is the default general-purpose Agent (internally mapped to the reserved `default` slot for backward compatibility with existing sessions, automations, evaluations, and teams). Installing or upgrading `Chat` from Discover updates the default Agent profile in place while preserving user model, routing, and worktree preferences; it cannot be uninstalled while active as the default Agent.
+- Research roles are explicitly separated: `Researcher` (`official/agent-researcher@1.1.0`) handles general open-ended Deep Research and exploratory inquiry using `deep-research-protocol` and `deep-research-synthesis` (Strong Opinions, Weakly Held + ACH + red-team audit), collaborating with `Data Collector` for bulk extraction; `Standardization Researcher` (`official/agent-standardization-researcher@1.1.0`) remains dedicated to standardization, quality/branding, and CSSCI empirical/policy manuscripts.
+- The delivery roles form a closed loop with independent verification: `Product Manager` (`jtbd-odi-opportunity`, `agent-requirement-clarification`, `product-discovery-prd`, `product-prototype-blueprint`) → `UI/UX Designer` (`ui-ux-design-spec`) & `Project Manager` (`user-story-delivery`, `agent-project-delivery`) → `coder` (`software-architecture-design`, `principal-engineer-delivery`, `sqlite-fts5-vector-rag`, `python-uv-fastapi-service`; framework skills loaded on demand via the decision matrix) → `QA & Eval Engineer` (`qa-eval-verification`). Each profile requests minimal-privilege tools for its role.
 - `mcp-servers.json` entries must be portable: no personal paths, credentials, cookies, or user-specific query parameters. Use environment placeholders such as `${DEEPSEEK_API_KEY}` (see the UI's `mcp.env` hint) for required secrets.
 - `commands.json` contains generic prompt commands only; personal blog publishing commands remain local.
 

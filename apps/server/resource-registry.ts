@@ -8,11 +8,14 @@ import officialCommandsJson from '../../registry/commands.json' with { type: 'js
 import officialExtensionsJson from '../../registry/extensions.json' with { type: 'json' }
 import officialMcpJson from '../../registry/mcp-servers.json' with { type: 'json' }
 import officialSkillsJson from '../../registry/skills.json' with { type: 'json' }
+import officialTeamsJson from '../../registry/teams.json' with { type: 'json' }
 import {
   DEFAULT_PROFILE_MEMORY,
   DEFAULT_PROFILE_TOOLS,
   defaultRegistrySources,
+  MAX_TEAM_MEMBERS,
   PROFILE_TOOLS,
+  TEAM_MODES,
 } from '../../packages/protocol/index.ts'
 import type {
   AgentRegistryPayload,
@@ -40,6 +43,8 @@ import type {
   RegistryUninstallRequest,
   RegistryUpgradeRequest,
   SkillRegistryPayload,
+  TeamMode,
+  TeamRegistryPayload,
 } from '../../packages/protocol/index.ts'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
@@ -106,6 +111,7 @@ const SECURITY_NOTICES: Record<RegistryResourceKind, string> = {
   mcp: 'MCP servers execute local commands or connect to external HTTP endpoints. Installed to the global MCP catalog without auto-mounting onto any Profile; review before mounting.',
   extension: 'Extensions execute JavaScript/TypeScript inside the ohmyagent Host process. Review the code carefully before installing.',
   agent: 'Agents create a Profile with custom system instructions, tool permissions, and memory settings. Review before installing.',
+  team: 'Teams configure multi-agent collaboration workflows and reference agent profiles by name. Missing official agents can be installed automatically; uninstalling a team never deletes its agents.',
 }
 
 export class RegistryConflictError extends Error {
@@ -293,7 +299,7 @@ function safeSubdir(baseDir: string, name: string): string {
 }
 
 function installRecordKey(kind: RegistryResourceKind, name: string, scope: RegistryInstallScope): string {
-  const normalized = kind === 'agent' ? name.trim().toLowerCase() : name.trim()
+  const normalized = kind === 'agent' || kind === 'team' ? name.trim().toLowerCase() : name.trim()
   return `${kind}:${scope}:${normalized}`
 }
 
@@ -303,6 +309,7 @@ function officialEntriesFor(kind: RegistryResourceKind): RawRegistryEntry[] {
   else if (kind === 'command') source = officialCommandsJson
   else if (kind === 'mcp') source = officialMcpJson
   else if (kind === 'extension') source = officialExtensionsJson
+  else if (kind === 'team') source = officialTeamsJson
   // SAFETY: all official registry JSON files are validated by scripts/validate-registry.mjs to match RawRegistryEntry.
   return source.entries as RawRegistryEntry[]
 }
@@ -370,6 +377,38 @@ function validateAndNormalizePayload(kind: RegistryResourceKind, raw: unknown): 
       recommendedSkills: strList(obj.recommendedSkills),
       recommendedMcpServers: strList(obj.recommendedMcpServers),
       recommendedExtensions: strList(obj.recommendedExtensions),
+    }
+  }
+  if (kind === 'team') {
+    const mode = typeof obj.mode === 'string' && TEAM_MODES.includes(obj.mode as TeamMode) ? obj.mode as TeamMode : undefined
+    if (!mode) return undefined
+    if (typeof obj.leader !== 'string' || !obj.leader.trim()) return undefined
+    if (!Array.isArray(obj.members) || obj.members.length < 1 || obj.members.length > MAX_TEAM_MEMBERS) return undefined
+    const members: TeamRegistryPayload['members'] = []
+    for (const rawMember of obj.members) {
+      if (!rawMember || typeof rawMember !== 'object') return undefined
+      const m = rawMember as Record<string, unknown>
+      if (typeof m.agent !== 'string' || !m.agent.trim()) return undefined
+      if (typeof m.role !== 'string' || !m.role.trim()) return undefined
+      if (typeof m.artifact !== 'string' || !m.artifact.trim()) return undefined
+      members.push({
+        agent: m.agent.trim(),
+        ...(typeof m.agentRef === 'string' && m.agentRef.trim() ? { agentRef: m.agentRef.trim() } : {}),
+        role: m.role.trim(),
+        artifact: m.artifact.trim(),
+        handoff: typeof m.handoff === 'string' ? m.handoff.trim() : '',
+      })
+    }
+    const recommendedAgents = Array.isArray(obj.recommendedAgents)
+      ? obj.recommendedAgents.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map(v => v.trim())
+      : undefined
+    return {
+      mode,
+      leader: obj.leader.trim(),
+      ...(typeof obj.leaderRef === 'string' && obj.leaderRef.trim() ? { leaderRef: obj.leaderRef.trim() } : {}),
+      workflow: typeof obj.workflow === 'string' ? obj.workflow.trim() : '',
+      members,
+      ...(recommendedAgents ? { recommendedAgents } : {}),
     }
   }
   return undefined
@@ -476,6 +515,20 @@ function hashPayload(kind: RegistryResourceKind, description: string, payload: R
     }
     return sha256(p.content.trim())
   }
+  if (kind === 'team') {
+    const p = payload as TeamRegistryPayload
+    return sha256(JSON.stringify({
+      mode: p.mode,
+      leader: p.leader.trim(),
+      workflow: p.workflow.trim(),
+      members: p.members.map(member => ({
+        agent: member.agent.trim(),
+        role: member.role.trim(),
+        artifact: member.artifact.trim(),
+        handoff: member.handoff.trim(),
+      })),
+    }))
+  }
   const p = payload as AgentRegistryPayload
   const tools = [...(p.tools ?? DEFAULT_PROFILE_TOOLS)].sort()
   const memory = { enabled: Boolean(p.memory?.enabled), mode: p.memory?.mode === 'direct' ? 'direct' : 'deferred' }
@@ -492,6 +545,11 @@ function formatPreview(kind: RegistryResourceKind, name: string, description: st
   }
   if (kind === 'mcp') {
     return JSON.stringify({ mcpServers: { [name]: payload } }, null, 2)
+  }
+  if (kind === 'team') {
+    const p = payload as TeamRegistryPayload
+    const roster = p.members.map(member => `- ${member.role} (${member.agent}) -> ${member.artifact}`).join('\n')
+    return `Mode: ${p.mode}\nLeader: ${p.leader}\n\nMembers:\n${roster}\n\nWorkflow:\n${p.workflow}`
   }
   if (kind === 'extension') {
     const p = payload as ExtensionRegistryPayload
@@ -1056,6 +1114,7 @@ export function manageResourceRegistry(deps: {
     }
     if (kind === 'command') return 'Host preferences (commands)'
     if (kind === 'mcp') return 'Global MCP catalog (Host preferences, unmounted by default)'
+    if (kind === 'team') return 'Host preferences (Teams)'
     return 'Host preferences (Agent profiles)'
   }
 
@@ -1252,6 +1311,22 @@ export function manageResourceRegistry(deps: {
         return undefined
       }
     }
+    if (kind === 'team') {
+      const team = teams.list().find(item => item.name.toLowerCase() === name.trim().toLowerCase())
+      if (!team) return undefined
+      const profileNameById = new Map(profiles.list().map(item => [item.id, item.name]))
+      return hashPayload('team', '', {
+        mode: team.mode,
+        workflow: team.workflow,
+        leader: profileNameById.get(team.leaderProfileId) ?? team.leaderProfileId,
+        members: team.members.map(member => ({
+          agent: profileNameById.get(member.profileId) ?? member.profileId,
+          role: member.role,
+          artifact: member.artifact,
+          handoff: member.handoff,
+        })),
+      })
+    }
     const profile = profiles.list().find(item => item.name.toLowerCase() === name.trim().toLowerCase())
     if (!profile) return undefined
     return hashPayload('agent', profile.description, {
@@ -1289,7 +1364,8 @@ export function manageResourceRegistry(deps: {
     for (const ext of installedExtensions) {
       if (ext.packageName) installedExtPackages.set(ext.packageName.toLowerCase(), ext.version)
     }
-    const installedProfiles = kind === 'agent' ? profiles.list() : []
+    const installedProfiles = kind === 'agent' || kind === 'team' ? profiles.list() : []
+    const installedTeams = kind === 'team' ? teams.list() : []
     const dependencyContext: DependencyContext | undefined = kind === 'agent'
       ? {
         workspacePath,
@@ -1343,6 +1419,10 @@ export function manageResourceRegistry(deps: {
         const found = installedProfiles.find(p => p.name.toLowerCase() === raw.name.toLowerCase())
         isInstalled = Boolean(found)
         if (found) targetId = found.id
+      } else if (kind === 'team') {
+        const found = installedTeams.find(item => item.name.toLowerCase() === raw.name.toLowerCase())
+        isInstalled = Boolean(found)
+        if (found) targetId = found.id
       }
 
       const installedVersion = isInstalled
@@ -1367,6 +1447,13 @@ export function manageResourceRegistry(deps: {
           if (dep.status === 'installed') continue
           const label = dep.kind === 'skill' ? 'Skill' : dep.kind === 'mcp' ? 'MCP server' : 'Extension'
           missingDependencies.push(`${label}: ${dep.name}`)
+        }
+      } else if (kind === 'team') {
+        const p = raw.payload as TeamRegistryPayload
+        const requiredNames = [...new Set([p.leader, ...p.members.map(member => member.agent)])]
+        for (const agentName of requiredNames) {
+          const exists = installedProfiles.some(profile => profile.name.toLowerCase() === agentName.toLowerCase())
+          if (!exists) missingDependencies.push(`Agent: ${agentName}`)
         }
       }
 
@@ -1728,6 +1815,121 @@ export function manageResourceRegistry(deps: {
       return { kind: 'extension', name: request.name, version: resolved.version, destination: extDir }
     }
 
+    if (kind === 'team') {
+      const p = resolved.payload as TeamRegistryPayload
+      const existing = teams.list().find(item => item.name.toLowerCase() === request.name.trim().toLowerCase())
+      if (existing && !overwrite) {
+        throw new RegistryConflictError(`Team "${request.name}" already exists.`, 'conflict')
+      }
+      const warnings: string[] = []
+      const officialAgents = officialEntriesFor('agent')
+      const resolveOrInstallAgent = async (agentName: string): Promise<string> => {
+        const match = profiles.list().find(item => item.name.toLowerCase() === agentName.toLowerCase())
+        if (match) return match.id
+        const official = officialAgents.find(entry => entry.name.toLowerCase() === agentName.toLowerCase())
+        if (!official) {
+          throw new Error(`Team "${request.name}" requires agent "${agentName}", which is not installed or available in the official index.`)
+        }
+        const officialPayload = official.payload as AgentRegistryPayload
+        const availableSkills = await skillDiscovery.list(workspacePath)
+        const skillByName = new Map(availableSkills.map(item => [item.name.toLowerCase(), item.id]))
+        const boundSkillIds: string[] = []
+        const missingDeps: string[] = []
+        for (const reqSkill of officialPayload.recommendedSkills ?? []) {
+          const found = skillByName.get(reqSkill.toLowerCase())
+          if (found) boundSkillIds.push(found)
+          else missingDeps.push(`Skill: ${reqSkill}`)
+        }
+        const configuredMcp = new Set((await mcp.list()).servers.map(item => item.name.toLowerCase()))
+        const boundMcp: string[] = []
+        for (const reqMcp of officialPayload.recommendedMcpServers ?? []) {
+          if (configuredMcp.has(reqMcp.toLowerCase())) boundMcp.push(reqMcp)
+          else missingDeps.push(`MCP: ${reqMcp}`)
+        }
+        const createdProfile = await profiles.add({
+          name: official.name,
+          description: official.description,
+          instructions: officialPayload.instructions,
+          skillIds: [...new Set(boundSkillIds)],
+          extensionIds: [],
+          mcpServers: [...new Set(boundMcp)],
+          tools: officialPayload.tools ?? [...DEFAULT_PROFILE_TOOLS],
+          memory: officialPayload.memory ?? { ...DEFAULT_PROFILE_MEMORY },
+        })
+        if (!createdProfile) throw new Error(`Failed to install official agent "${agentName}".`)
+        await saveInstallRecord({
+          kind: 'agent',
+          name: official.name,
+          sourceId: 'official',
+          sourceName: 'Official Index',
+          sourceKind: 'official',
+          installRef: official.installRef,
+          version: official.version,
+          contentHash: hashPayload('agent', official.description, officialPayload),
+          scope: 'user',
+          targetId: createdProfile.id,
+          installedAt: now,
+          updatedAt: now,
+        })
+        if (missingDeps.length) {
+          warnings.push(`Agent "${official.name}" installed; optional dependencies not yet installed locally: ${missingDeps.join(', ')}.`)
+        }
+        return createdProfile.id
+      }
+      const leaderProfileId = await resolveOrInstallAgent(p.leader)
+      const resolvedMembers = []
+      for (const member of p.members) {
+        const profileId = await resolveOrInstallAgent(member.agent)
+        resolvedMembers.push({ profileId, role: member.role, artifact: member.artifact, handoff: member.handoff })
+      }
+      const teamPayload = {
+        name: request.name.trim(),
+        workflow: p.workflow,
+        mode: p.mode,
+        leaderProfileId,
+        members: resolvedMembers,
+      }
+      const saved = existing
+        ? await teams.save(existing.id, teamPayload)
+        : await teams.add(teamPayload)
+      if (!('team' in saved) || !saved.team) {
+        throw new Error(saved.error ?? `Failed to save team "${request.name}".`)
+      }
+      const canonicalHash = hashPayload('team', '', {
+        mode: p.mode,
+        workflow: p.workflow,
+        leader: p.leader,
+        members: p.members.map(member => ({
+          agent: member.agent,
+          role: member.role,
+          artifact: member.artifact,
+          handoff: member.handoff,
+        })),
+      })
+      await saveInstallRecord({
+        kind: 'team',
+        name: request.name.trim(),
+        sourceId,
+        sourceName,
+        sourceKind: request.sourceKind,
+        installRef: request.installRef,
+        version: resolved.version,
+        contentHash: canonicalHash,
+        scope: 'user',
+        targetId: saved.team.id,
+        installedAt: existingRecord?.installedAt ?? now,
+        updatedAt: now,
+      })
+      return {
+        kind: 'team',
+        name: request.name.trim(),
+        version: resolved.version,
+        destination: destinationFor('team', 'user'),
+        targetId: saved.team.id,
+        ...(warnings.length ? { warnings } : {}),
+      }
+    }
+
     // kind === 'agent'
     const p = resolved.payload as AgentRegistryPayload
     const description = resolved.description || `Agent ${request.name}`
@@ -2044,6 +2246,16 @@ export function manageResourceRegistry(deps: {
       await extensions.reload(workspacePath)
       await removeInstallRecord('extension', request.name, scope)
       return { removed: true }
+    }
+    if (kind === 'team') {
+      const team = teams.list().find(item => item.name.toLowerCase() === request.name.trim().toLowerCase())
+      if (!team) {
+        await removeInstallRecord('team', request.name, 'user')
+        return { removed: false }
+      }
+      const result = await teams.remove(team.id)
+      await removeInstallRecord('team', request.name, 'user')
+      return { removed: result === 'removed' }
     }
     // kind === 'agent'
     const profile = profiles.list().find(item => item.name.toLowerCase() === request.name.trim().toLowerCase())

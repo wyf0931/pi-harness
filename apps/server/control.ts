@@ -148,9 +148,9 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.post('/api/teams/:id', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params)
     const result = await teams.save(id, teamInput.parse(request.body))
-    if (result.status === 'ok') return result.team
-    if (result.status === 'missing') return reply.code(404).send({ error: result.error })
-    if (result.status === 'duplicate') return reply.code(409).send({ error: result.error })
+    if (result.team) return result.team
+    if (result.error === 'Team not found.') return reply.code(404).send({ error: result.error })
+    if (result.error === 'A team with this name already exists.') return reply.code(409).send({ error: result.error })
     return reply.code(400).send({ error: result.error })
   })
   server.post('/api/teams/:id/remove', async (request, reply) => {

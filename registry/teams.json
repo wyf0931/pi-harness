@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "kind": "team",
+  "updatedAt": "2026-12-25",
+  "entries": [
+    {
+      "name": "Agent & RAG Delivery Studio",
+      "description": "世界顶级 Agent 与 RAG 全生命周期交付团队（总参 Orchestrator 模式）：Researcher 前置研究 → PM 过滤澄清/PRD/原型 → UI/UX 复用主题 → Project Manager 无故事点敏捷 → 架构师 coder → 独立 QA & Eval 验收与 UAT 增量迭代。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/team-agent-customization-studio@1.0.0",
+      "tags": ["orchestrator", "agent", "rag", "mvp-to-production", "studio"],
+      "payload": {
+        "mode": "orchestrator",
+        "leader": "Chief of Staff",
+        "leaderRef": "official/agent-chief-of-staff@1.0.0",
+        "workflow": "采用 Hub-and-Spoke（总参 + 专家 Worker）与 shared-context-protocol 磁盘事实源（HANDBOOK.md + 单写入 PROGRESS.md + 产物文件指针，无消息总线、无并发 Blackboard 竞争）。\n\n阶段流：\n1. 启动与检查：先读 HANDBOOK.md / PROGRESS.md；若是 UAT 迭代，直接增量分诊而不重跑已完成阶段。\n2. 前置研究（Researcher）：输出 research-brief.md，确立行业最佳实践、架构模式、合规边界、无需再问用户的共识项与待确认业务假设。\n3. 过滤式澄清 + PRD + 原型（Product Manager）：用 agent-requirement-clarification 过滤常识问题，仅通过总参 ask_user 向用户提出 ≤6 个高价值业务决策题（带推荐默认）；未答项记为 [Assumption]；产出 discovery-log.md、PRD.md、prototypes/<slug>/BLUEPRINT.md + index.html。\n4. 设计规范 + 项目建立（并行：UI/UX Designer & Project Manager）：UI/UX 复用 daisyUI/既有 React 控件与主题令牌产出 DESIGN.md（状态矩阵/a11y/390px）；Project Manager 产出无故事点 EPICS.md、USER_STORIES.md（INVEST + Given/When/Then）、ROADMAP.md、RAID.md 与 PROGRESS.md。\n5. 架构与实现（coder）：先基于 software-architecture-design 产出 ARCHITECTURE.md / DECISIONS.md（ADR、框架选型权衡、MVP→生产演进触发器），再按最小根因实现并通过四层自验。\n6. 独立验收与评测（QA & Eval Engineer — Builder ≠ Verifier）：逐条核验 Given/When/Then、UI/390px/安全、Agent 多轮 Rubric 及 RAG 黄金集解耦指标（Recall@K/MRR/Faithfulness/拒答率），输出 QA_REPORT.md / EVAL_REPORT.md；有问题派回 coder 修复复测。\n7. 汇总交付：更新 PROGRESS.md，汇报产物路径、已验证证据、阻塞风险与明确未验证条件。",
+        "members": [
+          {
+            "agent": "Researcher",
+            "agentRef": "official/agent-researcher@1.1.0",
+            "role": "Researcher",
+            "artifact": "research-brief.md",
+            "handoff": "输出有观点有证据的行业/技术研究简报与已解决/待确认清单；全文落盘，返回 ≤250 字摘要与路径指针。"
+          },
+          {
+            "agent": "Product Manager",
+            "agentRef": "official/agent-product-manager@1.2.0",
+            "role": "Product Manager",
+            "artifact": "PRD.md & prototype",
+            "handoff": "先过滤 research-brief 常识项，仅列出需总参 ask_user 确认的高价值业务决策；产出 discovery-log.md、PRD.md 与可点击低保真原型指针。"
+          },
+          {
+            "agent": "UI/UX Designer",
+            "agentRef": "official/agent-ui-ux-designer@1.1.0",
+            "role": "UI/UX Designer",
+            "artifact": "DESIGN.md",
+            "handoff": "优先复用 daisyUI/既有 React 控件与语义主题令牌；产出状态矩阵、a11y 与 390px 验收清单并落盘返回指针。"
+          },
+          {
+            "agent": "Project Manager",
+            "agentRef": "official/agent-project-manager@1.1.0",
+            "role": "Project Manager",
+            "artifact": "USER_STORIES.md & PROGRESS.md",
+            "handoff": "无故事点/无工时估算；产出 Epics/Stories（INVEST + Given/When/Then）、ROADMAP、RAID 与单写入 PROGRESS.md 简报。"
+          },
+          {
+            "agent": "coder",
+            "agentRef": "official/agent-coder@1.2.0",
+            "role": "Architect & Engineer",
+            "artifact": "ARCHITECTURE.md & code",
+            "handoff": "先产出 ARCHITECTURE.md/ADR 与框架选型理由（Agent/RAG/uv+FastAPI），再完成 MVP→生产实现与四层自验，返回摘要与测试证据。"
+          },
+          {
+            "agent": "QA & Eval Engineer",
+            "agentRef": "official/agent-qa-eval-engineer@1.0.0",
+            "role": "QA & Eval Engineer",
+            "artifact": "QA_REPORT.md / EVAL_REPORT.md",
+            "handoff": "独立验证（Builder ≠ Verifier）：核验 AC、边界、UI/390px、安全、RAG 黄金集（Recall@K/MRR/Faithfulness/拒答）与 Agent Rubric，诚实标明 PASS/FAIL/UNVERIFIED。"
+          }
+        ],
+        "recommendedAgents": [
+          "Chief of Staff",
+          "Researcher",
+          "Product Manager",
+          "UI/UX Designer",
+          "Project Manager",
+          "coder",
+          "QA & Eval Engineer"
+        ]
+      }
+    },
+    {
+      "name": "Engineering & RAG Squad",
+      "description": "精简高效交付小队（总参 Orchestrator 模式）：面向需求已明确的 Agent/RAG 功能迭代、架构重构与 UAT 修复闭环（Chief of Staff + Project Manager + coder + QA & Eval Engineer）。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/team-engineering-squad@1.0.0",
+      "tags": ["orchestrator", "engineering", "rag", "uat", "squad"],
+      "payload": {
+        "mode": "orchestrator",
+        "leader": "Chief of Staff",
+        "leaderRef": "official/agent-chief-of-staff@1.0.0",
+        "workflow": "精简 Hub-and-Spoke 工程小队，基于 HANDBOOK.md + 单写入 PROGRESS.md 增量交付：\n1. Bootstrap & Triage：先查工作区；若缺少 HANDBOOK.md，按 /handbook 协议自动扫描仓库（README/AGENTS/package.json/pyproject.toml/docs）起草初稿，仅对无法推断的真业务边界发起 ≤1 轮 ask_user（≤5 题，带推荐默认；跳过则记为 [Assumption]）并自动落盘 HANDBOOK.md 与 PROGRESS.md（无需用户手写）；再由 Project Manager 将需求/UAT 反馈拆解为无故事点 Given/When/Then Story。\n2. Architecture & Build：coder 先明确最小架构/ADR（涉及 RAG/Agent 时遵循 sqlite-fts5-vector-rag / python-uv-fastapi-service / software-architecture-design），实现并执行四层自验。\n3. Independent Verification：QA & Eval Engineer 独立核验功能、边界、回归测试与 RAG/Agent 评测指标，输出 QA_REPORT.md；缺陷打回 coder 修复复测。\n4. Briefing：更新 PROGRESS.md 并输出产物路径、已验证证据与未验证条件。",
+        "members": [
+          {
+            "agent": "Project Manager",
+            "agentRef": "official/agent-project-manager@1.1.0",
+            "role": "Project Manager",
+            "artifact": "USER_STORIES.md & PROGRESS.md",
+            "handoff": "增量拆解需求/UAT 缺陷为无故事点 Given/When/Then Story，维护单写入 PROGRESS.md。"
+          },
+          {
+            "agent": "coder",
+            "agentRef": "official/agent-coder@1.2.0",
+            "role": "Architect & Engineer",
+            "artifact": "ARCHITECTURE.md & code",
+            "handoff": "输出最小架构/ADR、实现与四层自验结果，返回摘要与路径指针。"
+          },
+          {
+            "agent": "QA & Eval Engineer",
+            "agentRef": "official/agent-qa-eval-engineer@1.0.0",
+            "role": "QA & Eval Engineer",
+            "artifact": "QA_REPORT.md / EVAL_REPORT.md",
+            "handoff": "独立复核 AC、边界/安全与 RAG/Agent 评测门禁，返回 PASS/FAIL/UNVERIFIED 与缺陷复现步骤。"
+          }
+        ],
+        "recommendedAgents": [
+          "Chief of Staff",
+          "Project Manager",
+          "coder",
+          "QA & Eval Engineer"
+        ]
+      }
+    }
+  ]
+}

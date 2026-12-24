@@ -25,6 +25,7 @@ import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
+import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
@@ -109,7 +110,15 @@ export function nextForkTitle(sourceTitle: string, existingTitles: Iterable<stri
   }
 }
 
-const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; automation?: boolean; parent?: ConversationId; evalRunId?: string }>({
+const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & {
+  deleted?: boolean
+  internal?: boolean
+  automation?: boolean
+  parent?: ConversationId
+  evalRunId?: string
+  teamLeader?: boolean
+  teamRoster?: string[]
+}>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
@@ -307,18 +316,23 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ? 'Persistent memory is enabled and isolated to this agent profile. Use search_memory and read_memory to recall past context, and save_memory or delete_memory to maintain durable preferences, facts, or decisions across chats.'
       : 'Persistent memory is enabled and isolated to this agent profile. Use search_tools with query "memory" to load memory tools (search_memory, read_memory, save_memory, delete_memory) on demand when recalling past context or saving durable preferences, facts, or decisions across chats.'
   }
-  const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode) => {
+  const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode, options) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
     const parentAgent = await tx.doc(AgentDoc, parent)
     const thinkingLevel = model ? modelManager.thinkingLevel(model, parentInfo.thinkingLevel ?? parentAgent.thinkingLevel) : 'off'
     const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
+    const isTeamLeader = Boolean(mode === 'team' && options?.teamLeader)
+    const allowAskUser = Boolean(isTeamLeader && options?.allowAskUser)
+    const allowSubagents = Boolean(isTeamLeader && options?.allowSubagents)
     Object.assign(childInfo, {
       workspace: parentInfo.workspace,
       ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
       internal: true,
       parent,
       profile: { id: profile.id, name: profile.name },
+      ...(isTeamLeader ? { teamLeader: true } : {}),
+      ...(options?.allowedProfiles ? { teamRoster: [...options.allowedProfiles] } : {}),
     })
     const scope = await tx.doc(ProfileScope, child)
     scope.profileId = profile.id
@@ -326,12 +340,19 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
       scope.skillIds = [...profile.skillIds]
     }
-    const roleGuidance = mode === 'team'
-      ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
-      : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
+    const roleGuidance = isTeamLeader
+      ? `Team role: ${role} (orchestrator)\nCoordinate your authorized team roster using delegate_agent and list_agents. Use ask_user only for high-value unresolved business decisions. Never assume workers share hidden state; pass concise context packs and workspace file pointers.`
+      : mode === 'team'
+        ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
+        : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
     await configure(tx, child, {
       model, thinkingLevel,
-      extensions: extensionsFor(profile, workspacePath, { allowDelegation: false }),
+      extensions: extensionsFor(profile, workspacePath, {
+        allowAskUser,
+        allowSubagents,
+        // Never grant agent-admin mutation tools to any child, team, or subagent conversation.
+        allowAgentAdmin: false,
+      }),
       instructions: [profile.instructions, roleGuidance, memoryHintFor(profile)].filter(Boolean).join('\n\n'),
     })
   }
@@ -340,9 +361,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     (fn, context) => harness.commit(fn, context),
   )
   registry.install(guardrails)
-  const delegation = delegationExtension(listProfiles, configureChild, async profile => {
-    await mcp.ensureForServers(profile.mcpServers)
-  }, runtime?.clock)
+  const delegation = delegationExtension(
+    listProfiles,
+    configureChild,
+    async profile => {
+      await mcp.ensureForServers(profile.mcpServers)
+    },
+    runtime?.clock,
+    async (conversationId, context) => (await harness.snapshot(SessionInfo, conversationId, context))?.teamRoster,
+  )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
     tools: delegation.tools?.filter(tool => tool.name === 'list_agents') ?? [],
@@ -362,12 +389,42 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       internal: info.internal,
       automation: info.automation,
       evalRunId: info.evalRunId,
+      allowTeamAskUser: Boolean(info.teamLeader && info.parent !== undefined),
+      parentConversationId: info.parent,
     }
   })
+  const agentAdmin = agentManagementExtension({
+    store,
+    listProfiles,
+    listSkills: async workspacePath => readSkills(workspacePath),
+    listExtensions: async workspacePath => (await piExtensions.list(workspacePath)).map(item => ({ id: item.id, name: item.name })),
+    getSessionMeta: async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      if (!info) return undefined
+      const workspacePath = info.worktree?.path ?? sessionWorkspaces().find(item => item.id === info.workspace)?.path
+      return {
+        internal: info.internal,
+        automation: info.automation,
+        evalRunId: info.evalRunId,
+        profileId: info.profile?.id ?? DEFAULT_PROFILE_ID,
+        profileName: info.profile?.name ?? DEFAULT_AGENT_PROFILE.name,
+        workspacePath,
+      }
+    },
+  })
+  registry.install(agentAdmin.getAgentExt)
+  registry.install(agentAdmin.createAgentExt)
+  registry.install(agentAdmin.updateAgentExt)
   registry.install(userQuestionsExt)
-  const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
+  const extensionsFor = (
+    profile: AgentProfile,
+    workspacePath?: string,
+    options?: { allowAskUser?: boolean; allowSubagents?: boolean; allowAgentAdmin?: boolean },
+  ) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
-    const allowDelegation = options?.allowDelegation !== false
+    const allowAskUser = options?.allowAskUser !== false
+    const allowSubagents = options?.allowSubagents !== false
+    const allowAgentAdmin = options?.allowAgentAdmin !== false
     const deferred = selection.has('search_tools')
     const memoryEnabled = Boolean(profile.memory?.enabled)
     const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
@@ -377,9 +434,12 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(selection.has('list_skills') ? [listSkillsExt] : []),
       ...(selection.has('load_skill') ? [loadSkillExt] : []),
       ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
-      ...(allowDelegation && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
-      ...(allowDelegation && selection.has('list_agents') ? [listAgentsExt] : []),
-      ...(allowDelegation && selection.has('delegate_agent') ? [delegateAgentExt] : []),
+      ...(allowAskUser && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
+      ...(allowSubagents && selection.has('list_agents') ? [listAgentsExt] : []),
+      ...(allowSubagents && selection.has('delegate_agent') ? [delegateAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('get_agent') ? [agentAdmin.getAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('create_agent') ? [agentAdmin.createAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('update_agent') ? [agentAdmin.updateAgentExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -411,11 +471,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const askUserGuidance = selection.has(USER_QUESTION_TOOL_NAME)
       ? 'When requirements are ambiguous, multiple valid approaches exist, or you need explicit user confirmation before proceeding, use ask_user to present concise structured choices instead of guessing. Do not overuse it for trivial facts you can inspect directly or information the user already gave.'
       : ''
+    const hasAgentAdmin = selection.has('get_agent') || selection.has('create_agent') || selection.has('update_agent')
+    const agentAdminGuidance = hasAgentAdmin
+      ? 'You have explicit agent management permissions (get_agent / create_agent / update_agent). Inspect with get_agent before proposing changes, enforce least privilege, never silently overwrite concurrent edits (pass expectedRevision), confirm with the user via ask_user before high-impact updates, and verify new/updated agents via delegate_agent when appropriate.'
+      : ''
     return [
       profile.instructions,
       skillsGuidance,
       delegationGuidance,
       askUserGuidance,
+      agentAdminGuidance,
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
@@ -1750,10 +1815,57 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             }
           }
 
-          const memberNodes = await Promise.all(config.members.map((member, index) =>
-            inspectChild(latestChildren[index + 1], 'member', `member-${index}`, member.role, member.profile.name, member.artifact)))
-          const leaderNode = await inspectChild(latestChildren[0], 'leader', 'leader', 'Leader', config.leader.name)
-          const nodes = [...memberNodes, leaderNode]
+          let nodes: TeamProgressNode[]
+          if (config.mode === 'orchestrator') {
+            const leaderId = latestChildren[0]
+            const leaderNode = await inspectChild(leaderId, 'leader', 'leader', 'Leader', config.leader.name)
+            const delegatedNodes: TeamProgressNode[] = []
+            if (leaderId) {
+              const leaderConv = await harness.conversation(leaderId, ctx)
+              if (leaderConv) {
+                const leaderEntries = await collectConversationEntriesAscending(leaderConv)
+                const seenDelegated = new Set<ConversationId>()
+                for (const entry of leaderEntries) {
+                  for (const delegated of delegationDetailsFrom(entry)) {
+                    const childId = delegated.conversationId as ConversationId
+                    if (seenDelegated.has(childId)) continue
+                    seenDelegated.add(childId)
+                    const matchedMember = config.members.find(m => m.profile.id === delegated.profileId || m.profile.name === delegated.profileName)
+                    const childNode = await inspectChild(
+                      childId,
+                      'member',
+                      `delegated-${childId}`,
+                      matchedMember?.role ?? delegated.profileName ?? 'Specialist',
+                      matchedMember?.profile.name ?? delegated.profileName ?? 'Agent',
+                      matchedMember?.artifact,
+                    )
+                    delegatedNodes.push(childNode)
+                    const dConv = await harness.conversation(childId, ctx)
+                    if (dConv) {
+                      const dEntries = await collectConversationEntriesAscending(dConv)
+                      allEntries.push(...dEntries)
+                      const dUsage = projectSessionUsage(dEntries, undefined)
+                      if (dUsage) {
+                        if (!totalUsage.provider && dUsage.provider) totalUsage.provider = dUsage.provider
+                        if (!totalUsage.model && dUsage.model) totalUsage.model = dUsage.model
+                        totalUsage.totalTokens += dUsage.totalTokens
+                        totalUsage.input += dUsage.input
+                        totalUsage.output += dUsage.output
+                        totalUsage.cacheRead += dUsage.cacheRead
+                        totalUsage.cacheWrite += dUsage.cacheWrite
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            nodes = [leaderNode, ...delegatedNodes]
+          } else {
+            const memberNodes = await Promise.all(config.members.map((member, index) =>
+              inspectChild(latestChildren[index + 1], 'member', `member-${index}`, member.role, member.profile.name, member.artifact)))
+            const leaderNode = await inspectChild(latestChildren[0], 'leader', 'leader', 'Leader', config.leader.name)
+            nodes = [...memberNodes, leaderNode]
+          }
           teamProgress = { teamName: config.name, mode: config.mode, status: latestStatus, nodes }
 
           const contextRatio = (ctxUsage?: ContextUsage) =>
@@ -1762,7 +1874,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (runningWithCtx.length > 0) {
             selectedContext = runningWithCtx.sort((a, b) => contextRatio(b.contextUsage) - contextRatio(a.contextUsage))[0]?.contextUsage
           } else {
-            selectedContext = leaderNode.contextUsage ?? memberNodes.findLast(node => node.contextUsage)?.contextUsage
+            selectedContext = nodes.find(node => node.kind === 'leader')?.contextUsage ?? nodes.findLast(node => node.contextUsage)?.contextUsage
           }
         }
 

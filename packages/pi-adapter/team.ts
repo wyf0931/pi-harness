@@ -1,6 +1,6 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
-import type { AgentProfile, ChatUpload, CommandRun, TeamMember } from '../protocol/index.ts'
+import type { AgentProfile, ChatUpload, CommandRun, TeamMember, TeamMode } from '../protocol/index.ts'
 import { runChildConversation } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import type { RuntimeClock } from './runtime-context.ts'
@@ -10,7 +10,7 @@ export type TeamConfiguration = {
   id: string
   name: string
   workflow: string
-  mode: 'sequential' | 'parallel'
+  mode: TeamMode
   leader: AgentProfile
   members: (TeamMember & { profile: AgentProfile })[]
 }
@@ -32,12 +32,21 @@ export const TeamState = defineDoc<{
 type TeamTaskInput = { requestId: string; prompt: string; recent: string; model?: ModelRef }
 type TeamCheckpoint = { phase: 'start' } | { phase: 'run'; leader: ConversationId; members: ConversationId[] }
 const maxArtifact = 6_000
+const pointerHint = 'Full deliverable is attached to the parent chat or saved in the workspace; read referenced file paths instead of relying on excerpts.'
 
 function handoffText(artifact: Artifact) {
   const text = artifact.text.length > maxArtifact
-    ? artifact.text.slice(0, maxArtifact) + '\n[Excerpt. Full deliverable is attached to the parent chat.]'
+    ? `${artifact.text.slice(0, maxArtifact)}\n[Excerpt: ${artifact.text.length} chars total. ${pointerHint}]`
     : artifact.text
   return `${artifact.role} · ${artifact.label}${artifact.failed ? ' (failed)' : ''}\n${text}`
+}
+
+function buildOrchestratorRoster(members: TeamConfiguration['members']) {
+  return members.map(member => [
+    `- **${member.role}** — agent profile: \`${member.profile.name}\` (id: \`${member.profile.id}\`)`,
+    `  - Deliverable: ${member.artifact}`,
+    member.handoff ? `  - Handoff / focus: ${member.handoff}` : '',
+  ].filter(Boolean).join('\n')).join('\n')
 }
 
 export function teamWorkflow(configureChild: ChildConversationSetup, clock?: RuntimeClock) {
@@ -52,11 +61,29 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
         await runtime.commit(async tx => {
           const owner = { kind: 'task', taskId: runtime.taskId } as const
           const leader = await tx.createConversation({ ownership: owner })
-          await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team')
+          if (config.mode === 'orchestrator') {
+            await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team', {
+              allowAskUser: true,
+              allowSubagents: true,
+              allowAgentAdmin: false,
+              teamLeader: true,
+              allowedProfiles: config.members.map(member => member.profile.id),
+            })
+            return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members: [] } }
+          }
+          await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team', {
+            allowAskUser: false,
+            allowSubagents: false,
+            allowAgentAdmin: false,
+          })
           const members: ConversationId[] = []
           for (const member of config.members) {
             const child = await tx.createConversation({ ownership: owner })
-            await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team')
+            await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team', {
+              allowAskUser: false,
+              allowSubagents: false,
+              allowAgentAdmin: false,
+            })
             members.push(child.id)
           }
           return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members } }
@@ -98,7 +125,7 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
             brief, `Your role: ${member.role}`, `Deliverable: ${member.artifact}`,
             member.handoff && `Handoff requirements: ${member.handoff}`,
             handoffs && `Upstream handoffs:\n${handoffs}`,
-            'Return your deliverable directly. Keep it concise.',
+            'Prefer saving large deliverables to workspace files and returning a concise summary (key decisions, file paths, open risks, and verification status).',
           ].filter(Boolean).join('\n\n'))
           const result = answer?.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('').trim()
           const artifact: Artifact = { label: member.artifact, role: member.role, upstream: previous.map(item => item.label),
@@ -112,18 +139,37 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
           return artifact
         }
 
-        let artifacts: Artifact[]
-        if (config.mode === 'parallel') {
-          artifacts = await Promise.all(config.members.map((member, index) => memberResult(member, index, [])))
+        let result: Awaited<ReturnType<typeof delegate>>
+        if (config.mode === 'orchestrator') {
+          const orchestratorBrief = [
+            brief,
+            `Authorized team roster (you may only delegate to these profiles via delegate_agent):\n${buildOrchestratorRoster(config.members)}`,
+            [
+              'Hub-and-Spoke Orchestration Rules:',
+              '- You are the single coordinator (Chief of Staff). Route all work through yourself; workers do not message each other directly.',
+              '- Start by checking existing workspace files (especially `HANDBOOK.md` and `PROGRESS.md` if present) so UAT or follow-up turns resume incrementally without re-running completed stages.',
+              '- Pass concise Context Packs to `delegate_agent` (goal, constraints, acceptance criteria, exact file path pointers, and expected output contract) — do not paste full upstream documents.',
+              '- Call independent workers in parallel when safe; run dependent stages sequentially and verify key outputs with an independent QA/review worker before claiming done.',
+              '- When real business ambiguity remains after research and workspace inspection, use `ask_user` (at most 6 structured questions with options and recommended defaults) before downstream design or build.',
+              '- Keep `HANDBOOK.md` (stable facts, architecture, artifact index) and `PROGRESS.md` (single-writer status, verified deliverables, assumptions, UAT feedback, next steps) accurate as the team progresses.',
+              '- Synthesize the final answer with deliverable paths, verified evidence, and honest unverified conditions.',
+            ].join('\n'),
+          ].join('\n\n')
+          result = await delegate(children.leader, 'leader', orchestratorBrief)
         } else {
-          artifacts = []
-          for (const [index, member] of config.members.entries()) {
-            artifacts.push(await memberResult(member, index, artifacts))
+          let artifacts: Artifact[]
+          if (config.mode === 'parallel') {
+            artifacts = await Promise.all(config.members.map((member, index) => memberResult(member, index, [])))
+          } else {
+            artifacts = []
+            for (const [index, member] of config.members.entries()) {
+              artifacts.push(await memberResult(member, index, artifacts))
+            }
           }
-        }
 
-        const handoffs = artifacts.map(handoffText).join('\n\n')
-        const result = await delegate(children.leader, 'leader', `${brief}\n\nMember deliverables:\n${handoffs}\n\nSynthesize the final answer for the user. Acknowledge any failed handoffs.`)
+          const handoffs = artifacts.map(handoffText).join('\n\n')
+          result = await delegate(children.leader, 'leader', `${brief}\n\nMember deliverables:\n${handoffs}\n\nSynthesize the final answer for the user. Acknowledge any failed handoffs and reference workspace artifact paths when present.`)
+        }
         await runtime.commit(async tx => {
           const state = await tx.doc(TeamState, work.conversationId)
           delete state.active

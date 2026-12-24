@@ -453,7 +453,7 @@ export type TeamProgressNode = {
 }
 export type TeamProgress = {
   teamName: string
-  mode: 'sequential' | 'parallel'
+  mode: AgentTeam['mode']
   status: 'working' | 'finished' | 'failed' | 'aborted'
   nodes: TeamProgressNode[]
 }
@@ -715,8 +715,24 @@ export const DEFAULT_PROFILE_TOOLS = [
 // stays unchanged so the Default profile and profiles without explicit tools do not gain
 // permissions, and saved profiles / official Registry agents keep their explicit tool lists.
 export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
-export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text'] as const
+export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent'] as const
+export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
+export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text', ...AGENT_ADMIN_TOOLS] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
+
+export type AgentAuditRecord = {
+  id: string
+  at: number
+  action: 'create' | 'update'
+  actorSessionId: number
+  actorProfileId: string
+  actorProfileName: string
+  targetProfileId: string
+  targetProfileName: string
+  changedFields: string[]
+  revision: number
+  warnings?: string[]
+}
 
 export const MEMORY_BACKENDS = ['local'] as const
 export type MemoryBackendId = typeof MEMORY_BACKENDS[number]
@@ -797,7 +813,10 @@ export type ProfileInput = {
   stageRouting?: ProfileStageRouting
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
-export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
+export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>> & {
+  revision?: number
+  updatedAt?: number
+}
 export const DEFAULT_PROFILE_ID = 'default'
 export const DEFAULT_CHAT_INSTRUCTIONS = [
   'You are Chat, the default general-purpose assistant in Omatelier.',
@@ -825,11 +844,14 @@ export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   stageRouting: { enabled: false },
 }
 
+export const TEAM_MODES = ['sequential', 'parallel', 'orchestrator'] as const
+export type TeamMode = typeof TEAM_MODES[number]
+export const MAX_TEAM_MEMBERS = 8
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {
   name: string
   workflow: string
-  mode: 'sequential' | 'parallel'
+  mode: TeamMode
   leaderProfileId: string
   members: TeamMember[]
 }
@@ -1403,8 +1425,8 @@ export type EvalComposeInput = {
   reflection?: string
 }
 
-// #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents)
-export const REGISTRY_RESOURCE_KINDS = ['skill', 'command', 'mcp', 'extension', 'agent'] as const
+// #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents / Teams)
+export const REGISTRY_RESOURCE_KINDS = ['skill', 'command', 'mcp', 'extension', 'agent', 'team'] as const
 export type RegistryResourceKind = typeof REGISTRY_RESOURCE_KINDS[number]
 export type RegistrySourceKind = 'official' | 'skills-sh' | 'custom'
 export type RegistryInstallScope = 'user' | 'workspace'
@@ -1449,12 +1471,29 @@ export type AgentRegistryPayload = {
   recommendedExtensions?: string[]
 }
 
+export type TeamRegistryMember = {
+  agent: string
+  agentRef?: string
+  role: string
+  artifact: string
+  handoff: string
+}
+export type TeamRegistryPayload = {
+  workflow: string
+  mode: TeamMode
+  leader: string
+  leaderRef?: string
+  members: TeamRegistryMember[]
+  recommendedAgents?: string[]
+}
+
 export type RegistryEntryPayload =
   | SkillRegistryPayload
   | CommandRegistryPayload
   | McpRegistryPayload
   | ExtensionRegistryPayload
   | AgentRegistryPayload
+  | TeamRegistryPayload
 
 export type InstalledRegistryRecord = {
   kind: RegistryResourceKind

@@ -11,7 +11,38 @@ declare module 'fastify' {
 
 type RegisteredCommand = { info: CommandInfo; expand: (args: string) => string | Promise<string> }
 
-const builtins: RegisteredCommand[] = []
+const HANDBOOK_PROMPT = [
+  'Bootstrap or refresh `HANDBOOK.md` (and `PROGRESS.md` if missing) through a fast, low-friction workflow — do not ask the user to write docs manually.',
+  '',
+  'Steps:',
+  '1. **Scan the workspace first**: Use `list_workspace_files` and read existing project files (`README.md`, `AGENTS.md`, `package.json`, `pyproject.toml`, `docs/`, and existing `HANDBOOK.md` / `PROGRESS.md` if present). Do NOT ask the user for stack, commands, or directory facts already visible in the repo.',
+  '2. **Ask at most 1 concise `ask_user` round (<= 5 structured questions, each with a recommended default)** ONLY for unresolved high-value business decisions that cannot be inferred from the repo or user prompt (for example: primary goal/user, MVP boundary & Non-Goals, data/RAG/privacy constraint, target delivery tier). If `ask_user` is unavailable or the user skips a question, adopt the recommended default and label it `[Assumption]`.',
+  '3. **Write or incrementally update `HANDBOOK.md`** (link existing `AGENTS.md` / `DESIGN.md` / `ARCHITECTURE.md` instead of duplicating them):',
+  '   - Project goal, target users, MVP scope & explicit Non-Goals',
+  '   - Tech stack, directory/module layout & architecture summary',
+  '   - Design system / theme-token reuse rules (if frontend exists)',
+  '   - Exact dev, test, lint, and build commands (plus Python `uv` conventions if applicable)',
+  '   - Environment variable **names only** (never secret values or credentials)',
+  '   - Artifact index table (stage -> file path -> owner)',
+  '4. **Create `PROGRESS.md` if missing** (single-writer status ledger: current stage, `On Track | At Risk | Blocked`, verified deliverables, active `[Assumption]`s, risks, next step). Preserve existing progress entries when updating.',
+  '5. **Security**: Never write API keys, tokens, cookies, credentials, or private local paths into either file.',
+  '6. **Reply concisely (<= 200 words)**: summarize what was auto-detected vs confirmed vs assumed, list written file paths, and suggest the next step (e.g., ready to hand off to `Engineering & RAG Squad`).',
+].join('\n')
+
+const builtins: RegisteredCommand[] = [
+  {
+    info: {
+      name: 'handbook',
+      source: 'built-in',
+      description: 'Auto-scan the workspace and draft HANDBOOK.md & PROGRESS.md via a quick Q&A.',
+      argumentHint: '[project goal or focus]',
+    },
+    expand: args => joinPrompt(
+      HANDBOOK_PROMPT,
+      args.trim() ? `User goal / focus:\n${args.trim()}` : '',
+    ),
+  },
+]
 export const commandName = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'Use 1–64 letters, digits, hyphens or underscores, starting with a letter or digit.')
 const fields = {
   name: commandName,
