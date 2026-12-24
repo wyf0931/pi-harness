@@ -1,3 +1,17 @@
+## 2026-12-25 · #174 修复 Desktop sidecar（Bun 运行时）下 `ls` / `find` / `grep` 报 `this.dir.close().catch` TypeError
+
+任务分支 `wyf0931/desktop-sidecar-ls-find-grep-bun-dir.close-undef`（提交 `497a002`）已以 `git merge --no-ff` 合入本地 `develop`（`7f54882`）。
+
+- **根因**：实测 Bun `1.3.14` 中 `opendir()` 返回的 `Dir.close()` 同步完成并返回 `undefined`（非 `Promise`），且 `opendir()` 会延迟至首次 `read()` 才抛出 `ENOENT`/`ENOTDIR`；上游 `@earendil-works/pi-durable@1.11.0`（当前 npm 最新版）的 `NodeDirReader.close()` 与 `NodeExecutionEnv.openDirReader()` abort 分支直接调用 `dir.close().catch(() => undefined)`，导致 `ls`、`find` 与目录 `grep` 在关闭目录句柄时抛出 `undefined is not an object (evaluating 'this.dir.close().catch')`。
+- **修复（`packages/pi-adapter/sandbox.ts`）**：新增 `SafeDirReader`、`openSafeDirReader` 与 `CompatNodeExecutionEnv`（覆写 `openDirReader`），不修改 `node_modules` 或全局对象；关闭句柄统一使用 `try { await Promise.resolve(dir.close()) } catch {}` 兼容 Node（`Promise`）与 Bun（同步 `undefined`），并在 `opendir` 前通过 `stat()` 显式返回 `not_found` / `not_directory` 错误，保持真实 I/O 错误不被吞掉；同时替换 `SandboxManager.createExecutionEnv` 沙箱关闭路径与 `SandboxedExecutionEnv` 内部 `inner` 两个 `NodeExecutionEnv` 实例，使沙箱开关双路径行为一致。同步 `CHANGELOG.md`。
+- **回归测试**：新增 `tests/file-tools-bun.test.mjs`（同时在 Node 与 Bun 1.3.14 下验证 `openSafeDirReader` 契约/幂等关闭/错误映射，以及沙箱关闭与开启下的 `ls`/`find`/`grep` 覆盖非空、空目录、嵌套目录、符号链接、`.git`、`node_modules`）；扩展 `tests/sidecar.test.mjs` 在编译后的独立 Bun `oma` 二进制中实测调用 `ls`/`find`/`grep`。
+
+验证：
+- 任务分支：`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/file-tools-bun.test.mjs`（2/2，Node v24.23.0 + Bun 1.3.14）、`tests/os-sandbox.test.mjs`（4/4）、`OHMYAGENT_SKIP_WEB_BUILD=1 npm run build:sidecar`（Bun 1.3.14）与 `OHMYAGENT_TEST_PREBUILT=1 npm run test:sidecar`（1/1，含 `ls`/`find`/`grep` 端到端）全部通过。
+
+未验证条件：
+- 未重新打包并安装 `Omatelier.app`（`build:desktop` / `test:desktop`）做桌面窗口人工 UAT，待用户在 `develop` 确认。
+
 ## 2026-12-25 · #169–#173 Hub-and-Spoke Agent & RAG 交付团队、`Chief of Staff` 治理闭环与 Team Registry
 
 任务分支 `wyf0931/agent-team`（提交 `98fe9b3`、`44cd350`、`59254fd`、`8775730` 与测试隔离修复 `6881c12`，基于已合入 `#168` 的 `develop` `769296c`）已以 `git merge --no-ff` 合入本地 `develop`（主合入 `fbdc2af`，测试隔离补丁 `1b0531d`）。
