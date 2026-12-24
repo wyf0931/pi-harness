@@ -1,7 +1,7 @@
 import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
-import { readdir } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
@@ -62,7 +62,7 @@ import {
 } from './git-worktree.ts'
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
-import { describeUpload, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
+import { describeUpload, materializeUploads, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
 import { appendRuntimeContext, buildRuntimeContextBlock, isRuntimeContextBlock, replaceQueuedUserText } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 
@@ -424,6 +424,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
   const telemetry = createOtlpTelemetry(() => store.read().telemetry)
+  const uploadsRoot = join(dirname(file), 'uploads')
+  const conversationUploadDir = (conversationId: ConversationId) => join(uploadsRoot, String(conversationId))
   const osSandbox = new SandboxManager(dirname(file))
   const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
@@ -469,6 +471,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         workspaceId,
         profileId,
         otherWorkspaces,
+        uploadDir: conversationUploadDir(target.conversationId),
       })
     },
   }, ctx)
@@ -620,6 +623,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     }
     const agent = await conversation.agent(ctx)
     const fallbackModel = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
+    const savedUploads = files.length > 0 ? await materializeUploads(uploadsRoot, conversation.id, files) : undefined
     return conversation.commit(async tx => {
       const info = await tx.doc(SessionInfo, conversation.id)
       if (info.deleted) return 'missing' as const
@@ -653,7 +657,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ).slice(-8).join('\n')
         if (info.title === 'New session') info.title = Array.from(content.replace(/\s+/g, ' ')).slice(0, 64).join('')
         await record()
-        const prompt = [content, ...uploadContext(files)].join('\n\n')
+        const prompt = [content, ...uploadContext(files, savedUploads)].join('\n\n')
         return teamRunner.submit(tx, conversation.id, state, { requestId, prompt, recent, model: agentConfig.model }, content, files, command)
       }
       let stageStarted: { provider: string; modelId: string } | undefined
@@ -679,7 +683,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       await tx.doc(TraceAdmission, conversation.id, requestId, { acceptedAt: Date.now(), source })
       const runtimeBlock = buildRuntimeContextBlock(runtime?.clock)
       const modelInput: UserInput = files.length
-        ? [{ type: 'text', text: content }, ...uploadBlocks(files), { type: 'text', text: runtimeBlock }]
+        ? [{ type: 'text', text: content }, ...uploadBlocks(files, savedUploads), { type: 'text', text: runtimeBlock }]
         : appendRuntimeContext(content, runtimeBlock)
       await conversation.admit(tx, {
         type: 'input', content: modelInput, requestId, whenBusy,
@@ -1396,6 +1400,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const current = await tx.doc(SessionInfo, conversation.id)
         current.deleted = true
       }, ctx)
+      await rm(conversationUploadDir(conversation.id), { recursive: true, force: true }).catch(() => {})
       return { deleted: true as const, ...(worktreeResult ? { worktree: worktreeResult } : {}) }
     },
     async setPinned(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, pinned: boolean) {

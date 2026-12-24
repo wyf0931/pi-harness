@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 Chat 上传 PDF / 二进制附件后模型无法定位文件导致连续 `ENOENT` / `EISDIR` 失败的问题（[#167](https://github.com/wyf0931/pi-harness/issues/167)）：
+  - 发送消息时将附件以安全文件名原子落盘至受控目录 `<dataDir>/uploads/<conversationId>/`（保留 `app.chat-upload` SQLite 持久化与预览/下载），不污染工作区 Git 状态；删除会话时同步清理对应附件目录。
+  - OS Sandbox（macOS Seatbelt 与 `SandboxedExecutionEnv`）仅对**当前会话**自己的附件目录开放**只读**访问，`preferences.json`、`sessions.sqlite` 与其他会话的附件继续保持严格隔离不可读、不可写。
+  - `uploadBlocks()` / `uploadContext()` 改为向模型提供准确文件路径、MIME 类型与字节大小及文档/PDF/OCR 工具提示（含外发云端 OCR 隐私提醒），避免模型盲猜宿主目录。
+  - 进一步优化 `Chat` 默认 `instructions`（协议与官方 Registry 同步），明确附件路径使用规范、禁止扫描 `Downloads`/`Desktop`、工具错误即刻纠正策略与委派边界。
+
 ### Changed
 
 - 将默认 Agent 身份从 `Default` 统一为 `Chat`（[#165](https://github.com/wyf0931/pi-harness/issues/165)）：

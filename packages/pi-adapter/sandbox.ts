@@ -74,6 +74,7 @@ export type SandboxExecSpec = {
   gitCommonDir?: string
   execTmpDir: string
   dataDir: string
+  uploadDir?: string
   otherWorkspaces: string[]
   policy: EffectiveSandboxPolicy
 }
@@ -334,6 +335,13 @@ function isManagedWorkspaceInsideDataDir(dataDir: string, workspaceRoot: string)
   return firstSegment === 'worktrees' || firstSegment === 'workspaces'
 }
 
+function isConversationUploadDirInsideDataDir(dataDir: string, uploadDir: string): boolean {
+  const uploadsRoot = join(dataDir, 'uploads')
+  if (uploadDir === uploadsRoot || !isPathInside(uploadsRoot, uploadDir)) return false
+  const rel = relative(uploadsRoot, uploadDir)
+  return rel.length > 0 && !rel.includes(sep)
+}
+
 export async function buildMacOsSeatbeltProfile(
   spec: SandboxExecSpec,
   platform: NodeJS.Platform = process.platform,
@@ -377,6 +385,10 @@ export async function buildMacOsSeatbeltProfile(
 
   const uniqueDenyReadPaths = uniqueStrings(denyReadPaths)
   const managedInsideDataDir = isManagedWorkspaceInsideDataDir(dataDir, workspaceRoot)
+  const canonicalUploadDir = spec.uploadDir ? await canonicalizePath(spec.uploadDir, platform) : undefined
+  const safeUploadDir = canonicalUploadDir && isConversationUploadDirInsideDataDir(dataDir, canonicalUploadDir)
+    ? canonicalUploadDir
+    : undefined
 
   const lines: string[] = [
     '(version 1)',
@@ -416,6 +428,14 @@ export async function buildMacOsSeatbeltProfile(
       '; Re-allow managed worktree/default workspace subdir inside dataDir while keeping Host state files protected.',
       `(allow file-read-data (subpath "${escapeSbplString(workspaceRoot)}"))`,
       `(allow file-write* (subpath "${escapeSbplString(workspaceRoot)}"))`,
+    )
+  }
+
+  if (safeUploadDir) {
+    lines.push(
+      '',
+      '; Re-allow read-only access to this conversation\'s materialized chat uploads inside dataDir.',
+      `(allow file-read-data (subpath "${escapeSbplString(safeUploadDir)}"))`,
     )
   }
 
@@ -673,6 +693,7 @@ export class SandboxManager {
     profileId?: string
     otherWorkspaces: string[]
     gitCommonDir?: string
+    uploadDir?: string
   }): Promise<ExecutionEnv> {
     const effective = resolveEffectiveSandboxPolicy(params.policy, {
       workspaceId: params.workspaceId,
@@ -695,6 +716,10 @@ export class SandboxManager {
     const dataDir = await canonicalizePath(this.dataDir, this.platform)
     const resolvedGitCommonDir = params.gitCommonDir ?? await resolveGitCommonDir(params.cwd)
     const gitCommonDir = resolvedGitCommonDir ? await canonicalizePath(resolvedGitCommonDir, this.platform) : undefined
+    const canonicalUploadDir = params.uploadDir ? await canonicalizePath(params.uploadDir, this.platform) : undefined
+    const safeUploadDir = canonicalUploadDir && isConversationUploadDirInsideDataDir(dataDir, canonicalUploadDir)
+      ? canonicalUploadDir
+      : undefined
     const extraReadPaths = await Promise.all(effective.extraReadPaths.map(p => canonicalizePath(p, this.platform)))
     const extraWritePaths = await Promise.all(effective.extraWritePaths.map(p => canonicalizePath(p, this.platform)))
 
@@ -703,6 +728,7 @@ export class SandboxManager {
       workspaceRoot,
       gitCommonDir,
       dataDir,
+      ...(safeUploadDir ? { uploadDir: safeUploadDir } : {}),
       tmpRoot,
       spillDir,
       otherWorkspaces: params.otherWorkspaces,
@@ -877,6 +903,7 @@ type SandboxedEnvOptions = {
   workspaceRoot: string
   gitCommonDir?: string
   dataDir: string
+  uploadDir?: string
   tmpRoot: string
   spillDir: string
   otherWorkspaces: string[]
@@ -902,7 +929,13 @@ class SandboxedExecutionEnv implements ExecutionEnv {
     this.inner = new NodeExecutionEnv({ cwd: opts.cwd })
     this.inner.createTempDir = (prefix, context) => this.createTempDir(prefix, context)
     this.id = `sandbox:${opts.backend.id}:${opts.workspaceRoot}`
-    this.readRoots = uniqueStrings([opts.workspaceRoot, opts.spillDir, ...opts.extraReadPaths, ...opts.extraWritePaths])
+    this.readRoots = uniqueStrings([
+      opts.workspaceRoot,
+      opts.spillDir,
+      ...(opts.uploadDir ? [opts.uploadDir] : []),
+      ...opts.extraReadPaths,
+      ...opts.extraWritePaths,
+    ])
     this.writeRoots = uniqueStrings([opts.workspaceRoot, ...opts.extraWritePaths])
     this.managedInsideDataDir = isManagedWorkspaceInsideDataDir(opts.dataDir, opts.workspaceRoot)
   }
@@ -910,7 +943,9 @@ class SandboxedExecutionEnv implements ExecutionEnv {
   private async checkPath(rawPath: string, mode: 'read' | 'write'): Promise<Result<string, FileError>> {
     const resolved = resolveUserPath(this.cwd, rawPath)
     const canonical = await canonicalizePath(resolved, this.opts.platform)
-    if (isPathInside(this.opts.dataDir, canonical) && !(this.managedInsideDataDir && isPathInside(this.opts.workspaceRoot, canonical))) {
+    const insideAllowedManaged = this.managedInsideDataDir && isPathInside(this.opts.workspaceRoot, canonical)
+    const insideAllowedUpload = mode === 'read' && Boolean(this.opts.uploadDir && isPathInside(this.opts.uploadDir, canonical))
+    if (isPathInside(this.opts.dataDir, canonical) && !insideAllowedManaged && !insideAllowedUpload) {
       return err(new FileError(
         'permission_denied',
         `OS sandbox blocked ${mode} access to protected Host data directory: ${rawPath}`,
@@ -1107,6 +1142,7 @@ class SandboxedExecutionEnv implements ExecutionEnv {
         gitCommonDir: this.opts.gitCommonDir,
         execTmpDir,
         dataDir: this.opts.dataDir,
+        ...(this.opts.uploadDir ? { uploadDir: this.opts.uploadDir } : {}),
         otherWorkspaces: this.opts.otherWorkspaces,
         policy: this.opts.policy,
       })
