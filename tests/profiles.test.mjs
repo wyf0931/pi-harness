@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -59,7 +60,7 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     const later = await pi.create(workspace, updatedDefault)
     assert.deepEqual(toolNames(await agent(later)), ['mcp__allowed_fixture__read_fixture'])
     assert.match((await agent(later)).instructions, /^Use the updated default\./)
-    assert.match((await agent(general)).instructions, /^You are a coding assistant\./)
+    assert.match((await agent(general)).instructions, /^You are Chat, the default general-purpose assistant in Omatelier\./)
     assert.equal(toolNames(await agent(general)).length, 0)
     await pi.close()
     pi = await open()
@@ -86,25 +87,25 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     const wait = { timeout: 40_000 }
     await page.goto(host.url)
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
-    await page.getByRole('heading', { name: 'Default', exact: true }).waitFor(wait)
+    await page.getByRole('heading', { name: 'Chat', exact: true }).waitFor(wait)
     const newProfile = page.getByRole('button', { name: 'New agent' })
-    const editDefault = page.getByRole('button', { name: 'Edit Default agent' })
+    const editDefault = page.getByRole('button', { name: 'Edit Chat agent' })
     assert.equal(await editDefault.textContent(), '')
     await editDefault.hover()
     const showTip = () => page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('button[aria-label="Edit Default agent"]').parentElement, '::before').opacity === '1')
+      getComputedStyle(document.querySelector('button[aria-label="Edit Chat agent"]').parentElement, '::before').opacity === '1')
     await showTip()
     await page.mouse.move(10, 10)
     await newProfile.focus()
     await page.keyboard.press('Tab')
-    assert.equal(await page.getByRole('button', { name: 'Manage memories: Default' }).evaluate(button => button === document.activeElement), true)
+    assert.equal(await page.getByRole('button', { name: 'Manage memories: Chat' }).evaluate(button => button === document.activeElement), true)
     await page.keyboard.press('Tab')
     assert.equal(await editDefault.evaluate(button => button === document.activeElement && button.matches(':focus-visible')), true)
     await showTip()
     await page.keyboard.press('Escape')
     assert.equal(await editDefault.locator('..').getAttribute('data-tip'), null)
     await page.keyboard.press('Enter')
-    const defaultDialog = page.getByRole('dialog', { name: 'Edit Default agent' })
+    const defaultDialog = page.getByRole('dialog', { name: 'Edit Chat agent' })
     await defaultDialog.getByRole('tab', { name: 'Tools', exact: true }).click()
     await defaultDialog.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
     await defaultDialog.getByRole('checkbox', { name: 'codemode', exact: true }).check()
@@ -227,4 +228,109 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     const teamInSecond = await json(host, '/sessions', { status: 201, body: { workspace: workspaces[1].id, team: sharedTeam.id } })
     assert.equal(teamInSecond.workspace, workspaces[1].id)
   } finally { await browser?.close(); await temporary.close() }
+})
+
+test('legacy Default and duplicate custom Chat profile migrate idempotently into default Chat', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oma-chat-migrate-'))
+  const prefsPath = join(dir, 'preferences.json')
+  try {
+    const legacyChatId = '11111111-1111-4111-8111-111111111111'
+    const skillA = 'aaaaaaaaaaaaaaaaaaaaaaaa'
+    const skillB = 'bbbbbbbbbbbbbbbbbbbbbbbb'
+    const extA = 'cccccccccccccccccccccccc'
+    await writeFile(prefsPath, JSON.stringify({
+      credentials: {},
+      workspaces: [],
+      mcp: {},
+      mcpEnabled: [],
+      defaultProfile: {
+        description: 'General coding assistant with workspace skills and connected integrations.',
+        instructions: 'You are a general assistant. Use the active workspace to ground your answers and explain your changes.',
+        skillIds: [skillA],
+        extensionIds: [],
+        mcpServers: [],
+        tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'delegate_agent', 'ask_user'],
+        inheritSkills: false,
+        inheritExtensions: true,
+        inheritMcp: false,
+        memory: { enabled: false, mode: 'deferred' },
+        defaultModel: { provider: 'openai', modelId: 'gpt-4o-mini', thinkingLevel: 'medium' },
+        stageRouting: { enabled: false, maxReplans: 5 },
+      },
+      profiles: [
+        {
+          id: legacyChatId,
+          name: 'Chat',
+          description: 'Simple Chat',
+          instructions: 'you are a helpful assistant.',
+          skillIds: [skillB],
+          extensionIds: [extA],
+          mcpServers: ['aihot', 'deepseek-tools'],
+          tools: ['read', 'delegate_agent', 'search_tools'],
+          memory: { enabled: false, mode: 'deferred' },
+          worktreeDefault: 'new',
+          stageRouting: { enabled: false, maxReplans: 1 },
+        },
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Researcher',
+          description: 'Focused researcher',
+          instructions: 'Research carefully.',
+          skillIds: [],
+          extensionIds: [],
+          mcpServers: [],
+        },
+      ],
+      automations: [
+        { id: 'auto-1', name: 'Chat task', workspace: 'ws-1', intervalMinutes: 60, prompt: 'Hi', profileId: legacyChatId, enabled: true, nextAt: 1 },
+      ],
+      teams: [
+        {
+          id: 'team-1', name: 'T', workflow: '', mode: 'sequential', leaderProfileId: legacyChatId,
+          members: [{ profileId: legacyChatId, role: 'Helper', artifact: 'Out', handoff: '' }],
+        },
+      ],
+    }, null, 2))
+
+    const store = await openPreferences(prefsPath)
+    const profiles = manageProfiles(store).list()
+    assert.deepEqual(profiles.map(item => item.name), ['Chat', 'Researcher'])
+    const chat = profiles[0]
+    assert.equal(chat.id, 'default')
+    assert.match(chat.instructions, /^You are Chat, the default general-purpose assistant in Omatelier\./)
+    assert.deepEqual(chat.skillIds, [skillA, skillB])
+    assert.deepEqual(chat.extensionIds, [extA])
+    assert.deepEqual(chat.mcpServers, ['aihot', 'deepseek-tools'])
+    assert.ok(chat.tools.includes('read'))
+    assert.ok(chat.tools.includes('ask_user'))
+    assert.ok(chat.tools.includes('search_tools'))
+    assert.deepEqual(chat.defaultModel, { provider: 'openai', modelId: 'gpt-4o-mini', thinkingLevel: 'medium' })
+    assert.equal(chat.worktreeDefault, 'new')
+    assert.equal(store.read().automations[0].profileId, 'default')
+    assert.equal(store.read().teams[0].leaderProfileId, 'default')
+    assert.equal(store.read().teams[0].members[0].profileId, 'default')
+
+    // Reopening is idempotent and preserves custom user edits.
+    await manageProfiles(store).saveDefault({
+      description: 'My custom Chat',
+      instructions: 'Keep this custom instruction.',
+      skillIds: [skillA],
+      extensionIds: [],
+      mcpServers: ['aihot'],
+      inheritSkills: false,
+      inheritExtensions: true,
+      inheritMcp: false,
+      memory: { enabled: true, mode: 'direct' },
+    })
+    const reopened = await openPreferences(prefsPath)
+    const after = manageProfiles(reopened).list()
+    assert.equal(after.length, 2)
+    assert.equal(after[0].name, 'Chat')
+    assert.equal(after[0].description, 'My custom Chat')
+    assert.equal(after[0].instructions, 'Keep this custom instruction.')
+    assert.deepEqual(after[0].memory, { enabled: true, mode: 'direct' })
+    assert.equal(await manageProfiles(reopened).remove('default'), 'default')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

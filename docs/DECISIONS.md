@@ -1,5 +1,13 @@
 # 设计决策
 
+## 2026-12-24 · 默认 Agent 从 Default 统一为 Chat，保留内部 `default` 槽位兼容（#165）
+
+用户期望移除“Default”与自定义“Chat”两个通用 Agent 的重复概念，将 `Chat` 作为 Omatelier 默认 Agent 并发布到官方 Registry（`registry/agents.json`）。我们采用**保留内部 `DEFAULT_PROFILE_ID = 'default'` 槽位、迁移对外身份与配置为 `Chat`** 的方案，而非拆除 `defaultProfile` 槽位引入新的 `defaultProfileId` 指针：
+
+- **向后兼容零风险**：既有 SQLite 会话（`profileId: 'default'`）、评测基线、自动化调度、`ProfileScope` 与 `/api/profiles/default` 端点无需破坏性迁移。
+- **幂等合并迁移**：在 `openPreferences()` 加载阶段（复用 #158 的原子清理模式）检测旧占位文案并升级为优化后的 `DEFAULT_CHAT_INSTRUCTIONS`；若 `profiles[]` 中存在同名旧自定义 `Chat`，则将其技能、扩展、MCP 服务器、工具、记忆与 Worktree 配置并入 `defaultProfile`（保留用户已配置的模型与编排策略），移除重复条目，并重写 `automations` 与 `teams` 的 `profileId` 引用。
+- **官方 Registry 一等公民**：`registry/agents.json` 新增可移植的 `Chat`（`official/agent-chat@1.0.0`，不含本机路径、凭据或强制私有 MCP/技能依赖）；Discover 将默认槽位识别为已安装，升级时原地更新默认 `Chat` 并保留模型/编排/Worktree 偏好，禁止卸载当前默认 `Chat`。
+
 ## 2026-12-23 · 移除独立 CLI 分发通道，全面转向 macOS Desktop App（#144）
 
 产品已全面转向 macOS Desktop App（`Omatelier.app`，通过 DMG 与 Homebrew cask 分发），独立 CLI 通道（`scripts/install.sh`、`oma install`/`update`/`uninstall`、`~/.local/share/ohmyagent` 与 `.tar.gz` Release 资产）不再维护。`scripts/build-distribution.mjs` 产出的 Bun 单文件二进制继续保留作为桌面壳内置 sidecar（保留 `webui`、`--port`、`--host`、`--data-dir`、`--no-open`、`--verbose`、`--print-json`、`--version`、`--help` 最小入口），用户数据目录 `~/Library/Application Support/ohmyagent` 保持不变。

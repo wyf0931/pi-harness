@@ -199,7 +199,7 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await page.goto(host.url + '/?page=profiles')
     const agentCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'Surface Agent', exact: true }) })
     await assertSurfaceCard(page, agentCard, 'Agents Installed card', { contrast: true })
-    const defaultCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'Default', exact: true }) })
+    const defaultCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'Chat', exact: true }) })
     await assertSurfaceCard(page, defaultCard, 'Agents Installed Default card')
 
     const details = agentCard.locator('details.profile-details')
