@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Match Skills Discover install state by source identity instead of bare skill name (#151): persist `installRef`, source/registry, maintainer, repo, version, scope, and path in `registryInstalls` plus each installed skill's `.oma-source.json`; mark only the exact source as installed, surface same-name source conflicts before replacing, show full `installRef`/repo/maintainer on cards, include the full source reference in install/uninstall notices, require explicit overwrite for another same-name source, and make uninstall validate the source so unmanaged or different-source same-name directories are never silently removed. Preserve the shared #148 `npx` resolution for skills.sh installs.
+
 - Fix skills.sh installation failing in the macOS desktop app with `Executable not found in $PATH: "npx"` (#148): the Host now resolves `npm`/`npx` through a shared helper that augments GUI-launched PATH with Homebrew, `/usr/local/bin`, pi-node, Volta, nvm, fnm, and asdf locations, honors `OMA_NPX_BIN` and `OMA_NPM_BIN` (including inferring `npx` beside `OMA_NPM_BIN`), and returns an actionable Node.js / restart error when `npx` is missing. The desktop shell also merges the login shell PATH into the sidecar environment with a timeout and safe fallback while keeping `OMA_*` overrides.
 
 - Unify the **Maximum re-plans / fix loops** field in **Settings → Models → Orchestration** and **Agents → Model**: use the shared settings form field structure and `.control-form` container so the label matches other field labels (`12px`, `500`, `--muted`), the hint is `12px` like the stage card descriptions, and the number input shares the same `.input` styling (#149).

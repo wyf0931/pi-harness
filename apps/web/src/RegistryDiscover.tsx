@@ -89,23 +89,25 @@ export function useRegistryDiscover({
         sourceId: entry.sourceId,
         sourceKind: entry.sourceKind,
         installRef: entry.installRef,
+        ...(entry.maintainer ? { maintainer: entry.maintainer } : {}),
         version: entry.version,
         payload: entry.payload,
         workspace,
       }
+      const noticeName = kind === 'skill' ? entry.installRef : entry.name
       const result = mode === 'upgrade'
         ? await controls.registryUpgrade(kind, { ...payload, force })
         : await controls.registryInstall(kind, { ...payload, overwrite: force })
       setConfirming(undefined)
       if (result.warnings?.length) {
         setNotice(t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
-          name: entry.name,
+          name: noticeName,
           version: result.version,
           notes: result.warnings.join(' '),
         }))
       } else {
         setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
-          name: entry.name,
+          name: noticeName,
           version: result.version,
         }))
       }
@@ -127,10 +129,15 @@ export function useRegistryDiscover({
       await controls.registryUninstall(kind, {
         name: entry.name,
         scope: entry.installedScope,
+        ...(kind === 'skill' ? {
+          installRef: entry.installRef,
+          sourceId: entry.sourceId,
+          sourceKind: entry.sourceKind,
+        } : {}),
         workspace,
       })
       setUninstalling(undefined)
-      setNotice(t('registry.uninstalledNotice', { name: entry.name }))
+      setNotice(t('registry.uninstalledNotice', { name: kind === 'skill' ? entry.installRef : entry.name }))
       await onChanged()
       await load()
     } catch (cause) {
@@ -234,17 +241,27 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
         {entry.description && <p className="control-card-desc">{entry.description}</p>}
         <div className="registry-meta-row">
           <span className="control-muted">v{entry.version}</span>
+          {entry.repo && <span className="registry-source-repo">{entry.repo}</span>}
           {entry.maintainer && <span className="control-muted">· {t('skills.byMaintainer', { name: entry.maintainer })}</span>}
           {entry.locallyModified && <span className="plugin-meta-tag">{t('registry.modifiedLocally')}</span>}
           {entry.installedNewer && <span className="plugin-meta-tag">{t('registry.installedNewer', { version: entry.installedVersion ?? '' })}</span>}
         </div>
+        {entry.sameNameConflict && !entry.installed && (
+          <p className="control-muted registry-conflict-hint">
+            {entry.sameNameConflict.managed
+              ? t('registry.sameNameConflictHint', {
+                source: entry.sameNameConflict.installRef ?? entry.sameNameConflict.source ?? t('registry.unknownSource'),
+              })
+              : t('registry.localSameNameConflictHint', { path: entry.sameNameConflict.path })}
+          </p>
+        )}
         {entry.missingDependencies && entry.missingDependencies.length > 0 && !entry.installed && (
           <p className="control-muted registry-deps-hint">
             {t('registry.recommendedDeps', { deps: entry.missingDependencies.join(', ') })}
           </p>
         )}
         <div className="skill-discover-footer">
-          <span className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</span>
+          <code className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</code>
           {entry.installed ? <div className="skill-discover-actions">
             {entry.upgradeAvailable ? (
               <button className="btn btn-primary btn-xs" type="button"
@@ -285,7 +302,9 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
       title={t('registry.uninstallTitle', { name: displayName(uninstalling.name) })}
       description={kind === 'agent'
         ? t('registry.uninstallDescAgent', { name: uninstalling.name })
-        : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
+        : kind === 'skill'
+          ? t('registry.uninstallDescSkill', { name: uninstalling.name, reference: uninstalling.installRef })
+          : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
       action="Remove"
       close={() => setUninstalling(undefined)}
       remove={() => executeUninstall(uninstalling)}
@@ -321,7 +340,13 @@ function RegistryConfirmDialog({
   const { t } = useI18n()
   const [forceOverwrite, setForceOverwrite] = useState(false)
   const [error, setError] = useState('')
-  const needsForce = mode === 'upgrade' && Boolean(entry.locallyModified || entry.installedNewer)
+  const conflict = mode === 'install' ? entry.sameNameConflict : undefined
+  const conflictSource = conflict?.managed
+    ? (conflict.installRef ?? conflict.source ?? t('registry.unknownSource'))
+    : undefined
+  const needsForce = mode === 'upgrade'
+    ? Boolean(entry.locallyModified || entry.installedNewer)
+    : Boolean(conflict)
   const displayName = kind === 'command' ? `/${entry.name}` : entry.name
   const title = mode === 'upgrade'
     ? t('registry.confirmUpgradeTitle', { name: displayName })
@@ -361,14 +386,29 @@ function RegistryConfirmDialog({
         </div>
       )}
 
+      {conflict && (
+        <div className="registry-warning-banner" role="status">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span>
+            {conflict.managed
+              ? t('registry.sameNameConflictHint', { source: conflictSource ?? t('registry.unknownSource') })
+              : t('registry.localSameNameConflictHint', { path: conflict.path })}
+          </span>
+        </div>
+      )}
+
       {needsForce && (
         <label className="registry-force-check">
           <input type="checkbox" className="checkbox checkbox-sm" checked={forceOverwrite}
             onChange={event => setForceOverwrite(event.target.checked)} />
           <span>
-            {entry.locallyModified
-              ? t('registry.forceOverwriteLocal')
-              : t('registry.forceDowngrade', { installed: entry.installedVersion ?? '', next: entry.version })}
+            {mode === 'install'
+              ? conflict?.managed
+                ? t('registry.forceOverwriteSameName', { source: conflictSource ?? t('registry.unknownSource') })
+                : t('registry.forceOverwriteLocalSameName', { path: conflict?.path ?? entry.destination })
+              : entry.locallyModified
+                ? t('registry.forceOverwriteLocal')
+                : t('registry.forceDowngrade', { installed: entry.installedVersion ?? '', next: entry.version })}
           </span>
         </label>
       )}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
@@ -708,6 +708,235 @@ test('Skills Discover: empty query shows only official skills and queries skills
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir
     await rm(agentDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+
+test('Skills Discover: same-name skills match by installRef across reload and uninstall only the matching source', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const previousPath = process.env.PATH
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-registry-same-skill-agent-'))
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-same-skill-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-same-skill-ws-'))
+  const binDir = await mkdtemp(join(tmpdir(), 'oma-registry-same-skill-bin-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const fakeNpx = join(binDir, 'npx')
+  await writeFile(fakeNpx, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const os = require('node:os')
+const args = process.argv.slice(2)
+const addIndex = args.indexOf('add')
+if (addIndex === -1) process.exit(2)
+const ref = args[addIndex + 1]
+const name = ref.slice(ref.lastIndexOf('@') + 1)
+const base = args.includes('-g')
+  ? path.join(os.homedir(), '.agents', 'skills')
+  : path.join(process.cwd(), '.agents', 'skills')
+const dir = path.join(base, name)
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(dir, 'SKILL.md'),
+  '---\\nname: ' + name + '\\ndescription: Installed from ' + ref + '\\n---\\n\\n# ' + name + '\\n')
+`, { mode: 0o755 })
+  process.env.PATH = [binDir, previousPath ?? ''].filter(Boolean).join(delimiter)
+
+  const skillsSh = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    if (req.url?.startsWith('/api/search')) {
+      res.end(JSON.stringify({
+        skills: [
+          { name: 'socratic-tutor', source: 'janestreet/agent_skills', description: 'Jane Street socratic tutor.' },
+          { name: 'socratic-tutor', source: 'shyxin/skills', description: 'Shyxin socratic tutor.' },
+          { name: 'socratic-tutor', source: 'belsrc/skills', description: 'Belsrc socratic tutor.' },
+          { name: 'socratic-tutor', source: '4444j99/a-i--skills', description: 'Another socratic tutor.' },
+          { name: 'ai-socratic-tutor', source: 'acme/skills', description: 'Different skill name.' },
+        ],
+      }))
+      return
+    }
+    res.end(JSON.stringify({ skills: [] }))
+  })
+  await new Promise(resolve => skillsSh.listen(0, '127.0.0.1', resolve))
+  const skillsShUrl = `http://127.0.0.1:${skillsSh.address().port}`
+  let host = await startHost({ port: 0, dataDir, logger: false })
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'SameSkillWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+    const srcRes = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [
+        { id: 'official', name: 'Official Index', kind: 'official', enabled: false },
+        { id: 'skills-sh', name: 'skills.sh', kind: 'skills-sh', url: skillsShUrl, enabled: true },
+      ],
+      installScope: 'workspace',
+    })
+    assert.equal(srcRes.status, 200)
+
+    const catalogFor = async (url = host.url) => {
+      const res = await apiJson(url, `/api/registry/skill/catalog?workspace=${workspaceId}&q=socratic-tutor`)
+      assert.equal(res.status, 200)
+      return res.json
+    }
+    const byRef = entries => Object.fromEntries(entries.map(entry => [entry.installRef, entry]))
+    const janeRef = 'janestreet/agent_skills@socratic-tutor'
+    const shyRef = 'shyxin/skills@socratic-tutor'
+    const belsrcRef = 'belsrc/skills@socratic-tutor'
+
+    const initial = await catalogFor()
+    assert.equal(initial.entries.length, 5)
+    assert.ok(initial.entries.every(entry => entry.installed === false))
+    assert.equal(byRef(initial.entries)[janeRef].repo, 'janestreet/agent_skills')
+    assert.equal(byRef(initial.entries)[janeRef].maintainer, 'janestreet')
+
+    // A hand-placed same-name skill without metadata is not mistaken for any remote source.
+    const skillRoot = join(await realpath(workspaceDir), '.agents', 'skills', 'socratic-tutor')
+    await mkdir(skillRoot, { recursive: true })
+    await writeFile(join(skillRoot, 'SKILL.md'), '---\nname: socratic-tutor\ndescription: Manual local skill.\n---\n')
+    const withManual = byRef((await catalogFor()).entries)
+    for (const ref of [janeRef, shyRef, belsrcRef]) {
+      assert.equal(withManual[ref].installed, false)
+      assert.equal(withManual[ref].sameNameConflict?.managed, false)
+      assert.equal(withManual[ref].sameNameConflict?.path, skillRoot)
+    }
+    assert.equal(withManual['acme/skills@ai-socratic-tutor'].sameNameConflict, undefined)
+    const manualUninstall = await apiJson(host.url, '/api/registry/skill/uninstall', {
+      name: 'socratic-tutor',
+      scope: 'workspace',
+      installRef: janeRef,
+      sourceKind: 'skills-sh',
+      workspace: workspaceId,
+    })
+    assert.equal(manualUninstall.status, 409)
+    assert.ok(await stat(join(skillRoot, 'SKILL.md')))
+    await rm(skillRoot, { recursive: true, force: true })
+
+    const jane = withManual[janeRef]
+    const installJane = await apiJson(host.url, '/api/registry/skill/install', {
+      name: jane.name,
+      description: jane.description,
+      sourceId: jane.sourceId,
+      sourceKind: jane.sourceKind,
+      installRef: jane.installRef,
+      maintainer: jane.maintainer,
+      version: jane.version,
+      workspace: workspaceId,
+    })
+    assert.equal(installJane.status, 200, JSON.stringify(installJane.json))
+    assert.equal(installJane.json.destination, skillRoot)
+    const metadata = JSON.parse(await readFile(join(skillRoot, '.oma-source.json'), 'utf8'))
+    assert.equal(metadata.name, 'socratic-tutor')
+    assert.equal(metadata.installRef, janeRef)
+    assert.equal(metadata.sourceId, 'skills-sh')
+    assert.equal(metadata.sourceKind, 'skills-sh')
+    assert.equal(metadata.maintainer, 'janestreet')
+    assert.equal(metadata.repo, 'janestreet/agent_skills')
+    assert.equal(metadata.version, 'latest')
+    assert.equal(metadata.scope, 'workspace')
+    const prefs = JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8'))
+    const record = Object.values(prefs.registryInstalls ?? {}).find(item => item.kind === 'skill' && item.installRef === janeRef)
+    assert.ok(record)
+    assert.equal(record.sourceId, 'skills-sh')
+    assert.equal(record.maintainer, 'janestreet')
+    assert.equal(record.repo, 'janestreet/agent_skills')
+    assert.equal(record.scope, 'workspace')
+    assert.equal(record.targetId, skillRoot)
+
+    const after = byRef((await catalogFor()).entries)
+    assert.equal(after[janeRef].installed, true)
+    assert.equal(after[janeRef].installedVersion, 'latest')
+    assert.equal(after[janeRef].installedScope, 'workspace')
+    for (const ref of [shyRef, belsrcRef, '4444j99/a-i--skills@socratic-tutor']) {
+      assert.equal(after[ref].installed, false, `${ref} must not be marked installed`)
+      assert.equal(after[ref].sameNameConflict?.managed, true)
+      assert.equal(after[ref].sameNameConflict?.installRef, janeRef)
+      assert.equal(after[ref].sameNameConflict?.path, skillRoot)
+    }
+    assert.equal(after['acme/skills@ai-socratic-tutor'].installed, false)
+    assert.equal(after['acme/skills@ai-socratic-tutor'].sameNameConflict, undefined)
+
+    // Restarting the Host keeps source matching intact.
+    await host.close()
+    host = await startHost({ port: 0, dataDir, logger: false })
+    const restarted = byRef((await catalogFor()).entries)
+    assert.equal(restarted[janeRef].installed, true)
+    assert.equal(restarted[shyRef].installed, false)
+    assert.equal(restarted[shyRef].sameNameConflict?.installRef, janeRef)
+
+    // Installing another same-name source without explicit overwrite reports a readable conflict.
+    const shy = restarted[shyRef]
+    const conflictInstall = await apiJson(host.url, '/api/registry/skill/install', {
+      name: shy.name,
+      description: shy.description,
+      sourceId: shy.sourceId,
+      sourceKind: shy.sourceKind,
+      installRef: shy.installRef,
+      maintainer: shy.maintainer,
+      version: shy.version,
+      workspace: workspaceId,
+    })
+    assert.equal(conflictInstall.status, 409)
+    assert.match(conflictInstall.json.error, /janestreet\/agent_skills@socratic-tutor/)
+    assert.match(conflictInstall.json.error, /shyxin\/skills@socratic-tutor/)
+    assert.equal(JSON.parse(await readFile(join(skillRoot, '.oma-source.json'), 'utf8')).installRef, janeRef)
+
+    // Uninstall must carry source identity and must refuse a different source.
+    const mismatch = await apiJson(host.url, '/api/registry/skill/uninstall', {
+      name: 'socratic-tutor',
+      scope: 'workspace',
+      installRef: shy.installRef,
+      sourceId: shy.sourceId,
+      sourceKind: shy.sourceKind,
+      workspace: workspaceId,
+    })
+    assert.equal(mismatch.status, 409)
+    assert.match(mismatch.json.error, /janestreet\/agent_skills@socratic-tutor/)
+    assert.equal(JSON.parse(await readFile(join(skillRoot, '.oma-source.json'), 'utf8')).installRef, janeRef)
+
+    const replaceInstall = await apiJson(host.url, '/api/registry/skill/install', {
+      name: shy.name,
+      description: shy.description,
+      sourceId: shy.sourceId,
+      sourceKind: shy.sourceKind,
+      installRef: shy.installRef,
+      maintainer: shy.maintainer,
+      version: shy.version,
+      workspace: workspaceId,
+      overwrite: true,
+    })
+    assert.equal(replaceInstall.status, 200, JSON.stringify(replaceInstall.json))
+    assert.equal(JSON.parse(await readFile(join(skillRoot, '.oma-source.json'), 'utf8')).installRef, shyRef)
+    const replaced = byRef((await catalogFor()).entries)
+    assert.equal(replaced[janeRef].installed, false)
+    assert.equal(replaced[janeRef].sameNameConflict?.installRef, shyRef)
+    assert.equal(replaced[shyRef].installed, true)
+
+    const removeShy = await apiJson(host.url, '/api/registry/skill/uninstall', {
+      name: 'socratic-tutor',
+      scope: 'workspace',
+      installRef: shy.installRef,
+      sourceId: shy.sourceId,
+      sourceKind: shy.sourceKind,
+      workspace: workspaceId,
+    })
+    assert.equal(removeShy.status, 200)
+    assert.equal(removeShy.json.removed, true)
+    await assert.rejects(() => stat(skillRoot))
+    const removedCatalog = byRef((await catalogFor()).entries)
+    assert.ok(Object.values(removedCatalog).every(entry => entry.installed === false))
+    assert.ok(Object.values(removedCatalog).every(entry => entry.sameNameConflict === undefined))
+    const prefsAfter = JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8'))
+    assert.equal(Object.values(prefsAfter.registryInstalls ?? {}).filter(item => item.kind === 'skill' && item.name === 'socratic-tutor').length, 0)
+  } finally {
+    await host.close()
+    await new Promise(resolve => skillsSh.close(resolve))
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+    await rm(agentDir, { recursive: true, force: true })
+    await rm(binDir, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }

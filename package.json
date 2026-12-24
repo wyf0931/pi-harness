@@ -33,6 +33,8 @@
     "test:workspace-folder-picker": "npm run build && node --test --test-name-pattern=\"Chrome (Add workspace|Settings workspace)\" tests/browser.test.mjs",
     "test:artifacts": "npm run build && node --test tests/artifacts.test.mjs",
     "test:skill-discovery": "npm run build && node --test tests/skill-discovery.test.mjs",
+    "test:skill-registry": "node --test tests/skill-registry.test.mjs",
+    "test:skills-discover": "npm run build && node --test tests/skills-discover.test.mjs",
     "test:automation-runs": "npm run build && node --test tests/automation-runs.test.mjs",
     "test:automation-edit": "npm run build && node --test tests/automation-edit.test.mjs",
     "test:trace": "npm run build && node --test tests/trace.test.mjs",

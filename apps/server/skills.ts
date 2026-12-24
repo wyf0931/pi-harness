@@ -84,7 +84,7 @@ export async function listSkills(workspace?: string, policy: SkillDiscoveryPolic
     ...policy.userPaths.map(path => ({ source: 'User', path })),
     ...(workspaceRoot ? policy.workspacePaths.map(path => ({ source: 'Workspace', path: join(workspaceRoot, path) })) : []),
   ]
-  const result = new Map<string, { id: string; name: string; description: string; source: string; content: string }>()
+  const result = new Map<string, { id: string; name: string; description: string; source: string; content: string; directory: string }>()
   for (const { source, path } of roots) {
     const folder = await realpath(path).catch(() => undefined)
     if (!folder) continue
@@ -94,7 +94,8 @@ export async function listSkills(workspace?: string, policy: SkillDiscoveryPolic
     }
     const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
     for (const entry of entries.slice(0, 300)) {
-      const candidate = entry.isFile() && entry.name.endsWith('.md') ? join(folder, entry.name) : join(folder, entry.name, 'SKILL.md')
+      const isMarkdownFile = entry.isFile() && entry.name.endsWith('.md')
+      const candidate = isMarkdownFile ? join(folder, entry.name) : join(folder, entry.name, 'SKILL.md')
       const file = await realpath(candidate).catch(() => undefined)
       if (!file || !file.startsWith(folder + sep)) continue
       const info = await stat(file).catch(() => undefined)
@@ -104,7 +105,8 @@ export async function listSkills(workspace?: string, policy: SkillDiscoveryPolic
       const metadata = skillMetadata(content)
       const name = metadata.name || entry.name.replace(/\.md$/, '')
       const description = metadata.description ?? ''
-      result.set(name, { id: createHash('sha256').update(file).digest('hex').slice(0, 24), name, description, source, content })
+      const directory = isMarkdownFile ? folder : join(folder, entry.name)
+      result.set(name, { id: createHash('sha256').update(file).digest('hex').slice(0, 24), name, description, source, content, directory })
     }
   }
   return [...result.values()].sort((a, b) => a.name.localeCompare(b.name))

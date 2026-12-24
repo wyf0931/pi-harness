@@ -786,9 +786,11 @@ export type SkillCatalogEntry = {
   name: string
   description: string
   source: string
+  sourceId?: string
   sourceKind: SkillRegistrySourceKind
   installRef: string
   maintainer?: string
+  repo?: string
   homepage?: string
   content?: string
   installed?: boolean
@@ -804,6 +806,11 @@ export type SkillInstallRequest = {
   name: string
   sourceKind: SkillRegistrySourceKind
   installRef: string
+  sourceId?: string
+  sourceName?: string
+  maintainer?: string
+  repo?: string
+  version?: string
   content?: string
   workspace?: string
   overwrite?: boolean
@@ -1363,8 +1370,24 @@ export type InstalledRegistryRecord = {
   scope: RegistryInstallScope
   targetId?: string
   packageName?: string
+  maintainer?: string
+  repo?: string
   installedAt: number
   updatedAt: number
+}
+
+export type RegistrySkillNameConflict = {
+  name: string
+  path: string
+  scope: RegistryInstallScope
+  managed: boolean
+  installRef?: string
+  sourceId?: string
+  source?: string
+  sourceKind?: RegistrySourceKind
+  maintainer?: string
+  repo?: string
+  version?: string
 }
 
 export type RegistryCatalogEntry = {
@@ -1376,6 +1399,7 @@ export type RegistryCatalogEntry = {
   sourceId: string
   sourceKind: RegistrySourceKind
   maintainer?: string
+  repo?: string
   version: string
   installRef: string
   homepage?: string
@@ -1392,6 +1416,7 @@ export type RegistryCatalogEntry = {
   installedNewer?: boolean
   locallyModified?: boolean
   missingDependencies?: string[]
+  sameNameConflict?: RegistrySkillNameConflict
 }
 
 export type RegistryCatalogResponse = {
@@ -1409,6 +1434,7 @@ export type RegistryInstallRequest = {
   sourceId?: string
   sourceKind: RegistrySourceKind
   installRef: string
+  maintainer?: string
   version?: string
   payload?: RegistryEntryPayload
   scope?: RegistryInstallScope
@@ -1422,6 +1448,7 @@ export type RegistryUpgradeRequest = {
   sourceId?: string
   sourceKind: RegistrySourceKind
   installRef: string
+  maintainer?: string
   version?: string
   payload?: RegistryEntryPayload
   scope?: RegistryInstallScope
@@ -1432,6 +1459,9 @@ export type RegistryUpgradeRequest = {
 export type RegistryUninstallRequest = {
   name: string
   scope?: RegistryInstallScope
+  installRef?: string
+  sourceId?: string
+  sourceKind?: RegistrySourceKind
   workspace?: string
 }
 
