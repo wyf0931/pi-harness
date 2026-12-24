@@ -81,7 +81,7 @@
         "mode": "orchestrator",
         "leader": "Chief of Staff",
         "leaderRef": "official/agent-chief-of-staff@1.0.0",
-        "workflow": "精简 Hub-and-Spoke 工程小队，基于 HANDBOOK.md + 单写入 PROGRESS.md 增量交付：\n1. Reading & Triage：先读 HANDBOOK.md、PROGRESS.md 与相关源码；由 Project Manager 将新需求/UAT 反馈拆解为无故事点 Given/When/Then Story 与验收清单。\n2. Architecture & Build：coder 先明确最小架构/ADR（涉及 RAG/Agent 时遵循 sqlite-fts5-vector-rag / python-uv-fastapi-service / software-architecture-design），实现并执行四层自验。\n3. Independent Verification：QA & Eval Engineer 独立核验功能、边界、回归测试与 RAG/Agent 评测指标，输出 QA_REPORT.md；缺陷打回 coder 修复复测。\n4. Briefing：更新 PROGRESS.md 并输出产物路径、已验证证据与未验证条件。",
+        "workflow": "精简 Hub-and-Spoke 工程小队，基于 HANDBOOK.md + 单写入 PROGRESS.md 增量交付：\n1. Bootstrap & Triage：先查工作区；若缺少 HANDBOOK.md，按 /handbook 协议自动扫描仓库（README/AGENTS/package.json/pyproject.toml/docs）起草初稿，仅对无法推断的真业务边界发起 ≤1 轮 ask_user（≤5 题，带推荐默认；跳过则记为 [Assumption]）并自动落盘 HANDBOOK.md 与 PROGRESS.md（无需用户手写）；再由 Project Manager 将需求/UAT 反馈拆解为无故事点 Given/When/Then Story。\n2. Architecture & Build：coder 先明确最小架构/ADR（涉及 RAG/Agent 时遵循 sqlite-fts5-vector-rag / python-uv-fastapi-service / software-architecture-design），实现并执行四层自验。\n3. Independent Verification：QA & Eval Engineer 独立核验功能、边界、回归测试与 RAG/Agent 评测指标，输出 QA_REPORT.md；缺陷打回 coder 修复复测。\n4. Briefing：更新 PROGRESS.md 并输出产物路径、已验证证据与未验证条件。",
         "members": [
           {
             "agent": "Project Manager",
