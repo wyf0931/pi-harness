@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_API_URL: &str =
-    "https://api.github.com/repos/wyf0931/pi-harness/releases?per_page=15";
+const DEFAULT_FEED_URL: &str = "https://github.com/wyf0931/pi-harness/releases.atom";
 const DEFAULT_RELEASES_URL: &str = "https://github.com/wyf0931/pi-harness/releases";
+const DEFAULT_DOWNLOAD_BASE_URL: &str = "https://github.com/wyf0931/pi-harness/releases/download";
+const BACKGROUND_CHECK_INTERVAL_SECS: u64 = 30 * 60;
+const CACHE_STATE_FILE: &str = "state.json";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SemVer {
@@ -126,7 +128,7 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateReleaseInfo {
     pub version: String,
@@ -143,6 +145,26 @@ pub struct UpdateReleaseInfo {
     pub checksum_source: Option<String>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StaticUpdateManifest {
+    version: Option<String>,
+    tag: Option<String>,
+    tag_name: Option<String>,
+    name: Option<String>,
+    body: Option<String>,
+    notes: Option<String>,
+    html_url: Option<String>,
+    url: Option<String>,
+    published_at: Option<String>,
+    prerelease: Option<bool>,
+    asset_name: Option<String>,
+    asset_url: Option<String>,
+    asset_size: Option<u64>,
+    checksum_url: Option<String>,
+    checksum_source: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStateSnapshot {
@@ -157,12 +179,67 @@ pub struct UpdateStateSnapshot {
     pub download_path: Option<String>,
     pub verified_sha256: Option<String>,
     pub error: Option<String>,
+    pub error_code: Option<String>,
+    pub retry_after_at: Option<u64>,
     pub can_auto_install: bool,
     pub releases_url: String,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedUpdateCache {
+    channel: Option<String>,
+    feed_url: Option<String>,
+    etag: Option<String>,
+    checked_at: Option<u64>,
+    release: Option<UpdateReleaseInfo>,
+    retry_after_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct UpdateError {
+    code: &'static str,
+    message: String,
+    retry_after_at: Option<u64>,
+}
+
+impl UpdateError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            retry_after_at: None,
+        }
+    }
+
+    fn rate_limit(retry_after_at: Option<u64>) -> Self {
+        Self {
+            code: "rate_limit",
+            message: "Update checks are temporarily rate-limited. Please retry later or download from Releases."
+                .to_string(),
+            retry_after_at,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct HttpHeaders {
+    etag: Option<String>,
+    content_type: Option<String>,
+    ratelimit_remaining: Option<u64>,
+    ratelimit_reset: Option<u64>,
+    retry_after: Option<u64>,
+}
+
+struct HttpResponse {
+    status: u16,
+    headers: HttpHeaders,
+    body: String,
+}
+
 pub struct UpdaterState {
     inner: Mutex<UpdateStateSnapshot>,
+    cache: Mutex<PersistedUpdateCache>,
     cancel_download: Arc<AtomicBool>,
     busy_check: Arc<AtomicBool>,
     busy_download: Arc<AtomicBool>,
@@ -185,12 +262,34 @@ pub fn current_app_version(fallback: &str) -> String {
     fallback.trim().to_string()
 }
 
-fn update_api_url() -> String {
+fn update_feed_url() -> String {
     std::env::var("OMATELIER_UPDATE_API_URL")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_API_URL.to_string())
+        .unwrap_or_else(|| DEFAULT_FEED_URL.to_string())
+}
+
+fn cache_state_path() -> PathBuf {
+    update_cache_dir().join(CACHE_STATE_FILE)
+}
+
+fn load_persisted_cache() -> PersistedUpdateCache {
+    let path = cache_state_path();
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_persisted_cache(cache: &PersistedUpdateCache) {
+    let dir = update_cache_dir();
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string_pretty(cache) {
+        let _ = fs::write(dir.join(CACHE_STATE_FILE), json);
+    }
 }
 
 fn update_cache_dir() -> PathBuf {
@@ -404,37 +503,475 @@ pub fn parse_sha256_for_asset(
     None
 }
 
+fn normalize_tag_version(tag: &str) -> String {
+    tag.trim()
+        .strip_prefix('v')
+        .or_else(|| tag.trim().strip_prefix('V'))
+        .unwrap_or(tag.trim())
+        .to_string()
+}
+
+fn select_manifest_release(
+    manifest: StaticUpdateManifest,
+    current_version: &str,
+    include_prerelease: bool,
+) -> Option<UpdateReleaseInfo> {
+    let raw_tag = manifest.tag_name.or(manifest.tag).or_else(|| {
+        manifest.version.clone().map(|v| {
+            if v.starts_with('v') || v.starts_with('V') {
+                v
+            } else {
+                format!("v{v}")
+            }
+        })
+    })?;
+    let ver = parse_semver(&raw_tag)?;
+    let current = parse_semver(current_version)?;
+    let is_pre = manifest.prerelease.unwrap_or(!ver.prerelease.is_empty());
+    if !include_prerelease && is_pre {
+        return None;
+    }
+    if ver <= current {
+        return None;
+    }
+    let clean_version = normalize_tag_version(&raw_tag);
+    let suffix = expected_dmg_suffix();
+    let default_asset_name = format!("ohmyagent-{clean_version}-{suffix}");
+    let html_url = manifest
+        .html_url
+        .or(manifest.url)
+        .unwrap_or_else(|| format!("{DEFAULT_RELEASES_URL}/tag/{raw_tag}"));
+    let download_base = derive_download_base_url(&html_url);
+    let asset_name = manifest
+        .asset_name
+        .filter(|s| !s.trim().is_empty())
+        .or(Some(default_asset_name));
+    let asset_url = manifest
+        .asset_url
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            asset_name
+                .as_deref()
+                .map(|name| format!("{download_base}/{raw_tag}/{name}"))
+        });
+    let (checksum_url, checksum_source) =
+        match manifest.checksum_url.filter(|s| !s.trim().is_empty()) {
+            Some(url) => (
+                Some(url),
+                manifest
+                    .checksum_source
+                    .or_else(|| Some("asset".to_string())),
+            ),
+            None => match asset_url.as_deref() {
+                Some(url) => (Some(format!("{url}.sha256")), Some("asset".to_string())),
+                None => (None, None),
+            },
+        };
+    Some(UpdateReleaseInfo {
+        version: clean_version.clone(),
+        tag_name: raw_tag,
+        name: manifest
+            .name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("Omatelier {clean_version}")),
+        body: manifest.body.or(manifest.notes).unwrap_or_default(),
+        html_url,
+        published_at: manifest.published_at,
+        prerelease: is_pre,
+        asset_name,
+        asset_url,
+        asset_size: manifest.asset_size,
+        checksum_url,
+        checksum_source,
+    })
+}
+
+fn derive_download_base_url(html_url: &str) -> String {
+    if let Some((prefix, _)) = html_url.split_once("/releases/tag/") {
+        return format!("{prefix}/releases/download");
+    }
+    DEFAULT_DOWNLOAD_BASE_URL.to_string()
+}
+
+fn decode_html_entities(input: &str) -> String {
+    input
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
+fn html_to_plain_text(html: &str) -> String {
+    let decoded = decode_html_entities(html);
+    let mut out = String::with_capacity(decoded.len());
+    let mut chars = decoded.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '<' {
+            let mut tag = String::new();
+            for next in chars.by_ref() {
+                if next == '>' {
+                    break;
+                }
+                tag.push(next);
+            }
+            let lower = tag.trim().to_ascii_lowercase();
+            if lower.starts_with("br")
+                || lower == "/p"
+                || lower == "/li"
+                || lower == "/h1"
+                || lower == "/h2"
+                || lower == "/h3"
+                || lower == "/h4"
+                || lower == "/div"
+            {
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+            } else if lower.starts_with("li") && !lower.starts_with("link") {
+                if !out.ends_with('\n') && !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str("- ");
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    let mut lines = Vec::new();
+    let mut last_empty = true;
+    for line in out.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !last_empty {
+                lines.push(String::new());
+                last_empty = true;
+            }
+        } else {
+            lines.push(trimmed.to_string());
+            last_empty = false;
+        }
+    }
+    lines.join("\n").trim().to_string()
+}
+
+fn extract_xml_tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let start = block.find(&open)?;
+    let rest = &block[start + open.len()..];
+    let gt = rest.find('>')?;
+    let inner_start = &rest[gt + 1..];
+    let end = inner_start.find(&close)?;
+    Some(inner_start[..end].to_string())
+}
+
+fn extract_atom_link_href(block: &str) -> Option<String> {
+    let mut rest = block;
+    while let Some(pos) = rest.find("<link") {
+        let after = &rest[pos + 5..];
+        let end = after.find('>')?;
+        let attrs = &after[..end];
+        if let Some(href_pos) = attrs.find("href=\"") {
+            let val = &attrs[href_pos + 6..];
+            if let Some(close) = val.find('"') {
+                return Some(decode_html_entities(&val[..close]));
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    None
+}
+
+fn parse_atom_releases(xml: &str) -> Vec<GhRelease> {
+    let suffix = expected_dmg_suffix();
+    let mut releases = Vec::new();
+    let mut rest = xml;
+    while let Some(entry_start) = rest.find("<entry") {
+        let after_start = &rest[entry_start..];
+        let Some(entry_end) = after_start.find("</entry>") else {
+            break;
+        };
+        let entry = &after_start[..entry_end + "</entry>".len()];
+        rest = &after_start[entry_end + "</entry>".len()..];
+
+        let title = extract_xml_tag_text(entry, "title")
+            .map(|s| decode_html_entities(s.trim()))
+            .unwrap_or_default();
+        let html_url = extract_atom_link_href(entry).unwrap_or_default();
+        let id = extract_xml_tag_text(entry, "id")
+            .map(|s| decode_html_entities(s.trim()))
+            .unwrap_or_default();
+        let tag_name = html_url
+            .split_once("/releases/tag/")
+            .map(|(_, tag)| {
+                tag.split(['?', '#'])
+                    .next()
+                    .unwrap_or(tag)
+                    .trim()
+                    .to_string()
+            })
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                id.rsplit('/')
+                    .next()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| title.clone());
+        if tag_name.is_empty() {
+            continue;
+        }
+        let Some(ver) = parse_semver(&tag_name) else {
+            continue;
+        };
+        let clean_version = normalize_tag_version(&tag_name);
+        let download_base = derive_download_base_url(&html_url);
+        let asset_name = format!("ohmyagent-{clean_version}-{suffix}");
+        let asset_url = format!("{download_base}/{tag_name}/{asset_name}");
+        let body = extract_xml_tag_text(entry, "content")
+            .map(|raw| html_to_plain_text(&decode_html_entities(&raw)))
+            .unwrap_or_default();
+        let published_at = extract_xml_tag_text(entry, "updated")
+            .or_else(|| extract_xml_tag_text(entry, "published"))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        releases.push(GhRelease {
+            tag_name: tag_name.clone(),
+            name: if title.is_empty() { None } else { Some(title) },
+            body: Some(body),
+            html_url: if html_url.is_empty() {
+                format!("{DEFAULT_RELEASES_URL}/tag/{tag_name}")
+            } else {
+                html_url
+            },
+            published_at,
+            draft: Some(false),
+            prerelease: Some(!ver.prerelease.is_empty()),
+            assets: vec![
+                GhAsset {
+                    name: asset_name.clone(),
+                    browser_download_url: asset_url.clone(),
+                    size: None,
+                },
+                GhAsset {
+                    name: format!("{asset_name}.sha256"),
+                    browser_download_url: format!("{asset_url}.sha256"),
+                    size: None,
+                },
+            ],
+        });
+    }
+    releases
+}
+
+fn parse_update_feed(
+    body: &str,
+    content_type: Option<&str>,
+    current_version: &str,
+    include_prerelease: bool,
+) -> Result<Option<UpdateReleaseInfo>, UpdateError> {
+    let trimmed = body.trim_start();
+    let looks_like_xml = trimmed.starts_with('<')
+        || content_type
+            .map(|ct| {
+                let lower = ct.to_ascii_lowercase();
+                lower.contains("atom") || lower.contains("xml")
+            })
+            .unwrap_or(false);
+    if looks_like_xml {
+        if !trimmed.contains("<feed") && !trimmed.contains("<entry") {
+            return Err(UpdateError::new(
+                "parse",
+                "Could not parse release feed metadata.",
+            ));
+        }
+        let releases = parse_atom_releases(trimmed);
+        return Ok(select_release(
+            releases,
+            current_version,
+            include_prerelease,
+        ));
+    }
+    if trimmed.starts_with('[') {
+        let releases: Vec<GhRelease> = serde_json::from_str(trimmed)
+            .map_err(|_| UpdateError::new("parse", "Could not parse release metadata."))?;
+        return Ok(select_release(
+            releases,
+            current_version,
+            include_prerelease,
+        ));
+    }
+    if trimmed.starts_with('{') {
+        let manifest: StaticUpdateManifest = serde_json::from_str(trimmed)
+            .map_err(|_| UpdateError::new("parse", "Could not parse update manifest."))?;
+        return Ok(select_manifest_release(
+            manifest,
+            current_version,
+            include_prerelease,
+        ));
+    }
+    Err(UpdateError::new(
+        "parse",
+        "Could not parse release metadata.",
+    ))
+}
+
+fn parse_http_headers(raw: &str) -> HttpHeaders {
+    let mut last_block: &str = "";
+    for block in raw.split("\r\n\r\n") {
+        let trimmed = block.trim();
+        if trimmed.starts_with("HTTP/") {
+            last_block = trimmed;
+        }
+    }
+    if last_block.is_empty() {
+        for block in raw.split("\n\n") {
+            let trimmed = block.trim();
+            if trimmed.starts_with("HTTP/") {
+                last_block = trimmed;
+            }
+        }
+    }
+    let mut headers = HttpHeaders::default();
+    for line in last_block.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = name.trim().to_ascii_lowercase();
+        let val = value.trim();
+        match key.as_str() {
+            "etag" if !val.is_empty() => headers.etag = Some(val.to_string()),
+            "content-type" if !val.is_empty() => headers.content_type = Some(val.to_string()),
+            "x-ratelimit-remaining" => headers.ratelimit_remaining = val.parse::<u64>().ok(),
+            "x-ratelimit-reset" => headers.ratelimit_reset = val.parse::<u64>().ok(),
+            "retry-after" => headers.retry_after = val.parse::<u64>().ok(),
+            _ => {}
+        }
+    }
+    headers
+}
+
+fn classify_http_error(status: u16, headers: &HttpHeaders, body: &str, now: u64) -> UpdateError {
+    let lower_body = body.to_ascii_lowercase();
+    let is_rate_limited = status == 429
+        || (status == 403
+            && (headers.ratelimit_remaining == Some(0) || lower_body.contains("rate limit")));
+    if is_rate_limited {
+        let retry_after_at = headers
+            .ratelimit_reset
+            .filter(|ts| *ts > 0)
+            .or_else(|| headers.retry_after.map(|secs| now.saturating_add(secs)));
+        return UpdateError::rate_limit(retry_after_at);
+    }
+    match status {
+        404 => UpdateError::new("http", "Release metadata was not found (HTTP 404)."),
+        500..=599 => UpdateError::new(
+            "http",
+            format!("Update server returned a temporary error (HTTP {status})."),
+        ),
+        _ => UpdateError::new("http", format!("Update request failed (HTTP {status}).")),
+    }
+}
+
+fn classify_curl_failure(exit_code: Option<i32>) -> UpdateError {
+    match exit_code {
+        Some(28) => UpdateError::new("timeout", "Update check timed out. Please try again."),
+        Some(6 | 7 | 35 | 52 | 56) => UpdateError::new(
+            "network",
+            "Could not reach the update server. Check your network connection.",
+        ),
+        _ => UpdateError::new(
+            "network",
+            "Network request failed while checking for updates.",
+        ),
+    }
+}
+
+fn fetch_http_with_curl(
+    url: &str,
+    current_version: &str,
+    timeout_secs: u64,
+    if_none_match: Option<&str>,
+    accept: &str,
+) -> Result<HttpResponse, UpdateError> {
+    let pid = std::process::id();
+    let stamp = unix_now();
+    let temp_dir = std::env::temp_dir();
+    let header_path = temp_dir.join(format!("omatelier-update-headers-{pid}-{stamp}.tmp"));
+    let body_path = temp_dir.join(format!("omatelier-update-body-{pid}-{stamp}.tmp"));
+
+    let mut cmd = Command::new("/usr/bin/curl");
+    cmd.args(["-sSL", "--max-time", &timeout_secs.to_string(), "-D"])
+        .arg(&header_path)
+        .arg("-o")
+        .arg(&body_path)
+        .args([
+            "-w",
+            "%{http_code}",
+            "-H",
+            &format!("Accept: {accept}"),
+            "-H",
+            &format!("User-Agent: Omatelier/{current_version}"),
+        ]);
+    if let Some(etag) = if_none_match {
+        let trimmed = etag.trim();
+        if !trimmed.is_empty() {
+            cmd.args(["-H", &format!("If-None-Match: {trimmed}")]);
+        }
+    }
+    let output = cmd
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output();
+
+    let raw_headers = fs::read_to_string(&header_path).unwrap_or_default();
+    let raw_body = fs::read(&body_path).unwrap_or_default();
+    let _ = fs::remove_file(&header_path);
+    let _ = fs::remove_file(&body_path);
+
+    let output = output.map_err(|_| {
+        UpdateError::new("network", "Could not run network client for update check.")
+    })?;
+    if !output.status.success() {
+        return Err(classify_curl_failure(output.status.code()));
+    }
+    let status = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u16>()
+        .unwrap_or(0);
+    let headers = parse_http_headers(&raw_headers);
+    let body = String::from_utf8(raw_body)
+        .map_err(|_| UpdateError::new("parse", "Invalid UTF-8 response from update server."))?;
+    Ok(HttpResponse {
+        status,
+        headers,
+        body,
+    })
+}
+
 fn fetch_text_with_curl(
     url: &str,
     current_version: &str,
     timeout_secs: u64,
 ) -> Result<String, String> {
-    let output = Command::new("/usr/bin/curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            &timeout_secs.to_string(),
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            &format!("User-Agent: Omatelier/{current_version}"),
-            url,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|error| format!("Could not run curl: {error}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("Network request failed ({}).", output.status)
-        } else {
-            stderr
-        });
+    let response = fetch_http_with_curl(url, current_version, timeout_secs, None, "*/*")
+        .map_err(|err| err.message)?;
+    if !(200..300).contains(&response.status) {
+        return Err(classify_http_error(
+            response.status,
+            &response.headers,
+            &response.body,
+            unix_now(),
+        )
+        .message);
     }
-    String::from_utf8(output.stdout)
-        .map_err(|error| format!("Invalid UTF-8 response from update server: {error}"))
+    Ok(response.body)
 }
 
 fn compute_file_sha256(path: &Path) -> Result<String, String> {
@@ -472,22 +1009,49 @@ fn shell_escape(value: &str) -> String {
 impl UpdaterState {
     pub fn new(package_version: &str) -> Self {
         let homebrew_managed = detect_homebrew_managed();
+        let current_version = current_app_version(package_version);
+        let persisted = load_persisted_cache();
+        let channel = persisted
+            .channel
+            .clone()
+            .filter(|c| c == "beta" || c == "stable")
+            .unwrap_or_else(|| "stable".to_string());
+        let valid_release = persisted.release.clone().filter(|rel| {
+            matches!(
+                (parse_semver(&rel.version), parse_semver(&current_version)),
+                (Some(r), Some(c)) if r > c
+            )
+        });
+        let phase = if valid_release.is_some() {
+            "available"
+        } else if persisted.checked_at.is_some() {
+            "upToDate"
+        } else {
+            "idle"
+        };
+        let total_bytes = valid_release
+            .as_ref()
+            .and_then(|r| r.asset_size)
+            .unwrap_or(0);
         Self {
             inner: Mutex::new(UpdateStateSnapshot {
-                phase: "idle".to_string(),
-                current_version: current_app_version(package_version),
-                channel: "stable".to_string(),
+                phase: phase.to_string(),
+                current_version,
+                channel,
                 homebrew_managed,
-                checked_at: None,
-                release: None,
+                checked_at: persisted.checked_at,
+                release: valid_release,
                 downloaded_bytes: 0,
-                total_bytes: 0,
+                total_bytes,
                 download_path: None,
                 verified_sha256: None,
                 error: None,
+                error_code: None,
+                retry_after_at: persisted.retry_after_at.filter(|ts| *ts > unix_now()),
                 can_auto_install: can_auto_install(homebrew_managed),
                 releases_url: DEFAULT_RELEASES_URL.to_string(),
             }),
+            cache: Mutex::new(persisted),
             cancel_download: Arc::new(AtomicBool::new(false)),
             busy_check: Arc::new(AtomicBool::new(false)),
             busy_download: Arc::new(AtomicBool::new(false)),
@@ -506,10 +1070,13 @@ impl UpdaterState {
             "beta" | "prerelease" => "beta",
             _ => "stable",
         };
+        let mut changed = false;
         if let Ok(mut guard) = self.inner.lock() {
             if guard.channel != normalized {
+                changed = true;
                 guard.channel = normalized.to_string();
                 guard.error = None;
+                guard.error_code = None;
                 if matches!(guard.phase.as_str(), "available" | "upToDate" | "error") {
                     guard.phase = "idle".to_string();
                     guard.release = None;
@@ -520,7 +1087,41 @@ impl UpdaterState {
                 }
             }
         }
+        if changed {
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.channel = Some(normalized.to_string());
+                cache.etag = None;
+                cache.release = None;
+                cache.checked_at = None;
+                save_persisted_cache(&cache);
+            }
+        }
         self.snapshot()
+    }
+
+    pub fn check_for_updates_if_due<F>(&self, emit: F) -> UpdateStateSnapshot
+    where
+        F: Fn(UpdateStateSnapshot) + Send + Sync + 'static,
+    {
+        let now = unix_now();
+        let should_skip = {
+            let cache = self.cache.lock().expect("updater cache mutex poisoned");
+            if let Some(reset_at) = cache.retry_after_at {
+                if now < reset_at {
+                    true
+                } else {
+                    false
+                }
+            } else if let Some(checked_at) = cache.checked_at {
+                now.saturating_sub(checked_at) < BACKGROUND_CHECK_INTERVAL_SECS
+            } else {
+                false
+            }
+        };
+        if should_skip {
+            return self.snapshot();
+        }
+        self.check_for_updates(emit)
     }
 
     pub fn check_for_updates<F>(&self, emit: F) -> UpdateStateSnapshot
@@ -534,32 +1135,121 @@ impl UpdaterState {
             self.busy_check.store(false, AtomicOrdering::SeqCst);
             return self.snapshot();
         }
-        let (current_version, channel) = {
+        let now = unix_now();
+        let feed_url = update_feed_url();
+        let (current_version, channel, cached_etag, active_retry_after) = {
+            let guard = self.inner.lock().expect("updater mutex poisoned");
+            let cache = self.cache.lock().expect("updater cache mutex poisoned");
+            let etag = if cache.feed_url.as_deref() == Some(feed_url.as_str())
+                && cache.channel.as_deref() == Some(guard.channel.as_str())
+            {
+                cache.etag.clone()
+            } else {
+                None
+            };
+            let retry_after = cache.retry_after_at.filter(|ts| *ts > now);
+            (
+                guard.current_version.clone(),
+                guard.channel.clone(),
+                etag,
+                retry_after,
+            )
+        };
+
+        if let Some(reset_at) = active_retry_after {
+            let err = UpdateError::rate_limit(Some(reset_at));
+            let snapshot = {
+                let mut guard = self.inner.lock().expect("updater mutex poisoned");
+                guard.phase = "error".to_string();
+                guard.error = Some(err.message);
+                guard.error_code = Some(err.code.to_string());
+                guard.retry_after_at = Some(reset_at);
+                guard.clone()
+            };
+            self.busy_check.store(false, AtomicOrdering::SeqCst);
+            emit(snapshot.clone());
+            return snapshot;
+        }
+
+        {
             let mut guard = self.inner.lock().expect("updater mutex poisoned");
             guard.phase = "checking".to_string();
             guard.error = None;
+            guard.error_code = None;
+            guard.retry_after_at = None;
             guard.homebrew_managed = detect_homebrew_managed();
             guard.can_auto_install = can_auto_install(guard.homebrew_managed);
-            (guard.current_version.clone(), guard.channel.clone())
-        };
-        let checking = self.snapshot();
-        emit(checking.clone());
+        }
+        emit(self.snapshot());
 
-        let api_url = update_api_url();
         let include_pre = channel == "beta";
-        let result = fetch_text_with_curl(&api_url, &current_version, 15).and_then(|body| {
-            let releases: Vec<GhRelease> = serde_json::from_str(&body)
-                .map_err(|error| format!("Could not parse release metadata: {error}"))?;
-            Ok(select_release(releases, &current_version, include_pre))
+        let accept = if feed_url.ends_with(".atom") || feed_url.ends_with(".xml") {
+            "application/atom+xml, application/xml;q=0.9, */*;q=0.8"
+        } else {
+            "application/json, application/atom+xml;q=0.9, */*;q=0.8"
+        };
+
+        let result = fetch_http_with_curl(
+            &feed_url,
+            &current_version,
+            15,
+            cached_etag.as_deref(),
+            accept,
+        )
+        .and_then(|resp| {
+            if resp.status == 304 {
+                return Ok((None, resp.headers.etag.or(cached_etag), true));
+            }
+            if !(200..300).contains(&resp.status) {
+                return Err(classify_http_error(
+                    resp.status,
+                    &resp.headers,
+                    &resp.body,
+                    unix_now(),
+                ));
+            }
+            let release = parse_update_feed(
+                &resp.body,
+                resp.headers.content_type.as_deref(),
+                &current_version,
+                include_pre,
+            )?;
+            Ok((release, resp.headers.etag, false))
         });
 
+        let checked_at = unix_now();
         let final_snapshot = {
             let mut guard = self.inner.lock().expect("updater mutex poisoned");
-            guard.checked_at = Some(unix_now());
+            let mut cache = self.cache.lock().expect("updater cache mutex poisoned");
+            guard.checked_at = Some(checked_at);
             guard.homebrew_managed = detect_homebrew_managed();
             guard.can_auto_install = can_auto_install(guard.homebrew_managed);
             match result {
-                Ok(Some(release)) => {
+                Ok((_unused, new_etag, true)) => {
+                    // HTTP 304 Not Modified: retain existing release / upToDate state.
+                    cache.channel = Some(channel);
+                    cache.feed_url = Some(feed_url);
+                    cache.etag = new_etag;
+                    cache.checked_at = Some(checked_at);
+                    cache.retry_after_at = None;
+                    save_persisted_cache(&cache);
+                    guard.error = None;
+                    guard.error_code = None;
+                    guard.retry_after_at = None;
+                    guard.phase = if guard.release.is_some() {
+                        "available".to_string()
+                    } else {
+                        "upToDate".to_string()
+                    };
+                }
+                Ok((Some(release), new_etag, false)) => {
+                    cache.channel = Some(channel);
+                    cache.feed_url = Some(feed_url);
+                    cache.etag = new_etag;
+                    cache.checked_at = Some(checked_at);
+                    cache.release = Some(release.clone());
+                    cache.retry_after_at = None;
+                    save_persisted_cache(&cache);
                     guard.phase = "available".to_string();
                     guard.release = Some(release);
                     guard.downloaded_bytes = 0;
@@ -571,8 +1261,17 @@ impl UpdaterState {
                     guard.download_path = None;
                     guard.verified_sha256 = None;
                     guard.error = None;
+                    guard.error_code = None;
+                    guard.retry_after_at = None;
                 }
-                Ok(None) => {
+                Ok((None, new_etag, false)) => {
+                    cache.channel = Some(channel);
+                    cache.feed_url = Some(feed_url);
+                    cache.etag = new_etag;
+                    cache.checked_at = Some(checked_at);
+                    cache.release = None;
+                    cache.retry_after_at = None;
+                    save_persisted_cache(&cache);
                     guard.phase = "upToDate".to_string();
                     guard.release = None;
                     guard.downloaded_bytes = 0;
@@ -580,10 +1279,18 @@ impl UpdaterState {
                     guard.download_path = None;
                     guard.verified_sha256 = None;
                     guard.error = None;
+                    guard.error_code = None;
+                    guard.retry_after_at = None;
                 }
                 Err(error) => {
+                    if error.code == "rate_limit" {
+                        cache.retry_after_at = error.retry_after_at;
+                        save_persisted_cache(&cache);
+                    }
                     guard.phase = "error".to_string();
-                    guard.error = Some(error);
+                    guard.error = Some(error.message);
+                    guard.error_code = Some(error.code.to_string());
+                    guard.retry_after_at = error.retry_after_at;
                 }
             }
             guard.clone()
@@ -848,6 +1555,8 @@ impl UpdaterState {
             let mut guard = self.inner.lock().expect("updater mutex poisoned");
             guard.phase = "error".to_string();
             guard.error = Some(error);
+            guard.error_code = Some("download".to_string());
+            guard.retry_after_at = None;
             guard.clone()
         };
         self.busy_download.store(false, AtomicOrdering::SeqCst);
@@ -1076,5 +1785,152 @@ mod tests {
             parse_sha256_for_asset(&sums, "missing.dmg", Some("sha256sums")),
             None
         );
+    }
+
+    #[test]
+    fn parses_atom_feed_and_selects_by_channel() {
+        let atom = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Release notes from pi-harness</title>
+  <entry>
+    <id>tag:github.com,2008:Repository/1479216568/v0.9.0-beta.1</id>
+    <updated>2026-12-24T08:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/wyf0931/pi-harness/releases/tag/v0.9.0-beta.1"/>
+    <title>v0.9.0-beta.1</title>
+    <content type="html">&lt;h3&gt;Beta&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Preview &amp;amp; fix&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1479216568/v0.8.0</id>
+    <updated>2026-12-23T05:29:51Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/wyf0931/pi-harness/releases/tag/v0.8.0"/>
+    <title>v0.8.0</title>
+    <content type="html">&lt;h3&gt;Added&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Non-API update source&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+</feed>"#;
+
+        let stable = parse_update_feed(atom, Some("application/atom+xml"), "0.7.0", false)
+            .expect("parse atom")
+            .expect("stable release");
+        assert_eq!(stable.version, "0.8.0");
+        assert_eq!(stable.tag_name, "v0.8.0");
+        assert!(!stable.prerelease);
+        assert_eq!(
+            stable.asset_name.as_deref(),
+            Some(format!("ohmyagent-0.8.0-{}", expected_dmg_suffix()).as_str())
+        );
+        assert_eq!(
+            stable.asset_url.as_deref(),
+            Some(
+                format!(
+                    "https://github.com/wyf0931/pi-harness/releases/download/v0.8.0/ohmyagent-0.8.0-{}",
+                    expected_dmg_suffix()
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            stable.checksum_url.as_deref(),
+            Some(
+                format!(
+                    "https://github.com/wyf0931/pi-harness/releases/download/v0.8.0/ohmyagent-0.8.0-{}.sha256",
+                    expected_dmg_suffix()
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(stable.checksum_source.as_deref(), Some("asset"));
+        assert!(stable.body.contains("Added"));
+        assert!(stable.body.contains("- Non-API update source"));
+
+        let beta = parse_update_feed(atom, Some("application/atom+xml"), "0.7.0", true)
+            .expect("parse atom beta")
+            .expect("beta release");
+        assert_eq!(beta.version, "0.9.0-beta.1");
+        assert!(beta.prerelease);
+        assert!(beta.body.contains("Preview & fix"));
+    }
+
+    #[test]
+    fn parses_static_manifest_json() {
+        let json = r#"{
+            "version": "0.8.0",
+            "tagName": "v0.8.0",
+            "notes": "Static manifest notes",
+            "htmlUrl": "https://github.com/wyf0931/pi-harness/releases/tag/v0.8.0",
+            "prerelease": false,
+            "assetSize": 42000000
+        }"#;
+        let rel = parse_update_feed(json, Some("application/json"), "0.7.0", false)
+            .expect("parse manifest")
+            .expect("manifest release");
+        assert_eq!(rel.version, "0.8.0");
+        assert_eq!(rel.body, "Static manifest notes");
+        assert_eq!(rel.asset_size, Some(42_000_000));
+        assert!(rel
+            .checksum_url
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with(".dmg.sha256"));
+    }
+
+    #[test]
+    fn parses_headers_after_proxy_and_redirect_blocks() {
+        let raw = "HTTP/1.1 200 Connection established\r\n\r\n\
+HTTP/2 302 \r\nlocation: https://example.com/final\r\n\r\n\
+HTTP/2 403 \r\n\
+etag: W/\"abc123\"\r\n\
+content-type: application/json; charset=utf-8\r\n\
+x-ratelimit-remaining: 0\r\n\
+x-ratelimit-reset: 1798088180\r\n\r\n";
+        let headers = parse_http_headers(raw);
+        assert_eq!(headers.etag.as_deref(), Some("W/\"abc123\""));
+        assert_eq!(
+            headers.content_type.as_deref(),
+            Some("application/json; charset=utf-8")
+        );
+        assert_eq!(headers.ratelimit_remaining, Some(0));
+        assert_eq!(headers.ratelimit_reset, Some(1_798_088_180));
+    }
+
+    #[test]
+    fn classifies_rate_limit_and_network_errors_without_raw_curl() {
+        let headers = HttpHeaders {
+            ratelimit_remaining: Some(0),
+            ratelimit_reset: Some(1_798_088_180),
+            ..Default::default()
+        };
+        let err = classify_http_error(
+            403,
+            &headers,
+            r#"{"message":"API rate limit exceeded for 218.33.111.4"}"#,
+            1_798_087_000,
+        );
+        assert_eq!(err.code, "rate_limit");
+        assert_eq!(err.retry_after_at, Some(1_798_088_180));
+        assert!(!err.message.contains("curl:"));
+
+        let err_429 = classify_http_error(
+            429,
+            &HttpHeaders {
+                retry_after: Some(120),
+                ..Default::default()
+            },
+            "",
+            1_000,
+        );
+        assert_eq!(err_429.code, "rate_limit");
+        assert_eq!(err_429.retry_after_at, Some(1_120));
+
+        let err_500 = classify_http_error(502, &HttpHeaders::default(), "bad gateway", 1_000);
+        assert_eq!(err_500.code, "http");
+        assert!(err_500.message.contains("502"));
+
+        let err_timeout = classify_curl_failure(Some(28));
+        assert_eq!(err_timeout.code, "timeout");
+        assert!(!err_timeout.message.contains("curl:"));
+
+        let err_net = classify_curl_failure(Some(7));
+        assert_eq!(err_net.code, "network");
+        assert!(!err_net.message.contains("curl:"));
     }
 }
