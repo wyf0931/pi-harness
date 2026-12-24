@@ -521,7 +521,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return { name: content.title, body: opened.file.createReadStream() }
     }
     const format = artifactFormat(content.title, content.text, content.source)
-    const fallbackExtension = format.kind === 'markdown' ? '.md' : '.txt'
+    const fallbackExtension = format.kind === 'markdown' ? '.md' : format.kind === 'html' ? '.html' : '.txt'
     const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + fallbackExtension
     return { name, body: content.text }
   }

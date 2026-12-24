@@ -121,7 +121,7 @@ export async function openArtifactFile(workspace: string, path: string) {
   } catch { return undefined }
 }
 
-const codeExtensions = new Set('js jsx mjs cjs ts tsx mts cts py rb rs go java kt scala c h cpp hpp cc cs swift php lua sql html htm xml svg css scss less json jsonc yaml yml toml ini conf sh bash zsh fish ps1 bat dockerfile diff patch r vue svelte'.split(' '))
+const codeExtensions = new Set('js jsx mjs cjs ts tsx mts cts py rb rs go java kt scala c h cpp hpp cc cs swift php lua sql xml svg css scss less json jsonc yaml yml toml ini conf sh bash zsh fish ps1 bat dockerfile diff patch r vue svelte'.split(' '))
 const plainTextExtensions = new Set('txt text log tsv out err env'.split(' '))
 const unsupportedExtensions = new Set('zip xlsx xls xlsm doc docx ppt pptx pdf exe dll so dmg iso bin wasm png jpg jpeg gif webp ico heic avif bmp tif tiff gz tgz bz2 xz tar 7z rar mp3 mp4 mov wav woff woff2 ttf otf db sqlite'.split(' '))
 
@@ -155,6 +155,7 @@ export function artifactFormat(name: string, text: string, source?: 'team' | 'te
     return { kind: 'unsupported', mime: 'application/octet-stream' }
   }
   if (['md', 'markdown', 'mdx'].includes(extension)) return { kind: 'markdown', mime: 'text/markdown' }
+  if (extension === 'html' || extension === 'htm') return { kind: 'html', mime: 'text/html' }
   if (extension === 'csv') return { kind: 'csv', mime: 'text/csv' }
   if (codeExtensions.has(extension) || basename(name).toLowerCase() === 'dockerfile') {
     return { kind: 'code', mime: extension === 'json' ? 'application/json' : 'text/plain' }

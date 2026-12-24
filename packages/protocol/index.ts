@@ -733,7 +733,7 @@ export type TeamInput = {
 export type AgentTeam = TeamInput & { id: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
 
-export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'unsupported' | 'image'
+export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'html' | 'unsupported' | 'image'
 export type ArtifactSummary = {
   id: number
   sessionId: number

@@ -11,6 +11,7 @@ import { Slot } from './plugins.tsx'
 
 const kindLabelKeys: Record<ChatFile['kind'], MessageKey> = {
   markdown: 'chat.fileKind.markdown',
+  html: 'chat.fileKind.html',
   text: 'chat.fileKind.text',
   csv: 'chat.fileKind.csv',
   code: 'chat.fileKind.code',
