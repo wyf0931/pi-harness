@@ -1716,6 +1716,9 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\\nname: ' + name + '\\ndescrip
 test('official Chat agent upgrades default slot in place and cannot be uninstalled', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'oma-reg-chat-'))
   const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-reg-chat-ws-'))
+  const prevHome = process.env.HOME
+  const fakeHome = await mkdtemp(join(tmpdir(), 'oma-reg-chat-home-'))
+  process.env.HOME = fakeHome
   const host = await startHost({ port: 0, dataDir, logger: false })
   try {
     const saved = await apiJson(host.url, '/api/profiles/default', {
@@ -1771,6 +1774,9 @@ test('official Chat agent upgrades default slot in place and cannot be uninstall
     assert.match(uninstall.json.error, /default Chat agent cannot be uninstalled/i)
   } finally {
     await host.close()
+    if (prevHome === undefined) delete process.env.HOME
+    else process.env.HOME = prevHome
+    await rm(fakeHome, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }
