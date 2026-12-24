@@ -1,3 +1,18 @@
+## 2026-12-25 · #175 审查立项 + 修复 P0（#178 / #180 / #177）与 Team 实时进展/遥测/产物（#176）
+
+任务分支 `wyf0931/ux-ui-chat-teams-agents-issue-antigravity-codex`（提交 `90836aa`，同步 `develop` 合并提交 `ffebb74`）已以 `git merge --no-ff` 合入本地 `develop`（`cbcb53e`）。
+
+- **#175 UX/UI 审查与立项**：完成桌面 1440×900 / 390×844、Light/Dark、中英文真机走查与全量代码审计，向 #175 输出完整审查报告并创建 #176–#186（含 Settings → Usage 统计页 #186），本次优先完成全部 3 个 P0（#178 / #180 / #177）与 #176，其余暂缓。
+- **#178 Chat 无模型引导与草稿保留**：无可用模型时 Composer 与 `ModelPicker` 展示 `chat.composerNoModelPlaceholder` 及直达 `Settings → Models` 按钮；移除 `Conversation` 随工作区重挂载并按会话持久保存草稿与附件；首条消息建会话成功但发送失败时立即切入新会话保留草稿与错误提示，避免锁死与孤儿空会话。
+- **#180 Teams 编辑/删除与运行入口/身份识别**：新增 `POST /api/teams/:id` 与 `POST /api/teams/:id/remove`（兼容 `develop` 的 `teams.save`/`teams.remove` 及 Team Discover 标签页），Teams 卡片新增发起对话、编辑与二次确认删除（解除被引用 Profile 删除 409 死锁）；Agents 卡片新增一键发起对话；侧栏、顶栏与首页选择器对 Team 会话统一使用 `<UsersRound>` 图标。
+- **#177 运行态 Stop 与 HITL `ask_user` 交互修复**：运行中输入草稿时在发送键旁保留独立 Stop 按钮；侧栏接入 `SessionActivity.waiting` 展示“等待输入”状态；会话内存在待答卡片时显示固定提醒与跳转条并更新占位提示；焦点在 `UserQuestionCard` 内时抑制全局双 `Esc` 误杀运行；修复 `multi_select` `"Other"` 达上限未禁用、多题单行回车提前提交与 `ConfirmField` 方向键导航。
+- **#176 Team 实时进展 Tree、子会话遥测聚合与 Artifact 直达**：`packages/protocol` 与 `packages/pi-adapter` 聚合 `sequential` / `parallel` / `orchestrator` 三种模式下所有 Member / Leader（及编排委派子会话）的实时状态、当前工具、步数、Token 用量、上下文占用与产物（含 `write` / `publish_artifact` / `generate_image` 与交接产物），运行期间 1.2s 轮询增量投影；新增 `TeamProgressTree` 进展树（含可点击 Artifact 徽标联动打开 Chat files 抽屉）；底部 `Token usage`、`Session stats` 与 `Context used` 同步显示聚合数据；Team 会话隐藏 Stage Routing 假开关并修正顶栏 Sandbox 盾牌指向 Leader Profile。同步 `CHANGELOG.md`。
+- **测试**：新增 `tests/ux-p0-and-team-progress.test.mjs`（2/2，覆盖 Team 编辑/删除解除 Profile 409 死锁、BYOK 无模型引导与跳转 Settings → Models、切换工作区草稿保留、Team 卡片一键发起对话与 UI 编辑/删除）。
+
+验证：任务分支（同步 `develop` 后 `ffebb74`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，216 files）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`、`tests/user-questions.test.mjs`、`tests/sidebar-running-status.test.mjs`、`tests/ux-p0-and-team-progress.test.mjs` 与 `tests/resource-registry.test.mjs`（26/26）；合入后 `develop`（`cbcb53e`）复跑 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与核心回归套件（17/17）。
+
+未验证条件：本机未配置真实 Qwen 凭据，未执行依赖真实模型的 Team 端到端实跑（如 `Engineering & RAG Squad` 真实运行期 Tree 刷新与底部遥测联动）；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`develop` 上桌面 App 人工 UAT 待确认。
+
 ## 2026-12-25 · 内置 `/handbook` 对话式项目手册初始化命令
 
 任务分支 `wyf0931/agent-team`（提交 `cba657f`，先 `ff-only` 同步 `develop` `4692118`）已以 `git merge --no-ff` 合入本地 `develop`（`1e26e3c`）。
