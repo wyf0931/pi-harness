@@ -18,6 +18,7 @@ import type { ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
+import { isImeComposing } from './keyboard.ts'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
@@ -161,7 +162,7 @@ export function App() {
 
   useEffect(() => {
     function onShortcut(event: KeyboardEvent) {
-      if (event.repeat || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]:modal')) return
+      if (event.repeat || event.defaultPrevented || isImeComposing(event) || document.querySelector('dialog[open]:modal')) return
       if (matchesShortcut(event, 'Mod+=') || matchesShortcut(event, 'Shift+Mod+=')) {
         event.preventDefault()
         updateAppearance({
@@ -724,7 +725,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     if (!visible || !busy) return
     let lastEscape = 0
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || isImeComposing(event) || document.querySelector('dialog[open]:modal')) return
       const now = performance.now()
       if (lastEscape > 0 && now - lastEscape <= 500) {
         lastEscape = 0
@@ -774,7 +775,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           <input className="input topbar-title-input" aria-label={t('chat.chatTitleAria')} maxLength={120} autoFocus
             value={titleDraft} disabled={savingTitle}
             onChange={event => setTitleDraft(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditingTitle(false) } }}
+            onKeyDown={event => { if (event.key === 'Escape' && !isImeComposing(event)) { event.preventDefault(); setEditingTitle(false) } }}
             onBlur={() => { if (!savingTitle) setEditingTitle(false) }} />
           <button className="btn btn-ghost icon-button topbar-title-confirm" type="submit" aria-label={t('chat.saveChatTitleAria')}
             title={t('common.save')} disabled={savingTitle} onMouseDown={event => event.preventDefault()}>
@@ -820,6 +821,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         })()}
         {session && developerTools && <div className="app-tabs conversation-tabs" role="tablist" aria-label={t('chat.conversationViews')}
           onKeyDown={event => {
+            if (isImeComposing(event)) return
             const key = event.key
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
             event.preventDefault()
@@ -936,8 +938,9 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
           aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
           onKeyDown={event => {
+            if (isImeComposing(event)) return
             if (slash.keyDown(event)) return
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === 'Enter' && !event.shiftKey) {
               const complementary = busy && busyPreference
                 ? (busyPreference === 'steer' ? 'followUp' : 'steer')
                 : undefined

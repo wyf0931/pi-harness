@@ -4,6 +4,7 @@ import { Check, ChevronDown, Cpu } from 'lucide-react'
 import { nearestThinkingLevel, type ModelChoice, type ModelSettings, type SessionModelChoice, type StageModelChoice, type StageRole, type ThinkingLevel } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { useLoad } from './control-ui.tsx'
+import { isImeComposing } from './keyboard.ts'
 import { THINKING_LEVEL_LABELS, useI18n, type MessageKey } from './i18n/index.ts'
 import { usePointerBlurGuard } from './popover-guard.ts'
 
@@ -63,7 +64,7 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
     }
     function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || isImeComposing(event)) return
       event.stopPropagation()
       trigger.current?.focus()
       setOpen(false)
@@ -89,6 +90,7 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
       if (blurGuard.closes(event)) setOpen(false)
     }}
     onKeyDown={event => {
+      if (isImeComposing(event)) return
       if (visible && event.key === 'Escape') { event.stopPropagation(); close() }
     }}>
     <button className="btn btn-ghost model-trigger" type="button" ref={trigger} disabled={disabled}
@@ -184,6 +186,7 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
   })
   return <div id={id} className="model-options" role="region" aria-label={t('chat.availableModels')}
     onKeyDown={event => {
+      if (isImeComposing(event)) return
       if (event.key === 'Enter' && event.target === input.current) event.preventDefault()
       if (event.target instanceof HTMLInputElement && event.target.type === 'range') return
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return

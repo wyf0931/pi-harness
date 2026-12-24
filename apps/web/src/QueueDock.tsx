@@ -3,6 +3,7 @@ import { ArrowUp, Check, ChevronDown, ChevronRight, Paperclip, Pencil, Trash2, X
 import type { QueueAction, QueuedInput } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { isImeComposing } from './keyboard.ts'
 import { useI18n } from './i18n/index.ts'
 
 export function QueueDock({ session, items, busy }: { session: number; items: QueuedInput[]; busy: boolean }) {
@@ -51,7 +52,7 @@ export function QueueDock({ session, items, busy }: { session: number; items: Qu
               value={editing.text} readOnly={pending === item.id}
               onChange={event => setEditing({ id: item.id, text: event.target.value })}
               onKeyDown={event => {
-                if (event.nativeEvent.isComposing || pending !== undefined) return
+                if (isImeComposing(event) || pending !== undefined) return
                 if (event.key === 'Escape') { event.preventDefault(); finishEdit(item.id) }
                 if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
               }} />

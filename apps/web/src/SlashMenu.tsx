@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react'
 import type { CommandInfo } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
+import { isImeComposing } from './keyboard.ts'
 import { useI18n } from './i18n/index.ts'
 
 export function useSlashMenu(workspace: string, draft: string, setDraft: (text: string) => void, visible: boolean, session?: number) {
@@ -60,7 +61,7 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!open || event.nativeEvent.isComposing) return false
+    if (!open || isImeComposing(event)) return false
     if (event.key === 'Escape') {
       event.stopPropagation()
       setDismissed(true)
