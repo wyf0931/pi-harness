@@ -224,3 +224,10 @@ Composer 模型选择弹层内使用离散滑块选择推理深度，选择模�
   - **为什么首期不新增 `get_current_time` 工具（亦不扩充 `PROFILE_TOOLS`）**：获取“今天几号、现在几点”属于通用平台时空常识，做成可选工具不仅污染工具面与 Profile 勾选体验，还迫使每次时间询问额外消耗一次 LLM 工具往返延迟，且模型可能未调用直接产生日期幻觉。仅当未来出现「无 Bash 且单轮持续超长运行后需读结束时刻」等重度长尾需求时，再按需评估以 `deferred` 工具或 MCP 补齐。
 - **时间来源与最小权限边界**：仅读取 Host 内存时钟（`Date`）与 `Intl.DateTimeFormat().resolvedOptions().timeZone`（非法或缺失时回退 `UTC`），通过 whole-second UTC 算术计算偏移与 DST；严禁读取任意环境变量（`process.env`）、宿主文件或启动子进程。
 - **投影与队列无损隔离**：`packages/pi-adapter/project.ts` 与排队编辑逻辑（`replaceQueuedUserText`）在保留模型侧不可变 `<runtime_context>` 的同时剥离尾部注入块，确保聊天界面气泡、侧栏自动标题、QueueDock 预览/编辑、Team 对话摘要与 Eval 抽样完全不被标签污染。
+
+## 2026-12-24 · 唯一委派通道与 Pi CLI 子进程扩展不兼容边界（#157）
+
+Omatelier 仅维护一套原生子代理与团队委派通道，不引入或兼容第二套 `subagent` 工具：
+
+- **唯一原生委派体系**：动态委派通过内置 `list_agents` + `delegate_agent`（`packages/pi-adapter/delegation.ts`），静态编排通过 **Team**（`packages/pi-adapter/team.ts`）。二者底层共享同一个 `runChildConversation()` 原语、Pi Durable `ownership: { kind: 'task', taskId }` 子会话生命周期、`runtime-context` 注入与 Trace 投影，并严格遵守目标 Profile 的工具与沙箱边界。
+- **Pi CLI 子进程扩展边界**：Omatelier 的运行时是内置 `oma` sidecar Host，不支持 Pi CLI 的 `--no-extensions` / `--mode rpc` 等子进程参数。依赖 Pi CLI 子进程运行时的社区扩展（如 `pi-subagents`）在扩展发现/桥接层直接标记为 `unsupported`（不加载、不注册工具、在 Extensions 列表展示原因与 `delegate_agent` / Teams 替代指引，且在 Agents → Extensions 中隐藏未勾选项、仅对已勾选项放在 Incompatible extensions 组以便移除），避免同时暴露 `subagent` 与 `delegate_agent` 两套注册表导致混淆与启动失败。

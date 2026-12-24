@@ -24,6 +24,7 @@ const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: Messa
   delegation: { label: 'profiles.toolGroupDelegation', desc: 'profiles.toolGroupDelegationDesc' },
   discovery: { label: 'profiles.toolGroupDiscovery', desc: 'profiles.toolGroupDiscoveryDesc' },
   models: { label: 'profiles.toolGroupModels', desc: 'profiles.toolGroupModelsDesc' },
+  system: { label: 'profiles.toolGroupSystem', desc: 'profiles.toolGroupSystemDesc' },
   other: { label: 'profiles.toolGroupOther', desc: 'profiles.toolGroupOtherDesc' },
 }
 
@@ -328,7 +329,14 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         </div>
       </div>
       <div {...panel('Tools')}>
-        <ToolChoices selected={initial?.tools} />
+        <ToolChoices
+          selected={initial?.tools}
+          memoryEnabled={memoryEnabled}
+          memoryMode={memoryMode}
+          mcpCount={selectedMcp.length}
+          extensionCount={selectedExtensions.length}
+          inheritExtensions={inheritExtensions}
+        />
       </div>
       <div {...panel('Routing')}>
         <label className="check-field profile-orchestration-toggle">
@@ -426,7 +434,9 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
                   {group.id === 'tools'
                     ? t('extensions.toolsCount', { count: item.tools.length })
                     : group.id === 'incompatible'
-                      ? (item.error ? t('extensions.error') : t('extensions.tuiOnly'))
+                      ? (item.compatibility === 'unsupported'
+                        ? t('extensions.unsupported')
+                        : item.error ? t('extensions.error') : t('extensions.tuiOnly'))
                       : item.source}
                   {item.hidden ? ` · ${t('common.hidden')}` : ''}
                 </span>
@@ -584,15 +594,40 @@ function selectedTools(form: FormData) {
   return PROFILE_TOOLS.filter(tool => checked.includes(tool))
 }
 
-function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly ProfileTool[] }) {
+function ToolChoices({
+  selected = DEFAULT_PROFILE_TOOLS,
+  memoryEnabled = false,
+  memoryMode = 'deferred',
+  mcpCount = 0,
+  extensionCount = 0,
+  inheritExtensions = false,
+}: {
+  selected?: readonly ProfileTool[]
+  memoryEnabled?: boolean
+  memoryMode?: MemoryDiscoveryMode
+  mcpCount?: number
+  extensionCount?: number
+  inheritExtensions?: boolean
+}) {
   const { t } = useI18n()
   const id = useId()
   const groups = groupProfileTools(PROFILE_TOOLS)
   function toolName(tool: ProfileTool) {
     if (tool === 'generate_image') return t('profiles.toolLabelImage')
     if (tool === 'classify_text') return t('profiles.toolLabelDecision')
+    if (tool === 'list_workspace_files') return t('profiles.toolLabelListWorkspaceFiles')
+    if (tool === 'list_skills') return t('profiles.toolLabelListSkills')
+    if (tool === 'load_skill') return t('profiles.toolLabelLoadSkill')
+    if (tool === 'list_agents') return t('profiles.toolLabelListAgents')
+    if (tool === 'publish_artifact') return t('profiles.toolLabelPublishArtifact')
     return profileToolLabel(tool)
   }
+  const memorySummary = memoryEnabled
+    ? (memoryMode === 'direct' ? t('profiles.toolsExternalMemoryDirect') : t('profiles.toolsExternalMemoryDeferred'))
+    : t('profiles.toolsExternalMemoryOff')
+  const extensionSummary = inheritExtensions
+    ? t('profiles.toolsExternalExtensionsAll')
+    : t('profiles.toolsExternalExtensionsCount', { count: extensionCount })
   return <>
     <p className="control-muted">{t('profiles.toolsHint')}</p>
     <div className="profile-tool-groups">
@@ -611,5 +646,17 @@ function ToolChoices({ selected = DEFAULT_PROFILE_TOOLS }: { selected?: readonly
         </div>
       </section>)}
     </div>
+    <details className="profile-tool-group profile-extension-secondary" style={{ marginTop: 8 }}>
+      <summary className="profile-tool-group-summary">
+        <span className="profile-tool-group-title">{t('profiles.toolsExternalTitle')}</span>
+        <span className="profile-tool-group-description">{t('profiles.toolsExternalDesc')}</span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      <div className="profile-resource-grid" style={{ marginTop: 2 }}>
+        <span className="profile-tool-group-description">{t('profiles.tabMemory')}: {memorySummary}</span>
+        <span className="profile-tool-group-description">{t('profiles.tabMcp')}: {t('profiles.toolsExternalMcpCount', { count: mcpCount })}</span>
+        <span className="profile-tool-group-description">{t('profiles.tabExtensions')}: {extensionSummary}</span>
+      </div>
+    </details>
   </>
 }

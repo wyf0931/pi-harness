@@ -1,3 +1,30 @@
+## 2026-12-24 · #156 Agents Tools 标签页显式化系统内置工具并新增独立 System 分组
+
+任务分支 `wyf0931/agents-tools-list_workspace_files-list_skills-lo`（提交 `8092bb0`，基于 `develop` `85e1370`）已以 `git merge --no-ff` 合入本地 `develop`（`0c2c5f3`，解决 `CHANGELOG.md` 与 `docs/DESIGN.md` 同 #157 的并行文档冲突）。
+
+- **协议与注册表**：`packages/protocol/index.ts` 将 `list_workspace_files`、`list_skills`、`load_skill`、`list_agents`、`publish_artifact` 纳入 `DEFAULT_PROFILE_TOOLS` 与 `PROFILE_TOOLS`（`apps/server/profiles.ts` 的 `z.enum(PROFILE_TOOLS)` 自动放行校验与持久化）。
+- **适配层严格授权**：`packages/pi-adapter/index.ts` 与 `packages/pi-adapter/delegation.ts` 不再静默挂载 `inspect` / `profile-skills` / `artifact-library` / 整包 `profile-delegation`，拆分为独立单工具扩展（`profile-tool-list_skills`、`profile-tool-load_skill`、`profile-tool-list_agents`、`profile-tool-delegate_agent`、`profile-tool-publish_artifact`）并按 Profile `tools` 逐项授权；`team-file-artifacts` 仅保留 `write` 后自动捕获文件产物 hook；子会话/Team（`allowDelegation: false`）继续同时禁用 `list_agents` 与 `delegate_agent`；`instructionsFor()` 仅在对应工具实际启用时追加使用说明；`summarizeProfile()` 同步过滤 `list_agents`。
+- **UI 分组与透明化**：`apps/web/src/profile-tools.ts`、`apps/web/src/ProfilesPage.tsx` 与中英文 i18n 新增独立的 **System / 系统** 分组（保持既有 6 组与 `.profile-tool-group` 卡片样式一致），提供 5 个工具的中英文可读标签，更新 `profiles.toolsHint`，并在 Tools 标签页底部复用可折叠的 `.profile-extension-secondary` 样式展示「其他工具来源」（Memory / MCP / Extensions）。
+- **官方 Registry**：`registry/agents.json` 全部 7 个官方 Agent 补齐其所需的系统内置工具并递增版本号（`1.0.1` / `coder` `1.1.1`）。同步更新 `docs/DESIGN.md` 与 `CHANGELOG.md`。
+- **测试**：新增 `tests/profile-system-tools.test.mjs` 覆盖 8 种最小权限与单工具组合及 `instructions` 严格对齐；更新 `tests/profile-tools-groups.test.mjs`（分组单测 + Chrome E2E 含 390px 与重启持久化）、`tests/profile-workspace.test.mjs`、`tests/profiles.test.mjs` 与 `tests/resource-registry.test.mjs`。
+
+验证：任务分支与 `develop`（`0c2c5f3`）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（agents 7）、`npm run build`、`git diff --check`，以及 `node --test tests/profile-system-tools.test.mjs tests/profile-tools-groups.test.mjs tests/resource-registry.test.mjs`（12/12）；任务分支另外通过 `tests/agent-delegation.test.mjs`（2/2）与 `tests/profile-workspace.test.mjs`（2/2）。
+
+未验证条件：`tests/profiles.test.mjs` 的 `Chrome creates a scoped profile and real Qwen loads its selected skill` 在无真实 Qwen 凭据环境下因发送按钮禁用超时（已通过前面的 `specialist.tools` 断言）；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；真实 App 人工 UAT 待在 `develop` 确认。
+
+## 2026-12-24 · #157 Subagent 理念梳理与 Pi CLI 子进程扩展不兼容标记（F41）
+
+任务分支 `wyf0931/pi-subagents-omatelier-pi-cli-oma-sidecar-delega`（提交 `8160c7a`，先 ff-only 同步 `develop` `85e1370`）已以 `git merge --no-ff` 合入本地 `develop`（`62d8545`）。
+
+- **理念与实现梳理**：确认 Omatelier 原生委派体系（`list_agents` + `delegate_agent` 与 **Teams**）底层已共享同一个 `runChildConversation()` 原语、Pi Durable `ownership: { kind: 'task', taskId }` 子会话生命周期、`runtime-context` 注入与 Trace 投影，无内部重复实现；`registry/agents.json` 中 `coder` 的旧 `subagent` 描述已在 `develop`（`#155`）清理为 `delegate_agent`。唯一冗余/冲突来自社区 npm 扩展 `pi-subagents`（依赖 Pi CLI `--no-extensions` / `--mode rpc` 子进程参数，与 `oma` sidecar Host 不兼容）。
+- **协议与桥接层**：`packages/protocol/index.ts` 为 `PiExtensionCompatibility` 新增 `'unsupported'`；`packages/pi-adapter/pi-extension-bridge.ts` 在加载扩展前识别已知包（`pi-subagents`）与入口包含 `--no-extensions` + `--mode rpc` / `--no-session` 的通用 Pi CLI 子进程扩展，直接返回 `compatibility: 'unsupported'`、`tools: []` 与替代指引，不导入模块、不注册工具；提取 `isExtensionLoadable()` 消除三处重复条件；`runSubprocess` 在 `stderr` 命中 `Unknown option "--no-extensions"` 时追加可读诊断与 `delegate_agent` / Teams 指引。
+- **UI 与文案**：`apps/web/src/ExtensionsPage.tsx` 展示本地化的 `Unsupported` / `不支持` 与替代说明（`data-compatibility="unsupported"`），不再标为 Compatible；`apps/web/src/profile-tools.ts` 与 `apps/web/src/ProfilesPage.tsx` 在 Agents → Extensions 中隐藏未勾选的 `unsupported` 扩展，仅对已勾选项归入 `Incompatible extensions` 并标注 `Unsupported` / `不支持` 以便取消勾选。中英文 i18n（`extensions.unsupported`、`extensions.unsupportedReason`）、`docs/DECISIONS.md`、`docs/DESIGN.md` 与 `CHANGELOG.md` 同步。
+- **测试**：`tests/pi-extensions.test.mjs` 新增隔离 `pi-subagents` 包与通用 Pi CLI 子进程扩展夹具、Chrome 卡片与 Profile 编辑器断言，本地扩展回归将 `pi-subagents` 改为断言 `unsupported` / `tools: []` 并保留 `pi-lens`、`@narumitw/pi-goal`、`@juicesharp/rpiv-todo` 正常加载；`tests/profile-tools-groups.test.mjs` 覆盖 `unsupported` 分组。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:pi-extensions`（3/3，含本机 `~/.pi/agent` 实际 `pi-subagents` 检测）、`node --test tests/profile-tools-groups.test.mjs`（5/5）、`npm run test:i18n`（7/7）与 `node --test tests/agent-delegation.test.mjs`（2/2）；`develop`（`62d8545`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F41`（3/3，F41 passing）。
+
+未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；未修改用户本机 `~/.pi/agent`（UAT 时可手动移除 `npm:pi-subagents` 后刷新 Extensions）；真实 Omatelier.app 窗口视觉与人工 UAT 待确认。
+
 ## 2026-12-24 · #155 官方 Registry 产品交付角色套件（PM / Project Manager / UI·UX Designer + coder v1.1.0）及 5 个专业化 Skills
 
 任务分支 `wyf0931/registry-agent-profiles-ui-ux-coder-skills-jtbd`（提交 `9d4e3f8`）已以 `git merge --no-ff` 合入本地 `develop`（`06e0263`）。

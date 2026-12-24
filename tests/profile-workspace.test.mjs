@@ -66,7 +66,7 @@ test('Profile reuse across isolated workspaces enforces skill and file boundarie
       instructions: 'Stay inside the active session workspace.',
       skillIds: [userHelper.id, shadowedUser.id],
       mcpServers: ['allowed_fixture'],
-      tools: ['read', 'write'],
+      tools: ['read', 'write', 'list_workspace_files', 'list_skills', 'load_skill'],
     })
     assert.ok(profile)
 

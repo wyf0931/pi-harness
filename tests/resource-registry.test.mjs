@@ -371,8 +371,8 @@ if (cmd === 'install') {
     assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 3)
     assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
     assert.equal(agents.coder.payload.recommendedSkills.length, 12)
-    assert.equal(agents.coder.version, '1.1.0')
-    assert.equal(agents.coder.installRef, 'official/agent-coder@1.1.0')
+    assert.equal(agents.coder.version, '1.1.1')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@1.1.1')
     for (const retired of ['elite-coder', 'spec-pipeline', 'spa-web-scraping']) {
       assert.ok(!agents.coder.payload.recommendedSkills.includes(retired))
       assert.ok(!agents['Data Collector'].payload.recommendedSkills.includes(retired))
@@ -1081,7 +1081,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       workspace: workspaceId,
     })
     assert.equal(upgradedCoder.status, 200)
-    assert.equal(upgradedCoder.json.version, '1.1.0')
+    assert.equal(upgradedCoder.json.version, '1.1.1')
 
     // Install the 3 new product-delivery roles
     const installedIds = { coder: upgradedCoder.json.targetId }

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -299,6 +300,25 @@ function createEventBus() {
   }
 }
 
+const UNSUPPORTED_PI_CLI_PACKAGES = new Set(['pi-subagents'])
+const UNSUPPORTED_PI_CLI_REASON = 'Requires Pi CLI subprocess mode (--no-extensions / --mode rpc), which Omatelier sidecar Host does not support. Use built-in delegate_agent / Teams instead.'
+
+async function detectUnsupportedReason(candidate: DiscoveredPiExtension): Promise<string | undefined> {
+  const pkg = candidate.packageName ?? candidate.name.split(' ')[0]
+  if (UNSUPPORTED_PI_CLI_PACKAGES.has(pkg)) return UNSUPPORTED_PI_CLI_REASON
+  try {
+    const content = (await readFile(candidate.filePath, 'utf8')).slice(0, 262_144)
+    if (content.includes('--no-extensions') && (/--mode['"`\s,]+rpc/.test(content) || content.includes('--no-session'))) {
+      return UNSUPPORTED_PI_CLI_REASON
+    }
+  } catch { /* let module import report unreadable files */ }
+  return undefined
+}
+
+function isExtensionLoadable(state: LoadedPiExtension): boolean {
+  return Boolean(state.extension && !state.error && state.compatibility !== 'tui-only' && state.compatibility !== 'unsupported')
+}
+
 function runSubprocess(command: string, args: string[], options?: { cwd?: string; timeout?: number; signal?: AbortSignal }) {
   return new Promise<{ stdout: string; stderr: string; code: number; killed: boolean }>(resolvePromise => {
     const cwd = options?.cwd ?? sessionScope.getStore()?.cwd ?? process.cwd()
@@ -310,7 +330,11 @@ function runSubprocess(command: string, args: string[], options?: { cwd?: string
     }, (error, stdout, stderr) => {
       const err = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null
       const code = !err ? 0 : typeof err.code === 'number' ? err.code : 1
-      resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code, killed: Boolean(err?.killed) })
+      let stderrText = String(stderr ?? '')
+      if (stderrText.includes('Unknown option "--no-extensions"')) {
+        stderrText += '\nOmatelier does not support Pi CLI subprocess flags like --no-extensions; use built-in delegate_agent / Teams instead.'
+      }
+      resolvePromise({ stdout: String(stdout ?? ''), stderr: stderrText, code, killed: Boolean(err?.killed) })
     })
   })
 }
@@ -442,6 +466,19 @@ export type LoadedPiExtension = {
 
 export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension): Promise<LoadedPiExtension> {
   const durableName = `pi-ext:${candidate.id}`
+  const unsupportedReason = await detectUnsupportedReason(candidate)
+  if (unsupportedReason) {
+    return {
+      candidate,
+      durableName,
+      compatibility: 'unsupported',
+      tools: [],
+      commands: [],
+      events: [],
+      skippedApis: [],
+      error: unsupportedReason,
+    }
+  }
   const tools = new Map<string, CapturedTool>()
   const handlers = new Map<string, CapturedHandler[]>()
   const commands: string[] = []
@@ -853,7 +890,7 @@ export function managePiExtensions(
       source: candidate.source,
       packageName: candidate.packageName,
       entryPath: candidate.entryPath,
-      loaded: Boolean(!state.error && state.compatibility !== 'tui-only'),
+      loaded: isExtensionLoadable(state),
       compatibility: state.compatibility,
       tools: state.tools,
       commands: state.commands,
@@ -870,7 +907,7 @@ export function managePiExtensions(
     if (existing?.extension) registry.uninstall(existing.extension)
     const state = await loadAndBridgePiExtension(candidate)
     loaded.set(candidate.id, state)
-    if (state.extension && !state.error && state.compatibility !== 'tui-only') {
+    if (isExtensionLoadable(state) && state.extension) {
       registry.install(state.extension)
     }
     return state
@@ -881,7 +918,7 @@ export function managePiExtensions(
     const allowed = inherit ? undefined : new Set(profile.extensionIds ?? [])
     const selected: Extension[] = []
     for (const [id, state] of loaded.entries()) {
-      if (!state.extension || state.error || state.compatibility === 'tui-only') continue
+      if (!isExtensionLoadable(state) || !state.extension) continue
       if (state.candidate.source === 'Workspace') {
         if (state.candidate.workspacePath !== workspacePath) continue
         selected.push(state.extension)

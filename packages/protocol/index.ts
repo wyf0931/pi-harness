@@ -618,7 +618,11 @@ export type TracePage = {
   }
 }
 
-export const DEFAULT_PROFILE_TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'delegate_agent'] as const
+export const DEFAULT_PROFILE_TOOLS = [
+  'read', 'write', 'edit', 'bash', 'grep', 'find', 'ls',
+  'delegate_agent',
+  'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact',
+] as const
 export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'search_tools', 'generate_image', 'classify_text'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
@@ -840,7 +844,7 @@ export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
 }
 
 export type PiExtensionSource = 'Pi' | 'Pi package' | 'User' | 'Workspace'
-export type PiExtensionCompatibility = 'compatible' | 'partial' | 'tui-only' | 'error'
+export type PiExtensionCompatibility = 'compatible' | 'partial' | 'tui-only' | 'unsupported' | 'error'
 export type PiExtensionDiscoveryPolicy = {
   includePiHome: boolean
   includePiPackages: boolean
