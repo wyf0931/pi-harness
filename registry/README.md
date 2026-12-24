@@ -46,8 +46,9 @@ Every index file (both official files in `registry/` and third-party HTTP(S) JSO
 
 ## Official Content Sources
 
-- Self-authored and Research skills in `skills.json` mirror <https://github.com/wyf0931/skills>; mature external skills are discovered and installed through the `skills.sh` source and are not duplicated here. Skills Discover lists only the official index until a search term is entered; `skills.sh` is queried only for non-empty searches.
-- `agents.json` holds portable Agent Profiles derived from local profiles with machine-specific paths, hardware notes, and local environment details removed. Profiles reference skills by name; external skills remain discoverable through `skills.sh` and missing dependencies are reported on install.
+- Self-authored Product, Design, Engineering, Data, and Research skills in `skills.json` mirror <https://github.com/wyf0931/skills>; mature external skills are discovered and installed through the `skills.sh` source and are not duplicated here. Skills Discover lists only the official index until a search term is entered; `skills.sh` is queried only for non-empty searches.
+- `agents.json` holds portable Agent Profiles following a layered **thin-harness + frontier-model + specialized-skill** architecture: Profile `instructions` stay concise (role taste, hard boundaries, handoff contract, and skill routing) without stuffing general domain knowledge the model already knows, while exact schemas, formulas, thresholds, and execution checklists live in on-demand `SKILL.md` entries.
+- The four product-delivery roles form an explicit pipeline: `Product Manager` (`jtbd-odi-opportunity`, `product-discovery-prd`) → `Project Manager` (`user-story-delivery`) → `UI/UX Designer` (`ui-ux-design-spec`) → `coder` (`principal-engineer-delivery`). Each profile requests minimal-privilege tools for its role; missing recommended skills are reported on install.
 - `mcp-servers.json` entries must be portable: no personal paths, credentials, cookies, or user-specific query parameters. Use environment placeholders such as `${DEEPSEEK_API_KEY}` (see the UI's `mcp.env` hint) for required secrets.
 - `commands.json` contains generic prompt commands only; personal blog publishing commands remain local.
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "skill",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-24",
   "entries": [
     {
       "name": "research-discovery",
@@ -241,6 +241,91 @@
       ],
       "payload": {
         "content": "---\nname: wikipedia-hub\ndescription: >\n  Wikipedia 百科搜索与内容阅读：搜索百科文章、查看页面内容（含章节）、支持多语言。\n  当用户提到「wikipedia」「wiki」「百科」「维基百科」「维基」「查一下XXX是什么」\n  「XX的定义」「XX的历史背景」「搜索百科」时使用。\n  也适用于用户需要查找某个概念、人物、技术、事件的百科介绍，\n  包括需要跨语言搜索（英文/中文/日文等）或需要查看文章详细内容时。\n  即使用户说「帮我查查维基上怎么说」「百科上关于XX的介绍」「wiki一下」也应触发。\n---\n\n# Wikipedia Hub — 百科搜索与阅读\n\n通过 MediaWiki API 搜索和阅读 Wikipedia 百科文章。\n无需 API Key，完全免费，支持多语言。\n\n## 依赖\n\n```bash\npip install httpx\n```\n\n---\n\n## 功能一：搜索百科文章\n\n使用 `scripts/wiki_search.py`，通过 MediaWiki `action=query&list=search` API 搜索。\n\n```bash\n# 英文搜索（默认）\npython scripts/wiki_search.py --query \"transformer\"\n\n# 中文搜索\npython scripts/wiki_search.py --query \"深度学习\" --lang zh\n\n# 日文搜索\npython scripts/wiki_search.py --query \"機械学習\" --lang ja\n\n# 指定返回数量\npython scripts/wiki_search.py --query \"machine learning\" --max 5\n\n# JSON 输出\npython scripts/wiki_search.py --query \"attention mechanism\" --json\n```\n\n### 参数\n\n| 参数 | 说明 |\n|------|------|\n| `--query`, `-q` | 搜索关键词（必填） |\n| `--lang`, `-l` | 语言版本：`en`（默认）、`zh`、`ja`、`de`、`fr`、`es`、`ko` 等 |\n| `--max`, `-m` | 返回条数（默认 10，上限 50） |\n| `--json` | JSON 格式输出 |\n\n### 输出字段\n\n`title`（文章标题）、`url`（百科链接）、`snippet`（摘要片段，已去 HTML 标签）、`word_count`（词数）、`size`（字节数）、`timestamp`（最后编辑时间）、`page_id`、`section_title`（匹配章节标题，如有）、`section_snippet`（匹配章节摘要，如有）。\n\n---\n\n## 功能二：查看文章内容\n\n使用 `scripts/wiki_page.py`，获取文章的完整内容或特定章节。\n\n```bash\n# 查看文章摘要（前几段）\npython scripts/wiki_page.py --title \"Transformer (deep learning architecture)\"\n\n# 查看文章简介\npython scripts/wiki_page.py --title \"深度学习\" --lang zh\n\n# 查看完整内容\npython scripts/wiki_page.py --title \"Attention\" --full\n\n# 查看特定章节\npython scripts/wiki_page.py --title \"Machine learning\" --section History\n\n# 查看前 10 段（默认）\npython scripts/wiki_page.py --title \"Python\" --max-paragraphs 5\n\n# 按页面 ID 查看\npython scripts/wiki_page.py --page-id 12345678\n\n# JSON 输出\npython scripts/wiki_page.py --title \"Rust\" --full --json\n```\n\n### 参数\n\n| 参数 | 说明 |\n|------|------|\n| `--title` | 文章标题（与 `--page-id` 二选一） |\n| `--page-id` | 页面 ID（与 `--title` 二选一） |\n| `--lang`, `-l` | 语言版本（默认 `en`） |\n| `--full` | 获取完整正文（默认只获取简介） |\n| `--section` | 获取特定章节（大小写不敏感，支持部分匹配） |\n| `--max-paragraphs`, `-m` | 最大段落数（默认 10，--full 模式下忽略此限制） |\n| `--json` | JSON 格式输出 |\n\n### 输出字段\n\n`title`、`url`、`page_id`、`extract`（正文段落数组）、`total_paragraphs`、`section`（章节名，如指定）、`lang`。\n\n---\n\n## 功能三：文章摘要（快速概览）\n\n```bash\n# 快速查看概念简介\npython scripts/wiki_page.py --title \"Large language model\"\n\n# 获取前几段作为概述\npython scripts/wiki_page.py --title \"Quantum computing\" --max-paragraphs 3\n```\n\n---\n\n## 常用工作流\n\n### 场景 1：查概念定义\n\n```bash\n# 先搜索确认文章\npython scripts/wiki_search.py --query \"attention mechanism\"\n\n# 再查看文章简介\npython scripts/wiki_page.py --title \"Attention (machine learning)\"\n```\n\n### 场景 2：中英双语查\n\n```bash\n# 英文查\npython scripts/wiki_page.py --title \"Reinforcement learning\" --max-paragraphs 3\n\n# 中文查\npython scripts/wiki_page.py --title \"强化学习\" --lang zh --max-paragraphs 3\n```\n\n### 场景 3：查阅历史背景\n\n```bash\npython scripts/wiki_page.py --title \"History of artificial intelligence\" --full\n```\n\n### 场景 4：技术对比\n\n```bash\npython scripts/wiki_page.py --title \"Python\" --section \"Design philosophy\"\npython scripts/wiki_page.py --title \"Rust\" --section \"Design principles\"\n```\n\n---\n\n## API 端点参考\n\n完整文档见 `references/api_reference.md`。\n\n| 端点 | 用途 |\n|------|------|\n| `GET {lang}.wikipedia.org/w/api.php?action=query&list=search` | 搜索文章 |\n| `GET {lang}.wikipedia.org/w/api.php?action=query&prop=extracts` | 获取文章正文 |\n| `GET {lang}.wikipedia.org/w/api.php?action=parse` | 解析页面内容 |\n\n### 支持的语言\n\n`en`（英文）、`zh`（中文）、`ja`（日文）、`de`（德文）、`fr`（法文）、`es`（西班牙文）、`ko`（韩文）、`ru`（俄文）、`pt`（葡萄牙文）、`it`（意大利文）、`ar`（阿拉伯文）等。\n\n---\n\n## 注意事项\n\n1. **无速率限制**：MediaWiki API 无需 Key，无公开速率限制，但请勿过度频繁请求\n2. **搜索结果**：搜索返回的是匹配段落片段，完整内容需用 `wiki_page.py` 获取\n3. **HTML 标签**：搜索结果的 snippet 包含 `<span class=\"searchmatch\">` 标签，脚本已自动清理\n4. **章节匹配**：`--section` 参数支持部分匹配，如 \"History\" 可匹配 \"History and background\"\n5. **中文搜索**：中文搜索性能良好，支持简繁体\n6. **页面 URL**：URL 中的空格会被替换为下划线，这是 Wikipedia 的约定\n"
+      }
+    },
+    {
+      "name": "jtbd-odi-opportunity",
+      "description": "用 JTBD（Desirability）与 Anthony Ulwick ODI 机会分量化评估产品需求，补足 Viability/Feasibility 三圈判断，输出固定字段结构化机会记录表与可选 JSONL。适用于需求发现、机会排序与立项前决策。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/jtbd-odi-opportunity@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/product/jtbd-odi-opportunity",
+      "tags": [
+        "product",
+        "jtbd",
+        "odi",
+        "discovery"
+      ],
+      "payload": {
+        "content": "---\nname: jtbd-odi-opportunity\ndescription: 用 JTBD（Desirability）与 Anthony Ulwick ODI 机会分量化评估产品需求，补足 Viability/Feasibility 三圈判断，输出固定字段结构化机会记录表与可选 JSONL。适用于需求发现、机会排序与立项前决策。\n---\n\n# JTBD & ODI Opportunity Record\n\n将用户调研、访谈或业务输入转化为可排序、可追溯、面向立项决策的结构化机会记录。\n\n## 硬性规则\n\n1. **三圈边界**：JTBD 只回答 **Desirability**（用户在何情境下想取得何种进展、为何不满现有方案）；不得以高需求直接推导 **Viability**（商业价值/留存/收入/护城河）或 **Feasibility**（技术/合规/成本可行性），三圈必须分别给出结论、证据、置信度（`High / Medium / Low`）与关键未知。\n2. **ODI 机会分公式与分档**（Importance、Satisfaction 均为 1–10 整数或一位小数）：\n   - `Opportunity Score = Importance + max(Importance - Satisfaction, 0)`\n   - `> 15`：`严重未满足`（最值得优先投入）\n   - `10–15`（含边界）：`未充分满足`（选择性投入或继续验证）\n   - `< 10`：`已过度满足`（停止投入，别做）\n   - **校准样例**：`I=9, S=2 → 16`（严重未满足）；`I=8, S=3 → 13`（未充分满足）；`I=6, S=7 → 6`（已过度满足）。\n3. **证据纪律**：所有打分与结论必须绑定输入证据或真实资料；无一手数据支撑的分数必须显式标注 `[Assumption]` 并给出最小验证动作，禁止伪造小数精度或编造调研样本。\n4. **表述规范**：\n   - Job Statement 覆盖 `When ... I want to ... so I can ...` 并标明维度（functional / emotional / social）。\n   - Desired Outcome 按 ODI 结构（direction + metric + object + contextual clarifier），不含具体功能解法。\n\n## 固定输出契约\n\n按 `Opportunity Score` 降序输出以下 11 列 Markdown 表格；用户需要持久化或脚本处理时，额外输出同字段 JSONL（键名：`record_id`, `date`, `analyst`, `segment_context`, `job_statement`, `current_alternatives`, `desired_outcome`, `importance`, `satisfaction`, `opportunity_score`, `band`, `desirability`, `viability`, `feasibility`, `decision`, `next_step`）：\n\n| Record ID / Date / Analyst | Segment / Persona / Context | Job Statement | Current Alternatives / Pain | Desired Outcome | Importance (1–10) | Satisfaction (1–10) | Opportunity Score | Band / Priority | Desirability / Viability / Feasibility | Decision / Next Step |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n\n- **Decision 枚举**：`Invest` / `Validate` / `Park` / `Kill`，并写明下一步最小验证或立项动作。\n- **反模式（直接驳回）**：把功能点当 Job；未算公式凭感觉排序；三圈混为一谈；把假设包装成既定事实。\n- **衔接**：进入方案与 MVP 界定衔接 `product-discovery-prd`。\n"
+      }
+    },
+    {
+      "name": "product-discovery-prd",
+      "description": "面向决策的精炼 PRD 与 MVP 范围界定：绑定 JTBD/ODI 机会记录、价值取舍、可证伪指标、风险与验证计划，明确交接给 Project Manager 与 UI/UX Designer 的边界。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/product-discovery-prd@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/product/product-discovery-prd",
+      "tags": [
+        "product",
+        "prd",
+        "mvp",
+        "strategy"
+      ],
+      "payload": {
+        "content": "---\nname: product-discovery-prd\ndescription: 面向决策的精炼 PRD 与 MVP 范围界定：绑定 JTBD/ODI 机会记录、价值取舍、可证伪指标、风险与验证计划，明确交接给 Project Manager 与 UI/UX Designer 的边界。\n---\n\n# Decision-Oriented PRD\n\n产出以决策为核心的精炼 PRD——每一节服务于「做不做、为什么现在做、做到什么程度算成」，拒绝冗长八股文。\n\n## 必备章节\n\n1. **机会锚点**：引用 `jtbd-odi-opportunity` 的 Record ID、机会分与三圈结论（Desirability / Viability / Feasibility）；缺失时先补齐机会评估，未验证项标 `[Assumption]`。\n2. **目标用户与明确非目标用户**：谁受益、谁不在本次服务范围内。\n3. **核心价值主张与方案取舍**：推荐方案、至少 1 个被否决的替代方案及否决理由，以及显式 **Non-Goals（本期不做）**。\n4. **MVP 范围与核心场景**：按「Must Have（缺之不成立）/ Deferred（后续迭代）」划定最小闭环，描述用户目标与业务规则，不越界写像素级 UI 或代码实现。\n5. **可证伪成功指标**：先行指标（行为变化）、滞后指标（核心价值）、护栏指标（不可恶化的底线），并给出基线或基线获取方式。\n6. **关键风险与最小验证计划**：假设清单、上线前最低成本验证方式、上线后止损/回滚信号。\n\n## 交付自检与衔接\n\n- **驳回标准**：无问题证据直接列功能清单；缺少 Non-Goals 或否决方案；使用无法证伪的虚荣指标。\n- **下游交接**：确认 PRD 后交 **Project Manager**（`user-story-delivery`）拆解 User Stories 与进度，交 **UI/UX Designer**（`ui-ux-design-spec`）输出交互与视觉规范。\n"
+      }
+    },
+    {
+      "name": "user-story-delivery",
+      "description": "将 PRD 拆解为符合 INVEST 与 Given/When/Then 验收标准的可执行 User Stories，并维护 Backlog、里程碑、RAID 风险日志与可持续项目状态账本。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/user-story-delivery@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/product/user-story-delivery",
+      "tags": [
+        "project-management",
+        "user-story",
+        "backlog",
+        "delivery"
+      ],
+      "payload": {
+        "content": "---\nname: user-story-delivery\ndescription: 将 PRD 拆解为符合 INVEST 与 Given/When/Then 验收标准的可执行 User Stories，并维护 Backlog、里程碑、RAID 风险日志与可持续项目状态账本。\n---\n\n# User Story & Continuous Delivery Management\n\n将产品决策拆解为可直接交给 UI/UX 与工程执行的可验收交付切片，并持续维护基于证据的项目进度。\n\n## 输出契约\n\n### 1. User Stories（垂直切片，直接可执行）\n每条 Story 必须包含：\n- **ID / Title / Priority / Size** 与上游 PRD/机会锚点\n- **Story 表述**与 **INVEST 检查**：若违反任一项（尤其是 Independent / Small / Testable），必须先拆分再入 Backlog\n- **Acceptance Criteria（Given / When / Then）**：同时覆盖主路径、关键边界/错误态与非功能约束（权限/性能/兼容），保证 `coder` 可直接据此写自动化测试\n- **依赖与前置条件**：是否需 UI/UX 规范、接口契约或外部审批\n\n### 2. 里程碑与依赖路径\n- 按端到端可交付增量组织里程碑，标出关键路径与并行切片，不按前后端水平分层切碎价值。\n\n### 3. RAID 日志（每项必填 Owner 与动作）\n| ID | Type (R/A/I/D) | Description | Impact | Owner | Mitigation / Action | Trigger / Due |\n| --- | --- | --- | --- | --- | --- | --- |\n\n### 4. 持续状态账本（Progress Update）\n每次推进更新固定字段：**日期 / 当前里程碑 / 整体状态（`On Track | At Risk | Blocked`）/ 已完成（附可核验交付物）/ 进行中 / 阻塞与升级路径 / 新增决策 / 下次检查点**。\n\n## 边界与自检\n\n- **驳回标准**：出现「体验流畅」「响应快」等不可测验收标准；缺少失败/边界用例；无 Owner 的风险；无证据支撑的「接近完成」。\n- **边界**：不越权改写产品价值/范围（交 Product Manager），不规定视觉样式（交 UI/UX Designer），不写生产代码（交 coder）。\n"
+      }
+    },
+    {
+      "name": "ui-ux-design-spec",
+      "description": "基于目标代码库既有设计系统与语义令牌，产出可直接交付 coder 实现的 UI/UX 设计规范（组件解剖、令牌绑定、完整状态矩阵、交互/无障碍/响应式契约与设计验收清单）。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/ui-ux-design-spec@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/design/ui-ux-design-spec",
+      "tags": [
+        "design",
+        "ui",
+        "ux",
+        "accessibility"
+      ],
+      "payload": {
+        "content": "---\nname: ui-ux-design-spec\ndescription: 基于目标代码库既有设计系统与语义令牌，产出可直接交付 coder 实现的 UI/UX 设计规范（组件解剖、令牌绑定、完整状态矩阵、交互/无障碍/响应式契约与设计验收清单）。\n---\n\n# Implementation-Ready UI/UX Design Spec\n\n产出工程零猜测的交互与视觉规范。先读目标仓库现有设计系统再下笔，拒绝空泛审美词。\n\n## 执行契约\n\n1. **设计系统基线审计（先读后设）**：先读取目标仓库的 `docs/DESIGN.md`、主题/样式令牌与既有组件；列出直接复用的原语，任何新增令牌或样式例外必须给出理由。\n2. **信息架构与用户流程**：入口、主路径、取消/撤销/错误恢复路径与反馈闭环。\n3. **组件解剖与令牌绑定**：结构层级、间距/排版/圆角/动效全部绑定语义令牌（如 `--surface`、`--ink`、`--radius-box`），禁止在存在主题抽象时硬编码色值；兼顾 Light/Dark 与多主题。\n4. **完整状态矩阵**：逐组件定义 `default` / `hover`（仅 `hover: hover` 设备）/ `active` / `focus-visible`（键盘 vs 指针模态）/ `disabled` / `loading` / `empty` / `error` 的视觉与文案。\n5. **交互、响应式与无障碍契约**：\n   - 键盘流（Tab 顺序、Enter/Space/Escape、弹窗打开与关闭后的焦点归还）与语义 ARIA 角色/标签\n   - WCAG AA 对比度与触控/点击热区\n   - 桌面（含 macOS App/Web 平台规范）与窄屏（如 390px）断点行为，确保无横向溢出与长文本截断/换行策略\n6. **设计验收清单**：输出可由 `coder` 用 Playwright / Chrome DevTools 逐项断言的检查表。\n\n## 边界与自检\n\n- **驳回标准**：使用「简洁/现代/高级感」代替可实现规格；遗漏空态/错态/键盘焦点；无视既有主题令牌另起炉灶。\n- **衔接**：依据上游 PRD 与 User Stories 输出规范，交付 `coder`（`principal-engineer-delivery`）实现与验证。\n"
+      }
+    },
+    {
+      "name": "principal-engineer-delivery",
+      "description": "顶级工程师一键端到端交付协议：需求/设计对齐、存量代码侦察、显式计划与风险检查、根因修复、四层端到端自验（静态/单测/集成/真实运行）与诚实交付报告。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/principal-engineer-delivery@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/engineering/principal-engineer-delivery",
+      "tags": [
+        "engineering",
+        "delivery",
+        "verification",
+        "debugging"
+      ],
+      "payload": {
+        "content": "---\nname: principal-engineer-delivery\ndescription: 顶级工程师一键端到端交付协议：需求/设计对齐、存量代码侦察、显式计划与风险检查、根因修复、四层端到端自验（静态/单测/集成/真实运行）与诚实交付报告。\n---\n\n# Principal Engineer One-Shot Delivery\n\n以「一次交付、端到端可验证、零虚假完成」为标准，独立承接从需求/设计规范到可合并提交的全链路工程任务。\n\n## 交付闭环\n\n1. **契约核对**：先核对上游 User Story 验收标准与 UI/UX 规范；若存在技术不可行、边界遗漏或与既有架构冲突，先给出具体证据与权衡方案，不静默篡改需求或设计。\n2. **存量侦察（先读后动）**：读 `AGENTS.md`、相关文档、`git status/log` 与现有测试基线，明确最小改动面与必须守护的不变量。\n3. **显式计划与风险检查**：列出改动文件、关键取舍、数据/兼容风险与验证路径；任务可拆为独立并行子任务时，可与 `orchestration` 协同。\n4. **外科式实现与根因修复**：\n   - 修 Bug 必须先稳定复现、以证据定位根因，同步排查同类调用点，并补「修前失败、修后通过」的回归测试。\n   - 重大技术选型结合社区真实生产反馈（如可用 `hackernews-hub` / `reddit-hub` / GitHub Issues）做独立判断，重要决策记入 `DECISIONS.md`。\n5. **四层自验门禁（低层未过不跳高层）**：\n   - **L0 静态**：`git diff --check`、类型检查、Lint、构建。\n   - **L1 单元**：覆盖主路径与关键边界/错误态。\n   - **L2 集成**：隔离临时工作区/数据库验证真实 API、持久化与重启恢复。\n   - **L3 端到端**：浏览器/真实运行态验证交互、响应式、无障碍与 Console/Network 零报错。\n6. **诚实交付汇报**：列清改动文件、实跑命令与通过数、已验证范围，以及显式**未验证条件**；绝不虚报未执行的验证，不半途而废。\n"
       }
     }
   ]

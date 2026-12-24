@@ -339,12 +339,24 @@ if (cmd === 'install') {
     for (const removed of ['Code Reviewer', 'Debug Investigator', 'Technical Writer']) {
       assert.ok(!agentCatalog.json.entries.some(e => e.name === removed))
     }
-    const expectedAgents = ['Standardization Researcher', 'Data Collector', 'AI Newser', 'coder']
+    const expectedAgents = [
+      'Standardization Researcher',
+      'Data Collector',
+      'AI Newser',
+      'Product Manager',
+      'Project Manager',
+      'UI/UX Designer',
+      'coder',
+    ]
+    assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
     for (const name of expectedAgents) assert.ok(agents[name], `missing agent ${name}`)
     assert.deepEqual(agents['Standardization Researcher'].payload.recommendedMcpServers, ['deepseek-tools'])
     assert.deepEqual(agents['Data Collector'].payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     assert.deepEqual(agents['AI Newser'].payload.recommendedMcpServers, ['aihot', 'deepseek-tools'])
+    assert.deepEqual(agents['Product Manager'].payload.recommendedMcpServers, ['deepseek-tools'])
+    assert.deepEqual(agents['Project Manager'].payload.recommendedMcpServers, [])
+    assert.deepEqual(agents['UI/UX Designer'].payload.recommendedMcpServers, ['chrome-devtools'])
     assert.deepEqual(agents.coder.payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     for (const name of expectedAgents) {
       assert.deepEqual(agents[name].payload.recommendedExtensions, [])
@@ -355,15 +367,28 @@ if (cmd === 'install') {
     assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
     assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 14)
     assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 4)
-    assert.equal(agents.coder.payload.recommendedSkills.length, 11)
+    assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 5)
+    assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 3)
+    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
+    assert.equal(agents.coder.payload.recommendedSkills.length, 12)
+    assert.equal(agents.coder.version, '1.1.0')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@1.1.0')
     for (const retired of ['elite-coder', 'spec-pipeline', 'spa-web-scraping']) {
       assert.ok(!agents.coder.payload.recommendedSkills.includes(retired))
       assert.ok(!agents['Data Collector'].payload.recommendedSkills.includes(retired))
       assert.ok(!JSON.stringify(agents).includes(retired), `retired skill ${retired} must be removed from agent catalog`)
     }
     assert.equal(agents.coder.payload.tools.includes('delegate_agent'), true)
+    assert.equal(agents.coder.payload.tools.includes('bash'), true)
     assert.equal(agents['Data Collector'].payload.tools.includes('delegate_agent'), false)
+    for (const nonShellRole of ['Product Manager', 'Project Manager', 'UI/UX Designer']) {
+      assert.equal(agents[nonShellRole].payload.tools.includes('bash'), false, `${nonShellRole} must not request bash by default`)
+    }
     assert.ok(agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('defuddle')))
+    assert.ok(agents['Product Manager'].missingDependencies?.some(d => d.includes('jtbd-odi-opportunity')))
+    assert.ok(agents['Project Manager'].missingDependencies?.some(d => d.includes('user-story-delivery')))
+    assert.ok(agents['UI/UX Designer'].missingDependencies?.some(d => d.includes('ui-ux-design-spec')))
+    assert.ok(agents.coder.missingDependencies?.some(d => d.includes('principal-engineer-delivery')))
     assert.ok(agents.coder.missingDependencies?.some(d => d.includes('playwright-cli')))
     assert.ok(!agents.coder.missingDependencies?.some(d => d.includes('elite-coder')))
     assert.ok(!agents['Standardization Researcher'].missingDependencies?.some(d => d.includes('research-discovery')))
@@ -705,6 +730,175 @@ test('Skills Discover: empty query shows only official skills and queries skills
   } finally {
     await host.close()
     await new Promise(resolve => skillsShServer.close(resolve))
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract, coder 1.0.0->1.1.0 upgrade, and restart persistence', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-registry-suite-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-registry-suite-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-registry-suite-ws-'))
+  let host = await startHost({ port: 0, dataDir, logger: false })
+
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'SuiteWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+
+    const skillSrc = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [{ id: 'official', name: 'Official Index', kind: 'official', enabled: true }],
+      installScope: 'workspace',
+    })
+    assert.equal(skillSrc.status, 200)
+
+    const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
+    assert.equal(skillCatalog.status, 200)
+    assert.equal(skillCatalog.json.entries.length, 20)
+
+    const newSkills = [
+      'jtbd-odi-opportunity',
+      'product-discovery-prd',
+      'user-story-delivery',
+      'ui-ux-design-spec',
+      'principal-engineer-delivery',
+    ]
+    for (const name of newSkills) {
+      const entry = skillCatalog.json.entries.find(e => e.name === name && e.sourceKind === 'official')
+      assert.ok(entry, `missing official skill ${name}`)
+      assert.match(entry.payload.content, new RegExp(`^---\\nname: ${name}\\n`))
+      const inst = await apiJson(host.url, '/api/registry/skill/install', {
+        name: entry.name,
+        sourceId: entry.sourceId,
+        sourceKind: entry.sourceKind,
+        installRef: entry.installRef,
+        version: entry.version,
+        payload: entry.payload,
+        workspace: workspaceId,
+      })
+      assert.equal(inst.status, 200)
+    }
+
+    // Verify JTBD/ODI formula, band thresholds, fixed 11-column schema, and calibration examples
+    const jtbdSkill = skillCatalog.json.entries.find(e => e.name === 'jtbd-odi-opportunity')
+    const jtbdContent = jtbdSkill.payload.content
+    assert.ok(jtbdContent.includes('Opportunity Score = Importance + max(Importance - Satisfaction, 0)'))
+    assert.ok(jtbdContent.includes('I=9, S=2 → 16'))
+    assert.ok(jtbdContent.includes('I=8, S=3 → 13'))
+    assert.ok(jtbdContent.includes('I=6, S=7 → 6'))
+    assert.ok(jtbdContent.includes('Desirability / Viability / Feasibility'))
+    assert.ok(jtbdContent.includes('Record ID / Date / Analyst'))
+    const odiScore = (i, s) => i + Math.max(i - s, 0)
+    const odiBand = score => (score > 15 ? 'underserved-high' : score >= 10 ? 'underserved' : 'overserved')
+    assert.equal(odiScore(9, 2), 16)
+    assert.equal(odiBand(odiScore(9, 2)), 'underserved-high')
+    assert.equal(odiScore(8, 3), 13)
+    assert.equal(odiBand(odiScore(8, 3)), 'underserved')
+    assert.equal(odiScore(6, 7), 6)
+    assert.equal(odiBand(odiScore(6, 7)), 'overserved')
+
+    // After installing the 5 official skills, agent catalog should clear their missingDependencies
+    const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    assert.equal(agentCatalog.status, 200)
+    const pm = agentCatalog.json.entries.find(e => e.name === 'Product Manager')
+    const pmo = agentCatalog.json.entries.find(e => e.name === 'Project Manager')
+    const designer = agentCatalog.json.entries.find(e => e.name === 'UI/UX Designer')
+    const coder = agentCatalog.json.entries.find(e => e.name === 'coder')
+    assert.ok(pm && pmo && designer && coder)
+    assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd')))
+    assert.ok(!pmo.missingDependencies?.some(d => d.includes('user-story-delivery')))
+    assert.ok(!designer.missingDependencies?.some(d => d.includes('ui-ux-design-spec')))
+    assert.ok(!coder.missingDependencies?.some(d => d.includes('principal-engineer-delivery')))
+
+    // Simulate legacy coder@1.0.0 installation, then verify upgrade detection to official coder@1.1.0
+    const legacyInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'coder',
+      description: 'Legacy coder v1.0.0',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-coder@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Legacy coder v1.0.0 instructions.',
+        tools: ['read', 'write', 'edit', 'bash'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['playwright-cli'],
+        recommendedMcpServers: [],
+        recommendedExtensions: [],
+      },
+      workspace: workspaceId,
+    })
+    assert.equal(legacyInstall.status, 200)
+
+    const catBeforeUpgrade = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    const coderBeforeUpgrade = catBeforeUpgrade.json.entries.find(e => e.name === 'coder')
+    assert.equal(coderBeforeUpgrade.installed, true)
+    assert.equal(coderBeforeUpgrade.installedVersion, '1.0.0')
+    assert.equal(coderBeforeUpgrade.upgradeAvailable, true)
+    assert.ok(!coderBeforeUpgrade.locallyModified)
+
+    const upgradedCoder = await apiJson(host.url, '/api/registry/agent/upgrade', {
+      name: coder.name,
+      description: coder.description,
+      sourceId: coder.sourceId,
+      sourceKind: coder.sourceKind,
+      installRef: coder.installRef,
+      version: coder.version,
+      payload: coder.payload,
+      workspace: workspaceId,
+    })
+    assert.equal(upgradedCoder.status, 200)
+    assert.equal(upgradedCoder.json.version, '1.1.0')
+
+    // Install the 3 new product-delivery roles
+    const installedIds = { coder: upgradedCoder.json.targetId }
+    for (const entry of [pm, pmo, designer]) {
+      const inst = await apiJson(host.url, '/api/registry/agent/install', {
+        name: entry.name,
+        description: entry.description,
+        sourceId: entry.sourceId,
+        sourceKind: entry.sourceKind,
+        installRef: entry.installRef,
+        version: entry.version,
+        payload: entry.payload,
+        workspace: workspaceId,
+      })
+      assert.equal(inst.status, 200)
+      installedIds[entry.name] = inst.json.targetId
+    }
+
+    // Restart Host on the same dataDir and verify all 4 roles persist and can create sessions
+    await host.close()
+    host = await startHost({ port: 0, dataDir, logger: false })
+    const profilesAfterRestart = await apiJson(host.url, '/api/profiles')
+    assert.equal(profilesAfterRestart.status, 200)
+    for (const name of ['Product Manager', 'Project Manager', 'UI/UX Designer', 'coder']) {
+      const prof = profilesAfterRestart.json.find(p => p.name === name)
+      assert.ok(prof, `${name} must persist across Host restart`)
+      const sess = await apiJson(host.url, '/api/sessions', {
+        workspace: workspaceId,
+        profile: prof.id,
+      })
+      assert.equal(sess.status, 201)
+      assert.equal(sess.json.profile?.id, prof.id)
+    }
+
+    // Clean uninstall of one role preserves the rest
+    const uninstPm = await apiJson(host.url, '/api/registry/agent/uninstall', { name: 'Product Manager' })
+    assert.equal(uninstPm.status, 200)
+    assert.equal(uninstPm.json.removed, true)
+    const profilesAfterUninstall = await apiJson(host.url, '/api/profiles')
+    assert.ok(!profilesAfterUninstall.json.some(p => p.name === 'Product Manager'))
+    assert.ok(profilesAfterUninstall.json.some(p => p.name === 'Project Manager'))
+    assert.ok(profilesAfterUninstall.json.some(p => p.name === 'UI/UX Designer'))
+    assert.ok(profilesAfterUninstall.json.some(p => p.name === 'coder'))
+  } finally {
+    await host.close()
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir
     await rm(agentDir, { recursive: true, force: true })

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Official Registry product-delivery suite (#155): add three portable Agent Profiles (`Product Manager`, `Project Manager`, `UI/UX Designer`), upgrade `coder` to `1.1.0`, and add five specialized companion skills (`jtbd-odi-opportunity`, `product-discovery-prd`, `user-story-delivery`, `ui-ux-design-spec`, `principal-engineer-delivery`) following a layered thin-harness + frontier-model + on-demand skill architecture with explicit role boundaries, minimal-privilege tools, and a fixed-schema JTBD/ODI opportunity record (`Opportunity Score = Importance + max(Importance - Satisfaction, 0)` with `>15` / `10-15` / `<10` bands and separate Desirability / Viability / Feasibility assessment).
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
