@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Add the official **`Researcher`** Deep Research Agent Profile (`official/agent-researcher@1.0.0`) and two companion methodology skills (`deep-research-protocol@1.0.0` and `deep-research-synthesis@1.0.0`) to `registry/` (#168): grounded in real-world Deep Research failure modes (wall-of-text summaries, both-sides fence-sitting, citation laundering, echo-chamber citing, premature stopping/spin-out, and premise smuggling), `deep-research-protocol` provides a 7-phase workflow (framing, T1–T4 source tiering and information-gain stop rules, structured Evidence Ledger with epistemic tags and overlap collapse, analysis/quantitative sizing, inverted-pyramid decision brief, 10-item pre-delivery quality gate, and `research/<slug>/` persistence/delegation), while `deep-research-synthesis` adds Analysis of Competing Hypotheses (ACH), calibrated *Strong Opinions, Weakly Held* thesis framing with explicit flip conditions, five insight-mining heuristics, and a 7-item adversarial red-team audit. `Researcher` is explicitly scoped to general exploratory and open-ended research (with deferred local memory, `ask_user`, `delegate_agent`, `publish_artifact`, `bash`, and `deepseek-tools`/`chrome-devtools` MCP), staying clearly separated from `Standardization Researcher` and `Data Collector`.
+
 ### Fixed
 
 - 修复 Chat 上传 PDF / 二进制附件后模型无法定位文件导致连续 `ENOENT` / `EISDIR` 失败的问题（[#167](https://github.com/wyf0931/pi-harness/issues/167)）：

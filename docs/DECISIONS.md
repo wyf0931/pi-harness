@@ -1,5 +1,13 @@
 # 设计决策
 
+## 2026-12-24 · 通用 Deep Research Agent（`Researcher`）与双技能综合架构（#168）
+
+基于 Hacker News 对主流 Deep Research 工具高频失效模式（“信息墙/SEO 汇编”“骑墙无观点”“真链接错数字”“同源回声室”“过早收敛/死循环”“偷运前提”）及 DEFT/FINDER、FutureSearch RetroSearch 与 Anthropic 多代理研究实践的分析，在官方 Registry 新增通用探索性研究角色 **`Researcher`**（`official/agent-researcher@1.0.0`）及两项互补协议型技能：
+
+- **职责分层与既有角色隔离**：`Researcher` 专注开放性技术、产品、市场、行业与科研探索命题（启用 `memory: { enabled: true, mode: 'deferred' }`、`ask_user`、`delegate_agent`、`publish_artifact`、`bash` 与 `deepseek-tools`/`chrome-devtools` MCP）；`Standardization Researcher` 保持聚焦标准化与 CSSCI 计量/政策论文起草；`Data Collector` 承担大批量采集与数据清洗。
+- **两项核心技能（零重复现有 `research-*` 技能）**：`deep-research-protocol` 负责 7 阶段端到端协议（Research Frame → T1–T4 来源分层与停止门禁 → 证据账本与同源合并 → 分析与量化 → 倒金字塔决策简报 → 10 项硬审计门禁 → `research/<slug>/` 持久化与并行委派）；`deep-research-synthesis` 专攻“最后一公里洞察”（ACH 竞争假设矩阵、六要素 *Strong Opinions, Weakly Held* 观点卡片、五类洞察启发式与 7 项对抗性红队审查），消除“只有资料堆砌、没有结论观点”的平庸报告。
+- **复用 thin-harness 架构**：不引入硬编码厂商逻辑或新运行时工具；全部流程、矩阵与模板沉淀为按需加载的 `SKILL.md`，Agent `instructions` 保持高密度精炼并严守零编造与零个人路径原则。
+
 ## 2026-12-24 · 默认 Agent 从 Default 统一为 Chat，保留内部 `default` 槽位兼容（#165）
 
 用户期望移除“Default”与自定义“Chat”两个通用 Agent 的重复概念，将 `Chat` 作为 Omatelier 默认 Agent 并发布到官方 Registry（`registry/agents.json`）。我们采用**保留内部 `DEFAULT_PROFILE_ID = 'default'` 槽位、迁移对外身份与配置为 `Chat`** 的方案，而非拆除 `defaultProfile` 槽位引入新的 `defaultProfileId` 指针：
