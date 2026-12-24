@@ -1,3 +1,16 @@
+## 2026-12-24 · #165 默认 Agent 从 Default 改为 Chat、幂等迁移与发布官方 Registry
+
+任务分支 `wyf0931/agent-default-chat-agent-chat-registry`（提交 `420e278`）已以 `git merge --no-ff` 合入本地 `develop`（`21e7cf9`）。
+
+- **协议与身份统一**：内部保留稳定槽位 `DEFAULT_PROFILE_ID = 'default'`（兼容既有 SQLite 会话、`ProfileScope`、评测基线、自动化与 `/api/profiles/default`），将 `DEFAULT_AGENT_PROFILE.name` 改为 `'Chat'`，并新增优化后的可移植通用助理 `DEFAULT_CHAT_INSTRUCTIONS` 与 `description`；中英文 i18n（`chat.defaultProfile`、`profiles.editDefaultProfile`）统一显示为 `Chat` / `Edit Chat agent` / `编辑 Chat 智能体`；`manageProfiles` 与 Pi adapter `listProfiles()` 统一强制默认槽位对外名称为 `Chat`。
+- **幂等合并迁移（`packages/pi-adapter/preferences.ts`）**：复用 #158 的 `openPreferences()` 原子清理模式。检测到旧占位文案时自动升级为新的 `Chat` 默认文案（保留用户已改写的自定义内容）；若 `profiles[]` 中存在同名旧自定义 `Chat` Profile，则将其 `skillIds`、`extensionIds`、`mcpServers`、`tools`、启用的 `memory`、`worktreeDefault`、`defaultModel` 与 `stageRouting` 合并进 `defaultProfile`，移除重复条目，并同步重写 `automations` 与 `teams` 中的 `profileId` 引用；再次启动无重复写入，完全幂等。
+- **官方 Registry 发布（`registry/agents.json`）**：新增 `Chat` 条目（`official/agent-chat@1.0.0`，`maintainer: wyf0931`，不含本机路径、凭据或强制私有 MCP/技能依赖，包含 `ask_user`、`delegate_agent`、`search_tools` 等通用工具）；`apps/server/resource-registry.ts` 将默认 `Chat` 槽位识别为已安装，允许在无历史安装记录的情况下从 Discover 原地升级（保留模型、编排与 Worktree 偏好），并禁止卸载当前默认 `Chat`。同步 `registry/README.md`、`docs/DECISIONS.md` 与 `CHANGELOG.md`。
+- **测试更新与新增**：`tests/profiles.test.mjs` 新增旧 `Default` + 自定义 `Chat` 幂等合并迁移测试（含 Automations/Teams 引用重写与自定义编辑保留）；`tests/resource-registry.test.mjs` 更新官方 Agent 数量为 8，并新增 `Chat` 原地升级与禁止卸载测试；同步更新 `tests/automation-edit.test.mjs`、`tests/stage-routing.test.mjs` 与 `tests/surface-cards.test.mjs` 中的 `Chat` 标签断言。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（skills 21 / commands 2 / mcp-servers 3 / extensions 3 / agents 8）、`npm run build`、`git diff --check`、`tests/resource-registry.test.mjs`（8/8）、`tests/profiles.test.mjs` 迁移用例（1/1）、`tests/i18n.test.mjs`（9/9）、`tests/profile-tools-groups.test.mjs`（5/5）、`tests/profile-system-tools.test.mjs`（1/1）与 `tests/agent-delegation.test.mjs`（2/2）；合入后的 `develop`（`21e7cf9`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run validate:registry`。
+
+未验证条件：本机未配置真实 Qwen 凭据（`tests/control.test.mjs` 在 `providers[0].configured === true` 处失败，属既有基线问题）；本轮未执行真实模型对新 `Chat` 提示词的端到端对话 UAT；未直接改动用户正在使用的 `~/Library/Application Support/ohmyagent/preferences.json`（已只读核对结构与迁移逻辑完全匹配，重启新版本 Host 时会自动合并并删除本地重复的 `Chat` 条目，同时保留 `aihot`、`deepseek-tools`、技能与模型配置）；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`。
+
 ## 2026-12-24 · #164 HITL `ask_user` 工具与对话内交互式决策卡片
 
 任务分支 `wyf0931/hitl-human-in-the-loop-agent-ask-user-deepseek-h`（提交 `ef96bc8`）已以 `git merge --no-ff` 合入本地 `develop`（`de4e0ad`，解决与 `develop` 最新 6 分组工具布局在 `apps/web/src/profile-tools.ts` 与 `tests/profile-tools-groups.test.mjs` 的冲突，将 `ask_user` 归入 `Delegation` 分组并同步更新 `profiles.toolGroupDelegationDesc` 中英文文案）。
