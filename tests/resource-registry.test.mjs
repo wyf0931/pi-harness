@@ -402,9 +402,22 @@ if (cmd === 'install') {
       version: agents.coder.version,
       payload: agents.coder.payload,
       workspace: workspaceId,
+      allowUnresolvedDependencies: true,
     })
-    assert.equal(instResearcher.status, 200)
+    assert.equal(instResearcher.status, 200, JSON.stringify(instResearcher.json))
     assert.ok(instResearcher.json.targetId)
+    const coderInstalledDeps = instResearcher.json.dependencies?.installed?.map(dep => dep.name) ?? []
+    for (const expected of ['principal-engineer-delivery', 'domain-ip-investigation', 'hackernews-hub', 'reddit-hub', 'chrome-devtools', 'deepseek-tools']) {
+      assert.ok(coderInstalledDeps.includes(expected), `coder auto-installs ${expected}`)
+    }
+    assert.ok(instResearcher.json.dependencies?.skipped?.some(dep => dep.name === 'playwright-cli'))
+    const coderSkills = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
+    const coderSkillIds = agents.coder.payload.recommendedSkills
+      .map(name => coderSkills.json.find(skill => skill.name === name)?.id)
+      .filter(Boolean)
+    const coderProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.id === instResearcher.json.targetId)
+    assert.ok(coderSkillIds.every(id => coderProfile.skillIds.includes(id)))
+    assert.ok(coderProfile.mcpServers.includes('chrome-devtools') && coderProfile.mcpServers.includes('deepseek-tools'))
 
     // Installed Agent can immediately be used to create a new chat session
     const sessionRes = await apiJson(host.url, '/api/sessions', {
@@ -423,9 +436,14 @@ if (cmd === 'install') {
       version: agents['AI Newser'].version,
       payload: agents['AI Newser'].payload,
       workspace: workspaceId,
+      allowUnresolvedDependencies: true,
     })
-    assert.equal(instNewser.status, 200)
-    assert.ok(instNewser.json.warnings?.some(w => w.includes('hackernews-hub')))
+    assert.equal(instNewser.status, 200, JSON.stringify(instNewser.json))
+    assert.ok(instNewser.json.warnings?.some(w => w.includes('huggingface-hub')))
+    assert.ok(instNewser.json.dependencies?.reused?.some(dep => dep.name === 'hackernews-hub'))
+    assert.ok(instNewser.json.dependencies?.installed?.some(dep => dep.name === 'wikipedia-hub'))
+    assert.ok(instNewser.json.dependencies?.installed?.some(dep => dep.name === 'aihot'))
+    assert.ok(instNewser.json.dependencies?.requiredEnv?.includes('DEEPSEEK_API_KEY'))
 
     const uninstAgent = await apiJson(host.url, '/api/registry/agent/uninstall', { name: 'AI Newser' })
     assert.equal(uninstAgent.status, 200)
@@ -1082,8 +1100,10 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
         recommendedExtensions: [],
       },
       workspace: workspaceId,
+      allowUnresolvedDependencies: true,
     })
-    assert.equal(legacyInstall.status, 200)
+    assert.equal(legacyInstall.status, 200, JSON.stringify(legacyInstall.json))
+    assert.ok(legacyInstall.json.dependencies?.skipped?.some(dep => dep.name === 'playwright-cli'))
 
     const catBeforeUpgrade = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
     const coderBeforeUpgrade = catBeforeUpgrade.json.entries.find(e => e.name === 'coder')
@@ -1101,9 +1121,12 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       version: coder.version,
       payload: coder.payload,
       workspace: workspaceId,
+      allowUnresolvedDependencies: true,
     })
-    assert.equal(upgradedCoder.status, 200)
+    assert.equal(upgradedCoder.status, 200, JSON.stringify(upgradedCoder.json))
     assert.equal(upgradedCoder.json.version, '1.1.1')
+    assert.ok(upgradedCoder.json.dependencies?.installed?.some(dep => dep.name === 'domain-ip-investigation'))
+    assert.ok(upgradedCoder.json.dependencies?.reused?.some(dep => dep.name === 'principal-engineer-delivery'))
 
     // Install the 3 new product-delivery roles
     const installedIds = { coder: upgradedCoder.json.targetId }
@@ -1117,10 +1140,19 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
         version: entry.version,
         payload: entry.payload,
         workspace: workspaceId,
+        allowUnresolvedDependencies: true,
       })
-      assert.equal(inst.status, 200)
+      assert.equal(inst.status, 200, JSON.stringify(inst.json))
       installedIds[entry.name] = inst.json.targetId
     }
+    const pmProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.id === installedIds['Product Manager'])
+    assert.ok(pmProfile.mcpServers.includes('deepseek-tools'))
+    const allSkills = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
+    const pmExpectedSkillIds = pm.payload.recommendedSkills
+      .map(name => allSkills.json.find(skill => skill.name === name)?.id)
+      .filter(Boolean)
+    assert.ok(pmExpectedSkillIds.length >= 3)
+    assert.ok(pmExpectedSkillIds.every(id => pmProfile.skillIds.includes(id)))
 
     // Restart Host on the same dataDir and verify all 4 roles persist and can create sessions
     await host.close()
@@ -1152,6 +1184,493 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir
     await rm(agentDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Agent one-click install auto-installs and binds recommended dependencies across skills, MCP servers, and extensions; handles ambiguity, conflicts, and retries', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const previousPath = process.env.PATH
+  const previousNpmBin = process.env.OMA_NPM_BIN
+  const previousNpmLog = process.env.FAKE_NPM_LOG
+  const previousNpxFail = process.env.FAKE_NPX_FAIL
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-agent-deps-agent-'))
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-agent-deps-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-agent-deps-ws-'))
+  const binDir = await mkdtemp(join(tmpdir(), 'oma-agent-deps-bin-'))
+  const npmLog = join(binDir, 'npm.log')
+  const fakeNpm = join(binDir, 'npm')
+  await writeFile(fakeNpm, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const [cmd, ...args] = process.argv.slice(2)
+const cwd = process.cwd()
+if (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, JSON.stringify({ cmd, args, cwd }) + '\\n')
+const parseSpec = spec => {
+  const index = spec.lastIndexOf('@')
+  return index <= 0 ? { name: spec, version: undefined } : { name: spec.slice(0, index), version: spec.slice(index + 1) }
+}
+const packageDir = name => path.join(cwd, 'node_modules', ...name.split('/'))
+if (cmd === 'install') {
+  const { name, version } = parseSpec(args.at(-1))
+  const dir = packageDir(name)
+  fs.mkdirSync(dir, { recursive: true })
+  const tool = name.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '') + '_tool'
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: version || '1.0.0', type: 'module', pi: { extensions: ['./index.js'] } }, null, 2) + '\\n')
+  fs.writeFileSync(path.join(dir, 'index.js'), "export default function fixture(pi) { pi.registerTool({ name: '" + tool + "', description: 'fixture', parameters: { type: 'object', properties: {} }, async execute() { return { content: [{ type: 'text', text: 'ok' }] } } }) }\\n")
+} else if (cmd === 'uninstall') {
+  fs.rmSync(packageDir(args.at(-1)), { recursive: true, force: true })
+} else {
+  process.exit(2)
+}
+`, { mode: 0o755 })
+  const fakeNpx = join(binDir, 'npx')
+  await writeFile(fakeNpx, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+if (process.env.FAKE_NPX_FAIL === '1') {
+  console.error('simulated npx skills add failure')
+  process.exit(1)
+}
+const args = process.argv.slice(2)
+const addIndex = args.indexOf('add')
+if (addIndex === -1) process.exit(2)
+const ref = args[addIndex + 1]
+const name = ref.slice(ref.lastIndexOf('@') + 1)
+const base = path.join(process.cwd(), '.agents', 'skills')
+const dir = path.join(base, name)
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\\nname: ' + name + '\\ndescription: Installed from ' + ref + '\\n---\\n\\n# ' + name + '\\n')
+`, { mode: 0o755 })
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  process.env.PATH = [binDir, previousPath ?? ''].filter(Boolean).join(delimiter)
+  process.env.OMA_NPM_BIN = fakeNpm
+  process.env.FAKE_NPM_LOG = npmLog
+
+  const customSkills = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      schemaVersion: 1,
+      kind: 'skill',
+      entries: ['defuddle', 'docx', 'xlsx'].map(name => ({
+        name,
+        description: `Custom fixture skill ${name}.`,
+        version: '1.0.0',
+        installRef: `custom/skills/${name}@1.0.0`,
+        payload: { content: `---\nname: ${name}\ndescription: Custom fixture skill ${name}.\n---\n\n# ${name}\n` },
+      })),
+    }))
+  })
+  const skillsSh = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? ''
+    if (q === 'ambiguous-skill') {
+      res.end(JSON.stringify({ skills: [
+        { name: 'ambiguous-skill', source: 'one/skills', description: 'Ambiguous one.' },
+        { name: 'ambiguous-skill', source: 'two/skills', description: 'Ambiguous two.' },
+      ] }))
+      return
+    }
+    if (q === 'unique-sh') {
+      res.end(JSON.stringify({ skills: [{ name: 'unique-sh', source: 'acme/skills', description: 'Unique skills.sh fixture.' }] }))
+      return
+    }
+    if (q === 'retry-skill') {
+      res.end(JSON.stringify({ skills: [{ name: 'retry-skill', source: 'acme/skills', description: 'Retry fixture.' }] }))
+      return
+    }
+    if (q === 'research-discovery') {
+      res.end(JSON.stringify({ skills: [{ name: 'research-discovery', source: 'acme/skills', description: 'Conflicting source fixture.' }] }))
+      return
+    }
+    res.end(JSON.stringify({ skills: [] }))
+  })
+  await new Promise(resolve => customSkills.listen(0, '127.0.0.1', resolve))
+  await new Promise(resolve => skillsSh.listen(0, '127.0.0.1', resolve))
+  let host = await startHost({ port: 0, dataDir, logger: false })
+
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'AgentDepsWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+    const skillSrc = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [
+        { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+        { id: 'custom-skills', name: 'Custom Skills', kind: 'custom', url: `http://127.0.0.1:${customSkills.address().port}/skills.json`, enabled: true },
+        { id: 'skills-sh', name: 'skills.sh', kind: 'skills-sh', url: `http://127.0.0.1:${skillsSh.address().port}`, enabled: true },
+      ],
+      installScope: 'workspace',
+    })
+    assert.equal(skillSrc.status, 200)
+
+    const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    assert.equal(agentCatalog.status, 200)
+    const pm = agentCatalog.json.entries.find(entry => entry.name === 'Product Manager')
+    assert.ok(pm)
+    assert.ok(Array.isArray(pm.dependencies))
+    const pmDeps = Object.fromEntries(pm.dependencies.map(dep => [`${dep.kind}:${dep.name}`, dep]))
+    for (const skillName of ['jtbd-odi-opportunity', 'product-discovery-prd', 'product-prototype-blueprint']) {
+      assert.equal(pmDeps[`skill:${skillName}`].status, 'available')
+      assert.equal(pmDeps[`skill:${skillName}`].source, 'Official Index')
+    }
+    for (const skillName of ['defuddle', 'docx', 'xlsx']) {
+      assert.equal(pmDeps[`skill:${skillName}`].status, 'available')
+      assert.equal(pmDeps[`skill:${skillName}`].source, 'Custom Skills')
+    }
+    assert.equal(pmDeps['mcp:deepseek-tools'].status, 'available')
+    assert.deepEqual(pmDeps['mcp:deepseek-tools'].requiredEnv, ['DEEPSEEK_API_KEY'])
+    assert.ok(pm.missingDependencies?.some(dep => dep.includes('jtbd-odi-opportunity')))
+
+    const pmInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: pm.name,
+      description: pm.description,
+      sourceId: pm.sourceId,
+      sourceKind: pm.sourceKind,
+      installRef: pm.installRef,
+      version: pm.version,
+      payload: pm.payload,
+      workspace: workspaceId,
+    })
+    assert.equal(pmInstall.status, 200, JSON.stringify(pmInstall.json))
+    const pmInstalledNames = pmInstall.json.dependencies.installed.map(dep => dep.name)
+    for (const skillName of ['jtbd-odi-opportunity', 'product-discovery-prd', 'product-prototype-blueprint', 'defuddle', 'docx', 'xlsx', 'deepseek-tools']) {
+      assert.ok(pmInstalledNames.includes(skillName), `${skillName} auto-installed with Product Manager`)
+    }
+    assert.deepEqual(pmInstall.json.dependencies.skipped, [])
+    assert.deepEqual(pmInstall.json.dependencies.requiredEnv, ['DEEPSEEK_API_KEY'])
+    assert.ok(pmInstall.json.warnings?.some(warning => warning.includes('DEEPSEEK_API_KEY')))
+    const pmProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.id === pmInstall.json.targetId)
+    const skillsAfterPm = (await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)).json
+    for (const skillName of ['jtbd-odi-opportunity', 'product-discovery-prd', 'product-prototype-blueprint', 'defuddle', 'docx', 'xlsx']) {
+      const skill = skillsAfterPm.find(item => item.name === skillName)
+      assert.ok(skill, `${skillName} discovered after agent install`)
+      assert.ok(pmProfile.skillIds.includes(skill.id), `${skillName} bound to Product Manager`)
+    }
+    assert.ok(pmProfile.mcpServers.includes('deepseek-tools'))
+    const prefsPm = JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8'))
+    assert.equal(prefsPm.mcp['deepseek-tools'].env.DEEPSEEK_API_KEY, '${DEEPSEEK_API_KEY}')
+    assert.ok(!JSON.stringify(prefsPm.mcp['deepseek-tools']).includes('sk-'))
+    assert.ok(Object.values(prefsPm.registryInstalls ?? {}).some(record => record.kind === 'skill' && record.name === 'defuddle' && record.sourceKind === 'custom'))
+    assert.ok(Object.values(prefsPm.registryInstalls ?? {}).some(record => record.kind === 'mcp' && record.name === 'deepseek-tools'))
+
+    await host.close()
+    host = await startHost({ port: 0, dataDir, logger: false })
+    const restartedProfiles = (await apiJson(host.url, '/api/profiles')).json
+    const restartedPm = restartedProfiles.find(profile => profile.name === 'Product Manager')
+    assert.equal(restartedPm.skillIds.length, pmProfile.skillIds.length)
+    assert.deepEqual(restartedPm.mcpServers, pmProfile.mcpServers)
+    const restartedCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    const restartedPmEntry = restartedCatalog.json.entries.find(entry => entry.name === 'Product Manager')
+    assert.equal(restartedPmEntry.installed, true)
+    assert.ok(restartedPmEntry.dependencies.every(dep => dep.status === 'installed'))
+    assert.equal(restartedPmEntry.missingDependencies, undefined)
+
+    // Reuses dependencies already installed by another agent without duplicate installs.
+    const pmoEntry = restartedCatalog.json.entries.find(entry => entry.name === 'Project Manager')
+    const pmoInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: pmoEntry.name,
+      description: pmoEntry.description,
+      sourceId: pmoEntry.sourceId,
+      sourceKind: pmoEntry.sourceKind,
+      installRef: pmoEntry.installRef,
+      version: pmoEntry.version,
+      payload: pmoEntry.payload,
+      workspace: workspaceId,
+    })
+    assert.equal(pmoInstall.status, 200, JSON.stringify(pmoInstall.json))
+    assert.ok(pmoInstall.json.dependencies.installed.some(dep => dep.name === 'user-story-delivery'))
+    assert.ok(pmoInstall.json.dependencies.reused.some(dep => dep.name === 'xlsx'))
+    assert.ok(pmoInstall.json.dependencies.reused.some(dep => dep.name === 'docx'))
+    const prefsPmo = JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8'))
+    assert.equal(Object.values(prefsPmo.registryInstalls ?? {}).filter(record => record.kind === 'skill' && record.name === 'xlsx').length, 1)
+
+    // Extension dependencies install via npm, reload, and bind to the new profile.
+    const extAgent = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Fixture Extension Agent',
+      description: 'Fixture agent with skill, MCP, and extension recommendations.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-fixture-extension@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Fixture extension agent.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['jtbd-odi-opportunity'],
+        recommendedMcpServers: ['deepseek-tools'],
+        recommendedExtensions: ['@narumitw/pi-goal'],
+      },
+      workspace: workspaceId,
+    })
+    assert.equal(extAgent.status, 200, JSON.stringify(extAgent.json))
+    assert.ok(extAgent.json.dependencies.reused.some(dep => dep.kind === 'skill' && dep.name === 'jtbd-odi-opportunity'))
+    assert.ok(extAgent.json.dependencies.reused.some(dep => dep.kind === 'mcp' && dep.name === 'deepseek-tools'))
+    assert.ok(extAgent.json.dependencies.installed.some(dep => dep.kind === 'extension' && dep.name === '@narumitw/pi-goal'))
+    const extProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.id === extAgent.json.targetId)
+    const extensionsAfter = (await apiJson(host.url, `/api/extensions?workspace=${workspaceId}`)).json
+    const goalExtension = extensionsAfter.find(ext => ext.packageName === '@narumitw/pi-goal')
+    assert.ok(goalExtension)
+    assert.ok(extProfile.extensionIds.includes(goalExtension.id))
+    const piSettings = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
+    assert.ok(piSettings.packages.includes('npm:@narumitw/pi-goal'))
+    const npmCalls = (await readFile(npmLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    assert.ok(npmCalls.some(call => call.cmd === 'install' && call.args.includes('@narumitw/pi-goal@0.58.4')))
+
+    // Ambiguous same-name sources require an explicit selection or confirmation.
+    const ambiguousInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Ambiguous Agent',
+      description: 'Agent with ambiguous skill source.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-ambiguous@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Ambiguous agent.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['ambiguous-skill'],
+      },
+      workspace: workspaceId,
+    })
+    assert.equal(ambiguousInstall.status, 400)
+    assert.match(ambiguousInstall.json.error, /ambiguous-skill/)
+    assert.match(ambiguousInstall.json.error, /one\/skills@ambiguous-skill/)
+    assert.match(ambiguousInstall.json.error, /two\/skills@ambiguous-skill/)
+    assert.ok(!(await apiJson(host.url, '/api/profiles')).json.some(profile => profile.name === 'Ambiguous Agent'))
+    const ambiguousWithSelection = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Ambiguous Agent',
+      description: 'Agent with ambiguous skill source.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-ambiguous@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Ambiguous agent.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['ambiguous-skill'],
+      },
+      workspace: workspaceId,
+      dependencySelections: [{
+        kind: 'skill',
+        name: 'ambiguous-skill',
+        sourceId: 'skills-sh',
+        sourceKind: 'skills-sh',
+        installRef: 'one/skills@ambiguous-skill',
+        version: 'latest',
+      }],
+    })
+    assert.equal(ambiguousWithSelection.status, 200, JSON.stringify(ambiguousWithSelection.json))
+    assert.ok(ambiguousWithSelection.json.dependencies.installed.some(dep => dep.name === 'ambiguous-skill' && dep.installRef === 'one/skills@ambiguous-skill'))
+    const ambiguousSkillMeta = JSON.parse(await readFile(join(workspaceDir, '.agents', 'skills', 'ambiguous-skill', '.oma-source.json'), 'utf8'))
+    assert.equal(ambiguousSkillMeta.installRef, 'one/skills@ambiguous-skill')
+
+    // Unresolved dependency blocks profile creation unless explicitly allowed.
+    const unresolvedPayload = {
+      instructions: 'Unresolved agent.',
+      tools: ['read'],
+      memory: { enabled: false, mode: 'deferred' },
+      recommendedSkills: ['missing-skill'],
+    }
+    const unresolvedInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Unresolved Agent',
+      description: 'Agent with missing dependency.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-unresolved@1.0.0',
+      version: '1.0.0',
+      payload: unresolvedPayload,
+      workspace: workspaceId,
+    })
+    assert.equal(unresolvedInstall.status, 400)
+    assert.match(unresolvedInstall.json.error, /missing-skill/)
+    assert.ok(!(await apiJson(host.url, '/api/profiles')).json.some(profile => profile.name === 'Unresolved Agent'))
+    const unresolvedAllowed = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Unresolved Agent',
+      description: 'Agent with missing dependency.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-unresolved@1.0.0',
+      version: '1.0.0',
+      payload: unresolvedPayload,
+      workspace: workspaceId,
+      allowUnresolvedDependencies: true,
+    })
+    assert.equal(unresolvedAllowed.status, 200, JSON.stringify(unresolvedAllowed.json))
+    assert.ok(unresolvedAllowed.json.dependencies.skipped.some(dep => dep.name === 'missing-skill'))
+    assert.ok((await apiJson(host.url, '/api/profiles')).json.some(profile => profile.name === 'Unresolved Agent'))
+
+    // Existing manual same-name local skill satisfies the dependency without being overwritten.
+    const manualDir = join(workspaceDir, '.agents', 'skills', 'unique-sh')
+    await mkdir(manualDir, { recursive: true })
+    const manualContent = '---\nname: unique-sh\ndescription: Manual local copy.\n---\n\n# Manual copy\n'
+    await writeFile(join(manualDir, 'SKILL.md'), manualContent)
+    const manualInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Manual Skill Agent',
+      description: 'Agent using a manual same-name skill.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-manual-skill@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Manual skill agent.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['unique-sh'],
+      },
+      workspace: workspaceId,
+    })
+    assert.equal(manualInstall.status, 200, JSON.stringify(manualInstall.json))
+    assert.ok(manualInstall.json.dependencies.reused.some(dep => dep.name === 'unique-sh'))
+    assert.equal(await readFile(join(manualDir, 'SKILL.md'), 'utf8'), manualContent)
+    assert.equal(await stat(join(manualDir, '.oma-source.json')).then(() => true, () => false), false)
+
+    // Same-name skill from a different managed source is reported as a conflict and never overwritten.
+    const skillsShInstall = await apiJson(host.url, '/api/registry/skill/install', {
+      name: 'research-discovery',
+      sourceId: 'skills-sh',
+      sourceKind: 'skills-sh',
+      installRef: 'acme/skills@research-discovery',
+      version: 'latest',
+      workspace: workspaceId,
+    })
+    assert.equal(skillsShInstall.status, 200, JSON.stringify(skillsShInstall.json))
+    const conflictPayload = {
+      instructions: 'Conflict agent.',
+      tools: ['read'],
+      memory: { enabled: false, mode: 'deferred' },
+      recommendedSkills: ['research-discovery'],
+    }
+    const conflictInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Conflict Agent',
+      description: 'Agent with conflicting source.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-conflict@1.0.0',
+      version: '1.0.0',
+      payload: conflictPayload,
+      workspace: workspaceId,
+    })
+    assert.equal(conflictInstall.status, 400)
+    assert.match(conflictInstall.json.error, /research-discovery/)
+    assert.match(conflictInstall.json.error, /acme\/skills@research-discovery/)
+    const conflictAllowed = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Conflict Agent',
+      description: 'Agent with conflicting source.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-conflict@1.0.0',
+      version: '1.0.0',
+      payload: conflictPayload,
+      workspace: workspaceId,
+      allowUnresolvedDependencies: true,
+    })
+    assert.equal(conflictAllowed.status, 200, JSON.stringify(conflictAllowed.json))
+    assert.ok(conflictAllowed.json.dependencies.skipped.some(dep => dep.name === 'research-discovery' && dep.kind === 'skill'))
+    const conflictProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.name === 'Conflict Agent')
+    assert.deepEqual(conflictProfile.skillIds, [])
+    assert.equal(JSON.parse(await readFile(join(workspaceDir, '.agents', 'skills', 'research-discovery', '.oma-source.json'), 'utf8')).installRef, 'acme/skills@research-discovery')
+
+    // A failed dependency aborts profile creation; retrying reuses already installed dependencies.
+    process.env.FAKE_NPX_FAIL = '1'
+    const retryPayload = {
+      instructions: 'Retry agent.',
+      tools: ['read'],
+      memory: { enabled: false, mode: 'deferred' },
+      recommendedSkills: ['research-evidence', 'retry-skill'],
+    }
+    const failedInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Retry Agent',
+      description: 'Agent with failing skills.sh dependency.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-retry@1.0.0',
+      version: '1.0.0',
+      payload: retryPayload,
+      workspace: workspaceId,
+    })
+    assert.equal(failedInstall.status, 400)
+    assert.match(failedInstall.json.error, /retry-skill/)
+    assert.match(failedInstall.json.error, /npx skills add failed/)
+    assert.ok(!(await apiJson(host.url, '/api/profiles')).json.some(profile => profile.name === 'Retry Agent'))
+    assert.ok(await stat(join(workspaceDir, '.agents', 'skills', 'research-evidence', 'SKILL.md')))
+    delete process.env.FAKE_NPX_FAIL
+    const retryInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Retry Agent',
+      description: 'Agent with failing skills.sh dependency.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-retry@1.0.0',
+      version: '1.0.0',
+      payload: retryPayload,
+      workspace: workspaceId,
+    })
+    assert.equal(retryInstall.status, 200, JSON.stringify(retryInstall.json))
+    assert.ok(retryInstall.json.dependencies.reused.some(dep => dep.name === 'research-evidence'))
+    assert.ok(retryInstall.json.dependencies.installed.some(dep => dep.name === 'retry-skill'))
+    const retryProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.name === 'Retry Agent')
+    const retrySkills = (await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)).json
+    assert.ok(retryProfile.skillIds.includes(retrySkills.find(skill => skill.name === 'research-evidence').id))
+    assert.ok(retryProfile.skillIds.includes(retrySkills.find(skill => skill.name === 'retry-skill').id))
+
+    // Upgrading an agent auto-installs and binds newly added recommended dependencies.
+    const upgradeInstall = await apiJson(host.url, '/api/registry/agent/install', {
+      name: 'Upgrade Dep Agent',
+      description: 'Agent before dependency addition.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-upgrade-dep@1.0.0',
+      version: '1.0.0',
+      payload: {
+        instructions: 'Upgrade dep agent v1.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['research-proposition'],
+      },
+      workspace: workspaceId,
+    })
+    assert.equal(upgradeInstall.status, 200, JSON.stringify(upgradeInstall.json))
+    const upgradeRes = await apiJson(host.url, '/api/registry/agent/upgrade', {
+      name: 'Upgrade Dep Agent',
+      description: 'Agent after dependency addition.',
+      sourceId: 'official',
+      sourceKind: 'official',
+      installRef: 'official/agent-upgrade-dep@1.0.1',
+      version: '1.0.1',
+      payload: {
+        instructions: 'Upgrade dep agent v2.',
+        tools: ['read'],
+        memory: { enabled: false, mode: 'deferred' },
+        recommendedSkills: ['research-proposition', 'research-discovery'],
+      },
+      workspace: workspaceId,
+      allowUnresolvedDependencies: true,
+    })
+    assert.equal(upgradeRes.status, 200, JSON.stringify(upgradeRes.json))
+    assert.ok(upgradeRes.json.dependencies.reused.some(dep => dep.name === 'research-proposition'))
+    assert.ok(upgradeRes.json.dependencies.skipped.some(dep => dep.name === 'research-discovery'))
+    const upgradedProfile = (await apiJson(host.url, '/api/profiles')).json.find(profile => profile.name === 'Upgrade Dep Agent')
+    const allSkillsNow = (await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)).json
+    assert.ok(upgradedProfile.skillIds.includes(allSkillsNow.find(skill => skill.name === 'research-proposition').id))
+  } finally {
+    await host.close()
+    await new Promise(resolve => customSkills.close(resolve))
+    await new Promise(resolve => skillsSh.close(resolve))
+    customSkills.closeAllConnections()
+    skillsSh.closeAllConnections()
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+    if (previousNpmBin === undefined) delete process.env.OMA_NPM_BIN
+    else process.env.OMA_NPM_BIN = previousNpmBin
+    if (previousNpmLog === undefined) delete process.env.FAKE_NPM_LOG
+    else process.env.FAKE_NPM_LOG = previousNpmLog
+    if (previousNpxFail === undefined) delete process.env.FAKE_NPX_FAIL
+    else process.env.FAKE_NPX_FAIL = previousNpxFail
+    await rm(agentDir, { recursive: true, force: true })
+    await rm(binDir, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }

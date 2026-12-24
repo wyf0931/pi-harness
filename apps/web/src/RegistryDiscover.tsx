@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AlertTriangle, ArrowUpCircle, BookOpen, Check, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound } from 'lucide-react'
 import type {
+  RegistryAgentDependency,
   RegistryCatalogEntry,
   RegistryCatalogResponse,
+  RegistryDependencySelection,
   RegistryInstallScope,
   RegistryResourceKind,
   RegistrySource,
@@ -47,7 +49,7 @@ export function useRegistryDiscover({
   onChanged: () => void | Promise<void>
   enabled?: boolean
 }) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [localQuery, setLocalQuery] = useState('')
   const effectiveQuery = query ?? localQuery
   const setEffectiveQuery = onQueryChange ?? setLocalQuery
@@ -78,7 +80,11 @@ export function useRegistryDiscover({
     if (enabled) void load()
   }, [enabled, load, revision])
 
-  async function executeConfirm(entry: RegistryCatalogEntry, mode: 'install' | 'upgrade', force: boolean) {
+  async function executeConfirm(
+    entry: RegistryCatalogEntry,
+    mode: 'install' | 'upgrade',
+    options: { force: boolean; allowUnresolvedDependencies?: boolean; dependencySelections?: RegistryDependencySelection[] },
+  ) {
     setBusyId(entry.id)
     setError('')
     setNotice('')
@@ -93,23 +99,54 @@ export function useRegistryDiscover({
         version: entry.version,
         payload: entry.payload,
         workspace,
+        ...(options.allowUnresolvedDependencies ? { allowUnresolvedDependencies: true } : {}),
+        ...(options.dependencySelections?.length ? { dependencySelections: options.dependencySelections } : {}),
       }
       const noticeName = kind === 'skill' ? entry.installRef : entry.name
       const result = mode === 'upgrade'
-        ? await controls.registryUpgrade(kind, { ...payload, force })
-        : await controls.registryInstall(kind, { ...payload, overwrite: force })
+        ? await controls.registryUpgrade(kind, { ...payload, force: options.force })
+        : await controls.registryInstall(kind, { ...payload, overwrite: options.force })
       setConfirming(undefined)
-      if (result.warnings?.length) {
-        setNotice(t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
-          name: noticeName,
-          version: result.version,
-          notes: result.warnings.join(' '),
-        }))
-      } else {
-        setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
-          name: noticeName,
-          version: result.version,
-        }))
+      const dependencies = result.dependencies
+      const bound = dependencies ? [...dependencies.installed, ...dependencies.reused] : []
+      const summaryParts: string[] = []
+      if (bound.length > 0) {
+        const separator = locale === 'zh-CN' ? '、' : ', '
+        const count = (depKind: string) => bound.filter(dep => dep.kind === depKind).length
+        const skills = count('skill')
+        const mcps = count('mcp')
+        const extensions = count('extension')
+        if (skills > 0) summaryParts.push(t('registry.depSummarySkills', { count: skills }))
+        if (mcps > 0) summaryParts.push(t('registry.depSummaryMcp', { count: mcps }))
+        if (extensions > 0) summaryParts.push(t('registry.depSummaryExtension', { count: extensions }))
+        if (summaryParts.length > 0) {
+          let notice = t(mode === 'upgrade' ? 'registry.upgradedWithDeps' : 'registry.installedWithDeps', {
+            name: noticeName,
+            version: result.version,
+            summary: summaryParts.join(separator),
+          })
+          if (dependencies?.requiredEnv.length) {
+            notice += ' ' + t('registry.requiredEnvNote', { vars: dependencies.requiredEnv.join(', ') })
+          }
+          if (dependencies?.skipped.length) {
+            notice += ' ' + t('registry.skippedDepsNote', { deps: dependencies.skipped.map(dep => dep.name).join(', ') })
+          }
+          setNotice(notice)
+        }
+      }
+      if (summaryParts.length === 0) {
+        if (result.warnings?.length) {
+          setNotice(t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
+            name: noticeName,
+            version: result.version,
+            notes: result.warnings.join(' '),
+          }))
+        } else {
+          setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
+            name: noticeName,
+            version: result.version,
+          }))
+        }
       }
       await onChanged()
       await load()
@@ -255,9 +292,14 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
               : t('registry.localSameNameConflictHint', { path: entry.sameNameConflict.path })}
           </p>
         )}
-        {entry.missingDependencies && entry.missingDependencies.length > 0 && !entry.installed && (
+        {entry.dependencies && entry.dependencies.length > 0 && !entry.installed && (
           <p className="control-muted registry-deps-hint">
-            {t('registry.recommendedDeps', { deps: entry.missingDependencies.join(', ') })}
+            {t('registry.recommendedDepsAuto', { count: entry.dependencies.length })}
+            {entry.dependencies.some(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict')
+              ? ' ' + t('registry.depsNeedsReview', {
+                count: entry.dependencies.filter(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict').length,
+              })
+              : ''}
           </p>
         )}
         <div className="skill-discover-footer">
@@ -295,7 +337,7 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
       mode={confirming.mode}
       busy={busyId === confirming.entry.id}
       close={() => setConfirming(undefined)}
-      confirm={force => executeConfirm(confirming.entry, confirming.mode, force)}
+      confirm={options => executeConfirm(confirming.entry, confirming.mode, options)}
     />}
 
     {uninstalling && <DeleteDialog
@@ -335,11 +377,17 @@ function RegistryConfirmDialog({
   mode: 'install' | 'upgrade'
   busy: boolean
   close: () => void
-  confirm: (force: boolean) => Promise<void>
+  confirm: (options: { force: boolean; allowUnresolvedDependencies?: boolean; dependencySelections?: RegistryDependencySelection[] }) => Promise<void>
 }) {
   const { t } = useI18n()
   const [forceOverwrite, setForceOverwrite] = useState(false)
+  const [allowUnresolved, setAllowUnresolved] = useState(false)
+  const [selections, setSelections] = useState<Record<string, RegistryDependencySelection>>({})
   const [error, setError] = useState('')
+  const dependencies = entry.dependencies ?? []
+  const dependencyKey = (dep: RegistryAgentDependency) => `${dep.kind}:${dep.name}`
+  const hasDecision = dependencies.some(dep => dep.status === 'unresolved' || dep.status === 'conflict')
+    || dependencies.some(dep => dep.status === 'ambiguous' && !selections[dependencyKey(dep)])
   const conflict = mode === 'install' ? entry.sameNameConflict : undefined
   const conflictSource = conflict?.managed
     ? (conflict.installRef ?? conflict.source ?? t('registry.unknownSource'))
@@ -355,7 +403,11 @@ function RegistryConfirmDialog({
   async function submit() {
     setError('')
     try {
-      await confirm(forceOverwrite)
+      await confirm({
+        force: forceOverwrite,
+        ...(allowUnresolved ? { allowUnresolvedDependencies: true } : {}),
+        ...(Object.keys(selections).length ? { dependencySelections: Object.values(selections) } : {}),
+      })
     } catch (cause) {
       setError(errorText(cause))
     }
@@ -379,10 +431,58 @@ function RegistryConfirmDialog({
         <div><dt>{t('registry.metaDestination')}</dt><dd><code>{entry.destination}</code></dd></div>
       </dl>
 
-      {entry.missingDependencies && entry.missingDependencies.length > 0 && (
-        <div className="registry-warning-banner" role="status">
-          <AlertTriangle size={15} aria-hidden="true" />
-          <span>{t('registry.missingDepsWarning', { deps: entry.missingDependencies.join(', ') })}</span>
+      {dependencies.length > 0 && (
+        <div className="registry-dependency-list" role="status">
+          <p className="control-muted">{t('registry.depsTitle')}</p>
+          {(['skill', 'mcp', 'extension'] as const).map(depKind => {
+            const group = dependencies.filter(dep => dep.kind === depKind)
+            if (group.length === 0) return null
+            const groupKey = depKind === 'skill' ? 'registry.depsGroupSkills' : depKind === 'mcp' ? 'registry.depsGroupMcp' : 'registry.depsGroupExtensions'
+            return <div key={depKind} className="registry-dependency-group">
+              <strong>{t(groupKey)}</strong>
+              <ul>
+                {group.map(dep => {
+                  const key = dependencyKey(dep)
+                  const selected = selections[key]
+                  return <li key={key} className="registry-dependency-item" data-status={selected ? 'available' : dep.status}>
+                    <span className="registry-dependency-name">{dep.name}</span>
+                    {dep.status === 'installed' && <span className="control-muted">{t('registry.depStatusInstalled')}</span>}
+                    {dep.status === 'available' && <span className="control-muted">{t('registry.depStatusAvailable', { source: dep.source ?? t('registry.unknownSource') })}</span>}
+                    {dep.status === 'ambiguous' && <div className="registry-dependency-choice">
+                      <span className="control-muted">{t('registry.depStatusAmbiguous')}</span>
+                      <Select ariaLabel={t('registry.depChooseSource')} value={selected ? String(dep.candidates?.findIndex(candidate => candidate.installRef === selected.installRef && candidate.sourceId === selected.sourceId && candidate.sourceKind === selected.sourceKind) ?? -1) : ''}
+                        onChange={value => {
+                          const next = { ...selections }
+                          if (value === '') delete next[key]
+                          else {
+                            const candidate = dep.candidates?.[Number(value)]
+                            if (candidate) next[key] = { kind: dep.kind, name: dep.name, sourceId: candidate.sourceId, sourceKind: candidate.sourceKind, installRef: candidate.installRef, version: candidate.version }
+                          }
+                          setSelections(next)
+                        }}>
+                        <option value="">{t('registry.depSkipOption')}</option>
+                        {(dep.candidates ?? []).map((candidate, index) => <option key={`${candidate.installRef}:${index}`} value={String(index)}>{candidate.installRef} ({candidate.source})</option>)}
+                      </Select>
+                    </div>}
+                    {(dep.status === 'unresolved' || (dep.status === 'ambiguous' && !selected)) && (
+                      <span className="control-muted">{t('registry.depStatusUnresolved', { reason: dep.reason ?? t('registry.unknownSource') })}</span>
+                    )}
+                    {dep.status === 'conflict' && (
+                      <span className="control-muted">{t('registry.depStatusConflict', { source: dep.existingSource ?? t('registry.unknownSource') })}</span>
+                    )}
+                    {dep.requiredEnv && dep.requiredEnv.length > 0 && (
+                      <span className="control-muted">{t('registry.depRequiresEnv', { vars: dep.requiredEnv.join(', ') })}</span>
+                    )}
+                  </li>
+                })}
+              </ul>
+            </div>
+          })}
+          {hasDecision && <label className="registry-force-check">
+            <input type="checkbox" className="checkbox checkbox-sm" checked={allowUnresolved}
+              onChange={event => setAllowUnresolved(event.target.checked)} />
+            <span>{t('registry.allowUnresolvedDeps')}</span>
+          </label>}
         </div>
       )}
 
@@ -422,7 +522,7 @@ function RegistryConfirmDialog({
 
       <div className="control-actions dialog-actions">
         <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
-        <button className="btn btn-primary" type="button" disabled={busy || (needsForce && !forceOverwrite)}
+        <button className="btn btn-primary" type="button" disabled={busy || (needsForce && !forceOverwrite) || (hasDecision && !allowUnresolved)}
           onClick={() => void submit()}>
           {busy
             ? (mode === 'upgrade' ? t('registry.upgrading') : t('skills.installing'))

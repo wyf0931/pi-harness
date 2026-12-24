@@ -1819,6 +1819,15 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .registry-confirm-meta dt { color: var(--muted); font-size: 11px; }
 .registry-confirm-meta dd { margin: 0; overflow-wrap: anywhere; }
 .registry-force-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; cursor: pointer; }
+.registry-dependency-list { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-control); font-size: 12px; min-width: 0; }
+.registry-dependency-list > p { margin: 0; font-size: 12px; }
+.registry-dependency-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.registry-dependency-group > strong { font-size: 12px; }
+.registry-dependency-group ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.registry-dependency-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.registry-dependency-name { font-weight: 500; overflow-wrap: anywhere; }
+.registry-dependency-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
+.registry-dependency-choice .select-menu-trigger { max-width: 100%; }
 .registry-preview-wrap { display: flex; flex-direction: column; gap: 6px; }
 .registry-preview-wrap > p { margin: 0; font-size: 12px; }
 .registry-sources-list { display: flex; flex-direction: column; gap: 8px; }
