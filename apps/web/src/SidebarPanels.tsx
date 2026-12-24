@@ -34,11 +34,14 @@ export function PanelLinks({ page, open }: { page: ControlPage | null; open: (pa
   </nav>
 }
 
-export function FooterLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
+export function FooterLinks({ page, open, updateAvailable }: { page: ControlPage | null; open: (page: ControlPage) => void; updateAvailable?: boolean }) {
   const { t } = useI18n()
+  const label = updateAvailable ? t('nav.settingsUpdateAvailable') : t('nav.settings')
   return <div className="sidebar-footer">
     <button className="btn btn-ghost session-item sidebar-settings-link" type="button" aria-current={page === 'settings' ? 'page' : undefined}
-      onClick={() => open('settings')}><Settings2 size={16} /><span>{t('nav.settings')}</span></button>
+      title={label} aria-label={label}
+      onClick={() => open('settings')}><Settings2 size={16} /><span>{t('nav.settings')}</span>
+      {updateAvailable && <span className="sidebar-update-dot" aria-hidden="true" />}</button>
     <ColorModeQuickSwitch />
   </div>
 }

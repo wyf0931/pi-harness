@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Add in-app macOS Desktop version checking and updating (#147): add a **Check for Updates…** item in the `Omatelier` system menu bar, a **Software Update** section in **Settings → General** (Stable / Beta channels, release notes preview, live download progress with cancellation, SHA-256 verification, active-session restart confirmation, and atomic `.app` replacement with rollback or `.dmg` fallback), silent background update check on launch, and a subtle sidebar indicator dot on Settings when a newer release is available. Homebrew Cask installations detect `Caskroom/omatelier` and display `brew upgrade --cask omatelier` guidance instead of self-replacing.
+
 ### Removed
 
 - Remove the standalone CLI distribution channel (`scripts/install.sh`, `oma install` / `oma update` / `oma uninstall`, `release/open-browser.ts`, `.tar.gz` release archives, and `build:cli` / `build:distribution` / `test:cli` / `test:distribution` scripts) in favor of the macOS Desktop App (`Omatelier.app` DMG and Homebrew cask) (#144). The Bun single-file binary (`npm run build:sidecar` / `npm run test:sidecar`) is kept as the embedded Host sidecar with minimal launch flags, and `~/Library/Application Support/ohmyagent` remains unchanged.

@@ -24,6 +24,7 @@ import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
 import { useAppearance } from './Appearance.tsx'
 import { emitShortcutAction, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
+import { CHECK_FOR_UPDATES_EVENT, useDesktopApp, useDesktopUpdates } from './desktop.ts'
 
 const stageActionLabelKeys: Record<StageAction, MessageKey> = {
   enter: 'stage.action.enter', plan: 'stage.action.plan', replan: 'stage.action.replan',
@@ -46,6 +47,10 @@ export function App() {
   const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
   const [settingsSection, setSettingsSection] = useState<SettingsSection>()
+  const [updateFocusNonce, setUpdateFocusNonce] = useState(0)
+  const desktopApp = useDesktopApp()
+  const [updateState] = useDesktopUpdates(desktopApp)
+  const updateAvailable = Boolean(updateState && (updateState.phase === 'available' || updateState.phase === 'ready'))
   const [appearance, updateAppearance] = useAppearance()
   const shortcutState = useShortcutState()
 
@@ -198,6 +203,15 @@ export function App() {
     return () => window.removeEventListener('keydown', onShortcut)
   }, [shortcutState.bindings, settings, workspace, page, appearance.contentFontSize, appearance.codeFontSize])
 
+  useEffect(() => {
+    function onCheckUpdates() {
+      openSettingsSection('general')
+      setUpdateFocusNonce(value => value + 1)
+    }
+    window.addEventListener(CHECK_FOR_UPDATES_EVENT, onCheckUpdates)
+    return () => window.removeEventListener(CHECK_FOR_UPDATES_EVENT, onCheckUpdates)
+  }, [chat, control])
+
   function select(session: Session | null, run?: string) {
     setPrefill({ text: '', id: '' })
     navigate(session ? { kind: 'chat', session: session.id, trace: run } : draftRoute)
@@ -317,7 +331,7 @@ export function App() {
           if (removed) setWorkspace(current => current === removed ? '' : current)
         },
       }} />
-      <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage }} />
+      <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage, updateAvailable }} />
     </aside>
 
     <main className="main-pane">
@@ -372,6 +386,7 @@ export function App() {
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
+      activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
