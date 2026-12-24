@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- 修复 Desktop sidecar（Bun 运行时）下内置 `ls` / `find` / 目录 `grep` 报 `undefined is not an object (evaluating 'this.dir.close().catch')` 的问题（[#174](https://github.com/wyf0931/pi-harness/issues/174)）：
+  - 根因：Bun `1.3.14` 的 `Dir.close()` 返回 `undefined`（同步完成）而非 `Promise`，且 `opendir()` 会延迟到首次 `read()` 才抛出 `ENOENT`/`ENOTDIR`；上游 `@earendil-works/pi-durable@1.11.0` 的 `NodeDirReader.close()` 与 `openDirReader()` abort 分支直接调用 `dir.close().catch(...)` 触发 `TypeError`。
+  - 修复：在 `packages/pi-adapter/sandbox.ts` 新增 `SafeDirReader` / `openSafeDirReader` 与 `CompatNodeExecutionEnv`（关闭句柄使用 `await Promise.resolve(dir.close())` 兼容同步/异步返回，并在 `opendir` 前通过 `stat()` 显式返回 `not_found`/`not_directory` 错误），同时覆盖 `SandboxManager` 关闭与开启沙箱两种执行环境。
+  - 回归测试：新增 `tests/file-tools-bun.test.mjs`（同时在 Node 与 Bun 运行时验证 `openSafeDirReader` 与沙箱开关下的 `ls`/`find`/`grep`），并在 `tests/sidecar.test.mjs` 独立 Bun sidecar 端到端测试中加入 `ls`/`find`/`grep` 校验。
+
 - 修复 Chat 上传 PDF / 二进制附件后模型无法定位文件导致连续 `ENOENT` / `EISDIR` 失败的问题（[#167](https://github.com/wyf0931/pi-harness/issues/167)）：
   - 发送消息时将附件以安全文件名原子落盘至受控目录 `<dataDir>/uploads/<conversationId>/`（保留 `app.chat-upload` SQLite 持久化与预览/下载），不污染工作区 Git 状态；删除会话时同步清理对应附件目录。
   - OS Sandbox（macOS Seatbelt 与 `SandboxedExecutionEnv`）仅对**当前会话**自己的附件目录开放**只读**访问，`preferences.json`、`sessions.sqlite` 与其他会话的附件继续保持严格隔离不可读、不可写。

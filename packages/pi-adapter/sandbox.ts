@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { constants, type Dir, type Stats } from 'node:fs'
+import { access, lstat, mkdir, mkdtemp, opendir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -86,6 +86,140 @@ export interface SandboxBackend {
   probe(): Promise<SandboxBackendStatus>
   assertAvailable(): Promise<void>
   wrapCommand(argv: readonly string[], spec: SandboxExecSpec): Promise<string[]>
+}
+
+function abortDirResult<T>(signal: AbortSignal | undefined, path: string): Result<T, FileError> | undefined {
+  return signal?.aborted ? err(new FileError('aborted', 'aborted', path)) : undefined
+}
+
+function toDirFileError(error: unknown, fallbackPath: string): FileError {
+  if (error instanceof FileError) return error
+  const cause = error instanceof Error ? error : new Error(String(error))
+  const nodeError = error instanceof Error && 'code' in error
+    ? (error as NodeJS.ErrnoException)
+    : undefined
+  const path = typeof nodeError?.path === 'string' ? nodeError.path : fallbackPath
+  if (nodeError) {
+    switch (nodeError.code) {
+      case 'ABORT_ERR': return new FileError('aborted', nodeError.message, path, cause)
+      case 'ENOENT': return new FileError('not_found', nodeError.message, path, cause)
+      case 'EACCES':
+      case 'EPERM': return new FileError('permission_denied', nodeError.message, path, cause)
+      case 'ENOTDIR': return new FileError('not_directory', nodeError.message, path, cause)
+      case 'EISDIR': return new FileError('is_directory', nodeError.message, path, cause)
+      case 'EINVAL': return new FileError('invalid', nodeError.message, path, cause)
+    }
+  }
+  return new FileError('unknown', cause.message, path, cause)
+}
+
+function dirEntryInfo(path: string, stats: Stats): Result<FileInfo, FileError> {
+  const kind = stats.isFile()
+    ? 'file'
+    : stats.isDirectory()
+      ? 'directory'
+      : stats.isSymbolicLink()
+        ? 'symlink'
+        : undefined
+  if (!kind) return err(new FileError('invalid', 'Unsupported file type', path))
+  return ok({
+    name: basename(path),
+    path,
+    kind,
+    size: stats.size,
+    mtimeMs: stats.mtimeMs,
+  })
+}
+
+async function closeDirSafely(dir: Dir): Promise<void> {
+  try {
+    // Bun's Dir.close() returns undefined instead of a Promise, so wrapping with Promise.resolve
+    // keeps closing compatible with both Node (Promise) and Bun (sync void) without throwing.
+    await Promise.resolve(dir.close())
+  } catch {
+    // Match NodeDirReader.close(): teardown failures must not mask primary errors.
+  }
+}
+
+class SafeDirReader implements DirReader {
+  private readonly dir: Dir
+  private readonly path: string
+  private done = false
+  private closed = false
+
+  constructor(dir: Dir, path: string) {
+    this.dir = dir
+    this.path = path
+  }
+
+  async next(maxEntries: number, context: Context): Promise<Result<{ entries: FileInfo[]; done: boolean }, FileError>> {
+    const aborted = abortDirResult<{ entries: FileInfo[]; done: boolean }>(context.abortSignal, this.path)
+    if (aborted) return aborted
+    if (this.closed) return err(new FileError('invalid', 'Directory reader is closed', this.path))
+    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) {
+      return err(new FileError('invalid', 'maxEntries must be a positive safe integer', this.path))
+    }
+    const entries: FileInfo[] = []
+    try {
+      while (!this.done && entries.length < maxEntries) {
+        const entry = await this.dir.read()
+        if (entry === null) {
+          this.done = true
+          break
+        }
+        const loopAbort = abortDirResult<{ entries: FileInfo[]; done: boolean }>(context.abortSignal, this.path)
+        if (loopAbort) return loopAbort
+        const entryPath = resolve(this.path, entry.name)
+        let stats: Stats
+        try {
+          stats = await lstat(entryPath)
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+            continue
+          }
+          return err(toDirFileError(error, entryPath))
+        }
+        const info = dirEntryInfo(entryPath, stats)
+        if (info.ok) entries.push(info.value)
+      }
+      return ok({ entries, done: this.done })
+    } catch (error) {
+      return err(toDirFileError(error, this.path))
+    }
+  }
+
+  async close(_context: Context): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    await closeDirSafely(this.dir)
+  }
+}
+
+export async function openSafeDirReader(cwd: string, rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
+  const resolved = resolveUserPath(cwd, rawPath)
+  const aborted = abortDirResult<DirReader>(context.abortSignal, resolved)
+  if (aborted) return aborted
+  try {
+    // Bun's opendir() opens lazily and only throws ENOENT/ENOTDIR on the first read();
+    // stat() up front keeps openSafeDirReader consistent with Node and surfaces real errors immediately.
+    const stats = await stat(resolved)
+    if (!stats.isDirectory()) return err(new FileError('not_directory', 'Not a directory', resolved))
+    const dir = await opendir(resolved)
+    const afterOpenAbort = abortDirResult<DirReader>(context.abortSignal, resolved)
+    if (afterOpenAbort) {
+      await closeDirSafely(dir)
+      return afterOpenAbort
+    }
+    return ok(new SafeDirReader(dir, resolved))
+  } catch (error) {
+    return err(toDirFileError(error, resolved))
+  }
+}
+
+class CompatNodeExecutionEnv extends NodeExecutionEnv {
+  override openDirReader(path: string, context: Context): Promise<Result<DirReader, FileError>> {
+    return openSafeDirReader(this.cwd, path, context)
+  }
 }
 
 export type SandboxRuntimeOptions = {
@@ -700,7 +834,7 @@ export class SandboxManager {
       profileId: params.profileId,
     })
     if (!effective.enabled) {
-      return new NodeExecutionEnv({ cwd: params.cwd })
+      return new CompatNodeExecutionEnv({ cwd: params.cwd })
     }
     const backend = this.selectBackend(effective.backend)
     if (!backend) {
@@ -926,7 +1060,7 @@ class SandboxedExecutionEnv implements ExecutionEnv {
   constructor(opts: SandboxedEnvOptions) {
     this.opts = opts
     this.cwd = opts.cwd
-    this.inner = new NodeExecutionEnv({ cwd: opts.cwd })
+    this.inner = new CompatNodeExecutionEnv({ cwd: opts.cwd })
     this.inner.createTempDir = (prefix, context) => this.createTempDir(prefix, context)
     this.id = `sandbox:${opts.backend.id}:${opts.workspaceRoot}`
     this.readRoots = uniqueStrings([
