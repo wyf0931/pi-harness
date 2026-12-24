@@ -755,8 +755,11 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-24T10:45:41.498Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-24T11:04:17.011Z",
+      "exitCode": 0,
+      "tests": 7,
+      "pass": 7,
+      "fail": 0
     }
   },
   {
@@ -952,8 +955,15 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "在 Agents / Plugins Discover 安装或升级 Agent 时，Host 在创建/更新 Profile 前自动解析并安装绑定推荐 Skills / MCP servers / Extensions：已安装或手动放置的无来源元数据同名本地 Skill 复用且保留原目录，缺失依赖按官方索引优先、自定义源其次、skills.sh 唯一精确同名匹配自动复用现有单资源安装路径（含官方 payload、skills.sh npx、MCP 占位配置、npm Extension 与 extensions.reload）并写入 registryInstalls；skills.sh 多个同名来源返回候选由确认弹窗显式选择，未解析或同名不同来源冲突在未确认前阻止创建 Profile（不静默覆盖，遵循 #151 来源/409 策略），用户显式确认后可跳过并在 UI 标明；单个依赖安装失败返回包含类型/名称/原因的错误且不产生半成品 Profile，重试幂等复用已成功依赖；MCP 仅保存 ${ENV_VAR} 占位并提示仍需填写的凭据变量，不保存明文凭据。Discover 卡片与弹窗以分组清单展示已安装/将自动安装/歧义/无法解析/冲突状态与来源，成功 notice 汇总安装/复用数量及凭据提示；中英文与 390px 布局同步，升级新增推荐依赖自动补装绑定，重启 Host 后绑定与 Catalog 状态保持正确。",
     "verification": "npm run test:resource-registry",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:resource-registry",
+      "verifiedAt": "2026-12-24T11:04:03.248Z",
+      "exitCode": 0,
+      "tests": 7,
+      "pass": 7,
+      "fail": 0
+    }
   }
 ]
 ```
