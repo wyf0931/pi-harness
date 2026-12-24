@@ -56,6 +56,8 @@ struct DesktopActivity {
     #[serde(default)]
     pending_approvals: usize,
     #[serde(default)]
+    pending_questions: usize,
+    #[serde(default)]
     running_automations: usize,
     #[serde(default)]
     running_delegations: usize,
@@ -461,6 +463,13 @@ fn format_confirm_prompt(
             activity.pending_approvals,
             "pending approval",
             "pending approvals",
+        ));
+    }
+    if activity.pending_questions > 0 {
+        parts.push(format_activity_count(
+            activity.pending_questions,
+            "pending question",
+            "pending questions",
         ));
     }
     if activity.running_automations > 0 {
@@ -1563,6 +1572,7 @@ mod tests {
             running_sessions: 1,
             queued_inputs: 2,
             pending_approvals: 0,
+            pending_questions: 0,
             running_automations: 1,
             running_delegations: 1,
             running_evals: 0,

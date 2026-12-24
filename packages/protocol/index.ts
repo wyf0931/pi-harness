@@ -259,8 +259,8 @@ export type Session = {
   pinnedAt?: number
   busy?: boolean
 }
-export type SessionActivity = { running: number[] }
-export type DesktopActivityItemKind = 'session' | 'queue' | 'approval' | 'automation' | 'delegation' | 'eval'
+export type SessionActivity = { running: number[]; waiting?: number[] }
+export type DesktopActivityItemKind = 'session' | 'queue' | 'approval' | 'question' | 'automation' | 'delegation' | 'eval'
 export type DesktopActivityItem = {
   kind: DesktopActivityItemKind
   label: string
@@ -271,6 +271,7 @@ export type DesktopActivity = {
   runningSessions: number
   queuedInputs: number
   pendingApprovals: number
+  pendingQuestions: number
   runningAutomations: number
   runningDelegations: number
   runningEvals: number
@@ -332,7 +333,65 @@ export type StageMessage = {
   plan?: StagePlan
   createdAt?: number
 }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | StageMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
+export const USER_QUESTION_TYPES = ['single_select', 'multi_select', 'text', 'confirm'] as const
+export type UserQuestionType = typeof USER_QUESTION_TYPES[number]
+export type UserQuestionStatus = 'pending' | 'answered' | 'cancelled' | 'expired'
+export type UserQuestionOption = {
+  id: string
+  label: string
+  description?: string
+  recommended?: boolean
+}
+export type UserQuestionItem = {
+  id: string
+  type: UserQuestionType
+  header?: string
+  question: string
+  description?: string
+  required?: boolean
+  options?: UserQuestionOption[]
+  allowCustom?: boolean
+  customPlaceholder?: string
+  minSelections?: number
+  maxSelections?: number
+  multiline?: boolean
+  placeholder?: string
+  examples?: string[]
+  confirmLabel?: string
+  rejectLabel?: string
+  allowReason?: boolean
+  defaultValue?: string | string[] | boolean
+}
+export type UserQuestionAnswer =
+  | { kind: 'single_select'; optionId?: string; label?: string; customText?: string }
+  | { kind: 'multi_select'; optionIds: string[]; labels: string[]; customText?: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'confirm'; confirmed: boolean; reason?: string }
+export type UserQuestionMessage = {
+  id: string
+  kind: 'user-question'
+  questionId: string
+  callId: string
+  title?: string
+  description?: string
+  questions: UserQuestionItem[]
+  status: UserQuestionStatus
+  createdAt: number
+  respondedAt?: number
+  durationMs?: number
+  answers?: Record<string, UserQuestionAnswer>
+  cancelledReason?: 'user' | 'stopped' | 'expired'
+  note?: string
+}
+export type UserQuestionReplyInput =
+  | { action: 'submit'; answers: Record<string, UserQuestionAnswer>; note?: string }
+  | { action: 'cancel'; reason?: string }
+export type UserQuestionReplyResult = {
+  ok: true
+  status: 'answered' | 'cancelled'
+  questionId: string
+}
+export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | UserQuestionMessage | StageMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 /**
@@ -621,7 +680,7 @@ export type TracePage = {
 export const DEFAULT_PROFILE_TOOLS = [
   'read', 'write', 'edit', 'bash', 'grep', 'find', 'ls',
   'delegate_agent',
-  'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact',
+  'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user',
 ] as const
 // New agents default to the runtime essentials above plus CodeMode. `DEFAULT_PROFILE_TOOLS`
 // stays unchanged so the Default profile and profiles without explicit tools do not gain

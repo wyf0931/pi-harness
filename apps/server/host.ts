@@ -15,7 +15,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
-import { openPi, SessionForkError } from '../../packages/pi-adapter/index.ts'
+import { openPi, SessionForkError, UserQuestionError } from '../../packages/pi-adapter/index.ts'
 import type { PiRuntimeOptions } from '../../packages/pi-adapter/index.ts'
 import { configureModels } from '../../packages/pi-adapter/models.ts'
 import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
@@ -117,6 +117,7 @@ server.addHook('onRequest', async (request, reply) => {
   }
 })
 server.setErrorHandler((error, request, reply) => {
+  if (error instanceof UserQuestionError) return reply.code(error.status).send({ error: error.message })
   if (error instanceof z.ZodError) return reply.code(400).send({ error: error.issues[0]?.message ?? 'Invalid request' })
   if (error instanceof GitWorktreeError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
   if (error instanceof SessionForkError) return reply.code(error.statusCode).send({ error: error.message })
@@ -314,6 +315,7 @@ server.get('/api/desktop/activity', async (_request, reply): Promise<DesktopActi
   const total = runtime.runningSessions
     + runtime.queuedInputs
     + runtime.pendingApprovals
+    + runtime.pendingQuestions
     + runningAutomations
     + runtime.runningDelegations
     + runtime.runningEvals
@@ -322,6 +324,7 @@ server.get('/api/desktop/activity', async (_request, reply): Promise<DesktopActi
     runningSessions: runtime.runningSessions,
     queuedInputs: runtime.queuedInputs,
     pendingApprovals: runtime.pendingApprovals,
+    pendingQuestions: runtime.pendingQuestions,
     runningAutomations,
     runningDelegations: runtime.runningDelegations,
     runningEvals: runtime.runningEvals,
@@ -509,6 +512,48 @@ server.post('/api/sessions/:id/fork', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   return reply.code(201).send(await pi.fork(conversation, body.messageId))
+})
+
+const userQuestionAnswerSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('single_select'),
+    optionId: z.string().max(120).optional(),
+    label: z.string().max(400).optional(),
+    customText: z.string().max(4000).optional(),
+  }),
+  z.object({
+    kind: z.literal('multi_select'),
+    optionIds: z.array(z.string().max(120)).max(20),
+    labels: z.array(z.string().max(400)).max(20),
+    customText: z.string().max(4000).optional(),
+  }),
+  z.object({
+    kind: z.literal('text'),
+    text: z.string().max(8000),
+  }),
+  z.object({
+    kind: z.literal('confirm'),
+    confirmed: z.boolean(),
+    reason: z.string().max(2000).optional(),
+  }),
+])
+const userQuestionReplySchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('submit'),
+    answers: z.record(z.string().min(1).max(120), userQuestionAnswerSchema),
+    note: z.string().max(2000).optional(),
+  }),
+  z.object({
+    action: z.literal('cancel'),
+    reason: z.string().max(2000).optional(),
+  }),
+])
+server.post('/api/sessions/:id/questions/:questionId/reply', async (request, reply) => {
+  const { id, questionId } = params.extend({ questionId: z.string().min(1).max(200) }).parse(request.params)
+  const body = userQuestionReplySchema.parse(request.body)
+  const conversation = await pi.find(id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return pi.answerUserQuestion(conversation, questionId, body)
 })
 
 const feedbackVote = z.object({ vote: z.enum(['up', 'down']).nullable() })

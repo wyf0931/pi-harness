@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -40,6 +40,15 @@ import { projectSessionStats } from './session-stats.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
+import {
+  USER_QUESTION_TOOL_NAME,
+  UserQuestionStateDoc,
+  createUserQuestionsExtension,
+  listPendingQuestionConversationIds,
+  replyToUserQuestion,
+} from './user-questions.ts'
+import type { UserQuestionRecord } from './user-questions.ts'
+export { UserQuestionError } from './user-questions.ts'
 import { normalizeSandboxPolicy, SandboxManager } from './sandbox.ts'
 import {
   attachExistingWorktree,
@@ -346,6 +355,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(delegateAgentExt)
   const orchestrator = createOrchestratorExtension(runtime?.clock)
   registry.install(orchestrator)
+  const userQuestionsExt = createUserQuestionsExtension(async (target, context) => {
+    const info = await harness.snapshot(SessionInfo, target.conversationId, context)
+    if (!info) return undefined
+    return {
+      internal: info.internal,
+      automation: info.automation,
+      evalRunId: info.evalRunId,
+    }
+  })
+  registry.install(userQuestionsExt)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const allowDelegation = options?.allowDelegation !== false
@@ -358,6 +377,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(selection.has('list_skills') ? [listSkillsExt] : []),
       ...(selection.has('load_skill') ? [loadSkillExt] : []),
       ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
+      ...(allowDelegation && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
       ...(allowDelegation && selection.has('list_agents') ? [listAgentsExt] : []),
       ...(allowDelegation && selection.has('delegate_agent') ? [delegateAgentExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
@@ -388,10 +408,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         : hasListAgents
           ? 'Use list_agents to inspect available agent profiles.'
           : ''
+    const askUserGuidance = selection.has(USER_QUESTION_TOOL_NAME)
+      ? 'When requirements are ambiguous, multiple valid approaches exist, or you need explicit user confirmation before proceeding, use ask_user to present concise structured choices instead of guessing. Do not overuse it for trivial facts you can inspect directly or information the user already gave.'
+      : ''
     return [
       profile.instructions,
       skillsGuidance,
       delegationGuidance,
+      askUserGuidance,
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
@@ -1569,6 +1593,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     async stop(conversation: NonNullable<Awaited<ReturnType<typeof find>>>): Promise<void> {
       await conversation.abort(ctx)
     },
+    async answerUserQuestion(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      questionId: string,
+      input: UserQuestionReplyInput,
+    ) {
+      return replyToUserQuestion(harness, conversation.id, questionId, input, ctx)
+    },
     async history(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, before: number) {
       const page = await conversation.entries({ maxEntryId: before as EntryId }, 100, undefined, ctx)
       const entries = [...page.items].reverse()
@@ -1576,7 +1607,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? (await conversation.entries({ maxEntryId: (entries[0].id - 1) as EntryId }, 1, undefined, ctx)).items[0]?.id
         : undefined
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
-      return { messages: projectEntries(entries, undefined, privateCode), before: previous }
+      const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
+      const userQuestions = new Map<string, Readonly<UserQuestionRecord>>(Object.entries(uqState?.items ?? {}))
+      return { messages: projectEntries(entries, undefined, privateCode, userQuestions), before: previous }
     },
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
@@ -1596,6 +1629,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         } catch {
           contextUsage = undefined
         }
+        let userQuestions = new Map<string, Readonly<UserQuestionRecord>>()
+        try {
+          const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
+          userQuestions = new Map(Object.entries(uqState?.items ?? {}))
+        } catch {
+          // Non-fatal: fall back to entry metadata.
+        }
         const tail = value.entries.at(-1)?.id
         let stats: SessionStats | undefined
         if (statsCache && statsCache.tail === tail) stats = statsCache.stats
@@ -1608,7 +1648,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           if (current === revision) statsCache = { tail, stats }
         }
         if (current !== revision) return
-        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting))
+        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions))
       }
       await projectRevision(watch.value)
       watch.start(async call => {
@@ -1622,10 +1662,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       let lastKey: string | undefined
       const emit = async (graph: TaskGraph) => {
         const running = await runningSessions(graph)
-        const key = running.join(',')
+        const waitingIds = await harness.commit(async tx => {
+          const candidates = Object.values(graph.tasks)
+            .filter(task => task.state.status === 'sleeping')
+            .map(task => task.conversationId)
+          if (!candidates.length) return []
+          const unique = [...new Set(candidates)].sort((a, b) => a - b)
+          const pendingMap = await listPendingQuestionConversationIds(tx, unique)
+          return [...pendingMap.keys()]
+        }, ctx)
+        const visibleWaiting: number[] = []
+        for (const id of waitingIds) {
+          const info = await harness.snapshot(SessionInfo, id, ctx)
+          if (info?.workspace && !info.deleted && !info.internal) visibleWaiting.push(id)
+        }
+        const key = `${running.join(',')}|${visibleWaiting.join(',')}`
         if (key === lastKey) return
         lastKey = key
-        publish({ running })
+        publish({ running, ...(visibleWaiting.length ? { waiting: visibleWaiting } : {}) })
       }
       await emit(watch.value)
       watch.start(async call => {
@@ -1664,12 +1718,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }
 
       let queuedInputs = 0
+      let pendingQuestions = 0
+      const visibleIds: ConversationId[] = []
       let cursor: Cursor | undefined
       do {
         const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
         for (const record of page.items) {
           const info = await harness.snapshot(SessionInfo, record.id, ctx)
           if (!info?.workspace || info.deleted || info.internal) continue
+          visibleIds.push(record.id)
           const inbox = await harness.snapshot(InboxDoc, record.id, ctx)
           const pending = (inbox?.items ?? []).filter(item => item.mode !== 'write').length
           if (pending > 0) {
@@ -1680,6 +1737,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         cursor = page.next
       } while (cursor)
 
+      const pendingMap = await harness.commit(tx => listPendingQuestionConversationIds(tx, visibleIds), ctx)
+      for (const [id, count] of pendingMap) {
+        const info = await harness.snapshot(SessionInfo, id, ctx)
+        pendingQuestions += count
+        items.push({ kind: 'question', label: info?.title || `Session #${id}`, sessionId: id })
+      }
+
       const evalIds = evalManager?.activeRuns() ?? []
       for (const evalId of evalIds) {
         items.push({ kind: 'eval', label: `Evaluation ${evalId.slice(0, 8)}` })
@@ -1689,6 +1753,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         runningSessions: runningSessionCount,
         queuedInputs,
         pendingApprovals: 0,
+        pendingQuestions,
         runningDelegations: runningDelegationCount,
         runningEvals: evalIds.length,
         items,

@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal, ...init } : {
@@ -64,6 +64,8 @@ export const api = {
   changeQueuedInput: (session: number, item: number, update: QueueAction) =>
     request<{ updated: boolean }>('/sessions/' + session + '/inbox/' + item, update),
   stop: (id: number) => request(`/sessions/${id}/stop`, {}),
+  replyUserQuestion: (id: number, questionId: string, body: UserQuestionReplyInput) =>
+    request<UserQuestionReplyResult>(`/sessions/${id}/questions/${encodeURIComponent(questionId)}/reply`, body),
   history: (id: number, before: number) => request<{ messages: Message[]; before?: number }>(`/sessions/${id}/history?before=${before}`),
   trace: (id: number, run?: string, before?: string) => {
     const query = new URLSearchParams()

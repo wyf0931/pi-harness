@@ -51,8 +51,8 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
   {
     id: 'delegation',
     label: 'Delegation',
-    description: 'Delegate subtasks to other agent profiles',
-    tools: ['delegate_agent', 'list_agents'],
+    description: 'Delegate subtasks and ask the user for decisions',
+    tools: ['delegate_agent', 'list_agents', 'ask_user'],
   },
   {
     id: 'discovery',
@@ -82,6 +82,7 @@ const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
   load_skill: 'Load skill',
   list_agents: 'List agents',
   publish_artifact: 'Publish artifact',
+  ask_user: 'Ask user',
 }
 
 export function profileToolLabel(tool: string): string {
