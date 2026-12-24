@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 
 - Add HITL (Human-in-the-loop) `ask_user` tool and inline interactive decision cards (#164): inspired by DeepSeek Harness (`ui-user-questions` / `QuestionComposer`), Claude Code (`AskUserQuestion`), and OpenAI Codex CLI (`request_user_input`), Agents can now pause execution via Pi Durable signals (`UserQuestionSignal`, holding no process while waiting) and present structured inline cards supporting single-select (with optional custom "Other" answer and recommended badge), multi-select (with min/max selection bounds and optional custom answer), free text (single-line or multi-line with example chips), confirm/decline (with optional reason), and multi-question composite forms. Pending cards persist across page reloads (with `localStorage` draft preservation) and Host restarts (`UserQuestionStateDoc`), enforce single idempotent replies (`POST /api/sessions/:id/questions/:questionId/reply`), cancel cleanly on Stop, reject non-interactive contexts (subagent/team/automation/eval) without hanging, guard against IME composition Enter (`isImeComposing`), record asked/answered/cancelled/expired events and durations in Trace, and surface pending questions in `GET /api/desktop/activity` and the macOS quit confirmation dialog. Answered cards lock into a compact collapsible summary. `ask_user` is registered in `DEFAULT_PROFILE_TOOLS` / `PROFILE_TOOLS` with concise conditional instructions (listed in Agents → Tools → Delegation).
@@ -248,7 +250,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/wyf0931/pi-harness/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wyf0931/pi-harness/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wyf0931/pi-harness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wyf0931/pi-harness/compare/v0.4.1...v0.5.0
