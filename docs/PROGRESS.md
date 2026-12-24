@@ -1,3 +1,16 @@
+## 2026-12-24 · #158 清理 Memory 的 Mem0 / OpenMemory REST 适配，仅保留 Local 本地记忆方案
+
+任务分支 `wyf0931/memory-mem0-openmemory-rest-local`（提交 `c05c35f`）已以 `git merge --no-ff` 合入本地 `develop`（`a05d4ea`）。
+
+- **协议、偏好迁移与沙箱**：`packages/protocol/index.ts` 将 `MEMORY_BACKENDS` 收敛为 `['local']` 并移除 `MemoryBackendSettings` / `MemoryBackendSettingsInput` 中的全部 `mem0*` 与 `clearMem0ApiKey` 字段；`packages/pi-adapter/preferences.ts` 删除 `StoredMemorySettings` 的 `mem0*` 字段，并在 `openPreferences()` 加载旧版 `preferences.json` 时自动将 `backend: 'mem0'` 或含遗留字段的 `memory` 对象清洗为 `{ backend: 'local' }` 并原子重写（清除明文 `mem0ApiKey`，不触碰本地 `memories/` 与 `memory-index.sqlite`）；`packages/pi-adapter/sandbox.ts` 移除 `/^MEM0_API_KEY$/i`。
+- **后端与服务端**：`packages/pi-adapter/memory.ts` 移除 `Mem0MemoryBackend`、REST 请求/响应解析、`validateMem0BaseUrl`、超时钳制与连接探测逻辑，完整保留 `LocalMarkdownMemoryBackend`（Markdown + `MEMORY.md` + SQLite FTS5 BM25/CJK 混合检索）、四工具（`search_memory` / `read_memory` / `save_memory` / `delete_memory`）、`deferred` / `direct` 模式与严格 Profile 隔离；`apps/server/control.ts` 精简 `memorySettingsInput` schema，`/api/memory/test` 转为本地存储健康检查与索引同步。
+- **前端 UI、样式与 i18n**：`apps/web/src/MemoryPanel.tsx` 移除 Mem0/OpenMemory 选项、Endpoint/User ID/Timeout/API Key/清除密钥表单，改为展示本地存储卡片、存储目录、`Check index` / `检查索引` 刷新自检按钮与跨 Profile 浏览器；`apps/web/src/ProfilesPage.tsx` 简化 Summary 显示；`apps/web/src/i18n/en.ts`、`zh-CN.ts` 与 `apps/web/src/styles.css` 清理对应废弃文案与样式。
+- **文档与测试**：重写 `docs/memory-architecture.md` 为 Local-only 架构；更新 `docs/DECISIONS.md`（保留历史决策并新增 2026-12-24 决策）、`docs/features.md`（F45）、`docs/openai-agents-sdk-audit.md` / `.csv` 与 `CHANGELOG.md`；`tests/profile-memory.test.mjs` 移除 Mock Mem0 服务与适配器用例，新增旧配置迁移断言（零外部请求、无明文密钥泄漏、本地数据保留）并更新 Chrome E2E；同步更新 `tests/i18n.test.mjs` 中文标题断言。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/profile-memory.test.mjs`（4/4）、`tests/ui-consistency.test.mjs`（2/2）与 `tests/i18n.test.mjs`（7/7）；`develop`（`a05d4ea`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F45`（4/4，F45 `passing`）。
+
+未验证条件：真实旧版用户 `preferences.json`（含历史 Mem0 配置与本地记忆文件）在 Omatelier.app 桌面端升级启动的人工 UAT 待确认；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`。
+
 ## 2026-12-24 · #154 IME 组合确认 Enter 不再误发送/误提交（对齐 DeepSeek Harness）
 
 任务分支 `wyf0931/enter-deepseek-harness-ime-iscomposing-keycode-2`（修复提交 `f1a8ab0`，同步 `develop` 合并提交 `b2accbd`）已以 `git merge --no-ff` 合入本地 `develop`（`9654a1a`）。
