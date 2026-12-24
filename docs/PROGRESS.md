@@ -1,3 +1,16 @@
+## 2026-12-24 · #159 Settings Guardrail mode 与 Sandbox 下拉选项简洁化并抽取共享 `?` 字段帮助
+
+任务分支 `wyf0931/settings-guardrail-mode-sandbox-select`（提交 `12c22c0`）已以 `git merge --no-ff` 合入本地 `develop`（`bb97b27`）。
+
+- **共享字段帮助组件**：在 `apps/web/src/control-ui.tsx` 新增 `FieldHelp`（`?` 图标按钮 + `role="tooltip"`，支持鼠标悬停、点击切换/固定、键盘聚焦、触屏点击与 Esc 关闭，带 `aria-label` / `aria-describedby`），采用 `position: fixed` 并按视口边界钳制、滚动/缩放/尺寸变化时重算位置，避免被 Settings 弹窗滚动容器裁切或在 390px 窄屏溢出；`apps/web/src/SkillDiscoverySettings.tsx` 的 `DirectorySwitch` 迁移到同一组件，移除旧的 `skill-directory-help*` / `skill-directory-tooltip*` 实现与样式。
+- **选项文案简洁化（中英文同步）**：`settings.guardrailAutonomous` / `guardrailAudit` / `guardrailStrict` 收敛为 `Autonomous (recommended)` / `Audit only` / `Strict` 与 `自主防护（推荐）` / `仅审计` / `严格模式`；Sandbox 四个字段选项收敛为 `Auto` / `macOS Seatbelt`、`Off (recommended)` / `On`、`Workspace write (recommended)` / `Workspace strict`、`Blocked (strictest)` / `SSH agent (recommended)` / `Host Git / GH CLI` 及对应中文，不再把整段备注写入 `<option>` 与触发器。
+- **完整说明与复用范围**：Guardrail mode 旁新增帮助提示逐条说明三种模式语义；Sandbox `Sandbox backend`、`Network access`、`Filesystem boundary`、`Git / SSH credentials` 旁新增帮助提示完整保留原后端可用性/fail-closed、网络阻断（含环回）、文件系统边界（含严格模式 `$HOME` 与宿主 `/tmp`）及 Git/SSH 凭据语义；Profile 与 Workspace 的 Sandbox 覆盖编辑区复用同一组字段标签与帮助入口。
+- **测试与文档**：新增 `tests/settings-field-help.test.mjs`（`npm run test:settings-help`，Chrome 覆盖中英文简洁选项/触发器、四个 Sandbox 字段与 Guardrail 的悬停/聚焦/点击/Esc/aria/触屏交互、390px 视口内提示不溢出、保存与重载持久化、Profile/Workspace 覆盖区复用）；扩展 `tests/i18n.test.mjs` 断言简洁选项与完整帮助语义；调整 `tests/os-sandbox.test.mjs` 与 `tests/git-worktree.test.mjs` 使用精确 `combobox` 定位避免与 `?` 按钮模糊匹配；同步 `docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：任务分支与合入后的 `develop`（`bb97b27`）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；`develop` 通过 `node --test tests/settings-field-help.test.mjs tests/i18n.test.mjs tests/os-sandbox.test.mjs`（13/13）。任务分支另通过 `tests/ui-consistency.test.mjs`（2/2）、`tests/guardrails-and-trace-export.test.mjs`（2/2）、`tests/git-worktree.test.mjs`（3/3）与 `tests/skill-discovery.test.mjs` 的 `?` 帮助提示用例（1/1）。
+
+未验证条件：`tests/skill-discovery.test.mjs` 首个现有 E2E 在点击 Plugins → Skills 后等待 `explain-fixture` 标题超时（浏览器默认使用新建 Default workspace，未选中 fixture 首工作区；`/api/skills?workspace=<first>` 已返回该技能，与本次改动无关）；真实 Omatelier.app 窗口内中文/英文视觉与人工 UAT 待确认；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`。
+
 ## 2026-12-24 · #158 清理 Memory 的 Mem0 / OpenMemory REST 适配，仅保留 Local 本地记忆方案
 
 任务分支 `wyf0931/memory-mem0-openmemory-rest-local`（提交 `c05c35f`）已以 `git merge --no-ff` 合入本地 `develop`（`a05d4ea`）。
