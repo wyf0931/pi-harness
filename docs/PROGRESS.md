@@ -1,3 +1,14 @@
+## 2026-12-24 · #150 macOS 关闭主窗口隐藏后台与显式退出确认
+
+任务分支 `wyf0931/macos-host-q-quit`（功能提交 `926d45a`，同步 `develop` 解决 `apps/server/host.ts` 单行 import 冲突提交 `578869e`）已以 `git merge --no-ff` 合入本地 `develop`（`c33622a`）。
+
+- **Host 活跃任务接口**：`packages/protocol/index.ts` 新增 `DesktopActivityItemKind` / `DesktopActivityItem` / `DesktopActivity`。`packages/pi-adapter/index.ts` 新增 `desktopActivity()`（读取 Pi Durable 实时 `TaskGraph` 区分可见会话与内部子代理/委派，扫描可见会话 `InboxDoc` 统计排队/steering 输入，汇总 `evalManager.activeRuns()`），`packages/pi-adapter/evals.ts` 暴露 `activeRuns()`，`apps/server/automations.ts` 暴露 `activeRuns()`，`apps/server/host.ts` 新增 `GET /api/desktop/activity`（`Cache-Control: no-store`，`pendingApprovals` 预留为 `0`）。无新增持久化。
+- **macOS 桌面壳（Rust）**：`apps/desktop/src-tauri/src/main.rs` 拦截主窗口 `WindowEvent::CloseRequested`（`starting`/`ready` 阶段 `api.prevent_close()` + `hide_main_window()`，原生全屏时先退出全屏再隐藏并用 `hide_token` 防竞态；`error` 阶段直接退出并清理 sidecar）。新增 **Window** 子菜单（`Close Window` `CmdOrCtrl+W` 与 `Minimize`），`RunEvent::Reopen` 与 single-instance 回调复用 `show_main_window()` 恢复同一窗口并激活应用。所有显式退出入口（`⌘Q` / 菜单 Quit / `quit_app` / Dock Quit 及系统关机重启经 `class_addMethod` 注册 `applicationShouldTerminate:` / `RunEvent::ExitRequested`）与 #147 `install_update` 重启前统一查询 `GET /api/desktop/activity`；有活跃任务时弹出原生 `NSAlert`（**Cancel** 默认，**Quit** / **Restart & Update** 为 destructive 按钮，带 `confirming_exit` 防重入），取消后保持窗口与任务继续，空闲或确认后将 `SHUTDOWN_GRACE` 提至 5 秒执行 `SIGTERM` → 超时 `SIGKILL` 优雅停服；外部 `SIGTERM`/`SIGINT` 直接优雅停服不弹模态框。同步 `apps/desktop/README.md`、`docs/DESIGN.md`、`CHANGELOG.md` 与 `tests/desktop.test.mjs`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run build`、`npm run check:rust`、`git diff --check`、`npm run build:desktop`（完整 Bun sidecar + Tauri v2 release + ad-hoc 签名 + dmg，首次因 macOS `hdiutil` 资源忙失败后重跑成功）、`cargo test`（6/6，含新增 `decide_close_action` / `parse_http_json_body` / `parse_desktop_activity` / `format_confirm_prompt` 单测）、`npm run test:sidecar`（1/1）、`tests/software-update.test.mjs`（1/1）及 `OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop` 中的 11/12 项（handshake、Spotlight 排除、bundle/签名/dmg、menu、lifecycle 静态契约、`GET /api/desktop/activity` 空闲/运行中会话/排队输入/运行中自动化、login PATH、fullscreen 能力、reveal_path、rustfmt、WebKit smoke）；同步 `develop` 后重跑 `check`、`lint`、`build`、`check:rust`、`build:sidecar` 与 `GET /api/desktop/activity`（1/1）全部通过。`develop`（`c33622a`）通过 `npm run check`、`npm run lint`、`npm run check:rust` 与 `git diff --check`。
+
+未验证条件：`tests/desktop.test.mjs` 的 `Omatelier.app shares sidecar data...`（含二次启动保留 sidecar PID 与启动失败无孤儿 sidecar 断言）因本机已有运行中的 `/Applications/Omatelier.app`（pid 99896）占用 single-instance 锁而超时，未中断用户正在运行的应用；未在真实 `Omatelier.app` 中人工 UAT 红色 × / `⌘W` 关闭隐藏、全屏退出再隐藏、Dock 点击恢复、活跃任务 `⌘Q` / Dock Quit 弹窗 Cancel 与确认退出以及更新重启前确认。
+
 ## 2026-12-24 · #135 Chat detail actions 增加手动 Fork 分叉会话（F65）
 
 任务分支 `wyf0931/chat-detail-actions-fork-deepseek-harness` 提交 `bef2cc0` 已以 `git merge --no-ff` 合入本地 `develop`（`bf931a8`）。
