@@ -1,3 +1,16 @@
+## 2026-12-24 · #161 Product Manager 原型设计 Skill（`product-prototype-blueprint`）与沙箱 HTML 原型预览（承接 #155）
+
+任务分支 `wyf0931/registry-agent-profiles-ui-ux-coder-skills-jtbd`（提交 `502d5fd`，先 `ff-only` 同步 `develop` `77f5e41`）已以 `git merge --no-ff` 合入本地 `develop`（`07a2281`）。
+
+- **官方 Skill `product-prototype-blueprint`（`registry/skills.json`，共 21 项）**：涵盖输入锚定与既有 `docs/DESIGN.md` / 语义令牌复用、信息架构与信息分层（`prototypes/<slug>/BLUEPRINT.md`）、组件化蓝图（「精修蓝图」理念，1:1 映射 daisyUI / Tailwind CSS / lucide / 共享 React 控件）、自包含可点击低保真原型（`prototypes/<slug>/index.html`，零外部 CDN/网络、禁 `Lorem ipsum`、覆盖全状态与键盘/390px）、评审导览与反馈记录模板（`Blocker|Major|Minor` / `Adopt|Defer|Reject`）以及驳回标准，明确概念原型 ≠ 正式设计规范 / 生产代码。
+- **Product Manager 升级至 `1.1.0`（`registry/agents.json`）**：`recommendedSkills` 加入 `product-prototype-blueprint`（共 6 项），`tags` 新增 `prototype` / `information-architecture`，`instructions` 新增技能路由与与 `UI/UX Designer` / `coder` 的交接边界，保持无 `bash` 最小权限。同步 `registry/README.md` 与 `CHANGELOG.md`。
+- **沙箱 HTML 原型预览**：`packages/protocol/index.ts` 为 `ArtifactKind` 新增 `'html'`；`packages/pi-adapter/artifacts.ts` 将 `.html`/`.htm` 识别为 `{ kind: 'html', mime: 'text/html' }`，`packages/pi-adapter/index.ts` 对无后缀 HTML 下载回退 `.html`；`apps/web/src/ArtifactContents.tsx` 新增 `HtmlArtifact`（**Preview / Source** 切换 + `sandbox="allow-scripts"` 无 `allow-same-origin` + `referrerPolicy="no-referrer"` + 剥离作者自带 CSP 后在 `<head>`/`<!doctype>` 注入严格 CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'`）；`apps/web/src/ChatFiles.tsx`、`styles.css` 与中英文 i18n 同步。
+- **测试覆盖**：新增 `tests/artifact-html-preview.test.mjs`（2/2，覆盖 `.html`/`.htm` 分类与 Chrome Library 沙箱预览：点击交互、`storage`/`parent`/`network` 全阻断、作者宽松 CSP 被剥离、Source/Preview 切换、390px 无溢出）；更新 `tests/resource-registry.test.mjs` 官方 Skill 数（21）、PM `1.1.0` 推荐依赖与 `product-prototype-blueprint` 契约校验。
+
+验证：任务分支通过 `npm run validate:registry`（skills 21 / agents 7）、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/artifact-html-preview.test.mjs`（2/2）、`tests/resource-registry.test.mjs`（6/6）、`tests/artifact-markdown-preview.test.mjs`（2/2）与 `tests/i18n.test.mjs`（8/8）。`develop`（`07a2281`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F52`（6/6，F52 passing）。
+
+未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；未执行本次新增 `product-prototype-blueprint` 的真实模型端到端生成与外部 `wyf0931/skills` 镜像同步；真实 `Omatelier.app` 窗口中 Library / Chat 预览与人工视觉 UAT 待确认。
+
 ## 2026-12-24 · #159 Settings Guardrail mode 与 Sandbox 下拉选项简洁化并抽取共享 `?` 字段帮助
 
 任务分支 `wyf0931/settings-guardrail-mode-sandbox-select`（提交 `12c22c0`）已以 `git merge --no-ff` 合入本地 `develop`（`bb97b27`）。
