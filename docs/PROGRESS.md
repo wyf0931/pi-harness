@@ -1,3 +1,15 @@
+## 2026-12-24 · #164 HITL `ask_user` 工具与对话内交互式决策卡片
+
+任务分支 `wyf0931/hitl-human-in-the-loop-agent-ask-user-deepseek-h`（提交 `ef96bc8`）已以 `git merge --no-ff` 合入本地 `develop`（`de4e0ad`，解决与 `develop` 最新 6 分组工具布局在 `apps/web/src/profile-tools.ts` 与 `tests/profile-tools-groups.test.mjs` 的冲突，将 `ask_user` 归入 `Delegation` 分组并同步更新 `profiles.toolGroupDelegationDesc` 中英文文案）。
+
+- **协议与耐久运行时**：`packages/protocol/index.ts` 新增 `USER_QUESTION_TYPES`、`UserQuestionItem`、`UserQuestionAnswer`、`UserQuestionMessage`、`UserQuestionReplyInput` / `Result`，扩展 `DesktopActivity`（`pendingQuestions` 与 `'question'` 条目）及 `SessionActivity.waiting`，并将 `ask_user` 加入 `DEFAULT_PROFILE_TOOLS` / `PROFILE_TOOLS`。新增 `packages/pi-adapter/user-questions.ts`，基于 Pi Durable `UserQuestionSignal` 挂起（等待期间不占用进程/定时器）与会话级 `UserQuestionStateDoc` 持久化待答/已答/已取消状态，支持 `single_select`（推荐标记与自定义“其他”回答）、`multi_select`（min/max 选择上限与自定义回答）、`text`（单行/多行与示例标签）、`confirm`（自定义按钮文案与可选理由）及最多 6 题复合表单。`cancel()` 在停止时取消待答问题；非交互上下文（子会话/Team/自动化/评测）显式报错返回而不挂起；`replyToUserQuestion` 实现幂等单次生效（重复/并发提交返回 409）。
+- **投影、Trace、API 与桌面端**：`packages/pi-adapter/project.ts` 将 `UserQuestionEntry` 投影为对话流内联可见卡片（不折叠进 `TurnProcess`），`trace.ts` 记录 `asked` / `answered` / `cancelled` / `expired` 事件及耗时；`apps/server/host.ts` 新增 `POST /api/sessions/:id/questions/:questionId/reply` 并汇总 `pendingQuestions` 到 `GET /api/desktop/activity`；`apps/desktop/src-tauri/src/main.rs` 同步解析 `pendingQuestions` 并纳入退出确认提示。
+- **前端组件与 i18n**：新增 `apps/web/src/UserQuestionCard.tsx` 与主题令牌样式（`.uq-*`），支持 `localStorage` 草稿持久化（刷新不丢稿）、`isImeComposing` 输入法防误提交、单选组方向键导航、必填与数量约束校验、跳过二次确认提示、已回答锁定折叠摘要、390px 无横向溢出及中英文 i18n；`apps/web/src/App.tsx` 与 `api.ts` 接入内联渲染与提交。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run check:rust`、`git diff --check`、`npm run build`、`tests/user-questions.test.mjs`（4/4，单测、Profile 门控、Host 重启持久化 + `desktopActivity` + 幂等 409、Chrome 全题型交互 + 草稿恢复 + IME 防护 + 390px）；合入后的 `develop` 通过 `npm run check`、`npm run lint`、`git diff --check`、`npm run build` 以及 `tests/profile-tools-groups.test.mjs`、`tests/user-questions.test.mjs`、`tests/i18n.test.mjs`（18/18）。
+
+未验证条件：本轮未运行真实模型（如 `sensenova-6.9-flash`）端到端调用 `ask_user` 验收；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；真实桌面 App 窗口与人工 UAT 待在 `develop` 确认。
+
 ## 2026-12-24 · #162 Settings 文案信息分层与字段帮助收敛
 
 任务分支 `wyf0931/settings-general-conversation-sandbox-fieldhelp`（修复提交 `4f81e31`，基于 `develop` `0378b30`）已以 `git merge --no-ff` 合入本地 `develop`（`b649b5f`）。

@@ -617,7 +617,7 @@ export const zhCN: Record<MessageKey, string> = {
   'profiles.toolGroupScript': '脚本',
   'profiles.toolGroupScriptDesc': '运行 Shell 命令与沙箱脚本',
   'profiles.toolGroupDelegation': '委派',
-  'profiles.toolGroupDelegationDesc': '将子任务委派给其他智能体',
+  'profiles.toolGroupDelegationDesc': '将子任务委派给其他智能体或向用户发起决策提问',
   'profiles.toolGroupDiscovery': '发现',
   'profiles.toolGroupDiscoveryDesc': '查找 MCP 与记忆工具',
   'profiles.toolGroupModels': '模型能力',

@@ -615,7 +615,7 @@ export const en = {
   'profiles.toolGroupScript': 'Script',
   'profiles.toolGroupScriptDesc': 'Run shell commands and sandbox scripts',
   'profiles.toolGroupDelegation': 'Delegation',
-  'profiles.toolGroupDelegationDesc': 'Delegate subtasks to other agents',
+  'profiles.toolGroupDelegationDesc': 'Delegate subtasks and ask the user for decisions',
   'profiles.toolGroupDiscovery': 'Discovery',
   'profiles.toolGroupDiscoveryDesc': 'Find MCP and memory tools',
   'profiles.toolGroupModels': 'Models',
