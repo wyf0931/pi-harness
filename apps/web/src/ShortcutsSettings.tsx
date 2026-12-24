@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Keyboard, RotateCcw } from 'lucide-react'
+import { FieldHelp } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { isImeComposing } from './keyboard.ts'
 import {
@@ -63,14 +64,19 @@ export function ShortcutsSettings() {
 
   return <section className="control-list shortcuts-settings" aria-label={t('shortcuts.title')}>
     <div className="control-heading shortcuts-heading">
-      <h2><Keyboard size={18} aria-hidden="true" />{t('shortcuts.title')}</h2>
+      <div className="field-label-with-help">
+        <h2><Keyboard size={18} aria-hidden="true" />{t('shortcuts.title')}</h2>
+        <FieldHelp label={t('shortcuts.helpAria')}>
+          <span className="field-help-tooltip-desc">{t('shortcuts.hint')}</span>
+          <span className="field-help-tooltip-desc">{t('shortcuts.platformHint')}</span>
+          <span className="field-help-tooltip-desc">{t('shortcuts.omittedHint')}</span>
+        </FieldHelp>
+      </div>
       <button className="btn btn-ghost btn-sm" type="button" disabled={!hasOverrides}
         onClick={() => { setEditing(undefined); setError(''); resetAllShortcuts() }}>
         <RotateCcw size={14} aria-hidden="true" />{t('shortcuts.resetAll')}
       </button>
     </div>
-    <p className="control-muted">{t('shortcuts.hint')}</p>
-    <p className="control-muted shortcuts-platform-hint">{t('shortcuts.platformHint')}</p>
     {error && <p role="alert" className="control-message shortcuts-error">{error}</p>}
     {shortcutCategories.map(category => {
       const editable = customizableShortcuts.filter(action => action.category === category.id)
@@ -125,6 +131,5 @@ export function ShortcutsSettings() {
         </ul>
       </section>
     })}
-    <p className="control-muted shortcuts-omitted">{t('shortcuts.omittedHint')}</p>
   </section>
 }

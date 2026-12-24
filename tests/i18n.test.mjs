@@ -111,6 +111,104 @@ test('Guardrail and Sandbox selects keep concise labels and full field help (#15
   }
 })
 
+test('Settings keep concise labels and move supplemental details into field help (#162)', () => {
+  assert.deepEqual([
+    translate('en', 'settings.developerTools'),
+    translate('en', 'settings.showChatTrace'),
+    translate('en', 'settings.defaultWorkspace'),
+    translate('en', 'settings.defaultWorkspaceHint'),
+    translate('en', 'settings.modelRetries'),
+    translate('en', 'settings.toolRoundLimits'),
+    translate('en', 'settings.guardrails'),
+    translate('en', 'settings.otlpTitle'),
+    translate('en', 'settings.otlpAuthHeader'),
+    translate('en', 'settings.otlpConfiguredPlaceholder'),
+    translate('en', 'sandbox.description'),
+    translate('en', 'sandbox.extraReadLabel'),
+    translate('en', 'sandbox.extraWriteLabel'),
+    translate('en', 'sandbox.sanitizeEnvLabel'),
+  ], [
+    'Developer mode',
+    'Show chat Trace & Git worktree',
+    'Default workspace',
+    'New chats use this folder unless you select a project workspace.',
+    'Model retries',
+    'Tool round limits',
+    'Guardrails',
+    'OpenTelemetry (OTLP) export',
+    'Authorization header',
+    'Configured (leave blank to keep)',
+    'OS-level isolation for built-in shell and file tools.',
+    'Extra readable paths',
+    'Extra writable paths',
+    'Strip secret environment variables',
+  ])
+  assert.deepEqual([
+    translate('zh-CN', 'settings.developerTools'),
+    translate('zh-CN', 'settings.showChatTrace'),
+    translate('zh-CN', 'settings.defaultWorkspace'),
+    translate('zh-CN', 'settings.defaultWorkspaceHint'),
+    translate('zh-CN', 'settings.modelRetries'),
+    translate('zh-CN', 'settings.toolRoundLimits'),
+    translate('zh-CN', 'settings.guardrails'),
+    translate('zh-CN', 'settings.otlpTitle'),
+    translate('zh-CN', 'settings.otlpAuthHeader'),
+    translate('zh-CN', 'settings.otlpConfiguredPlaceholder'),
+    translate('zh-CN', 'sandbox.description'),
+    translate('zh-CN', 'sandbox.extraReadLabel'),
+    translate('zh-CN', 'sandbox.extraWriteLabel'),
+    translate('zh-CN', 'sandbox.sanitizeEnvLabel'),
+  ], [
+    '开发者模式',
+    '显示对话追踪与 Git worktree',
+    '默认工作区',
+    '未选择项目工作区时，新对话将默认使用此目录。',
+    '模型重试',
+    '工具轮次限制',
+    '安全护栏',
+    'OpenTelemetry (OTLP) 导出',
+    'Authorization 请求头',
+    '已配置（留空保持原值）',
+    '在操作系统层隔离内置 Shell 与文件工具。',
+    '额外可读路径',
+    '额外可写路径',
+    '剥离敏感环境变量',
+  ])
+  const helpExpectations = [
+    ['settings.developerToolsHint', /Show chat Trace.*Git worktree selector.*right-side Git panel.*status.*commits.*host-side push.*worktree cleanup.*Standard mode/i, /追踪.*Git worktree 选择器.*Git 面板.*提交.*宿主侧推送.*清理.*普通模式/],
+    ['settings.toolRoundLimitsHint', /one batch of tool calls.*Leave blank for no limit.*Team.*member and leader/i, /一批工具调用.*留空表示不限制.*Team.*成员和负责人/],
+    ['settings.modelRetriesHint', /transient provider errors.*rate limits.*5xx.*timeouts.*dropped streams.*exponential backoff.*Quota, billing, and auth.*fail immediately/i, /瞬时服务商错误.*限流.*5xx.*超时.*流中断.*指数退避.*配额.*计费.*鉴权.*立即失败/],
+    ['settings.guardrailsHint', /catastrophic host commands.*credential leaks.*doom loops.*Trace/i, /破坏性主机命令.*凭据泄露.*死循环.*Trace/],
+    ['settings.otlpHint', /redacted.*OTLP\/HTTP collector.*Langfuse.*Arize Phoenix.*Jaeger.*Disabled by default.*never block chats/i, /脱敏.*OTLP\/HTTP 收集器.*Langfuse.*Arize Phoenix.*Jaeger.*默认关闭.*不会阻塞对话/],
+    ['settings.otlpAuthHeaderHelp', /Optional.*Write-only.*never displayed again/i, /可选.*仅写入.*不会再次回显/],
+    ['sandbox.overviewHelp', /bash, read, write, edit, ls, find, grep.*Guardrails.*fail closed.*host execution/i, /bash、read、write、edit、ls、find、grep.*护栏.*fail-closed.*宿主执行/],
+    ['sandbox.scopeNote', /built-in tools.*child processes.*LLM API requests.*Host storage.*MCP servers.*Pi Extensions/i, /内置文件工具.*子进程.*LLM API 请求.*宿主存储.*MCP 服务器.*Pi 扩展/],
+    ['sandbox.extraReadHelp', /One absolute path or ~\/ path per line.*outside the workspace boundary.*read/i, /每行一个绝对路径或 ~\/ 路径.*工作区边界之外.*读取/],
+    ['sandbox.extraWriteHelp', /One absolute path or ~\/ path per line.*directories.*write.*also readable/i, /每行一个绝对路径或 ~\/ 路径.*写入.*同时可读/],
+    ['sandbox.sanitizeEnvHelp', /API keys.*secret environment variables.*sandboxed shell commands/i, /沙箱 Shell 命令.*API Key.*敏感环境变量/],
+    ['sandbox.overridesHint', /Active exceptions.*Precedence.*Global.*Workspace.*Profile/i, /偏离全局默认.*优先级.*全局.*工作区.*智能体配置/],
+    ['sandbox.workspaceSectionHint', /Override OS sandbox policy.*workspace.*Inherit.*Settings → Sandbox/i, /为此工作区覆盖操作系统沙箱策略.*继承默认.*设置 → 沙箱/],
+    ['sandbox.profileSectionHint', /Override OS sandbox policy.*profile.*Teams.*delegated subagents.*precedence/i, /智能体.*覆盖操作系统沙箱策略.*团队成员.*委派子代理.*优先级/],
+    ['shortcuts.hint', /Select a shortcut.*stored in this browser.*fixed actions cannot be edited/i, /点击快捷键.*保存在当前浏览器.*固定动作不可编辑/],
+    ['memory.backendHint', /private Markdown files.*SQLite FTS5.*per agent/i, /私有 Markdown 文件.*SQLite FTS5.*按智能体/],
+  ]
+  for (const [key, englishPattern, chinesePattern] of helpExpectations) {
+    assert.match(translate('en', key), englishPattern, key)
+    assert.match(translate('zh-CN', key), chinesePattern, key)
+  }
+  for (const key of [
+    'settings.developerToolsHelpAria', 'settings.toolRoundLimitsHelpAria', 'settings.modelRetriesHelpAria',
+    'settings.guardrailsHelpAria', 'settings.otlpHelpAria', 'settings.otlpAuthHeaderHelpAria',
+    'sandbox.overviewHelpAria', 'sandbox.extraReadHelpAria', 'sandbox.extraWriteHelpAria',
+    'sandbox.sanitizeEnvHelpAria', 'sandbox.overridesHelpAria', 'sandbox.workspaceSectionHelpAria',
+    'sandbox.profileSectionHelpAria', 'shortcuts.helpAria', 'memory.backendHelpAria',
+    'models.stageHelpAria', 'models.auxHelpAria',
+  ]) {
+    assert.ok(translate('en', key).trim().length > 0, key)
+    assert.ok(translate('zh-CN', key).trim().length > 0, key)
+  }
+})
+
 test('Plugins resource headings use Available/可用 and Discover/发现 prefixes in both locales (#137)', () => {
   assert.deepEqual([
     translate('en', 'extensions.heading'),

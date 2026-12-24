@@ -9,7 +9,7 @@ import { useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { SandboxSettingsResponse, Session, SessionGitStatus, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { capture, DeleteDialog, DialogActions, errorText, FieldHelp, fieldValue, Overlay } from './control-ui.tsx'
 import { draftFromOverride, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
@@ -412,8 +412,12 @@ function WorkspaceSettingsDialog({ workspace, close, saved }: { workspace: Works
         setBusy(false)
       }
     }}>
-      <h3>{t('sandbox.heading')}</h3>
-      <p className="control-muted">{t('sandbox.workspaceSectionHint')}</p>
+      <div className="field-label-with-help">
+        <h3>{t('sandbox.heading')}</h3>
+        <FieldHelp label={t('sandbox.workspaceSectionHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('sandbox.workspaceSectionHint')}</span>
+        </FieldHelp>
+      </div>
       {loading && <p className="control-muted" role="status">{t('settings.loadingSandbox')}</p>}
       {loaded && <>
         <SandboxBaselineBanner policy={loaded.policy} status={loaded.status} />

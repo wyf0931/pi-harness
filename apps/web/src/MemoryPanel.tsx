@@ -5,7 +5,7 @@ import type {
   AgentProfile, MemoryCategory, MemoryEntry, MemoryHealth, MemoryListResponse,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { DeleteDialog, errorText, IconAction, Overlay } from './control-ui.tsx'
+import { DeleteDialog, errorText, FieldHelp, IconAction, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
@@ -66,8 +66,12 @@ export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }
     <section className="control-form memory-settings-group" aria-labelledby={headingId}>
       <div className="memory-section-head">
         <div className="memory-section-copy">
-          <h2 id={headingId}>{t('memory.backendHeading')}</h2>
-          <p className="control-muted">{t('memory.backendHint')}</p>
+          <div className="field-label-with-help">
+            <h2 id={headingId}>{t('memory.backendHeading')}</h2>
+            <FieldHelp label={t('memory.backendHelpAria')}>
+              <span className="field-help-tooltip-desc">{t('memory.backendHint')}</span>
+            </FieldHelp>
+          </div>
         </div>
         {health && <span className="memory-status-pill" data-status={health.status}>
           {health.status === 'ready' ? t('common.ready') : t('mcp.errorStatus')}
