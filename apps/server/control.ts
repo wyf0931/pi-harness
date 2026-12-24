@@ -12,7 +12,7 @@ import type { manageProfiles } from './profiles.ts'
 import { teamInput } from './teams.ts'
 import type { manageTeams } from './teams.ts'
 import type { manageSkillDiscovery } from './skills.ts'
-import { ensureAgentsUserPath, fetchSkillRegistryCatalog, installRegistrySkill, SkillConflictError, uninstallRegistrySkill } from './skill-registry.ts'
+import { SkillConflictError } from './skill-registry.ts'
 import { RegistryConflictError, type manageResourceRegistry } from './resource-registry.ts'
 import { workspaceFolderName, type manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder, chooseWorkspaceFolder } from './folder-picker.ts'
@@ -361,40 +361,79 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
   server.get('/api/skills/registry', async request => {
     const { q, workspace } = z.object({ q: z.string().max(200).optional(), workspace: token.optional() }).parse(request.query)
     const workspacePath = workspaces.list().find(item => item.id === workspace)?.path
-    const installed = await skillDiscovery.list(workspacePath)
-    return fetchSkillRegistryCatalog(skillDiscovery.settings(), new Set(installed.map(item => item.name)), q ?? '', workspacePath)
+    const catalog = await resourceRegistry.catalog('skill', q ?? '', workspacePath)
+    return {
+      entries: catalog.entries.map(entry => ({
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        source: entry.source,
+        sourceId: entry.sourceId,
+        sourceKind: entry.sourceKind,
+        installRef: entry.installRef,
+        ...(entry.maintainer ? { maintainer: entry.maintainer } : {}),
+        ...(entry.repo ? { repo: entry.repo } : {}),
+        ...(entry.homepage ? { homepage: entry.homepage } : {}),
+        installed: entry.installed,
+        ...(entry.installedTargetId ? { installedPath: entry.installedTargetId } : {}),
+      })),
+      warnings: catalog.warnings,
+      installTarget: catalog.installScope === 'workspace' ? 'agents-workspace' : 'agents-user',
+      installDirectory: catalog.installDestination,
+    }
   })
   server.post('/api/skills/registry/install', async (request, reply) => {
     const body = z.object({
       name: z.string().trim().min(1).max(120),
+      description: z.string().trim().max(400).optional(),
+      sourceId: z.string().trim().max(64).optional(),
       sourceKind: z.enum(['official', 'skills-sh', 'custom']),
       installRef: z.string().trim().min(1).max(512),
+      maintainer: z.string().trim().max(120).optional(),
+      version: z.string().trim().max(64).optional(),
       content: z.string().max(50_000).optional(),
       workspace: token.optional(),
       overwrite: z.boolean().optional(),
     }).parse(request.body)
     const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
-    const policy = skillDiscovery.settings()
     try {
-      const result = await installRegistrySkill(body, policy, workspacePath)
-      if ((policy.installTarget ?? 'agents-user') === 'agents-user') {
-        const nextPolicy = ensureAgentsUserPath(policy)
-        if (nextPolicy !== policy) await skillDiscovery.save(nextPolicy)
-      }
-      return result
+      const result = await resourceRegistry.install('skill', {
+        name: body.name,
+        description: body.description,
+        sourceId: body.sourceId,
+        sourceKind: body.sourceKind,
+        installRef: body.installRef,
+        maintainer: body.maintainer,
+        version: body.version,
+        payload: body.content ? { content: body.content } : undefined,
+        workspace: body.workspace,
+        overwrite: body.overwrite,
+      }, workspacePath)
+      return { name: result.name, installedPath: result.destination }
     } catch (error) {
-      if (error instanceof SkillConflictError) return reply.code(409).send({ error: error.message })
+      if (error instanceof SkillConflictError || error instanceof RegistryConflictError) {
+        return reply.code(409).send({ error: error.message })
+      }
       return reply.code(400).send({ error: error instanceof Error ? error.message : 'Failed to install skill' })
     }
   })
   server.post('/api/skills/registry/uninstall', async (request, reply) => {
     const body = z.object({
       name: z.string().trim().min(1).max(120),
+      installRef: z.string().trim().min(1).max(512).optional(),
+      sourceId: z.string().trim().max(64).optional(),
+      sourceKind: z.enum(['official', 'skills-sh', 'custom']).optional(),
+      scope: z.enum(['user', 'workspace']).optional(),
       workspace: token.optional(),
     }).parse(request.body)
     const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
-    try { return await uninstallRegistrySkill(body.name, skillDiscovery.settings(), workspacePath) }
-    catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : 'Failed to uninstall skill' }) }
+    try { return await resourceRegistry.uninstall('skill', body, workspacePath) }
+    catch (error) {
+      if (error instanceof SkillConflictError || error instanceof RegistryConflictError) {
+        return reply.code(409).send({ error: error.message })
+      }
+      return reply.code(400).send({ error: error instanceof Error ? error.message : 'Failed to uninstall skill' })
+    }
   })
   const resourceId = z.string().regex(/^[0-9a-f]{24}$/)
   const includeHiddenQuery = z.enum(['0', '1', 'true', 'false']).optional().transform(v => v === '1' || v === 'true')
@@ -595,6 +634,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     sourceId: z.string().trim().max(64).optional(),
     sourceKind: z.enum(['official', 'skills-sh', 'custom']),
     installRef: z.string().trim().min(1).max(512),
+    maintainer: z.string().trim().max(120).optional(),
     version: z.string().trim().max(64).optional(),
     payload: z.record(z.string(), z.unknown()).optional(),
     scope: z.enum(['user', 'workspace']).optional(),
@@ -677,14 +717,17 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     const body = z.object({
       name: z.string().trim().min(1).max(120),
       scope: z.enum(['user', 'workspace']).optional(),
+      installRef: z.string().trim().min(1).max(512).optional(),
+      sourceId: z.string().trim().max(64).optional(),
+      sourceKind: z.enum(['official', 'skills-sh', 'custom']).optional(),
       workspace: token.optional(),
     }).parse(request.body)
     const workspacePath = workspaces.list().find(item => item.id === body.workspace)?.path
     try {
       return await resourceRegistry.uninstall(kind, body, workspacePath)
     } catch (error) {
-      if (error instanceof RegistryConflictError) {
-        return reply.code(409).send({ error: error.message, code: error.code })
+      if (error instanceof RegistryConflictError || error instanceof SkillConflictError) {
+        return reply.code(409).send({ error: error.message, ...(error instanceof RegistryConflictError ? { code: error.code } : { code: 'conflict' }) })
       }
       return reply.code(400).send({ error: error instanceof Error ? error.message : `Failed to uninstall ${kind}.` })
     }

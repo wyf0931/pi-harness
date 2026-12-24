@@ -29,6 +29,7 @@ import type {
   RegistryInstallScope,
   RegistryResourceKind,
   RegistrySource,
+  RegistrySourceKind,
   RegistryUninstallRequest,
   RegistryUpgradeRequest,
   SkillRegistryPayload,
@@ -45,21 +46,43 @@ import {
   fetchSkillRegistryCatalog,
   installRegistrySkill,
   normalizeRegistries,
+  readSkillSourceMetadata,
   resolveInstallDirectory,
   sanitizeSkillSlug,
+  skillMaintainerFromInstallRef,
+  skillRepoFromInstallRef,
+  skillSourceMatches,
   uninstallRegistrySkill,
 } from './skill-registry.ts'
+import type { InstalledSkillReference, SkillUninstallExpected } from './skill-registry.ts'
 import type { manageTeams } from './teams.ts'
 
 type RawRegistryEntry = {
   name: string
   description: string
   maintainer?: string
+  repo?: string
   version: string
   installRef: string
   homepage?: string
   tags?: string[]
   payload: RegistryEntryPayload
+}
+
+type InstalledSkillState = {
+  name: string
+  directory?: string
+  localSource: string
+  scope: RegistryInstallScope
+  managed: boolean
+  installRef?: string
+  sourceId?: string
+  sourceName?: string
+  sourceKind?: RegistrySourceKind
+  maintainer?: string
+  repo?: string
+  version?: string
+  record?: InstalledRegistryRecord
 }
 
 const ALLOWED_EXT_FILES = new Set(['index.js', 'index.mjs', 'index.ts'])
@@ -410,6 +433,7 @@ function parseCustomRegistryPayload(
     const version = typeof rec.version === 'string' && rec.version.trim() ? rec.version.trim() : '1.0.0'
     const installRef = typeof rec.installRef === 'string' && rec.installRef.trim() ? rec.installRef.trim() : `${registry.id}/${name}@${version}`
     const maintainer = typeof rec.maintainer === 'string' && rec.maintainer.trim() ? rec.maintainer.trim() : undefined
+    const repo = typeof rec.repo === 'string' && rec.repo.trim() ? rec.repo.trim() : undefined
     const homepage = typeof rec.homepage === 'string' && rec.homepage.trim() ? rec.homepage.trim() : undefined
     const tags = Array.isArray(rec.tags) ? rec.tags.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())) : undefined
     entries.push({
@@ -418,6 +442,7 @@ function parseCustomRegistryPayload(
       version,
       installRef,
       ...(maintainer ? { maintainer } : {}),
+      ...(repo ? { repo } : {}),
       ...(homepage ? { homepage } : {}),
       ...(tags?.length ? { tags } : {}),
       payload,
@@ -613,6 +638,117 @@ export function manageResourceRegistry(deps: {
     })
   }
 
+  function skillStateReference(state: InstalledSkillState): InstalledSkillReference {
+    return {
+      name: state.name,
+      ...(state.installRef ? { installRef: state.installRef } : {}),
+      ...(state.sourceId ? { sourceId: state.sourceId } : {}),
+      ...(state.sourceName ? { sourceName: state.sourceName } : {}),
+      ...(state.sourceKind ? { sourceKind: state.sourceKind } : {}),
+      ...(state.maintainer ? { maintainer: state.maintainer } : {}),
+      ...(state.repo ? { repo: state.repo } : {}),
+      ...(state.version ? { version: state.version } : {}),
+      scope: state.scope,
+      ...(state.directory ? { path: state.directory } : {}),
+    }
+  }
+
+  async function collectInstalledSkillStates(
+    installedSkills: Awaited<ReturnType<typeof skillDiscovery.list>>,
+  ): Promise<InstalledSkillState[]> {
+    const records = Object.values(store.read().registryInstalls ?? {}).filter(record => record.kind === 'skill')
+    const states: InstalledSkillState[] = []
+    for (const skill of installedSkills) {
+      const directory = (skill as { directory?: string }).directory
+      const metadata = directory ? await readSkillSourceMetadata(directory) : undefined
+      const nameMatches = records.filter(record => record.name.toLowerCase() === skill.name.toLowerCase())
+      const record = (directory ? nameMatches.find(record => record.targetId === directory) : undefined)
+        ?? (metadata?.installRef
+          ? nameMatches.find(record => record.installRef.trim().toLowerCase() === metadata.installRef.trim().toLowerCase())
+          : undefined)
+        ?? (metadata?.scope ? nameMatches.find(record => record.scope === metadata.scope) : undefined)
+        ?? nameMatches[0]
+      const installRef = metadata?.installRef ?? record?.installRef
+      const sourceKind = metadata?.sourceKind ?? record?.sourceKind
+      const scope = metadata?.scope ?? record?.scope ?? (skill.source === 'Workspace' ? 'workspace' : 'user')
+      states.push({
+        name: metadata?.name ?? skill.name,
+        ...(directory ? { directory } : {}),
+        localSource: skill.source,
+        scope,
+        managed: Boolean(installRef),
+        ...(installRef ? { installRef } : {}),
+        ...(metadata?.sourceId || record?.sourceId ? { sourceId: metadata?.sourceId ?? record?.sourceId } : {}),
+        ...(metadata?.sourceName || record?.sourceName ? { sourceName: metadata?.sourceName ?? record?.sourceName } : {}),
+        ...(sourceKind ? { sourceKind } : {}),
+        ...(metadata?.maintainer || record?.maintainer || (installRef ? skillMaintainerFromInstallRef(installRef) : undefined)
+          ? { maintainer: metadata?.maintainer ?? record?.maintainer ?? skillMaintainerFromInstallRef(installRef ?? '') }
+          : {}),
+        ...(metadata?.repo || record?.repo || (installRef ? skillRepoFromInstallRef(installRef) : undefined)
+          ? { repo: metadata?.repo ?? record?.repo ?? skillRepoFromInstallRef(installRef ?? '') }
+          : {}),
+        ...(metadata?.version || record?.version ? { version: metadata?.version ?? record?.version } : {}),
+        ...(record ? { record } : {}),
+      })
+    }
+    return states
+  }
+
+  function skillStateMatchesEntry(state: InstalledSkillState, entry: {
+    name: string
+    installRef: string
+    sourceId?: string
+    sourceKind: RegistrySourceKind
+  }): boolean {
+    if (!state.managed) return false
+    return skillSourceMatches(entry, skillStateReference(state))
+  }
+
+  function findSkillInstallRecordForIdentity(
+    identity: { name: string; installRef?: string; sourceId?: string; sourceKind?: RegistrySourceKind },
+    preferredScope?: RegistryInstallScope,
+  ): InstalledRegistryRecord | undefined {
+    const records = Object.values(store.read().registryInstalls ?? {})
+      .filter(record => record.kind === 'skill' && skillSourceMatches(identity, record))
+    return (preferredScope ? records.find(record => record.scope === preferredScope) : undefined) ?? records[0]
+  }
+
+  async function removeSkillInstallRecord(record: InstalledRegistryRecord) {
+    await store.update(draft => {
+      if (!draft.registryInstalls) return
+      delete draft.registryInstalls[installRecordKey('skill', record.name, record.scope)]
+      for (const [key, candidate] of Object.entries(draft.registryInstalls)) {
+        if (candidate.kind === 'skill' && candidate.name.toLowerCase() === record.name.toLowerCase()
+          && candidate.scope === record.scope && candidate.sourceId === record.sourceId
+          && candidate.installRef.trim().toLowerCase() === record.installRef.trim().toLowerCase()) {
+          delete draft.registryInstalls[key]
+        }
+      }
+    })
+  }
+
+  function sameNameConflictFor(
+    states: InstalledSkillState[],
+    entry: { name: string; installRef: string; sourceId?: string; sourceKind: RegistrySourceKind },
+    workspacePath?: string,
+  ): RegistryCatalogEntry['sameNameConflict'] {
+    const conflict = states.find(state => state.name.trim().toLowerCase() === entry.name.trim().toLowerCase())
+    if (!conflict) return undefined
+    return {
+      name: conflict.name,
+      path: conflict.record?.targetId ?? conflict.directory ?? destinationFor('skill', conflict.scope, workspacePath, conflict.name),
+      scope: conflict.scope,
+      managed: conflict.managed,
+      ...(conflict.installRef ? { installRef: conflict.installRef } : {}),
+      ...(conflict.sourceId ? { sourceId: conflict.sourceId } : {}),
+      ...(conflict.sourceName ? { source: conflict.sourceName } : {}),
+      ...(conflict.sourceKind ? { sourceKind: conflict.sourceKind } : {}),
+      ...(conflict.maintainer ? { maintainer: conflict.maintainer } : {}),
+      ...(conflict.repo ? { repo: conflict.repo } : {}),
+      ...(conflict.version ? { version: conflict.version } : {}),
+    }
+  }
+
   async function currentLocalHash(
     kind: RegistryResourceKind,
     name: string,
@@ -687,6 +823,8 @@ export function manageResourceRegistry(deps: {
       ? await skillDiscovery.list(workspacePath)
       : []
     const installedSkillNames = new Set(installedSkills.map(s => s.name))
+    const installedSkillStates = kind === 'skill' ? await collectInstalledSkillStates(installedSkills) : []
+    const installedSkillReferences = installedSkillStates.filter(state => state.managed).map(skillStateReference)
     const installedCommandNames = kind === 'command'
       ? new Set(commands.custom().map(c => c.name))
       : new Set<string>()
@@ -711,13 +849,23 @@ export function manageResourceRegistry(deps: {
       raw: RawRegistryEntry,
       source: RegistrySource,
     ): Promise<RegistryCatalogEntry> => {
-      const record = findInstallRecord(kind, raw.name, installScope)
+      let record = kind === 'skill' ? undefined : findInstallRecord(kind, raw.name, installScope)
       const npmPackage = kind === 'extension' && isNpmExtensionPayload(raw.payload) ? raw.payload.packageName : undefined
       let isInstalled = false
       let targetId = record?.targetId
+      let skillState: InstalledSkillState | undefined
+      let sameNameConflict: RegistryCatalogEntry['sameNameConflict']
 
       if (kind === 'skill') {
-        isInstalled = installedSkillNames.has(raw.name)
+        const identity = { name: raw.name, installRef: raw.installRef, sourceId: source.id, sourceKind: source.kind }
+        skillState = installedSkillStates.find(state => skillStateMatchesEntry(state, identity))
+        isInstalled = Boolean(skillState)
+        if (skillState) {
+          record = skillState.record ?? findSkillInstallRecordForIdentity(identity, installScope)
+          targetId = record?.targetId ?? skillState.directory
+        } else {
+          sameNameConflict = sameNameConflictFor(installedSkillStates, identity, workspacePath)
+        }
       } else if (kind === 'command') {
         isInstalled = installedCommandNames.has(raw.name)
       } else if (kind === 'mcp') {
@@ -733,7 +881,7 @@ export function manageResourceRegistry(deps: {
       }
 
       const installedVersion = isInstalled
-        ? (record?.version ?? (npmPackage ? installedExtPackages.get(npmPackage.toLowerCase()) : undefined))
+        ? (record?.version ?? skillState?.version ?? (npmPackage ? installedExtPackages.get(npmPackage.toLowerCase()) : undefined))
         : undefined
       const cmp = installedVersion ? compareRegistryVersions(raw.version, installedVersion) : 0
       const upgradeAvailable = Boolean(isInstalled && record && installedVersion && cmp > 0)
@@ -758,6 +906,9 @@ export function manageResourceRegistry(deps: {
         }
       }
 
+      const repo = raw.repo ?? (kind === 'skill' ? skillRepoFromInstallRef(raw.installRef) : undefined)
+      const maintainer = raw.maintainer ?? (kind === 'skill' ? skillMaintainerFromInstallRef(raw.installRef) : undefined)
+
       return {
         id: `${source.id}:${raw.name}`,
         kind,
@@ -766,7 +917,8 @@ export function manageResourceRegistry(deps: {
         source: source.name,
         sourceId: source.id,
         sourceKind: source.kind,
-        maintainer: raw.maintainer,
+        ...(maintainer ? { maintainer } : {}),
+        ...(repo ? { repo } : {}),
         version: raw.version,
         installRef: raw.installRef,
         homepage: raw.homepage,
@@ -777,12 +929,13 @@ export function manageResourceRegistry(deps: {
         securityNotice: SECURITY_NOTICES[kind],
         installed: isInstalled,
         ...(installedVersion ? { installedVersion } : {}),
-        ...(isInstalled && record ? { installedScope: record.scope } : {}),
+        ...(isInstalled && (record || skillState) ? { installedScope: record?.scope ?? skillState?.scope } : {}),
         ...(targetId ? { installedTargetId: targetId } : {}),
         ...(upgradeAvailable ? { upgradeAvailable } : {}),
         ...(installedNewer ? { installedNewer } : {}),
         ...(locallyModified ? { locallyModified } : {}),
         ...(missingDependencies.length ? { missingDependencies } : {}),
+        ...(sameNameConflict ? { sameNameConflict } : {}),
       }
     }
 
@@ -794,31 +947,45 @@ export function manageResourceRegistry(deps: {
         } else if (kind === 'skill' && source.kind === 'skills-sh') {
           const legacy = await fetchSkillRegistryCatalog(
             { ...skillDiscovery.settings(), registries: [source] },
-            installedSkillNames,
+            installedSkillReferences,
             query,
             workspacePath,
           )
           warnings.push(...legacy.warnings)
           for (const item of legacy.entries) {
-            const record = findInstallRecord('skill', item.name, installScope)
+            const identity = {
+              name: item.name,
+              installRef: item.installRef,
+              sourceId: item.sourceId ?? source.id,
+              sourceKind: 'skills-sh' as const,
+            }
+            const state = installedSkillStates.find(candidate => skillStateMatchesEntry(candidate, identity))
+            const record = state?.record ?? (state ? findSkillInstallRecordForIdentity(identity, installScope) : undefined)
+            const installedVersion = record?.version ?? state?.version
+            const repo = item.repo ?? skillRepoFromInstallRef(item.installRef)
+            const maintainer = item.maintainer ?? skillMaintainerFromInstallRef(item.installRef)
+            const sameNameConflict = state ? undefined : sameNameConflictFor(installedSkillStates, identity, workspacePath)
             entries.push({
               id: item.id,
               kind: 'skill',
               name: item.name,
               description: item.description,
               source: item.source,
-              sourceId: source.id,
+              sourceId: item.sourceId ?? source.id,
               sourceKind: 'skills-sh',
-              maintainer: item.maintainer,
+              ...(maintainer ? { maintainer } : {}),
+              ...(repo ? { repo } : {}),
               version: 'latest',
               installRef: item.installRef,
               homepage: item.homepage,
               preview: `Will install via: npx --yes skills add ${item.installRef} -y${installScope === 'user' ? ' -g' : ''}`,
               destination: destinationFor('skill', installScope, workspacePath, item.name),
               securityNotice: SECURITY_NOTICES.skill,
-              installed: Boolean(item.installed),
-              ...(record?.version ? { installedVersion: record.version } : {}),
-              ...(record?.scope ? { installedScope: record.scope } : {}),
+              installed: Boolean(state),
+              ...(installedVersion ? { installedVersion } : {}),
+              ...(state ? { installedScope: record?.scope ?? state.scope } : {}),
+              ...(state ? { installedTargetId: record?.targetId ?? state.directory } : {}),
+              ...(sameNameConflict ? { sameNameConflict } : {}),
             })
           }
         } else if (source.kind === 'custom' && source.url) {
@@ -883,10 +1050,15 @@ export function manageResourceRegistry(deps: {
     const sourceId = request.sourceId?.trim() || request.sourceKind
     const sourceName = getSources(kind).find(s => s.id === sourceId)?.name
       ?? (request.sourceKind === 'official' ? 'Official Index' : request.sourceKind === 'skills-sh' ? 'skills.sh' : 'Custom Registry')
+    const skillIdentity = { name: request.name, installRef: request.installRef, sourceId, sourceKind: request.sourceKind }
+    const maintainer = request.maintainer?.trim() || (kind === 'skill' ? skillMaintainerFromInstallRef(request.installRef) : undefined)
+    const repo = kind === 'skill' ? skillRepoFromInstallRef(request.installRef) : undefined
 
     // Upgrade guards: prevent silent downgrade & silent overwrite of local modifications
     if (mode === 'upgrade') {
-      const record = findInstallRecord(kind, request.name, scope)
+      const record = kind === 'skill'
+        ? findSkillInstallRecordForIdentity(skillIdentity, scope)
+        : findInstallRecord(kind, request.name, scope)
       if (!record) {
         throw new Error(`"${request.name}" is not tracked as a registry-installed ${kind}.`)
       }
@@ -907,7 +1079,9 @@ export function manageResourceRegistry(deps: {
     }
 
     const now = Date.now()
-    const existingRecord = findInstallRecord(kind, request.name, scope)
+    const existingRecord = kind === 'skill'
+      ? findSkillInstallRecordForIdentity(skillIdentity, scope)
+      : findInstallRecord(kind, request.name, scope)
 
     if (kind === 'skill') {
       const skillPayload = resolved.payload as SkillRegistryPayload | undefined
@@ -919,6 +1093,11 @@ export function manageResourceRegistry(deps: {
         name: request.name,
         sourceKind: request.sourceKind,
         installRef: request.installRef,
+        sourceId,
+        sourceName,
+        ...(maintainer ? { maintainer } : {}),
+        ...(repo ? { repo } : {}),
+        version: resolved.version,
         content: skillPayload?.content,
         overwrite,
       }, policy, workspacePath)
@@ -941,6 +1120,8 @@ export function manageResourceRegistry(deps: {
         contentHash: finalHash,
         scope,
         targetId: result.installedPath,
+        ...(maintainer ? { maintainer } : {}),
+        ...(repo ? { repo } : {}),
         installedAt: existingRecord?.installedAt ?? now,
         updatedAt: now,
       })
@@ -1154,19 +1335,60 @@ export function manageResourceRegistry(deps: {
     }
   }
 
+  async function uninstallSkill(request: RegistryUninstallRequest, workspacePath?: string): Promise<{ removed: boolean }> {
+    const name = request.name.trim()
+    const installRef = request.installRef?.trim()
+    const sourceId = request.sourceId?.trim()
+    const sourceKind = request.sourceKind
+    const hasIdentity = Boolean(installRef || sourceId || sourceKind)
+    const records = Object.values(store.read().registryInstalls ?? {})
+      .filter(record => record.kind === 'skill' && record.name.toLowerCase() === name.toLowerCase())
+    const identity = {
+      name,
+      ...(installRef ? { installRef } : {}),
+      ...(sourceId ? { sourceId } : {}),
+      ...(sourceKind ? { sourceKind } : {}),
+    }
+    let record: InstalledRegistryRecord | undefined
+    if (hasIdentity) {
+      record = records.find(candidate => skillSourceMatches(identity, candidate))
+      if (!record && records.length > 0) {
+        const other = records[0]
+        const requestedSource = installRef ?? sourceId ?? sourceKind ?? name
+        throw new RegistryConflictError(
+          `Skill "${name}" is installed from ${other.installRef}, not ${requestedSource}. Refusing to remove a different source.`,
+          'conflict',
+        )
+      }
+    } else {
+      record = (request.scope ? records.find(candidate => candidate.scope === request.scope) : undefined) ?? records[0]
+    }
+    const scope: RegistryInstallScope = record?.scope ?? request.scope ?? getInstallScope('skill')
+    const policy = {
+      ...skillDiscovery.settings(),
+      installTarget: (scope === 'workspace' ? 'agents-workspace' : 'agents-user') as 'agents-workspace' | 'agents-user',
+    }
+    const expected: SkillUninstallExpected | undefined = hasIdentity
+      ? { ...identity, confirmed: Boolean(record) }
+      : record
+        ? {
+          name: record.name,
+          installRef: record.installRef,
+          sourceId: record.sourceId,
+          sourceKind: record.sourceKind,
+          confirmed: true,
+        }
+        : undefined
+    const result = await uninstallRegistrySkill(name, policy, workspacePath, expected)
+    if (record) await removeSkillInstallRecord(record)
+    return result
+  }
+
   async function uninstall(kind: RegistryResourceKind, request: RegistryUninstallRequest, workspacePath?: string): Promise<{ removed: boolean }> {
+    if (kind === 'skill') return await uninstallSkill(request, workspacePath)
     const record = findInstallRecord(kind, request.name, request.scope ?? getInstallScope(kind))
     const scope: RegistryInstallScope = request.scope ?? record?.scope ?? getInstallScope(kind)
 
-    if (kind === 'skill') {
-      const policy = {
-        ...skillDiscovery.settings(),
-        installTarget: (scope === 'workspace' ? 'agents-workspace' : 'agents-user') as 'agents-workspace' | 'agents-user',
-      }
-      const res = await uninstallRegistrySkill(request.name, policy, workspacePath)
-      await removeInstallRecord('skill', request.name, scope)
-      return res
-    }
     if (kind === 'command') {
       const removed = await commands.remove(request.name)
       await removeInstallRecord('command', request.name, 'user')

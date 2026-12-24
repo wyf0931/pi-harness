@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Match Skills Discover install state by source identity instead of bare skill name (#151): persist `installRef`, source/registry, maintainer, repo, version, scope, and path in `registryInstalls` plus each installed skill's `.oma-source.json`; mark only the exact source as installed, surface same-name source conflicts before replacing, show full `installRef`/repo/maintainer on cards, include the full source reference in install/uninstall notices, require explicit overwrite for another same-name source, and make uninstall validate the source so unmanaged or different-source same-name directories are never silently removed. Also resolve `npx` via the augmented PATH (including the Pi node bin directory) when installing skills.sh skills.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
