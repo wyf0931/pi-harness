@@ -1,3 +1,18 @@
+## 2026-12-24 · #168 通用 Deep Research Agent（`Researcher`）与双技能综合架构
+
+任务分支 `wyf0931/deep-research-agent-researcher-profile-deep-rese`（提交 `43dbb81`，先 `ff-only` 同步 `develop` `0d8876c`）已以 `git merge --no-ff` 合入本地 `develop`（`a9384b2`）。
+
+- **官方 Registry 新增两项互补技能（`registry/skills.json`，共 23 项）**：
+  - `deep-research-protocol@1.0.0`（`wyf0931/skills/deep-research-protocol@1.0.0`）：覆盖 HN 社区与 DEFT/FINDER 常见失效模式对照、7 阶段端到端协议（Research Frame → T1–T4 来源分层与信息增益停止门禁 → 结构化证据账本与同源合并 → 分析与量化敏感性 → 倒金字塔决策简报 → 10 项交付前硬审计门禁 → `research/<slug>/` 持久化与并行委派），零重复既有 `research-*` 技能。
+  - `deep-research-synthesis@1.0.0`（`wyf0931/skills/deep-research-synthesis@1.0.0`）：提供竞争假设矩阵（ACH，标明无区分度证据）、六要素 *Strong Opinions, Weakly Held* 观点卡片（含置信度分档、钢人反方与可观察推翻条件）、五类洞察挖掘启发式（异常点/激励瓶颈/二阶效应/基准率/费米敏感性）、7 项对抗性红队审查（含偷运前提/幸存者偏误/古德哈特/引文洗白）及反模式升级对照。
+- **官方 Registry 新增 `Researcher`（`registry/agents.json`，共 9 项）**：`official/agent-researcher@1.0.0`，采用精炼 thin-harness 指令、16 项显式工具（含 `ask_user`、`publish_artifact`、`delegate_agent`、`list_agents`、`bash`、`codemode`、`search_tools`）、`memory: { enabled: true, mode: 'deferred' }`、16 项推荐技能（含 2 项新技能、5 项 `research-*`/`paper-paradigm`、4 项 hub 与 5 项提取/文档技能）与 `deepseek-tools` / `chrome-devtools` MCP，明确与 `Standardization Researcher`（标准化/CSSCI 学术写作）和 `Data Collector`（批量采集）分离；不含任何本机路径、凭据或硬件信息。
+- **本地实时落地**：将 `deep-research-protocol` 与 `deep-research-synthesis` 安装至 `~/.agents/skills/`（附 `.oma-source.json`），并通过运行中 Host 的 `POST /api/profiles/9dbc0c42-2075-412b-99fd-40796a4d59af` 原地升级本地 `Researcher` Profile（保留原 ID、旧会话兼容、`@juicesharp/rpiv-todo` 与 `@narumitw/pi-goal` 扩展、`worktreeDefault`、`stageRouting` 与两项 MCP，移除已退役 `spa-web-scraping`，绑定全部 11 项本地已索引推荐技能）。
+- **文档与测试**：同步 `registry/README.md`、`docs/DECISIONS.md` 与 `CHANGELOG.md`；`tests/resource-registry.test.mjs` 更新官方技能数（23）与 Agent 列表（9），并新增 `Official Deep Research suite` 契约与全流程测试（YAML frontmatter、7 阶段、T1–T4、认识标签、ACH、推翻条件、红队审查、自动安装依赖与 MCP 占位、与 `Standardization Researcher`/`Chat` 共存、重启持久化与隔离卸载）。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（skills 23 / agents 9）、`git diff --check`、`npm run build`、`tests/resource-registry.test.mjs` 与 `tests/i18n.test.mjs`（18/18）；合入后的 `develop`（`a9384b2`）通过 `npm run check`、`npm run lint`、`npm run validate:registry`、`git diff --check` 与 `npm run verify:feature -- F52`（9/9，F52 `passing`）。真实模型端到端验收：在隔离临时工作区与数据目录使用 `sensenova-6.9-flash` 驱动新安装的 `Researcher` 分析 6 份存在矛盾、含回声室转引与并发写尖刺的本地 dossier，完整产出 8,396 字 `research/storage-migration/report.md` 并通过 `publish_artifact` 发布至 Library，自动化 rubric 10/10 通过（识别 `E4→E3→E2` 同源回声室、认识标签、ACH 矩阵、Low/Base/High 敏感性、钢人反方、置信度分级与明确推翻条件，拒绝全量迁移并给出受控冷层试点建议）。
+
+未验证条件：本机 `~/.agents/skills/` 下既有 `research-discovery` / `research-proposition` / `paper-paradigm` / `research-evidence` / `research-execution` 为指向外部目录的软链接，当前运行时技能扫描未将其纳入 `/api/skills`（保持用户既有软链接未改动），故本地 `Researcher` 当前绑定 11/16 项技能（含两项新技能）；真实联网多轮 Deep Research（依赖在线 `deepseek-tools` 检索与多轮 `delegate_agent`）、其他 Provider 推理质量对比及外部 `wyf0931/skills` 仓库镜像同步尚未验证；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`（运行中 `Omatelier.app` 的内置 Discover 官方索引需待后续重新打包后包含新条目）；人工 UAT 待在 `develop` 确认。
+
 ## 2026-12-24 · #166 Automations 弹窗 Agent 与 Repeat every 1 行 2 列布局
 
 任务分支 `wyf0931/new-edit-automation-agent-repeat-every-1-2`（提交 `db89289`，同步 `develop` 合并提交 `f72b155`）已以 `git merge --no-ff` 合入本地 `develop`（`2722f47`，解决 `CHANGELOG.md` 与 `tests/automation-edit.test.mjs` 中与 `develop` 新条目/`Chat` 默认 Agent 命名的冲突）。
