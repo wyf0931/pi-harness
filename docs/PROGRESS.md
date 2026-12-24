@@ -1,3 +1,15 @@
+## 2026-12-24 · #163 Agent Tools 分组优化与 New agent 默认工具
+
+任务分支 `wyf0931/agent-tools-system-5-read-write-delegation-new-a`（提交 `1ca6bf9`，基于 `develop` `0378b30`）已以 `git merge --no-ff` 合入本地 `develop`（`db159c5`）。
+
+- **分组与文案**：`apps/web/src/profile-tools.ts` 移除独立 `system` 分组与 `ProfileToolGroupId` 的 `'system'`，将 5 个内置工具归入功能分组（`list_workspace_files` / `list_skills` / `load_skill` 归入 **Read**，`publish_artifact` 归入 **Write**，`list_agents` 归入 **Delegation**），`PROFILE_TOOLS` 集合与权限逻辑不变；`apps/web/src/ProfilesPage.tsx` 移除 `toolGroupKeys.system`；中英文 i18n 删除 `profiles.toolGroupSystem` / `toolGroupSystemDesc`，缩短 **Discovery** 描述为 `Find MCP and memory tools` / `查找 MCP 与记忆工具`，并同步精简 Read / Write 描述。
+- **New agent 默认值**：`packages/protocol/index.ts` 新增独立 `NEW_AGENT_DEFAULT_TOOLS`（`DEFAULT_PROFILE_TOOLS` + `codemode`），`ToolChoices` 默认勾选改用它，使新 Agent 默认包含 Read 全部工具、`publish_artifact` 与 `codemode`；`DEFAULT_PROFILE_TOOLS` 保持不含 `codemode`，Default Profile、未显式声明 `tools` 的回退、已保存 Profile 与官方 Registry Agent 的显式工具列表均不受影响。
+- **测试与文档**：`tests/profile-tools-groups.test.mjs` 更新 6 分组/成员/描述断言，并扩展 Chrome E2E 校验 390px 分组描述不溢出、默认勾选与 `NEW_AGENT_DEFAULT_TOOLS` 一致、无 System 分组、跨组勾选与刷新/Host 重启持久化；`tests/profiles.test.mjs` 同步新建 Agent 保存的 `tools`（含 `codemode`）；同步 `docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：任务分支与合入后的 `develop`（`db159c5`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run validate:registry`、`OMA_SKIP_BUILD=1 node --test tests/profile-tools-groups.test.mjs tests/profile-system-tools.test.mjs tests/i18n.test.mjs`（14/14）、`tests/resource-registry.test.mjs` 与 `tests/profile-memory.test.mjs`（11/11）；任务分支另跑 `tests/profiles.test.mjs`（1/2，首个 Pi Durable 用例通过，第二个 `Chrome creates a scoped profile and real Qwen loads its selected skill` 在实际断言 `specialist.tools` 之后因本机无真实 Qwen 凭据发送按钮禁用超时，属于既有未验证条件）。
+
+未验证条件：未使用真实模型验证新 Agent 对话；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；真实 Omatelier.app 窗口中 Agents → Tools 分组视觉与人工 UAT 待在 `develop` 确认。
+
 ## 2026-12-24 · #160 Discover 安装/升级 Agent 自动安装并绑定推荐依赖（F66）
 
 任务分支 `wyf0931/discover-agent-skills-mcp-extensions-missing-rec`（提交 `9bc005b`，基于 `develop` `e4f12ab`）已以 `git merge --no-ff` 合入本地 `develop`（`b0af315`）。
