@@ -14,7 +14,7 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
   assert.deepEqual(groups.map(group => group.tools), [
     ['read', 'grep', 'find', 'ls'],
     ['write', 'edit'],
@@ -22,6 +22,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['delegate_agent'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
+    ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
   ])
 
   const flattened = groups.flatMap(group => group.tools)
@@ -40,6 +41,11 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
 
   assert.equal(profileToolLabel('generate_image'), 'Image generation')
   assert.equal(profileToolLabel('classify_text'), 'Decision model')
+  assert.equal(profileToolLabel('list_workspace_files'), 'List workspace files')
+  assert.equal(profileToolLabel('list_skills'), 'List skills')
+  assert.equal(profileToolLabel('load_skill'), 'Load skill')
+  assert.equal(profileToolLabel('list_agents'), 'List agents')
+  assert.equal(profileToolLabel('publish_artifact'), 'Publish artifact')
   assert.equal(profileToolLabel('search_tools'), 'search_tools')
 })
 
@@ -243,10 +249,12 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Delegation', tools: ['delegate_agent'] },
       { name: 'Discovery', tools: ['search_tools'] },
       { name: 'Models', tools: ['generate_image', 'classify_text'] },
+      { name: 'System', tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'] },
     ]
 
-    const renderedGroups = await panel.locator('.profile-tool-group').count()
+    const renderedGroups = await panel.locator('section.profile-tool-group').count()
     assert.equal(renderedGroups, expectedGroups.length)
+    await panel.locator('details.profile-extension-secondary').getByText('Other tool sources', { exact: true }).waitFor()
 
     const seenValues = []
     for (const expected of expectedGroups) {
@@ -274,7 +282,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true)
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    // Select and deselect tools across every group.
+    // Select and deselect tools across every group including System.
     await panel.getByRole('checkbox', { name: 'grep', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
@@ -282,11 +290,17 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await panel.getByRole('checkbox', { name: 'search_tools', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Image generation', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Decision model', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'List agents', exact: true }).uncheck()
 
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
 
-    const expectedAfterCreate = ['read', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image', 'classify_text']
+    const expectedAfterCreate = [
+      'read', 'edit', 'find', 'ls', 'delegate_agent',
+      'list_workspace_files', 'list_skills', 'load_skill',
+      'codemode', 'search_tools', 'generate_image', 'classify_text',
+    ]
     const saved = (await json(host, '/profiles')).find(item => item.name === 'Grouped tools check')
     assert.ok(saved)
     assert.deepEqual(saved.tools, expectedAfterCreate)
@@ -304,10 +318,15 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     // Toggle across groups again, save, reload, and verify persistence.
     await editPanel.getByRole('checkbox', { name: 'write', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'Decision model', exact: true }).uncheck()
+    await editPanel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).check()
     await edit.getByRole('button', { name: 'Save', exact: true }).click()
     await edit.waitFor({ state: 'hidden' })
 
-    const expectedAfterEdit = ['read', 'write', 'edit', 'find', 'ls', 'delegate_agent', 'codemode', 'search_tools', 'generate_image']
+    const expectedAfterEdit = [
+      'read', 'write', 'edit', 'find', 'ls', 'delegate_agent',
+      'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact',
+      'codemode', 'search_tools', 'generate_image',
+    ]
     await page.reload()
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('button', { name: 'Edit agent: Grouped tools check' }).click()
