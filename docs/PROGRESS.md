@@ -1,3 +1,16 @@
+## 2026-12-24 · #153 Settings → Software Update 非限流更新源与 403 错误分类
+
+任务分支 `wyf0931/settings-software-update-403-github-api-60-ip`（修复提交 `f923be2`）已以 `git merge --no-ff` 合入本地 `develop`（`5c7a938`）。
+
+- **非限流默认更新源**：`apps/desktop/src-tauri/src/updater.rs` 将默认更新源从消耗 GitHub REST API 额度的 `api.github.com/.../releases?per_page=15` 切换为 `https://github.com/wyf0931/pi-harness/releases.atom`（不计入 60 次/小时/IP API 限流），按 SemVer 区分稳定/预发布渠道并推导对应架构 `.dmg` 与 `.sha256` 下载地址，解码 Atom XML 实体并转换 HTML release notes 为纯文本；`OMATELIER_UPDATE_API_URL` 保留兼容 Atom XML、静态 JSON 清单与 GitHub Releases JSON 数组。
+- **HTTP 响应与错误分类**：移除丢弃响应头与 body 的 `curl -f`，改为保留 HTTP 状态码与最终响应头（忽略代理 `200 Connection established` 与重定向头块）；新增 `errorCode`（`rate_limit` / `network` / `timeout` / `http` / `parse` / `download`）与 `retryAfterAt`（优先 `x-ratelimit-reset`，其次 `retry-after`），429 或 403 限流均返回可操作的限流提示，不再向设置页透传 `curl: (56) ...` 原文。
+- **缓存与节流**：支持 `If-None-Match` / `304 Not Modified` 条件请求与持久化缓存 `updates/state.json`；启动后台检查改走 `check_for_updates_if_due`（30 分钟间隔），限流冷却期内后台与手动检查均不再请求远端。
+- **前端提示与按钮**：`apps/web/src/SoftwareUpdateSettings.tsx`、`desktop.ts` 与中英文 i18n 按 `errorCode` 展示本地化错误（含限流重置时间），错误态提供 **Open Releases / 打开 Releases** 入口并在限流冷却期内禁用 Retry。
+
+验证：任务分支通过 `cargo test`（10/10，含 7 项 updater 单测：SemVer、渠道选择、SHA-256、Atom XML 解析与 HTML 解码、静态 JSON 清单、重定向头块解析、403/429 限流与超时/网络错误分类）、`cargo fmt --check`、`npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`tests/software-update.test.mjs`（1/1）与 `tests/i18n.test.mjs`（7/7）；`develop`（`5c7a938`）通过 `npm run check`、`npm run lint`、`git diff --check`、`npm run check:rust`、`npm run build` 与 `tests/software-update.test.mjs`（1/1）。
+
+未验证条件：未重新构建/安装桌面 App 与 dmg（按仓库默认约定）；真实 Omatelier.app 窗口中点击检查更新（线上 `releases.atom`）与 403 限流冷却提示的人工 UAT 待确认；未在真实限流窗口下实测桌面端 E2E 完整下载/校验/重启升级链路。
+
 ## 2026-12-24 · #151 Skills Discover 按来源 installRef 匹配并区分同名技能
 
 任务分支 `wyf0931/skills-discover-uninstall-installref`（修复提交 `033106f`，同步 `develop` 解决 `CHANGELOG.md` / `apps/server/resource-registry.ts` / `apps/server/skill-registry.ts` / `tests/skill-registry.test.mjs` 冲突提交 `4e45f8b`）已以 `git merge --no-ff` 合入本地 `develop`（`6d29950`）。
