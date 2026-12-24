@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentPropsWithoutRef, FormEvent, ReactNode } from 'react'
-import { Plus, X } from 'lucide-react'
+import { HelpCircle, Plus, X } from 'lucide-react'
 import { useI18n } from './i18n/index.ts'
 import { dialogOpener } from './input-modality.ts'
 import type { MessageKey } from './i18n/index.ts'
@@ -46,6 +46,99 @@ export function CollectionAction({ action = 'New', item, ariaLabel, onClick }: {
   return <button className="btn btn-primary" type="button" aria-label={ariaLabel ?? `${label} ${item}`} onClick={onClick}>
     <Plus size={16} aria-hidden="true" />{label}
   </button>
+}
+
+export function FieldHelp({ label, children, className }: {
+  label: string; children: ReactNode; className?: string
+}) {
+  const tipId = useId()
+  const wrapRef = useRef<HTMLSpanElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const tipRef = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const [position, setPosition] = useState<{ left: number; top: number }>()
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPosition(undefined)
+      return
+    }
+    function update() {
+      const button = buttonRef.current
+      const tip = tipRef.current
+      if (!button || !tip) return
+      const margin = 8
+      const gap = 6
+      const rect = button.getBoundingClientRect()
+      const width = tip.offsetWidth
+      const height = tip.offsetHeight
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth
+      const viewportHeight = document.documentElement.clientHeight || window.innerHeight
+      const left = Math.max(margin, Math.min(rect.left, viewportWidth - width - margin))
+      let top = rect.bottom + gap
+      if (top + height > viewportHeight - margin) {
+        const above = rect.top - gap - height
+        top = above >= margin ? above : Math.max(margin, viewportHeight - height - margin)
+      }
+      setPosition(current => current && Math.abs(current.left - left) < 0.5 && Math.abs(current.top - top) < 0.5
+        ? current
+        : { left, top })
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update)
+    if (tipRef.current) observer?.observe(tipRef.current)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+      observer?.disconnect()
+    }
+  }, [open, children])
+
+  useEffect(() => {
+    if (!open) return
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && wrapRef.current?.contains(event.target)) return
+      setPinned(false)
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  return <span ref={wrapRef} className={className ? `field-help ${className}` : 'field-help'}
+    onMouseEnter={() => setOpen(true)}
+    onMouseLeave={() => { if (!pinned) setOpen(false) }}>
+    <button ref={buttonRef} type="button" className="btn btn-ghost icon-button field-help-button"
+      aria-label={label} aria-describedby={open ? tipId : undefined}
+      onFocus={() => setOpen(true)}
+      onBlur={() => { setPinned(false); setOpen(false) }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault()
+          event.stopPropagation()
+          setPinned(false)
+          setOpen(false)
+        }
+      }}
+      onClick={() => {
+        if (pinned) {
+          setPinned(false)
+          setOpen(false)
+        } else {
+          setPinned(true)
+          setOpen(true)
+        }
+      }}>
+      <HelpCircle size={14} aria-hidden="true" />
+    </button>
+    {open && <span ref={tipRef} id={tipId} role="tooltip" className="field-help-tooltip"
+      style={position ? { left: `${position.left}px`, top: `${position.top}px` } : { left: -9999, top: 0 }}>
+      {children}
+    </span>}
+  </span>
 }
 
 export function IconAction({ label, tip = label, children, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'onClick' | 'aria-expanded' | 'disabled'> & {

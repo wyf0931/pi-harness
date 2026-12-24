@@ -1750,18 +1750,23 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .skill-directory-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: 13px; }
 .skill-directory-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .skill-directory-label label { cursor: pointer; }
-.skill-directory-help-wrap { position: relative; display: inline-flex; align-items: center; }
-.skill-directory-help.btn { width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 999px; color: var(--muted); }
-.skill-directory-help.btn:hover, .skill-directory-help.btn:focus-visible { color: var(--ink); }
-.skill-directory-tooltip {
-  position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
-  display: grid; gap: 4px; width: max-content; max-width: min(300px, calc(100vw - 64px));
+.field-label-with-help { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.field-help { position: relative; display: inline-flex; align-items: center; flex: none; }
+.field-help-button.btn { width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 999px; color: var(--muted); }
+.field-help-button.btn:hover, .field-help-button.btn:focus-visible { color: var(--ink); }
+.field-help-tooltip {
+  position: fixed; z-index: 100;
+  display: grid; gap: 5px; width: max-content; max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px); overflow: hidden;
   padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--radius-field);
   background: var(--canvas); color: var(--ink); font-size: 12px; line-height: 1.45;
   box-shadow: 0 8px 24px rgb(0 0 0 / 16%); pointer-events: none;
 }
-.skill-directory-tooltip-desc { color: var(--muted); }
-.skill-directory-tooltip code { font-size: 11px; color: var(--ink); overflow-wrap: anywhere; }
+.field-help-tooltip-desc { color: var(--muted); }
+.field-help-tooltip-item { display: grid; gap: 1px; min-width: 0; }
+.field-help-tooltip-item strong { font-weight: 600; color: var(--ink); }
+.field-help-tooltip-item span { color: var(--muted); }
+.field-help-tooltip code { font-size: 11px; color: var(--ink); overflow-wrap: anywhere; }
 .skill-directory-row code { min-width: 0; overflow-wrap: anywhere; }
 .skill-directory-row .toggle {
   --border: 1px; --radius-selector: 999px; --depth: 0; --noise: 0;

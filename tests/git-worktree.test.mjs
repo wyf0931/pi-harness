@@ -494,7 +494,7 @@ test('Chrome E2E: New chat worktree picker, topbar branch badge, right drawer Gi
     await page.setViewportSize({ width: 1280, height: 820 })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await settingsDialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
-    await settingsDialog.getByLabel('Git / SSH credentials').waitFor()
+    await settingsDialog.getByRole('combobox', { name: 'Git / SSH credentials', exact: true }).waitFor()
     await settingsDialog.getByRole('button', { name: 'Close dialog' }).click()
 
     assert.deepEqual(errors, [])

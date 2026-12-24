@@ -14,7 +14,7 @@ import type {
   Workspace,
 } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
-import { errorText } from './control-ui.tsx'
+import { errorText, FieldHelp } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
@@ -194,6 +194,40 @@ export function resolveClientEffectiveSandbox(
   return { enabled, filesystemMode, networkMode }
 }
 
+function SandboxBackendHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.backendHelpAria')}>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.backendAutoOption')}</strong><span>{t('sandbox.backendAutoHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.backendMacOs')}</strong><span>{t('sandbox.backendMacOsHelp')}</span></span>
+  </FieldHelp>
+}
+
+function SandboxNetworkHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.networkHelpAria')}>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.networkOffOption')}</strong><span>{t('sandbox.networkOffHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.networkOnOption')}</strong><span>{t('sandbox.networkOnHelp')}</span></span>
+  </FieldHelp>
+}
+
+function SandboxFilesystemHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.fsHelpAria')}>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.fsWorkspaceWriteOption')}</strong><span>{t('sandbox.fsWorkspaceWriteHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.fsWorkspaceStrictOption')}</strong><span>{t('sandbox.fsWorkspaceStrictHelp')}</span></span>
+  </FieldHelp>
+}
+
+function SandboxGitCredentialsHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.gitCredHelpAria')}>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.gitCredInherit')}</strong><span>{t('sandbox.gitCredInheritHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.gitCredOff')}</strong><span>{t('sandbox.gitCredOffHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.gitCredSshAgent')}</strong><span>{t('sandbox.gitCredSshAgentHelp')}</span></span>
+    <span className="field-help-tooltip-item"><strong>{t('sandbox.gitCredHost')}</strong><span>{t('sandbox.gitCredHostHelp')}</span></span>
+  </FieldHelp>
+}
+
 export function SandboxBaselineBanner({ policy, status }: { policy: SandboxPolicy; status?: SandboxStatus }) {
   const { t } = useI18n()
   const state = policy.enabled ? t('sandbox.baselineEnabled') : t('sandbox.baselineDisabled')
@@ -265,7 +299,7 @@ export function SandboxScopeOverrideFields({
         </Select>
       </div>
       <div className="control-form-field">
-        <span className="control-form-label">{t('sandbox.networkLabel')}</span>
+        <span className="control-form-label field-label-with-help">{t('sandbox.networkLabel')}<SandboxNetworkHelp /></span>
         <Select ariaLabel={t('sandbox.networkLabel')} value={draft.network} disabled={disabled || isDisabledOverride}
           onChange={value => onChange({ ...draft, network: value as ScopeNetworkChoice })}>
           <option value="inherit">{t('sandbox.netInherit')}</option>
@@ -276,7 +310,7 @@ export function SandboxScopeOverrideFields({
     </div>
     <div className="turn-limit-fields">
       <div className="control-form-field">
-        <span className="control-form-label">{t('sandbox.filesystemLabel')}</span>
+        <span className="control-form-label field-label-with-help">{t('sandbox.filesystemLabel')}<SandboxFilesystemHelp /></span>
         <Select ariaLabel={t('sandbox.filesystemLabel')} value={draft.filesystem} disabled={disabled || isDisabledOverride}
           onChange={value => onChange({ ...draft, filesystem: value as ScopeFilesystemChoice })}>
           <option value="inherit">{t('sandbox.fsInherit')}</option>
@@ -285,7 +319,7 @@ export function SandboxScopeOverrideFields({
         </Select>
       </div>
       <div className="control-form-field">
-        <span className="control-form-label">{t('sandbox.gitCredLabel')}</span>
+        <span className="control-form-label field-label-with-help">{t('sandbox.gitCredLabel')}<SandboxGitCredentialsHelp /></span>
         <Select ariaLabel={t('sandbox.gitCredLabel')} value={draft.gitCredentials} disabled={disabled || isDisabledOverride}
           onChange={value => onChange({ ...draft, gitCredentials: value as ScopeGitCredentialsChoice })}>
           <option value="inherit">{t('sandbox.gitCredInherit')}</option>
@@ -489,15 +523,15 @@ export function SandboxSettingsSection({
 
       <div className="turn-limit-fields">
         <div className="control-form-field">
-          <span className="control-form-label">{t('sandbox.backendLabel')}</span>
+          <span className="control-form-label field-label-with-help">{t('sandbox.backendLabel')}<SandboxBackendHelp /></span>
           <Select ariaLabel={t('sandbox.backendLabel')} value={backend} disabled={saving || testing}
             onChange={value => { setBackend(value as SandboxBackendId); setSavedFlag(false) }}>
             <option value="auto">{t('sandbox.backendAutoOption')}</option>
-            <option value="macos-seatbelt">{t('sandbox.backendMacOsFull')}</option>
+            <option value="macos-seatbelt">{t('sandbox.backendMacOs')}</option>
           </Select>
         </div>
         <div className="control-form-field">
-          <span className="control-form-label">{t('sandbox.networkLabel')}</span>
+          <span className="control-form-label field-label-with-help">{t('sandbox.networkLabel')}<SandboxNetworkHelp /></span>
           <Select ariaLabel={t('sandbox.networkLabel')} value={networkMode} disabled={saving || testing}
             onChange={value => { setNetworkMode(value as SandboxNetworkMode); setSavedFlag(false) }}>
             <option value="off">{t('sandbox.networkOffOption')}</option>
@@ -508,7 +542,7 @@ export function SandboxSettingsSection({
 
       <div className="turn-limit-fields">
         <div className="control-form-field">
-          <span className="control-form-label">{t('sandbox.filesystemLabel')}</span>
+          <span className="control-form-label field-label-with-help">{t('sandbox.filesystemLabel')}<SandboxFilesystemHelp /></span>
           <Select ariaLabel={t('sandbox.filesystemLabel')} value={filesystemMode} disabled={saving || testing}
             onChange={value => { setFilesystemMode(value as SandboxFilesystemMode); setSavedFlag(false) }}>
             <option value="workspace-write">{t('sandbox.fsWorkspaceWriteOption')}</option>
@@ -516,7 +550,7 @@ export function SandboxSettingsSection({
           </Select>
         </div>
         <div className="control-form-field">
-          <span className="control-form-label">{t('sandbox.gitCredLabel')}</span>
+          <span className="control-form-label field-label-with-help">{t('sandbox.gitCredLabel')}<SandboxGitCredentialsHelp /></span>
           <Select ariaLabel={t('sandbox.gitCredLabel')} value={gitCredentials} disabled={saving || testing}
             onChange={value => { setGitCredentials(value as SandboxGitCredentialsMode); setSavedFlag(false) }}>
             <option value="off">{t('sandbox.gitCredOff')}</option>

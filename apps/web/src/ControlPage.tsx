@@ -10,7 +10,7 @@ import { ModelsPage } from './ModelsPage.tsx'
 import { ShortcutsSettings } from './ShortcutsSettings.tsx'
 import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings.tsx'
-import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
@@ -445,7 +445,14 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
     <h2 id={headingId}>{t('settings.guardrails')}</h2>
     <p className="control-muted" id={hint}>{t('settings.guardrailsHint')}</p>
     <div className="control-form-field">
-      <span className="control-form-label">{t('settings.guardrailMode')}</span>
+      <span className="control-form-label field-label-with-help">
+        {t('settings.guardrailMode')}
+        <FieldHelp label={t('settings.guardrailModeHelpAria')}>
+          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAutonomous')}</strong><span>{t('settings.guardrailAutonomousHelp')}</span></span>
+          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAudit')}</strong><span>{t('settings.guardrailAuditHelp')}</span></span>
+          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailStrict')}</strong><span>{t('settings.guardrailStrictHelp')}</span></span>
+        </FieldHelp>
+      </span>
       <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={saving} ariaDescribedBy={hint}
         onChange={value => { setMode(value as GuardrailMode); setSaved(false) }}>
         <option value="autonomous">{t('settings.guardrailAutonomous')}</option>

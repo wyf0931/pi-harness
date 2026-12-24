@@ -50,6 +50,67 @@ test('placeholders match across locales', () => {
   for (const key of Object.keys(en)) assert.equal(names(zhCN[key]), names(en[key]), key)
 })
 
+test('Guardrail and Sandbox selects keep concise labels and full field help (#159)', () => {
+  assert.deepEqual([
+    translate('en', 'settings.guardrailAutonomous'),
+    translate('en', 'settings.guardrailAudit'),
+    translate('en', 'settings.guardrailStrict'),
+    translate('en', 'sandbox.backendAutoOption'),
+    translate('en', 'sandbox.backendMacOs'),
+    translate('en', 'sandbox.networkOffOption'),
+    translate('en', 'sandbox.networkOnOption'),
+    translate('en', 'sandbox.fsWorkspaceWriteOption'),
+    translate('en', 'sandbox.fsWorkspaceStrictOption'),
+    translate('en', 'sandbox.gitCredOff'),
+    translate('en', 'sandbox.gitCredSshAgent'),
+    translate('en', 'sandbox.gitCredHost'),
+  ], [
+    'Autonomous (recommended)', 'Audit only', 'Strict',
+    'Auto', 'macOS Seatbelt',
+    'Off (recommended)', 'On',
+    'Workspace write (recommended)', 'Workspace strict',
+    'Blocked (strictest)', 'SSH agent (recommended)', 'Host Git / GH CLI',
+  ])
+  assert.deepEqual([
+    translate('zh-CN', 'settings.guardrailAutonomous'),
+    translate('zh-CN', 'settings.guardrailAudit'),
+    translate('zh-CN', 'settings.guardrailStrict'),
+    translate('zh-CN', 'sandbox.backendAutoOption'),
+    translate('zh-CN', 'sandbox.backendMacOs'),
+    translate('zh-CN', 'sandbox.networkOffOption'),
+    translate('zh-CN', 'sandbox.networkOnOption'),
+    translate('zh-CN', 'sandbox.fsWorkspaceWriteOption'),
+    translate('zh-CN', 'sandbox.fsWorkspaceStrictOption'),
+    translate('zh-CN', 'sandbox.gitCredOff'),
+    translate('zh-CN', 'sandbox.gitCredSshAgent'),
+    translate('zh-CN', 'sandbox.gitCredHost'),
+  ], [
+    '自主防护（推荐）', '仅审计', '严格模式',
+    '自动', 'macOS Seatbelt',
+    '关闭（推荐）', '开启',
+    '工作区可写（推荐）', '严格工作区隔离',
+    '完全屏蔽（最严格）', 'SSH 代理签名（推荐）', '宿主 Git / GH CLI',
+  ])
+  const helpExpectations = [
+    ['settings.guardrailAutonomousHelp', /redact secrets/i, /脱敏密钥/],
+    ['settings.guardrailAuditHelp', /Trace.*without blocking or steering/i, /Trace.*不拦截也不纠偏/],
+    ['settings.guardrailStrictHelp', /external secret exfiltration/i, /外部密钥外泄/],
+    ['sandbox.backendAutoHelp', /fail closed/i, /fail-closed/],
+    ['sandbox.backendMacOsHelp', /sandbox-exec/i, /sandbox-exec/],
+    ['sandbox.networkOffHelp', /outbound and inbound.*loopback/i, /出站与入站.*环回/],
+    ['sandbox.networkOnHelp', /Allow network access/i, /允许访问网络/],
+    ['sandbox.fsWorkspaceWriteHelp', /active workspace.*credentials.*sibling workspaces/i, /当前工作区.*宿主凭据.*其他工作区/],
+    ['sandbox.fsWorkspaceStrictHelp', /\$HOME.*\/tmp/i, /\$HOME.*\/tmp/],
+    ['sandbox.gitCredOffHelp', /no Git or SSH credentials/i, /任何 Git 或 SSH 凭据/],
+    ['sandbox.gitCredSshAgentHelp', /private keys.*non-secret SSH metadata/i, /不暴露私钥.*非敏感 SSH 元数据/],
+    ['sandbox.gitCredHostHelp', /\.ssh.*gh/i, /\.ssh.*gh/],
+  ]
+  for (const [key, englishPattern, chinesePattern] of helpExpectations) {
+    assert.match(translate('en', key), englishPattern, key)
+    assert.match(translate('zh-CN', key), chinesePattern, key)
+  }
+})
+
 test('Plugins resource headings use Available/可用 and Discover/发现 prefixes in both locales (#137)', () => {
   assert.deepEqual([
     translate('en', 'extensions.heading'),
