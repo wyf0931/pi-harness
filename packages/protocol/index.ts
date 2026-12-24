@@ -233,6 +233,14 @@ export type WorktreeRemovalResult = {
   path?: string
   message: string
 }
+export type SessionForkSource = {
+  sessionId: number
+  title: string
+  atEntryId: number
+  messageId: string
+  forkedAt: number
+}
+export type SessionForkInput = { messageId: string }
 export type Session = {
   team?: ProfileRef
   profile?: ProfileRef
@@ -246,6 +254,7 @@ export type Session = {
   modelChoice?: ModelChoice
   thinkingLevel?: ThinkingLevel
   stageRouting?: SessionStageRouting
+  forkedFrom?: SessionForkSource
   demo?: boolean
   pinnedAt?: number
   busy?: boolean

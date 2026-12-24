@@ -54,6 +54,7 @@
     "test:profile-workspace": "npm run build && node --test tests/profile-workspace.test.mjs",
     "test:mcp-edit-delete": "npm run build && node --test tests/mcp-edit-delete.test.mjs",
     "test:session-rename-actions": "npm run build && node --test tests/session-rename-actions.test.mjs",
+    "test:session-fork": "npm run build && node --test tests/session-fork.test.mjs",
     "test:themes": "npm run validate:themes && npm run build && node --test tests/themes.test.mjs",
     "test:retry-policy": "npm run build && node --test tests/retry-policy.test.mjs",
     "test:pi-extensions": "npm run build && node --test tests/pi-extensions.test.mjs",
