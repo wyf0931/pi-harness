@@ -1,3 +1,26 @@
+## 2026-12-25 · #169–#173 Hub-and-Spoke Agent & RAG 交付团队、`Chief of Staff` 治理闭环与 Team Registry
+
+任务分支 `wyf0931/agent-team`（提交 `98fe9b3`、`44cd350`、`59254fd`、`8775730` 与测试隔离修复 `6881c12`，基于已合入 `#168` 的 `develop` `769296c`）已以 `git merge --no-ff` 合入本地 `develop`（主合入 `fbdc2af`，测试隔离补丁 `1b0531d`）。
+
+- **架构决策（已对照 Anthropic *Building Effective Agents* / *Worse Together*、Martin Fowler *Accidental Blackboard* 与生产级 RAG 评估共识）**：采用 **Hub-and-Spoke（总参 `Chief of Staff` + 隔离专家 Worker）+ 磁盘事实源（`HANDBOOK.md` + 单写入 `PROGRESS.md` + 产物文件指针）+ 独立 `QA & Eval Engineer`（Builder ≠ Verifier）**，替代扁平群聊、消息总线与自由竞争 Blackboard；护栏下沉到平台代码而非仅依赖提示词。
+- **运行时与安全底座（`#170`、`#172`）**：`TEAM_MODES` 新增 `'orchestrator'`、`MAX_TEAM_MEMBERS` 提至 8；`packages/pi-adapter/index.ts` 将单一 `allowDelegation` 拆细为 `allowAskUser` / `allowSubagents` / `allowAgentAdmin`（子会话/Team/子代理恒强制 `allowAgentAdmin: false`）；`orchestrator` Leader 的 `list_agents`/`delegate_agent` 由平台强制限定在 `teamRoster` 内，且其 `ask_user` 卡片经 Pi Durable Signal 转发至父 Team 会话挂起/恢复；`handoffText` 超 6000 字符附文件指针提示；`TeamsPage` 支持 Orchestrator 模式与 8 成员上限（中英文 i18n）。
+- **Agent 管理工具与 Opt-in `System` 分组（`#173`）**：`PROFILE_TOOLS` 新增 `get_agent`、`create_agent`、`update_agent`（**不进入** `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`）；`apps/web/src/profile-tools.ts` 新增仅承载高权限管理工具的 **System** 分组；实现于 `packages/pi-adapter/agent-management.ts`，支持技能/扩展/MCP 名称解析与 warnings、`expectedRevision` 乐观并发、默认 `Chat` 保护、防自我修改、防提权（禁止模型授予管理权限或自身不具备的工具）与最多 200 条无凭据 `agentAuditLog`。
+- **架构师级 `coder@1.2.0`、12 项新技能（共 35 项）与 2 个新官方角色（共 11 项）（`#169`、`#170`、`#172`、`#173`）**：新增 `shared-context-protocol`、`software-architecture-design`（含 LangGraph/LlamaIndex/OpenAI Agents SDK/CrewAI/SQLite FTS5/uv+FastAPI 决策矩阵与 MVP→生产触发器）、`langgraph-workflows`、`llamaindex-rag`、`openai-agents-sdk`、`crewai-orchestration`（注明已核实的官方仓库 `crewAIInc/skills`、`run-llama/llamaparse-agent-skills` 及公共目录供应链风险提示）、`sqlite-fts5-vector-rag`、`python-uv-fastapi-service`、`agent-requirement-clarification`、`agent-project-delivery`（无故事点敏捷 + UAT 增量闭环）、`agent-governance` 与 `qa-eval-verification`；新增官方 **`Chief of Staff`**（`official/agent-chief-of-staff@1.0.0`，无 `bash`）与 **`QA & Eval Engineer`**（`official/agent-qa-eval-engineer@1.0.0`，无管理/委派权限）；全量其余 9 个官方角色（含 `coder@1.2.0`、`Product Manager@1.2.0` 并补齐 `ask_user`、`Project Manager@1.1.0`、`UI/UX Designer@1.1.0`、`Chat@1.1.0`、`Researcher@1.1.0` 等）统一接入 `shared-context-protocol`。
+- **官方 Team Registry 与 Discover UI（`#171`）**：`REGISTRY_RESOURCE_KINDS` 新增 `'team'`；新增 `registry/teams.json`（`Agent & RAG Delivery Studio`、`Engineering & RAG Squad`，均采用 `orchestrator` 模式与可移植角色名，`validate-registry.mjs` 拒绝 UUID）；`resource-registry.ts` 支持离线快速自动补装缺失官方 Agent 并映射本地 UUID、`hashPayload`/`formatPreview`、本地修改保护、安全卸载不删 Agent；`TeamsPage` 新增 **Installed / Discover** 标签页；顺手修复 `App.tsx` 的 `refresh()` 未刷新 `profiles`/`teams` 的真实 UX 缺陷。
+
+验证：
+- 静态与构建：`npm run validate:registry`（skills 35 / commands 2 / mcp 3 / extensions 3 / agents 11 / teams 2）、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check` 全部通过。
+- 自动化测试：`tests/team-orchestrator.test.mjs`（1/1）、`tests/agent-delegation.test.mjs`（2/2）、`tests/user-questions.test.mjs`（4/4）、`tests/teams.test.mjs` Chrome 布局与 8 成员上限（1/1）、`tests/agent-management.test.mjs`（1/1）、`tests/profile-tools-groups.test.mjs` + `tests/profile-system-tools.test.mjs`（6/6）、`tests/i18n.test.mjs`（9/9）、`tests/team-registry.test.mjs`（2/2，API + Chrome Discover 390px）。合入 `develop` 后 `npm run verify:feature -- F52` 通过（`tests/resource-registry.test.mjs` 9/9，`F52 passing`；已隔离 `HOME` 避免污染真实 `~/.agents/skills/`）。
+- 真实模型 E2E（SenseNova `sensenova-6.9-flash`，隔离临时 Host 与工作区）：
+  - `Chief of Staff` 治理闭环（`#173`）**完整通过**：真实调用 `list_agents → create_agent("Citation Auditor", rev 1) → get_agent → update_agent(expectedRevision: 1 → rev 2) → delegate_agent` 核验 `example.txt` 精确文本。
+  - `Engineering & RAG Squad` Orchestrator（`#169`–`#172`）在 240s 观察窗口内自主产出 `HANDBOOK.md`、`PROGRESS.md`、`USER_STORIES.md`（无故事点 `Given/When/Then`）、`rrf.mjs` 与 `rrf.test.mjs`；实跑 `node --test rrf.test.mjs` **24/24 通过（37ms）**。
+
+未验证条件：
+- `Engineering & RAG Squad` 真实模型 E2E 在 240s 观察窗口结束时仍在执行 `ARCHITECTURE.md` / `QA_REPORT.md` 后续轮次，完整长项目（含 `Agent & RAG Delivery Studio` 7 角色全阶段与 `ask_user` 交互及多轮 UAT 迭代）待在 `develop` 人工 UAT 验收；
+- `tests/teams.test.mjs` 中两个历史 Qwen 文本协作测试未跑（本机未配置 Qwen 凭据）；
+- 默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；
+- 未改动用户真实的 `~/Library/Application Support/ohmyagent/preferences.json`（本地已有 `管理员` 等旧 Profile 未自动修改，UAT 时可从 Discover 安装/升级并按需决定去留）。
+
 ## 2026-12-24 · #168 通用 Deep Research Agent（`Researcher`）与双技能综合架构
 
 任务分支 `wyf0931/deep-research-agent-researcher-profile-deep-rese`（提交 `43dbb81`，先 `ff-only` 同步 `develop` `0d8876c`）已以 `git merge --no-ff` 合入本地 `develop`（`a9384b2`）。
