@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { ChevronDown, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
-import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
@@ -23,7 +23,11 @@ export function TeamsPage({ teams, profiles, added }: {
       {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
         <div className="control-row"><UsersRound size={18} aria-hidden="true" /><h3>{team.name}</h3></div>
         <p className="control-muted">
-          {team.mode === 'sequential' ? t('teams.sequentialHandoff') : t('teams.parallelCollaboration')}
+          {team.mode === 'orchestrator'
+            ? t('teams.orchestratorMode')
+            : team.mode === 'sequential'
+              ? t('teams.sequentialHandoff')
+              : t('teams.parallelCollaboration')}
           {' · '}{t('teams.membersCount', { count: team.members.length })}
         </p>
         <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
@@ -57,7 +61,7 @@ function TeamDialog({ profiles, close, saved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const choices = profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)
-  const parallel = mode === 'parallel'
+  const treeLayout = mode === 'parallel' || mode === 'orchestrator'
   const editingIndex = members.findIndex(member => member.id === editingId)
   const editingMember = members[editingIndex]
 
@@ -114,8 +118,8 @@ function TeamDialog({ profiles, close, saved }: {
           <span className="control-form-label">{t('teams.collaborationMode')}</span>
           <Select ariaLabel={t('teams.collaborationMode')} ariaDescribedBy="team-mode-hint" value={mode}
             onChange={value => {
-              const next = value === 'parallel' ? 'parallel' : 'sequential'
-              if (next === 'parallel' && seedParallel) {
+              const next: AgentTeam['mode'] = value === 'parallel' ? 'parallel' : value === 'orchestrator' ? 'orchestrator' : 'sequential'
+              if ((next === 'parallel' || next === 'orchestrator') && seedParallel) {
                 setMembers([...members, newMember()])
                 setSeedParallel(false)
               }
@@ -123,6 +127,7 @@ function TeamDialog({ profiles, close, saved }: {
             }}>
             <option value="sequential">{t('teams.sequentialHandoff')}</option>
             <option value="parallel">{t('teams.parallelCollaboration')}</option>
+            <option value="orchestrator">{t('teams.orchestratorMode')}</option>
           </Select>
         </div>
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
@@ -131,11 +136,13 @@ function TeamDialog({ profiles, close, saved }: {
       </div>
       <section className="team-members" aria-labelledby="team-members-title">
         <h3 id="team-members-title">{t('teams.members')}</h3>
-        <p className="control-muted" id="team-mode-hint">{parallel ? t('teams.parallelHint') : t('teams.sequentialHint')}</p>
-        <div className="team-diagram" role="region" aria-label={parallel ? t('teams.parallelTreeAria') : t('teams.sequentialPipelineAria')} tabIndex={0}>
-          <div className={parallel ? 'team-layout team-tree' : 'team-layout team-pipeline'}>
+        <p className="control-muted" id="team-mode-hint">
+          {mode === 'orchestrator' ? t('teams.orchestratorHint') : mode === 'parallel' ? t('teams.parallelHint') : t('teams.sequentialHint')}
+        </p>
+        <div className="team-diagram" role="region" aria-label={treeLayout ? (mode === 'orchestrator' ? t('teams.orchestratorTreeAria') : t('teams.parallelTreeAria')) : t('teams.sequentialPipelineAria')} tabIndex={0}>
+          <div className={treeLayout ? 'team-layout team-tree' : 'team-layout team-pipeline'}>
             <div className="control-form-field team-leader">
-              <span className="control-form-label">{parallel ? t('teams.leader') : t('teams.leaderProfile')}</span>
+              <span className="control-form-label">{treeLayout ? t('teams.leader') : t('teams.leaderProfile')}</span>
               <Select ariaLabel={t('teams.leaderProfile')} name="leader" defaultValue={DEFAULT_PROFILE_ID}>{choices}</Select>
             </div>
             <div className="team-nodes">
@@ -159,9 +166,9 @@ function TeamDialog({ profiles, close, saved }: {
                       onClick={() => removeMember(index)}><Trash2 size={15} aria-hidden="true" /></button>}
                   </div>
                 </div>
-                {!parallel && members.length < 4 && addButton(index + 1)}
+                {!treeLayout && members.length < MAX_TEAM_MEMBERS && addButton(index + 1)}
               </Fragment>)}
-              {parallel && members.length < 4 && <div className="team-branch team-branch-add">{addButton(members.length)}</div>}
+              {treeLayout && members.length < MAX_TEAM_MEMBERS && <div className="team-branch team-branch-add">{addButton(members.length)}</div>}
             </div>
           </div>
         </div>

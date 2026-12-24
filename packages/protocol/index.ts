@@ -796,11 +796,14 @@ export const DEFAULT_AGENT_PROFILE: AgentProfile = {
   stageRouting: { enabled: false },
 }
 
+export const TEAM_MODES = ['sequential', 'parallel', 'orchestrator'] as const
+export type TeamMode = typeof TEAM_MODES[number]
+export const MAX_TEAM_MEMBERS = 8
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {
   name: string
   workflow: string
-  mode: 'sequential' | 'parallel'
+  mode: TeamMode
   leaderProfileId: string
   members: TeamMember[]
 }

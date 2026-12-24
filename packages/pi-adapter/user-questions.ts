@@ -90,6 +90,8 @@ type QuestionSessionMeta = {
   internal?: boolean
   automation?: boolean
   evalRunId?: string
+  allowTeamAskUser?: boolean
+  parentConversationId?: ConversationId
 }
 
 const OptionSchema = obj({
@@ -369,11 +371,13 @@ type AskUserCheckpoint = {
   questionId: string
   signalKey: string
   createdAt: number
+  targetConversationId?: ConversationId
 }
 
 type MemoizedQuestionState = {
   signalKey: string
   createdAt: number
+  targetConversationId?: ConversationId
   title?: string
   description?: string
   questions: UserQuestionItem[]
@@ -397,6 +401,7 @@ export function createUserQuestionsExtension(
       const signalKey = memoized?.signalKey ?? `q:${questionId}`
 
       const signalState = await api.readSignal(UserQuestionSignal, signalKey, context)
+      const resumedTarget = (memoized?.targetConversationId ?? api.checkpoint?.targetConversationId ?? api.conversationId) as ConversationId
       if (signalState?.kind === 'value') {
         const value = signalState.value
         const createdAt = memoized?.createdAt ?? api.checkpoint?.createdAt ?? api.now()
@@ -405,7 +410,7 @@ export function createUserQuestionsExtension(
         const questions = memoized?.questions ?? []
         if (value.action === 'cancel') {
           await api.commit(async tx => {
-            const stateDoc = await tx.doc(UserQuestionStateDoc, api.conversationId)
+            const stateDoc = await tx.doc(UserQuestionStateDoc, resumedTarget)
             const current = stateDoc.items[questionId]
             const wasPending = !current || current.status === 'pending'
             stateDoc.items[questionId] = {
@@ -426,7 +431,7 @@ export function createUserQuestionsExtension(
               ...(value.reason ? { note: value.reason } : {}),
             }
             if (wasPending) {
-              await tx.appendEntry(UserQuestionEventEntry, api.conversationId, {
+              await tx.appendEntry(UserQuestionEventEntry, resumedTarget, {
                 data: {
                   questionId,
                   event: 'cancelled',
@@ -458,7 +463,7 @@ export function createUserQuestionsExtension(
           answers = {}
         }
         await api.commit(async tx => {
-          const stateDoc = await tx.doc(UserQuestionStateDoc, api.conversationId)
+          const stateDoc = await tx.doc(UserQuestionStateDoc, resumedTarget)
           const current = stateDoc.items[questionId]
           const wasPending = !current || current.status === 'pending'
           stateDoc.items[questionId] = {
@@ -479,7 +484,7 @@ export function createUserQuestionsExtension(
             ...(value.note ? { note: value.note } : {}),
           }
           if (wasPending) {
-            await tx.appendEntry(UserQuestionEventEntry, api.conversationId, {
+            await tx.appendEntry(UserQuestionEventEntry, resumedTarget, {
               data: {
                 questionId,
                 event: 'answered',
@@ -511,7 +516,7 @@ export function createUserQuestionsExtension(
         const durationMs = Math.max(0, respondedAt - createdAt)
         const questions = memoized?.questions ?? []
         await api.commit(async tx => {
-          const stateDoc = await tx.doc(UserQuestionStateDoc, api.conversationId)
+          const stateDoc = await tx.doc(UserQuestionStateDoc, resumedTarget)
           const current = stateDoc.items[questionId]
           const wasPending = !current || current.status === 'pending'
           stateDoc.items[questionId] = {
@@ -531,7 +536,7 @@ export function createUserQuestionsExtension(
             cancelledReason: 'expired',
           }
           if (wasPending) {
-            await tx.appendEntry(UserQuestionEventEntry, api.conversationId, {
+            await tx.appendEntry(UserQuestionEventEntry, resumedTarget, {
               data: {
                 questionId,
                 event: 'expired',
@@ -557,16 +562,19 @@ export function createUserQuestionsExtension(
       }
 
       // Fresh call: reject non-interactive execution contexts explicitly instead of hanging.
+      // Authorized Team orchestrator leaders forward cards to their parent conversation.
       const meta = await getSessionMeta({
         conversationId: api.conversationId,
         snapshot: api.snapshot as never,
       }, context)
-      if (meta?.internal) {
+      const teamForwarded = Boolean(meta?.internal && meta.allowTeamAskUser && meta.parentConversationId !== undefined)
+      if (meta?.internal && !teamForwarded) {
         return {
           output: [{ type: 'text', text: 'ask_user is unavailable inside a delegated subagent or team member conversation. Return your question or blocker to the parent conversation instead.' }],
           isError: true,
         }
       }
+      const targetConversationId = (teamForwarded ? meta!.parentConversationId! : api.conversationId) as ConversationId
       if (meta?.automation) {
         return {
           output: [{ type: 'text', text: 'ask_user is unavailable during automated runs. Proceed with safe defaults or clearly report what needs user input.' }],
@@ -602,13 +610,14 @@ export function createUserQuestionsExtension(
       const state = await api.memo<MemoizedQuestionState>('hitl.state', {
         signalKey,
         createdAt,
+        targetConversationId,
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         questions: normalizedResult.questions,
       }, context)
 
       await api.commit(async tx => {
-        const stateDoc = await tx.doc(UserQuestionStateDoc, api.conversationId)
+        const stateDoc = await tx.doc(UserQuestionStateDoc, targetConversationId)
         const existing = stateDoc.items[questionId]
         if (!existing) {
           stateDoc.items[questionId] = {
@@ -622,7 +631,7 @@ export function createUserQuestionsExtension(
             status: 'pending',
             createdAt: state.createdAt,
           }
-          await tx.appendEntry(UserQuestionEntry, api.conversationId, {
+          await tx.appendEntry(UserQuestionEntry, targetConversationId, {
             data: {
               questionId,
               callId: api.callId,
@@ -632,7 +641,7 @@ export function createUserQuestionsExtension(
               questions: state.questions,
             },
           })
-          await tx.appendEntry(UserQuestionEventEntry, api.conversationId, {
+          await tx.appendEntry(UserQuestionEventEntry, targetConversationId, {
             data: {
               questionId,
               event: 'asked',
@@ -648,14 +657,15 @@ export function createUserQuestionsExtension(
       return {
         kind: 'sleep',
         signals: [UserQuestionSignal.key(state.signalKey)],
-        checkpoint: { questionId, signalKey: state.signalKey, createdAt: state.createdAt },
+        checkpoint: { questionId, signalKey: state.signalKey, createdAt: state.createdAt, targetConversationId },
       }
     },
     async cancel(_args, api, context) {
       const questionId = api.checkpoint?.questionId ?? api.callId
+      const targetConversationId = (api.checkpoint?.targetConversationId ?? api.conversationId) as ConversationId
       const now = api.now()
       await api.commit(async tx => {
-        const stateDoc = await tx.doc(UserQuestionStateDoc, api.conversationId)
+        const stateDoc = await tx.doc(UserQuestionStateDoc, targetConversationId)
         const record = stateDoc.items[questionId]
         if (!record || record.status !== 'pending') return
         const durationMs = Math.max(0, now - record.createdAt)
@@ -663,7 +673,7 @@ export function createUserQuestionsExtension(
         record.respondedAt = now
         record.durationMs = durationMs
         record.cancelledReason = 'stopped'
-        await tx.appendEntry(UserQuestionEventEntry, api.conversationId, {
+        await tx.appendEntry(UserQuestionEventEntry, targetConversationId, {
           data: {
             questionId,
             event: 'cancelled',
