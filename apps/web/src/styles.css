@@ -2028,8 +2028,12 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
   color: var(--error);
 }
 
-.memory-backend-cards, .memory-mode-grid {
+.memory-mode-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.memory-local-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px; border-radius: var(--radius-field); background: var(--surface);
 }
 .control-form label.memory-choice-card {
   display: flex; flex-direction: row; align-items: flex-start; gap: 9px;
@@ -2049,8 +2053,6 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 
 .memory-storage-note { font-size: 12px; overflow-wrap: anywhere; }
 .memory-storage-note code { font-size: 11px; }
-.memory-mem0-fields { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-box); background: var(--surface); }
-.memory-mem0-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
 .memory-inline-note { font-size: 12px; font-weight: 400; color: var(--muted); }
 .memory-settings-group > [role="status"]:empty { position: absolute; }
 .memory-detail-error { font-size: 12px; color: var(--error); margin: 0; }
@@ -2096,7 +2098,7 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .memory-entry-meta code { font-size: 11px; }
 
 @media (max-width: 680px) {
-  .memory-backend-cards, .memory-mode-grid, .memory-mem0-row { grid-template-columns: 1fr; }
+  .memory-mode-grid { grid-template-columns: 1fr; }
   .memory-toolbar > * { flex: 1 1 100%; }
 }
 

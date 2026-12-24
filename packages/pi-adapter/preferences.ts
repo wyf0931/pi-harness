@@ -12,10 +12,6 @@ export type StoredTelemetrySettings = {
 
 export type StoredMemorySettings = {
   backend: MemoryBackendId
-  mem0BaseUrl?: string
-  mem0UserId?: string
-  mem0TimeoutMs?: number
-  mem0ApiKey?: string
 }
 
 export type Preferences = {
@@ -59,10 +55,31 @@ export type Preferences = {
 
 export async function openPreferences(path: string) {
   let value: Preferences = { credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
+  let needsLegacyMemoryCleanup = false
   try {
     value = { ...value, ...JSON.parse(await readFile(path, 'utf8')) }
+    const rawMemory = value.memory as Record<string, unknown> | undefined
+    if (rawMemory && typeof rawMemory === 'object') {
+      const keys = Object.keys(rawMemory)
+      if (rawMemory.backend !== 'local' || keys.some(key => key !== 'backend')) {
+        value.memory = { backend: 'local' }
+        needsLegacyMemoryCleanup = true
+      }
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  const writeAtomic = async (draft: Preferences) => {
+    const temporary = `${path}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
+      await rename(temporary, path)
+    } finally {
+      await rm(temporary, { force: true })
+    }
+  }
+  if (needsLegacyMemoryCleanup) {
+    await writeAtomic(value)
   }
   let tail: Promise<unknown> = Promise.resolve()
   const store = {
@@ -71,13 +88,7 @@ export async function openPreferences(path: string) {
       const operation = tail.then(async () => {
         const draft = structuredClone(value)
         const result = await change(draft)
-        const temporary = `${path}.${randomUUID()}.tmp`
-        try {
-          await writeFile(temporary, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
-          await rename(temporary, path)
-        } finally {
-          await rm(temporary, { force: true })
-        }
+        await writeAtomic(draft)
         value = draft
         return result
       })

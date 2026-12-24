@@ -131,6 +131,8 @@ macOS 桌面 App（`html.omatelier-desktop` / Tauri）中，Library 列表与预
 
 ## 2026-12-15 · Agent Profile 可选 Memory 与延迟工具发现（#84 / F45）
 
+> **更新说明（2026-12-24，#158）**：外部 `mem0` / OpenMemory REST 适配已被下方决策移除，当前仅保留本地 `local`（Markdown + `MEMORY.md` + SQLite FTS5）方案。
+
 参考 Claude Code（`MEMORY.md` 渐进式披露 + `tool_search` 延迟加载）、OpenClaw（Local-First Markdown + SQLite FTS5）、Hermes Agent（Per-Profile 隔离）与 Mem0/OpenMemory REST 生态，决定在 `packages/pi-adapter/memory.ts` 建立可插拔 `MemoryBackend` 适配器，首期同时支持零配置 `local`（`<PI_DATA_DIR>/memories/<profileId>/*.md` + `MEMORY.md` 索引 + 双运行时 SQLite FTS5 BM25/CJK 混合检索）与成熟生态 `mem0`（Mem0 REST API v1 / 自部署 OpenMemory，`agent_id = ohmyagent:<profileId>` 隔离，凭据仅存 Host 且错误脱敏）。
 
 Profile 默认关闭 Memory，零工具与提示词注入；显式启用时默认使用 `deferred` 模式，将 4 个动宾工具（`search_memory`、`read_memory`、`save_memory`、`delete_memory`）以 Pi Durable `deferred: true` 注册并自动启用 `search_tools` 按需发现，避免多工具 Schema 膨胀（亦可切换为 `direct` 直接加载）。会话 `ProfileScope` 强制绑定 `profileId` 与 `memoryEnabled`，杜绝跨 Profile 越权读写；关闭开关保留历史记忆数据，用户可在 `Settings → Memory` 与 `Profiles` 卡片 `Memories` 弹窗完成统一配置、检索与增删改清。详见 [Memory 架构](memory-architecture.md)。
@@ -231,3 +233,11 @@ Omatelier 仅维护一套原生子代理与团队委派通道，不引入或兼�
 
 - **唯一原生委派体系**：动态委派通过内置 `list_agents` + `delegate_agent`（`packages/pi-adapter/delegation.ts`），静态编排通过 **Team**（`packages/pi-adapter/team.ts`）。二者底层共享同一个 `runChildConversation()` 原语、Pi Durable `ownership: { kind: 'task', taskId }` 子会话生命周期、`runtime-context` 注入与 Trace 投影，并严格遵守目标 Profile 的工具与沙箱边界。
 - **Pi CLI 子进程扩展边界**：Omatelier 的运行时是内置 `oma` sidecar Host，不支持 Pi CLI 的 `--no-extensions` / `--mode rpc` 等子进程参数。依赖 Pi CLI 子进程运行时的社区扩展（如 `pi-subagents`）在扩展发现/桥接层直接标记为 `unsupported`（不加载、不注册工具、在 Extensions 列表展示原因与 `delegate_agent` / Teams 替代指引，且在 Agents → Extensions 中隐藏未勾选项、仅对已勾选项放在 Incompatible extensions 组以便移除），避免同时暴露 `subagent` 与 `delegate_agent` 两套注册表导致混淆与启动失败。
+
+## 2026-12-24 · Memory 收敛为 Local-only，移除 Mem0 / OpenMemory REST 适配（#158）
+
+短期内产品聚焦做深本地化、私有化私人 Agent，不将用户记忆数据对接到外部服务，也不引入额外的部署与网络复杂度，因此决定取代 2026-12-15 决策中的双后端部分，移除 `Mem0MemoryBackend` 及全部 `mem0*` 协议字段、偏好字段、服务端校验与前端配置表单：
+
+- **仅保留本地存储**：保留 `LocalMarkdownMemoryBackend`（`<PI_DATA_DIR>/memories/<profileId>/*.md` + `MEMORY.md` + `memory-index.sqlite` FTS5 BM25/CJK 混合检索）、四个受控工具（`search_memory` / `read_memory` / `save_memory` / `delete_memory`）、`deferred` / `direct` 发现模式与严格 Profile 隔离。
+- **无损兼容迁移**：启动加载旧版 `preferences.json` 时，若存在 `backend: 'mem0'` 或 `mem0BaseUrl` / `mem0UserId` / `mem0TimeoutMs` / `mem0ApiKey` 等字段，自动迁移回 `{ backend: 'local' }` 并立即原子重写以清除遗留凭据字段；绝不发起外部网络请求，也不删除既有本地 `memories/` 与 `memory-index.sqlite` 数据。
+- **界面收敛**：`Settings → Memory` 仅展示本地存储状态、目录路径、**Check index** 索引自检/刷新按钮以及跨 Profile 记忆浏览器。

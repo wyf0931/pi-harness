@@ -143,7 +143,6 @@ const SENSITIVE_ENV_PATTERNS: readonly RegExp[] = [
   /^GITHUB_TOKEN$/i,
   /^GH_TOKEN$/i,
   /^NPM_TOKEN$/i,
-  /^MEM0_API_KEY$/i,
   /^OTEL_EXPORTER_OTLP_HEADERS$/i,
 ]
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Brain, Database, Globe, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Brain, Database, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MEMORY_CATEGORIES } from '../../../packages/protocol/index.ts'
 import type {
-  AgentProfile, MemoryBackendId, MemoryCategory, MemoryEntry, MemoryHealth, MemoryListResponse, MemorySettingsResponse,
+  AgentProfile, MemoryCategory, MemoryEntry, MemoryHealth, MemoryListResponse,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { DeleteDialog, errorText, IconAction, Overlay } from './control-ui.tsx'
@@ -25,171 +25,77 @@ function parseTagsInput(raw: string): string[] {
 export function MemorySettingsSection({ profiles }: { profiles: AgentProfile[] }) {
   const { t } = useI18n()
   const headingId = useId()
-  const [loaded, setLoaded] = useState<MemorySettingsResponse>()
-  const [backend, setBackend] = useState<MemoryBackendId>('local')
-  const [baseUrl, setBaseUrl] = useState('https://api.mem0.ai')
-  const [userId, setUserId] = useState('local')
-  const [timeoutSec, setTimeoutSec] = useState('10')
-  const [apiKey, setApiKey] = useState('')
-  const [clearKey, setClearKey] = useState(false)
   const [health, setHealth] = useState<MemoryHealth>()
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [feedback, setFeedback] = useState<{ message: string; failed?: boolean }>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
-
-  const syncFromResponse = useCallback((response: MemorySettingsResponse) => {
-    setLoaded(response)
-    setBackend(response.settings.backend)
-    setBaseUrl(response.settings.mem0BaseUrl)
-    setUserId(response.settings.mem0UserId)
-    setTimeoutSec(String(Math.round(response.settings.mem0TimeoutMs / 1000)))
-    setApiKey('')
-    setClearKey(false)
-    setHealth(response.health)
-  }, [])
 
   useEffect(() => {
     let active = true
     setLoading(true)
     void controls.memorySettings()
-      .then(response => { if (active) syncFromResponse(response) })
+      .then(response => { if (active) setHealth(response.health) })
       .catch(cause => { if (active) setError(errorText(cause)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [syncFromResponse])
+  }, [])
 
-  function buildPayload() {
-    const parsedTimeout = Math.round(Number(timeoutSec) * 1000)
-    return {
-      backend,
-      mem0BaseUrl: baseUrl.trim(),
-      mem0UserId: userId.trim() || 'local',
-      mem0TimeoutMs: Number.isFinite(parsedTimeout) ? Math.max(1000, Math.min(parsedTimeout, 60_000)) : 10_000,
-      ...(apiKey.trim() ? { mem0ApiKey: apiKey.trim() } : {}),
-      ...(clearKey ? { clearMem0ApiKey: true } : {}),
-    }
-  }
-
-  async function testConnection() {
-    setTesting(true)
+  async function refreshIndex() {
+    setChecking(true)
     setError('')
     setFeedback(undefined)
     try {
-      const result = await controls.testMemory(buildPayload())
+      const result = await controls.testMemory({ backend: 'local' })
+      setHealth(result)
+      setRevision(current => current + 1)
       setFeedback(result.status === 'ready'
-        ? { message: t('mcp.connected') }
-        : { message: result.detail ?? t('memory.checkEndpointError'), failed: true })
+        ? { message: t('common.ready') }
+        : { message: result.detail ?? t('mcp.errorStatus'), failed: true })
     } catch (cause) {
       setFeedback({ message: errorText(cause), failed: true })
     } finally {
-      setTesting(false)
+      setChecking(false)
     }
   }
 
-  async function save() {
-    setSaving(true)
-    setError('')
-    setFeedback(undefined)
-    try {
-      const response = await controls.saveMemorySettings(buildPayload())
-      syncFromResponse(response)
-      setFeedback({ message: t('common.saved') })
-      setRevision(current => current + 1)
-    } catch (cause) {
-      setError(errorText(cause))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const busy = loading || testing || saving
-  const selectedHealth = health?.backend === backend ? health : undefined
+  const busy = loading || checking
 
   return <div className="memory-settings">
-    <form className="control-form memory-settings-group" aria-labelledby={headingId}
-      onSubmit={event => { event.preventDefault(); if (!busy) void save() }}>
+    <section className="control-form memory-settings-group" aria-labelledby={headingId}>
       <div className="memory-section-head">
         <div className="memory-section-copy">
           <h2 id={headingId}>{t('memory.backendHeading')}</h2>
           <p className="control-muted">{t('memory.backendHint')}</p>
         </div>
-        {selectedHealth && <span className="memory-status-pill" data-status={selectedHealth.status}>
-          {selectedHealth.status === 'ready' ? t('common.ready') : selectedHealth.status === 'unconfigured' ? t('profiles.memoryNeedsSetup') : t('mcp.errorStatus')}
+        {health && <span className="memory-status-pill" data-status={health.status}>
+          {health.status === 'ready' ? t('common.ready') : t('mcp.errorStatus')}
         </span>}
       </div>
 
-      <div className="memory-backend-cards" role="radiogroup" aria-label={t('memory.backendHeading')}>
-        <label className="memory-choice-card" data-selected={backend === 'local' || undefined}>
-          <input type="radio" name="memoryBackend" value="local" checked={backend === 'local'}
-            disabled={busy} onChange={() => { setBackend('local'); setFeedback(undefined) }} />
-          <div className="memory-choice-body">
-            <span className="memory-choice-title"><Database size={15} aria-hidden="true" /> {t('profiles.memoryBackendLocal')}</span>
-            <span className="memory-choice-desc">{t('memory.localDesc')}</span>
-          </div>
-        </label>
-        <label className="memory-choice-card" data-selected={backend === 'mem0' || undefined}>
-          <input type="radio" name="memoryBackend" value="mem0" checked={backend === 'mem0'}
-            disabled={busy} onChange={() => { setBackend('mem0'); setFeedback(undefined) }} />
-          <div className="memory-choice-body">
-            <span className="memory-choice-title"><Globe size={15} aria-hidden="true" /> {t('memory.mem0Title')}</span>
-            <span className="memory-choice-desc">{t('memory.mem0Desc')}</span>
-          </div>
-        </label>
+      <div className="memory-local-card">
+        <div className="memory-choice-body">
+          <span className="memory-choice-title"><Database size={15} aria-hidden="true" /> {t('profiles.memoryBackendLocal')}</span>
+          <span className="memory-choice-desc">{t('memory.localDesc')}</span>
+        </div>
+        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void refreshIndex()}>
+          <RefreshCw size={14} aria-hidden="true" />
+          {checking ? t('memory.checking') : t('memory.checkIndex')}
+        </button>
       </div>
 
-      {backend === 'local' && selectedHealth?.storagePath && (
+      {health?.storagePath && (
         <p className="control-muted memory-storage-note">
-          {t('memory.storageDirectory')} <code>{selectedHealth.storagePath}</code>
+          {t('memory.storageDirectory')} <code>{health.storagePath}</code>
         </p>
       )}
 
-      {backend === 'mem0' && <div className="memory-mem0-fields">
-        <label>{t('models.endpointUrl')}
-          <input className="input" type="url" required value={baseUrl} disabled={busy}
-            placeholder={t('memory.endpointPlaceholder')}
-            onChange={event => { setBaseUrl(event.target.value); setFeedback(undefined) }} />
-        </label>
-        <div className="memory-mem0-row">
-          <label>{t('memory.userIdNamespace')}
-            <input className="input" value={userId} maxLength={128} disabled={busy} placeholder="local"
-              onChange={event => { setUserId(event.target.value); setFeedback(undefined) }} />
-          </label>
-          <label>{t('memory.timeoutSeconds')}
-            <input className="input" type="number" min={1} max={60} step={1} value={timeoutSec} disabled={busy}
-              onChange={event => { setTimeoutSec(event.target.value); setFeedback(undefined) }} />
-          </label>
-        </div>
-        <label>{t('models.apiKey')} {loaded?.settings.mem0ApiKeyConfigured
-          ? <span className="memory-inline-note">{t('memory.apiKeyConfiguredNote')}</span>
-          : <span className="memory-inline-note">{t('memory.apiKeyOptionalNote')}</span>}
-          <input className="input" type="password" value={apiKey} disabled={busy || clearKey} autoComplete="off"
-            placeholder={loaded?.settings.mem0ApiKeyConfigured ? '••••••••••••••••' : 'm0-...'}
-            onChange={event => { setApiKey(event.target.value); setFeedback(undefined) }} />
-        </label>
-        {loaded?.settings.mem0ApiKeyConfigured && <label className="check-field">
-          <input className="checkbox checkbox-sm" type="checkbox" checked={clearKey} disabled={busy}
-            onChange={event => { setClearKey(event.target.checked); setFeedback(undefined); if (event.target.checked) setApiKey('') }} />
-          {t('memory.clearSavedKey')}
-        </label>}
-      </div>}
-
-      {selectedHealth?.detail && <p className={selectedHealth.status === 'error' ? 'memory-detail-error' : 'control-muted'} role="status">{selectedHealth.detail}</p>}
+      {health?.detail && <p className={health.status === 'error' ? 'memory-detail-error' : 'control-muted'} role="status">{health.detail}</p>}
       {error && <p role="alert">{error}</p>}
 
       <div role="status" className={feedback?.failed ? 'memory-detail-error' : 'control-muted'}>{feedback?.message}</div>
-      <div className="control-actions">
-        {backend === 'mem0' && <button className="btn btn-ghost" type="button" disabled={busy}
-          onClick={event => { if (event.currentTarget.form?.reportValidity()) void testConnection() }}>
-          {testing ? t('memory.testing') : t('models.testConnection')}
-        </button>}
-        <button className="btn btn-primary" type="submit" disabled={busy}>
-          {saving ? t('common.saving') : t('memory.saveMemory')}
-        </button>
-      </div>
-    </form>
+    </section>
 
     <div className="settings-section-divider" aria-hidden="true" />
 
