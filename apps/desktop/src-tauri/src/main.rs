@@ -1033,7 +1033,7 @@ fn schedule_background_update_check(app: AppHandle) {
         }
         let updater = app.state::<Arc<updater::UpdaterState>>().inner().clone();
         let emit_app = app.clone();
-        let _ = updater.check_for_updates(move |snapshot| {
+        let _ = updater.check_for_updates_if_due(move |snapshot| {
             emit_update_state(&emit_app, &snapshot);
         });
     });

@@ -40,6 +40,8 @@ export type UpdateStateSnapshot = {
   downloadPath: string | null
   verifiedSha256: string | null
   error: string | null
+  errorCode?: string | null
+  retryAfterAt?: number | null
   canAutoInstall: boolean
   releasesUrl: string
 }

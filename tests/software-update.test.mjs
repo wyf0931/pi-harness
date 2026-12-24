@@ -163,6 +163,8 @@ test('Chrome Software Update UI responds to menu event, update states, and Homeb
         ...window.__UPDATE_TEST__.state,
         phase: 'error',
         error: 'Checksum verification failed.',
+        errorCode: null,
+        retryAfterAt: null,
       }
       window.__UPDATE_TEST__.state = next
       window.dispatchEvent(new CustomEvent('omatelier:update-state', { detail: next }))
@@ -170,6 +172,51 @@ test('Chrome Software Update UI responds to menu event, update states, and Homeb
     await page.locator('.software-update-section[data-update-phase="error"]').waitFor()
     assert.match(await section.textContent(), /Checksum verification failed\./)
     await page.getByRole('button', { name: 'Retry' }).waitFor()
+    await page.getByRole('button', { name: 'Open Releases' }).waitFor()
+
+    // Rate-limit error shows friendly message (never raw curl stderr), disables Retry during cooldown, and opens Releases.
+    const futureReset = Math.floor(Date.now() / 1000) + 1800
+    await page.evaluate((retryAfterAt) => {
+      const next = {
+        ...window.__UPDATE_TEST__.state,
+        phase: 'error',
+        release: null,
+        error: 'curl: (56) The requested URL returned error: 403',
+        errorCode: 'rate_limit',
+        retryAfterAt,
+      }
+      window.__UPDATE_TEST__.state = next
+      window.dispatchEvent(new CustomEvent('omatelier:update-state', { detail: next }))
+    }, futureReset)
+    await page.locator('.software-update-section[data-update-phase="error"]').waitFor()
+    const rateText = await section.textContent()
+    assert.match(rateText, /temporarily rate-limited/i)
+    assert.doesNotMatch(rateText, /curl: \(56\)/)
+    assert.equal(await page.getByRole('button', { name: 'Retry' }).isDisabled(), true)
+    await page.getByRole('button', { name: 'Open Releases' }).click()
+    const openCalls = await page.evaluate(() =>
+      window.__UPDATE_TEST__.calls.filter(c => c.command === 'open_update_url'),
+    )
+    assert.equal(openCalls.length, 1)
+    assert.equal(openCalls[0].args?.url, 'https://github.com/wyf0931/pi-harness/releases')
+
+    // Network error shows friendly localized copy and re-enables Retry.
+    await page.evaluate(() => {
+      const next = {
+        ...window.__UPDATE_TEST__.state,
+        phase: 'error',
+        error: 'curl: (7) Failed to connect',
+        errorCode: 'network',
+        retryAfterAt: null,
+      }
+      window.__UPDATE_TEST__.state = next
+      window.dispatchEvent(new CustomEvent('omatelier:update-state', { detail: next }))
+    })
+    await page.getByText(/Could not reach the update server/i).waitFor()
+    const netText = await section.textContent()
+    assert.match(netText, /Could not reach the update server/i)
+    assert.doesNotMatch(netText, /curl: \(7\)/)
+    assert.equal(await page.getByRole('button', { name: 'Retry' }).isDisabled(), false)
   } finally {
     await browser.close()
     await host.close()

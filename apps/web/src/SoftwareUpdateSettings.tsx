@@ -37,6 +37,14 @@ function formatCheckedAt(timestamp: number | null, locale: string) {
   }).format(new Date(timestamp * 1000))
 }
 
+function formatRetryTime(timestamp: number | null | undefined, locale: string) {
+  if (!timestamp) return ''
+  return new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp * 1000))
+}
+
 function formatPublishedDate(value: string | null, locale: string) {
   if (!value) return ''
   const date = new Date(value)
@@ -171,7 +179,33 @@ export function SoftwareUpdateSettings({
     }
   }
 
-  const displayError = actionError || (phase === 'error' ? current?.error ?? '' : '')
+  const [nowSecs, setNowSecs] = useState(() => Math.floor(Date.now() / 1000))
+  const retryAfterAt = current?.retryAfterAt ?? null
+  const isRateLimitCooldown = phase === 'error' && current?.errorCode === 'rate_limit' && retryAfterAt !== null && retryAfterAt > nowSecs
+
+  useEffect(() => {
+    if (!isRateLimitCooldown || !retryAfterAt) return
+    const delayMs = Math.max(1000, Math.min(60_000, (retryAfterAt - Math.floor(Date.now() / 1000)) * 1000 + 250))
+    const timer = window.setTimeout(() => setNowSecs(Math.floor(Date.now() / 1000)), delayMs)
+    return () => window.clearTimeout(timer)
+  }, [isRateLimitCooldown, retryAfterAt])
+
+  const localizedError = phase === 'error'
+    ? current?.errorCode === 'rate_limit'
+      ? (retryAfterAt
+        ? t('update.errorRateLimitedAt', { time: formatRetryTime(retryAfterAt, locale) })
+        : t('update.errorRateLimited'))
+      : current?.errorCode === 'timeout'
+        ? t('update.errorTimeout')
+        : current?.errorCode === 'network'
+          ? t('update.errorNetwork')
+          : current?.errorCode === 'http'
+            ? t('update.errorServer')
+            : current?.errorCode === 'parse'
+              ? t('update.errorParse')
+              : (current?.error ?? '')
+    : ''
+  const displayError = actionError || localizedError
 
   return <section className="control-form software-update-section" ref={sectionRef} aria-labelledby={headingId}
     data-update-phase={phase}>
@@ -237,9 +271,15 @@ export function SoftwareUpdateSettings({
 
         <div className="software-update-actions">
           {(phase === 'idle' || phase === 'upToDate' || phase === 'error') && (
-            <button className="btn btn-primary btn-sm" type="button" disabled={isBusy} onClick={() => void handleCheck()}>
+            <button className="btn btn-primary btn-sm" type="button" disabled={isBusy || isRateLimitCooldown} onClick={() => void handleCheck()}>
               <RefreshCw size={14} aria-hidden="true" />
               {phase === 'error' ? t('common.retry') : t('update.checkNow')}
+            </button>
+          )}
+          {phase === 'error' && current?.releasesUrl && (
+            <button className="btn btn-ghost btn-sm" type="button" onClick={() => void handleOpenUrl(current.releasesUrl)}>
+              <ExternalLink size={14} aria-hidden="true" />
+              {t('update.openReleases')}
             </button>
           )}
           {phase === 'checking' && (
