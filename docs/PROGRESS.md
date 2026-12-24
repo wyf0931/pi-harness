@@ -1,3 +1,16 @@
+## 2026-12-24 · #155 官方 Registry 产品交付角色套件（PM / Project Manager / UI·UX Designer + coder v1.1.0）及 5 个专业化 Skills
+
+任务分支 `wyf0931/registry-agent-profiles-ui-ux-coder-skills-jtbd`（提交 `9d4e3f8`）已以 `git merge --no-ff` 合入本地 `develop`（`06e0263`）。
+
+- **分层设计（Less is More：轻 Harness + 大模型 + 专业化 Skill）**：不向系统提示词堆砌大模型已明确掌握的教科书常识或冗长工具清单；Agent Profile `instructions` 保持高信号精炼（角色品味、硬性约束、四角色边界与交接契约、按需技能路由），将精确公式、固定输出 Schema、阈值校准与验收门禁下沉至按需加载的 `SKILL.md`。
+- **官方 Agent Profiles（`registry/agents.json`，共 7 项）**：新增 `Product Manager`（`official/agent-product-manager@1.0.0`）、`Project Manager`（`official/agent-project-manager@1.0.0`）、`UI/UX Designer`（`official/agent-ui-ux-designer@1.0.0`），并升级 `coder` 至 `1.1.0`（`official/agent-coder@1.1.0`）；四角色形成明确交付链路（PM → Project Manager → UI/UX Designer → coder），工具按最小权限配置（PM / Project Manager / UI/UX Designer 不默认授予 `bash`），无个人路径/凭据/本机硬件信息。
+- **官方专业化 Skills（`registry/skills.json`，共 20 项）**：新增 `jtbd-odi-opportunity`（固定 11 列机会记录表 + 16 键 JSONL 契约、`Opportunity Score = Importance + max(Importance - Satisfaction, 0)`、`>15 / 10–15 / <10` 分档、校准样例 `I=9,S=2→16 / I=8,S=3→13 / I=6,S=7→6`、三圈独立评估与 `[Assumption]` 标注）、`product-discovery-prd`、`user-story-delivery`（INVEST + Given/When/Then + RAID + 持续状态账本）、`ui-ux-design-spec`（基于既有设计系统与语义令牌的完整状态矩阵、键盘无障碍与 390px 规范）与 `principal-engineer-delivery`（一键端到端交付与四层自验门禁）。同步更新 `registry/README.md` 与 `CHANGELOG.md`。
+- **测试覆盖**：`tests/resource-registry.test.mjs` 更新官方 7 个 Agent / 20 个 Skill 数量、最小权限与推荐依赖校验，新增产品交付套件专项用例（5 Skill 与 4 角色安装、ODI 公式与分档契约断言、`coder@1.0.0 → 1.1.0` 升级检测、Host 重启持久化与独立卸载）。
+
+验证：任务分支通过 `npm run validate:registry`（skills 20 / commands 2 / mcp 3 / extensions 3 / agents 7）、`npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:resource-registry`（5/5）、`node --test tests/skill-registry.test.mjs`（1/1）、`npm run test:i18n`（7/7）与 `npm run test:cli`（2/2）；使用真实模型 `sensenova-6.9-flash` 在隔离临时 Host 与工作区完成 PM → Project Manager → UI/UX Designer → coder 全链路端到端验证（PM 正确输出 11 列机会表、16/13/6 校准与三圈/假设标注；Project Manager 产出 INVEST User Story + 10 条 Given/When/Then AC + RAID + 诚实 `At Risk` 状态；UI/UX Designer 先读 `docs/DESIGN.md` 后产出零硬编码色值令牌规范、完整状态矩阵、键盘流与 390px 验收清单；coder 实现 `odi.mjs` 并运行 `odi.test.mjs` 9/9 通过且诚实汇报未验证条件）。`develop`（`06e0263`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F52`（6/6，F52 passing）。
+
+未验证条件：真实用户场景访谈校准、`wyf0931/skills` 外部镜像仓库的同步推送（本次仅更新本仓库官方 `registry/` 索引，未修改仓库外路径）、真实 Omatelier.app 窗口中 Agents / Skills Discover 卡片预览与人工视觉 UAT 待确认；本次未重新构建/安装桌面 App 与 dmg。
+
 ## 2026-12-24 · #153 Settings → Software Update 非限流更新源与 403 错误分类
 
 任务分支 `wyf0931/settings-software-update-403-github-api-60-ip`（修复提交 `f923be2`）已以 `git merge --no-ff` 合入本地 `develop`（`5c7a938`）。
