@@ -1,3 +1,15 @@
+## 2026-12-25 · 内置 `/handbook` 对话式项目手册初始化命令
+
+任务分支 `wyf0931/agent-team`（提交 `cba657f`，先 `ff-only` 同步 `develop` `4692118`）已以 `git merge --no-ff` 合入本地 `develop`（`1e26e3c`）。
+
+- **内置命令（`apps/server/commands.ts`）**：新增 `source: 'built-in'` 的 `/handbook [project goal or focus]` 命令，开箱即用且不可被自定义命令覆盖（返回 409）。引导 Agent 先扫描工作区（`README.md`/`AGENTS.md`/`package.json`/`pyproject.toml`/`docs/` 与既有 `HANDBOOK.md`/`PROGRESS.md`），仅针对无法从仓库推断的关键业务边界发起 ≤1 轮 `ask_user`（≤5 题，带推荐默认；跳过项记为 `[Assumption]`），随后自动生成或增量更新 `HANDBOOK.md` 与单写入 `PROGRESS.md`（严禁写入密钥与私密路径）并返回 ≤200 字摘要。
+- **团队与协议联动**：同步更新 `registry/teams.json`（`Engineering & RAG Squad` 第 1 步在缺少 `HANDBOOK.md` 时自动走 `/handbook` 流程）、`registry/skills.json`（`shared-context-protocol`）与 `CHANGELOG.md`。
+- **测试**：新增 `tests/handbook-command.test.mjs`（1/1，覆盖内置注册、409 防覆盖、`/api/commands/run` 展开并写入 `HANDBOOK.md`、Chrome `SlashMenu` 自动补全 `/handbook`）。
+
+验证：任务分支与合入后 `develop`（`1e26e3c`）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（skills 35 / commands 2 / mcp 3 / extensions 3 / agents 11 / teams 2）、`npm run build`（任务分支）、`git diff --check`、`tests/handbook-command.test.mjs`（1/1）与 `tests/team-registry.test.mjs`（2/2）。
+
+未验证条件：未用真实模型端到端运行 `/handbook` + `ask_user` 多题卡片交互；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`develop` 上人工 UAT 待确认。
+
 ## 2026-12-25 · #174 修复 Desktop sidecar（Bun 运行时）下 `ls` / `find` / `grep` 报 `this.dir.close().catch` TypeError
 
 任务分支 `wyf0931/desktop-sidecar-ls-find-grep-bun-dir.close-undef`（提交 `497a002`）已以 `git merge --no-ff` 合入本地 `develop`（`7f54882`）。
