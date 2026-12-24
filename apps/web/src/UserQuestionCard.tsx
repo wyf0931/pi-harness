@@ -243,14 +243,16 @@ function MultiSelectField({
           </label>
         )
       })}
-      {allowCustom && (
-        <div className={`uq-option uq-option-custom${value?.useCustom ? ' is-selected' : ''}`}>
+      {allowCustom && (() => {
+        const customAtLimit = !value?.useCustom && max !== undefined && selectedIds.size >= max
+        return (
+        <div className={`uq-option uq-option-custom${value?.useCustom ? ' is-selected' : ''}${customAtLimit ? ' is-disabled' : ''}`}>
           <label className="uq-custom-trigger">
             <input
               type="checkbox"
               className="checkbox checkbox-xs uq-checkbox"
               checked={Boolean(value?.useCustom)}
-              disabled={disabled}
+              disabled={disabled || customAtLimit}
               onChange={event => onChange({ ...value, useCustom: event.target.checked })}
             />
             <span className="uq-option-title">{t('hitl.otherOption')}</span>
@@ -269,7 +271,8 @@ function MultiSelectField({
             />
           )}
         </div>
-      )}
+        )
+      })()}
     </div>
   )
 }
@@ -349,7 +352,21 @@ function ConfirmField({
   const rejectLabel = question.rejectLabel ?? t('hitl.confirmNo')
   return (
     <div className="uq-confirm-field">
-      <div className="uq-confirm-actions" role="radiogroup" aria-label={question.question}>
+      <div
+        className="uq-confirm-actions"
+        role="radiogroup"
+        aria-label={question.question}
+        onKeyDown={event => {
+          if (disabled || isImeComposing(event)) return
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            const next = value?.confirmed === true ? false : true
+            onChange({ ...value, confirmed: next })
+            const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+            buttons[next ? 0 : 1]?.focus()
+          }
+        }}
+      >
         <button
           type="button"
           role="radio"
@@ -617,6 +634,10 @@ export function UserQuestionCard({
       aria-label={message.title ?? t('hitl.cardTitle')}
       onSubmit={event => void submit(event)}
       onKeyDown={event => {
+        if (event.key === 'Enter' && message.questions.length > 1 && event.target instanceof HTMLInputElement && event.target.type === 'text') {
+          if (!isImeComposing(event)) event.preventDefault()
+          return
+        }
         if (event.key === 'Escape') {
           if (isImeComposing(event)) return
           if (confirmCancel) {

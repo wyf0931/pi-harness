@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Team 运行实时进展树、子会话遥测聚合与产物直达（[#176](https://github.com/wyf0931/pi-harness/issues/176)）：
+  - 在 `packages/protocol` 与 `packages/pi-adapter` 聚合 Team 所有 Member / Leader 子会话的执行状态、当前工具、步数、Token 用量、上下文占用及产出 Artifact（含 `write` / `publish_artifact` / `generate_image` 与交接产物），运行期间自动实时刷新。
+  - Chat 消息流内新增紧凑 `TeamProgressTree` 进展树（展示串行/并行/编排模式、进度计数、各成员与 Leader 状态、当前工具、步数/Token/上下文占比及可点击 Artifact 徽标），无需开启 Developer Mode 即可观察进展；底部 `Token usage`、`Session stats` 与 `Context used` 同步聚合真实多 Agent 消耗。
+  - Team 会话隐藏会触发 400 的 Stage Routing 开关，顶栏 Sandbox 盾牌改为解析 Team Leader 对应 Profile 而非错误回退至默认 `Chat`。
+
 - Build the **Hub-and-Spoke Agent & RAG Delivery Team**, Governance Tools, and Official Team Registry (#169, #170, #171, #172, #173):
   - **Orchestrator Team mode (`orchestrator`) & durable leader `ask_user` (#170, #172)**: raised `MAX_TEAM_MEMBERS` from 4 to 8, split child tool gating in `packages/pi-adapter/index.ts` into fine-grained `allowAskUser` / `allowSubagents` / `allowAgentAdmin` capabilities (`allowAgentAdmin` hard-forced to `false` inside all child/team/subagent sessions), scoped orchestrator leader `list_agents` / `delegate_agent` to its configured `teamRoster`, forwarded authorized orchestrator leader `ask_user` cards directly to the parent Team conversation (durable across restart and single-reply guarded), and updated `handoffText` with concise pointer hints beyond 6,000 chars. Added Orchestrator (Hub & Spoke) mode to `TeamsPage` UI with en/zh-CN i18n.
   - **Agent Management Tools & opt-in `System` tool group (#173)**: added `get_agent`, `create_agent`, and `update_agent` (excluded from `DEFAULT_PROFILE_TOOLS` and `NEW_AGENT_DEFAULT_TOOLS`, grouped under a new opt-in **System** group in Agents → Tools) with skill/extension/MCP name resolution and missing-dependency warnings, optimistic concurrency (`expectedRevision`), default `Chat` agent protection, self-modification block, anti-escalation (cannot grant admin tools or tools the caller lacks), and a persistent credential-free `agentAuditLog` capped at 200 entries.
@@ -19,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- 修复 Chat 首次无模型配置死路与切换工作区/会话静默丢稿（[#178](https://github.com/wyf0931/pi-harness/issues/178)）：无可用 Provider 时 Composer 与 ModelPicker 明确提示并提供直达 `Settings → Models` 按钮；移除 `Conversation` 随工作区切换的强制重挂载并按会话保存未发送草稿与附件；首条消息创建会话成功但发送失败时立即切入新会话保留草稿与错误提示，避免锁死与孤儿会话。
+- 修复 Teams 只写死锁并补齐运行入口与身份识别（[#180](https://github.com/wyf0931/pi-harness/issues/180)）：新增 `POST /api/teams/:id` 与 `POST /api/teams/:id/remove` 及 Teams 卡片编辑/二次确认删除，解除被 Team 引用 Profile 无法删除的 409 死锁；Teams 与 Agents 卡片均新增一键发起新对话入口；侧栏、顶栏与首页选择器对 Team 会话使用团队 `<UsersRound>` 图标区分。
+- 修复 Chat 运行态与 HITL `ask_user` 交互阻塞（[#177](https://github.com/wyf0931/pi-harness/issues/177)）：运行中输入草稿时保持独立 Stop 按钮始终可见；侧栏接入 `SessionActivity.waiting` 显示“等待输入”状态；会话内存在待答卡片时显示固定提醒与跳转条；焦点在 `UserQuestionCard` 内时抑制全局双 `Esc` 中止运行，并修复 `multi_select` `"Other"` 达上限未禁用、多题单行回车误提交与 `ConfirmField` 方向键切换。
 - 修复 Desktop sidecar（Bun 运行时）下内置 `ls` / `find` / 目录 `grep` 报 `undefined is not an object (evaluating 'this.dir.close().catch')` 的问题（[#174](https://github.com/wyf0931/pi-harness/issues/174)）：
   - 根因：Bun `1.3.14` 的 `Dir.close()` 返回 `undefined`（同步完成）而非 `Promise`，且 `opendir()` 会延迟到首次 `read()` 才抛出 `ENOENT`/`ENOTDIR`；上游 `@earendil-works/pi-durable@1.11.0` 的 `NodeDirReader.close()` 与 `openDirReader()` abort 分支直接调用 `dir.close().catch(...)` 触发 `TypeError`。
   - 修复：在 `packages/pi-adapter/sandbox.ts` 新增 `SafeDirReader` / `openSafeDirReader` 与 `CompatNodeExecutionEnv`（关闭句柄使用 `await Promise.resolve(dir.close())` 兼容同步/异步返回，并在 `opendir` 前通过 `stat()` 显式返回 `not_found`/`not_directory` 错误），同时覆盖 `SandboxManager` 关闭与开启沙箱两种执行环境。

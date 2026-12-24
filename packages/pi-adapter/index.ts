@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, ContextUsage, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -28,13 +28,13 @@ import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, ma
 import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
-import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
+import { TeamArtifactEntry, TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import {
   ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
   ensureOrchestratorExtension, sessionStageRouting,
 } from './orchestrator.ts'
-import { projectEntries, projectInbox, projectView } from './project.ts'
+import { projectEntries, projectInbox, projectSessionUsage, projectView } from './project.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { projectSessionStats } from './session-stats.ts'
@@ -1686,46 +1686,284 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
       let revision = 0
       let statsCache: { tail: number | undefined; stats?: SessionStats } | undefined
-      const projectRevision = async (value: typeof watch.value) => {
-        const current = ++revision
-        let contextUsage
-        let stageRouting
-        try {
-          const state = value.docs['pi.agent'] as { model?: { provider: string; modelId: string } } | undefined
-          const model = state?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
-          const context = await conversation.context(ctx)
-          contextUsage = estimateContextUsage(context.messages, models.getModel(model.provider, model.modelId)?.contextWindow, model)
-          stageRouting = sessionStageRouting(await harness.snapshot(StageRoutingDoc, conversation.id, ctx))
-        } catch {
-          contextUsage = undefined
-        }
-        let userQuestions = new Map<string, Readonly<UserQuestionRecord>>()
-        try {
-          const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
-          userQuestions = new Map(Object.entries(uqState?.items ?? {}))
-        } catch {
-          // Non-fatal: fall back to entry metadata.
-        }
-        const tail = value.entries.at(-1)?.id
-        let stats: SessionStats | undefined
-        if (statsCache && statsCache.tail === tail) stats = statsCache.stats
-        else {
-          try {
-            stats = projectSessionStats(await collectConversationEntriesAscending(conversation))
-          } catch {
-            stats = undefined
+      const projectTeamTelemetry = async (parentEntries: readonly EntryRecord[]) => {
+        const state = await harness.snapshot(TeamState, conversation.id, ctx)
+        const config = state?.team
+        if (!config) return undefined
+        const runEntries = parentEntries.filter(TeamRunEntry.is)
+        const taskIds = [...new Set(runEntries.map(entry => entry.data?.taskId).filter((id): id is TaskId => id !== undefined))]
+        const latestRunEntry = runEntries.at(-1)
+        const latestStatus = latestRunEntry?.data?.status ?? (state.active ? 'working' : undefined)
+        const latestStartEntry = runEntries.findLast(entry => entry.data?.status === 'working')
+        const latestTaskId = latestStartEntry?.data?.taskId ?? latestRunEntry?.byTaskId
+
+        const totalUsage: ReplyUsage = { provider: '', model: '', totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+        const allEntries: EntryRecord[] = [...parentEntries]
+        let latestChildren: ConversationId[] = []
+
+        for (const taskId of taskIds) {
+          const children = (await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId, order: 'ascending' }, 20), ctx)).items
+          if (taskId === latestTaskId) latestChildren = children.map(item => item.id)
+          for (const child of children) {
+            const childConv = await harness.conversation(child.id, ctx)
+            if (!childConv) continue
+            const childEntries = await collectConversationEntriesAscending(childConv)
+            allEntries.push(...childEntries)
+            const childUsage = projectSessionUsage(childEntries, undefined)
+            if (childUsage) {
+              if (!totalUsage.provider && childUsage.provider) totalUsage.provider = childUsage.provider
+              if (!totalUsage.model && childUsage.model) totalUsage.model = childUsage.model
+              totalUsage.totalTokens += childUsage.totalTokens
+              totalUsage.input += childUsage.input
+              totalUsage.output += childUsage.output
+              totalUsage.cacheRead += childUsage.cacheRead
+              totalUsage.cacheWrite += childUsage.cacheWrite
+            }
           }
-          if (current === revision) statsCache = { tail, stats }
         }
-        if (current !== revision) return
-        publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions))
+
+        const aggregatedUsage = totalUsage.totalTokens > 0 ? totalUsage : undefined
+        const aggregatedStats = projectSessionStats(allEntries)
+        let selectedContext: ContextUsage | undefined
+        let teamProgress: TeamProgress | undefined
+
+        if (latestStatus && latestStartEntry) {
+          const runArtifacts = parentEntries.flatMap(entry =>
+            entry.id > latestStartEntry.id && TeamArtifactEntry.is(entry) && entry.data
+              ? [{ id: entry.id, data: entry.data }]
+              : [])
+          const inspectChild = async (
+            childId: ConversationId | undefined,
+            kind: 'member' | 'leader',
+            id: string,
+            role: string,
+            profileName: string,
+            deliverable?: string,
+          ): Promise<TeamProgressNode> => {
+            if (!childId) {
+              return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
+            }
+            const childConv = await harness.conversation(childId, ctx)
+            if (!childConv) {
+              return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
+            }
+            const childEntries = await collectConversationEntriesAscending(childConv)
+            const childLive = await harness.snapshot(LiveDoc, childId, ctx)
+            const childAgent = await harness.snapshot(AgentDoc, childId, ctx)
+            const childUsage = projectSessionUsage(childEntries, undefined)
+            const childModel = childAgent?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
+            let childContext: ContextUsage | undefined
+            try {
+              const childCtx = await childConv.context(ctx)
+              childContext = estimateContextUsage(childCtx.messages, models.getModel(childModel.provider, childModel.modelId)?.contextWindow, childModel)
+            } catch {
+              childContext = undefined
+            }
+            const handoffEntry = kind === 'member'
+              ? runArtifacts.find(entry => entry.data.role === role)
+              : undefined
+            const activeTool = childLive?.generation?.message?.content.findLast(part => part.type === 'toolCall')?.name
+              ?? (childLive?.tools ? Object.values(childLive.tools).find(item => item.status === 'running')?.name : undefined)
+            const assistantSteps = childEntries.filter(entry => entry.model?.some(msg => msg.role === 'assistant')).length
+            const hasStarted = childEntries.some(entry => entry.model?.some(msg => msg.role === 'user'))
+            const hasFinished = childEntries.some(entry => entry.model?.some(msg => msg.role === 'assistant' && msg.stopReason === 'stop'))
+            let status: TeamProgressNode['status']
+            if (kind === 'member') {
+              if (handoffEntry) status = handoffEntry.data.failed ? 'failed' : 'done'
+              else if (childLive?.run || (hasStarted && !hasFinished && latestStatus === 'working')) status = 'running'
+              else if (hasFinished) status = 'done'
+              else if (latestStatus === 'working') status = 'waiting'
+              else status = 'failed'
+            } else {
+              if (latestStatus === 'finished') status = 'done'
+              else if (latestStatus === 'failed' || latestStatus === 'aborted') status = hasStarted ? 'failed' : 'waiting'
+              else if (childLive?.run || hasStarted) status = 'running'
+              else status = 'waiting'
+            }
+            const artifacts: TeamProgressArtifact[] = []
+            for (const entry of childEntries) {
+              const content = artifactFrom(entry)
+              if (!content) continue
+              artifacts.push({
+                id: entry.id,
+                title: content.title,
+                source: content.source,
+                kind: content.image ? 'image' : artifactFormat(content.path ?? content.title, content.text, content.source).kind,
+                path: content.path,
+              })
+            }
+            if (handoffEntry && !handoffEntry.data.failed) {
+              artifacts.push({
+                id: handoffEntry.id,
+                title: handoffEntry.data.label,
+                source: 'team',
+                kind: 'markdown',
+              })
+            }
+            return {
+              id,
+              kind,
+              role,
+              profileName,
+              status,
+              ...(deliverable ? { deliverable } : {}),
+              ...(activeTool ? { currentTool: activeTool } : {}),
+              ...(assistantSteps > 0 ? { steps: assistantSteps } : {}),
+              ...(childUsage ? { usage: childUsage } : {}),
+              ...(childContext ? { contextUsage: childContext } : {}),
+              ...(artifacts.length > 0 ? { artifacts } : {}),
+            }
+          }
+
+          let nodes: TeamProgressNode[]
+          if (config.mode === 'orchestrator') {
+            const leaderId = latestChildren[0]
+            const leaderNode = await inspectChild(leaderId, 'leader', 'leader', 'Leader', config.leader.name)
+            const delegatedNodes: TeamProgressNode[] = []
+            if (leaderId) {
+              const leaderConv = await harness.conversation(leaderId, ctx)
+              if (leaderConv) {
+                const leaderEntries = await collectConversationEntriesAscending(leaderConv)
+                const seenDelegated = new Set<ConversationId>()
+                for (const entry of leaderEntries) {
+                  for (const delegated of delegationDetailsFrom(entry)) {
+                    const childId = delegated.conversationId as ConversationId
+                    if (seenDelegated.has(childId)) continue
+                    seenDelegated.add(childId)
+                    const matchedMember = config.members.find(m => m.profile.id === delegated.profileId || m.profile.name === delegated.profileName)
+                    const childNode = await inspectChild(
+                      childId,
+                      'member',
+                      `delegated-${childId}`,
+                      matchedMember?.role ?? delegated.profileName ?? 'Specialist',
+                      matchedMember?.profile.name ?? delegated.profileName ?? 'Agent',
+                      matchedMember?.artifact,
+                    )
+                    delegatedNodes.push(childNode)
+                    const dConv = await harness.conversation(childId, ctx)
+                    if (dConv) {
+                      const dEntries = await collectConversationEntriesAscending(dConv)
+                      allEntries.push(...dEntries)
+                      const dUsage = projectSessionUsage(dEntries, undefined)
+                      if (dUsage) {
+                        if (!totalUsage.provider && dUsage.provider) totalUsage.provider = dUsage.provider
+                        if (!totalUsage.model && dUsage.model) totalUsage.model = dUsage.model
+                        totalUsage.totalTokens += dUsage.totalTokens
+                        totalUsage.input += dUsage.input
+                        totalUsage.output += dUsage.output
+                        totalUsage.cacheRead += dUsage.cacheRead
+                        totalUsage.cacheWrite += dUsage.cacheWrite
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            nodes = [leaderNode, ...delegatedNodes]
+          } else {
+            const memberNodes = await Promise.all(config.members.map((member, index) =>
+              inspectChild(latestChildren[index + 1], 'member', `member-${index}`, member.role, member.profile.name, member.artifact)))
+            const leaderNode = await inspectChild(latestChildren[0], 'leader', 'leader', 'Leader', config.leader.name)
+            nodes = [...memberNodes, leaderNode]
+          }
+          teamProgress = { teamName: config.name, mode: config.mode, status: latestStatus, nodes }
+
+          const contextRatio = (ctxUsage?: ContextUsage) =>
+            ctxUsage?.contextWindow ? ctxUsage.totalTokens / ctxUsage.contextWindow : 0
+          const runningWithCtx = nodes.filter(node => node.status === 'running' && node.contextUsage)
+          if (runningWithCtx.length > 0) {
+            selectedContext = runningWithCtx.sort((a, b) => contextRatio(b.contextUsage) - contextRatio(a.contextUsage))[0]?.contextUsage
+          } else {
+            selectedContext = nodes.find(node => node.kind === 'leader')?.contextUsage ?? nodes.findLast(node => node.contextUsage)?.contextUsage
+          }
+        }
+
+        return { teamProgress, usage: aggregatedUsage, stats: aggregatedStats, contextUsage: selectedContext, active: Boolean(state.active) }
+      }
+
+      let latestWatchValue = watch.value
+      let teamPollTimer: ReturnType<typeof setInterval> | undefined
+      let projecting = false
+      const syncTeamPoll = (active: boolean) => {
+        if (active && !teamPollTimer) {
+          teamPollTimer = setInterval(() => {
+            if (!projecting) void projectRevision(latestWatchValue)
+          }, 1200)
+        } else if (!active && teamPollTimer) {
+          clearInterval(teamPollTimer)
+          teamPollTimer = undefined
+        }
+      }
+
+      const projectRevision = async (value: typeof watch.value) => {
+        latestWatchValue = value
+        projecting = true
+        const current = ++revision
+        try {
+          let contextUsage
+          let stageRouting
+          try {
+            const state = value.docs['pi.agent'] as { model?: { provider: string; modelId: string } } | undefined
+            const model = state?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
+            const context = await conversation.context(ctx)
+            contextUsage = estimateContextUsage(context.messages, models.getModel(model.provider, model.modelId)?.contextWindow, model)
+            stageRouting = sessionStageRouting(await harness.snapshot(StageRoutingDoc, conversation.id, ctx))
+          } catch {
+            contextUsage = undefined
+          }
+          let userQuestions = new Map<string, Readonly<UserQuestionRecord>>()
+          try {
+            const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
+            userQuestions = new Map(Object.entries(uqState?.items ?? {}))
+          } catch {
+            // Non-fatal: fall back to entry metadata.
+          }
+          const tail = value.entries.at(-1)?.id
+          let stats: SessionStats | undefined
+          let parentEntries: EntryRecord[] | undefined
+          const teamDoc = value.docs['app.team'] as { team?: TeamConfiguration; active?: unknown } | undefined
+          if (teamDoc?.team) {
+            parentEntries = await collectConversationEntriesAscending(conversation)
+          } else if (statsCache && statsCache.tail === tail) {
+            stats = statsCache.stats
+          } else {
+            try {
+              stats = projectSessionStats(await collectConversationEntriesAscending(conversation))
+            } catch {
+              stats = undefined
+            }
+            if (current === revision) statsCache = { tail, stats }
+          }
+          let teamProgress: TeamProgress | undefined
+          let usageOverride: ReplyUsage | undefined
+          if (parentEntries) {
+            try {
+              const teamTelemetry = await projectTeamTelemetry(parentEntries)
+              if (teamTelemetry) {
+                teamProgress = teamTelemetry.teamProgress
+                usageOverride = teamTelemetry.usage
+                stats = teamTelemetry.stats ?? stats
+                contextUsage = teamTelemetry.contextUsage ?? contextUsage
+                syncTeamPoll(teamTelemetry.active)
+              }
+            } catch {
+              syncTeamPoll(false)
+            }
+          } else {
+            syncTeamPoll(false)
+          }
+          if (current !== revision) return
+          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride))
+        } finally {
+          projecting = false
+        }
       }
       await projectRevision(watch.value)
       watch.start(async call => {
         if (call.kind === 'value') await projectRevision(call.value)
-        else end()
+        else { syncTeamPoll(false); end() }
       })
-      return async () => { await watch.stop() }
+      return async () => { syncTeamPoll(false); await watch.stop() }
     },
     async watchActivity(publish: (activity: SessionActivity) => void, end: () => void) {
       const watch = await harness.watchTaskGraph(ctx)

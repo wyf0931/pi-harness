@@ -1,20 +1,20 @@
 import { Fragment, useState } from 'react'
-import { UsersRound } from 'lucide-react'
-import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 
-export function TeamsPage({ teams, profiles, added, changed }: {
-  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; changed?: () => void
+export function TeamsPage({ teams, profiles, added, removed, changed, startChat }: {
+  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
 }) {
   const { t } = useI18n()
   const [view, setView] = useState<'installed' | 'discover'>('installed')
-  const [adding, setAdding] = useState(false)
+  const [editor, setEditor] = useState<'new' | AgentTeam>()
+  const [deleting, setDeleting] = useState<AgentTeam>()
   const registry = useRegistryDiscover({
     kind: 'team',
     enabled: view === 'discover',
@@ -32,13 +32,27 @@ export function TeamsPage({ teams, profiles, added, changed }: {
       </div>
       {view === 'discover'
         ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setAdding(true)} />}
+        : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />}
     </div>
     {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
       {!teams.length && <p className="control-empty">{t('teams.empty')}</p>}
       <div className="control-grid">
         {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
-          <div className="control-row"><UsersRound size={18} aria-hidden="true" /><h3>{team.name}</h3></div>
+          <div className="control-row">
+            <UsersRound size={18} aria-hidden="true" />
+            <h3 className="grow">{team.name}</h3>
+            {startChat && <IconAction label={`${t('teams.startChat')}: ${team.name}`} tip={t('teams.startChat')} onClick={() => startChat(team.id)}>
+              <MessageSquarePlus size={16} aria-hidden="true" />
+            </IconAction>}
+            <IconAction label={`${t('teams.editTeam')}: ${team.name}`} tip={t('common.edit')} onClick={() => setEditor(team)}>
+              <Pencil size={16} aria-hidden="true" />
+            </IconAction>
+            <button className="btn btn-ghost icon-button destructive-trigger" type="button"
+              aria-label={`${t('common.delete')}: ${team.name}`} title={t('common.delete')}
+              onClick={() => setDeleting(team)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          </div>
           <p className="control-muted">
             {team.mode === 'orchestrator'
               ? t('teams.orchestratorMode')
@@ -59,8 +73,14 @@ export function TeamsPage({ teams, profiles, added, changed }: {
         </article>)}
       </div>
     </>}
-    {adding && <TeamDialog profiles={profiles} close={() => setAdding(false)}
-      saved={team => { added(team); setAdding(false) }} />}
+    {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} close={() => setEditor(undefined)}
+      saved={team => { added(team); setEditor(undefined) }} />}
+    {deleting && <DeleteDialog title={t('teams.deleteTeamTitle')} action="Delete"
+      description={t('teams.deleteTeamDesc', { name: deleting.name })}
+      close={() => setDeleting(undefined)} remove={async () => {
+        await controls.removeTeam(deleting.id)
+        removed?.(deleting.id)
+      }} />}
   </div>
 }
 
@@ -68,13 +88,15 @@ function newMember() {
   return { id: crypto.randomUUID(), profileId: DEFAULT_PROFILE_ID, role: '', artifact: '', handoff: '' }
 }
 
-function TeamDialog({ profiles, close, saved }: {
-  profiles: AgentProfile[]; close: () => void; saved: (team: AgentTeam) => void
+function TeamDialog({ initial, profiles, close, saved }: {
+  initial?: AgentTeam; profiles: AgentProfile[]; close: () => void; saved: (team: AgentTeam) => void
 }) {
   const { t } = useI18n()
-  const [members, setMembers] = useState(() => [newMember()])
-  const [mode, setMode] = useState<AgentTeam['mode']>('sequential')
-  const [seedParallel, setSeedParallel] = useState(true)
+  const [members, setMembers] = useState(() => initial?.members.length
+    ? initial.members.map(member => ({ id: crypto.randomUUID(), ...member }))
+    : [newMember()])
+  const [mode, setMode] = useState<AgentTeam['mode']>(initial?.mode ?? 'sequential')
+  const [seedParallel, setSeedParallel] = useState(!initial)
   const [editingId, setEditingId] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -111,7 +133,7 @@ function TeamDialog({ profiles, close, saved }: {
       type="button" onClick={() => addMember(index)}><Plus size={16} aria-hidden="true" /></button>
   }
 
-  return <Overlay title={t('teams.newTeam')} className="team-dialog" close={close} busy={busy}>
+  return <Overlay title={initial ? t('teams.editTeam') : t('teams.newTeam')} className="team-dialog" close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
       const form = capture(event)
       const incomplete = members.findIndex(member => !member.role.trim() || !member.artifact.trim())
@@ -123,15 +145,16 @@ function TeamDialog({ profiles, close, saved }: {
       setBusy(true)
       setError('')
       try {
-        saved(await controls.addTeam({
+        const payload = {
           name: fieldValue(form, 'name'), workflow: fieldValue(form, 'workflow'), mode, leaderProfileId: fieldValue(form, 'leader'),
           members: members.map(({ profileId, role, artifact, handoff }) => ({ profileId, role, artifact, handoff })),
-        }))
+        }
+        saved(initial ? await controls.saveTeam(initial.id, payload) : await controls.addTeam(payload))
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
       <div className="profile-basic">
-        <label>{t('teams.teamName')}<input className="input" name="name" required maxLength={80} /></label>
+        <label>{t('teams.teamName')}<input className="input" name="name" required maxLength={80} defaultValue={initial?.name ?? ''} /></label>
         <div className="control-form-field">
           <span className="control-form-label">{t('teams.collaborationMode')}</span>
           <Select ariaLabel={t('teams.collaborationMode')} ariaDescribedBy="team-mode-hint" value={mode}
@@ -149,7 +172,7 @@ function TeamDialog({ profiles, close, saved }: {
           </Select>
         </div>
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
-          <textarea className="textarea" name="workflow" rows={2} maxLength={8000} />
+          <textarea className="textarea" name="workflow" rows={2} maxLength={8000} defaultValue={initial?.workflow ?? ''} />
         </label>
       </div>
       <section className="team-members" aria-labelledby="team-members-title">
@@ -161,7 +184,7 @@ function TeamDialog({ profiles, close, saved }: {
           <div className={treeLayout ? 'team-layout team-tree' : 'team-layout team-pipeline'}>
             <div className="control-form-field team-leader">
               <span className="control-form-label">{treeLayout ? t('teams.leader') : t('teams.leaderProfile')}</span>
-              <Select ariaLabel={t('teams.leaderProfile')} name="leader" defaultValue={DEFAULT_PROFILE_ID}>{choices}</Select>
+              <Select ariaLabel={t('teams.leaderProfile')} name="leader" defaultValue={initial?.leaderProfileId ?? DEFAULT_PROFILE_ID}>{choices}</Select>
             </div>
             <div className="team-nodes">
               {members.map((member, index) => <Fragment key={member.id}>
@@ -218,7 +241,7 @@ function TeamDialog({ profiles, close, saved }: {
         </fieldset>}
       </section>
       {error && <p role="alert">{error}</p>}
-      <DialogActions action="Create" close={close} busy={busy} />
+      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} />
     </form>
   </Overlay>
 }

@@ -27,6 +27,7 @@ export type ModelPickerProps = {
   catalogRevision?: object
   stageRouting?: ModelPickerStageRouting
   onSelect: (choice: SessionModelChoice, label: string) => void
+  onOpenSettings?: () => void
 }
 
 const STAGE_ROLE_KEYS: Record<StageRole, MessageKey> = {
@@ -39,7 +40,7 @@ function modelNameOf(data: ModelSettings | undefined, choice: StageModelChoice |
     ?? choice.modelId
 }
 
-export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, catalogRevision, stageRouting, onSelect }: ModelPickerProps) {
+export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, catalogRevision, stageRouting, onSelect, onOpenSettings }: ModelPickerProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -104,7 +105,8 @@ export function ModelPicker({ label, choice, thinkingLevel, disabled, saving, ca
       <ChevronDown size={13} aria-hidden="true" />
     </button>
     {visible && <ModelOptions id={id} choice={choice} label={label} thinkingLevel={thinkingLevel} data={data} error={error}
-      saving={Boolean(saving)} select={onSelect} stageRouting={stageRouting} stageActive={stageActive} />}
+      saving={Boolean(saving)} select={onSelect} stageRouting={stageRouting} stageActive={stageActive}
+      onOpenSettings={onOpenSettings ? () => { setOpen(false); onOpenSettings() } : undefined} />}
   </div>
 }
 
@@ -165,10 +167,11 @@ function EffortSlider({ levels, level, saving, select }: {
   </section>
 }
 
-function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, select, stageRouting, stageActive }: {
+function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, select, stageRouting, stageActive, onOpenSettings }: {
   id: string; choice?: ModelChoice; label: string; thinkingLevel?: ThinkingLevel; data?: ModelSettings; error: string; saving: boolean
   select: (choice: SessionModelChoice, name: string) => void
   stageRouting?: ModelPickerStageRouting; stageActive: boolean
+  onOpenSettings?: () => void
 }) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
@@ -225,7 +228,10 @@ function ModelOptions({ id, choice, label, thinkingLevel, data, error, saving, s
       </section>}
       {!data && !error && <p role="status">{t('chat.loadingModels')}</p>}
       {error && <p role="alert">{error}</p>}
-      {groups?.length === 0 && <p>{needle ? t('chat.noMatchingModels') : t('chat.configureProviderHint')}</p>}
+      {groups?.length === 0 && <div className="model-empty">
+        <p>{needle ? t('chat.noMatchingModels') : t('chat.configureProviderHint')}</p>
+        {!needle && onOpenSettings && <button className="btn btn-sm btn-primary" type="button" onClick={onOpenSettings}>{t('chat.openModelsSettings')}</button>}
+      </div>}
       {groups?.map(provider => <section key={provider.id} aria-label={provider.name}>
         <h3>{provider.name}</h3>
         {provider.models.map(model => {

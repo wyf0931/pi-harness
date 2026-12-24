@@ -122,6 +122,8 @@ export const en = {
   'sidebar.chatsRunning': '{count, plural, one {# chat running} other {# chats running}}',
   'sidebar.chatsCompleted': '{count, plural, one {# chat completed} other {# chats completed}}',
   'sidebar.sessionTitleRunning': '{title} — Running',
+  'sidebar.sessionTitleWaiting': '{title} — Waiting for your answer',
+  'sidebar.needsInput': 'Needs input',
   'sidebar.sessionTitleCompleted': '{title} — Completed',
   'sidebar.pinChat': 'Pin chat',
   'sidebar.unpinChat': 'Unpin chat',
@@ -319,6 +321,7 @@ export const en = {
   'chat.composerQueueHint': 'Queue a message for the next run…',
   'chat.composerBusyPlaceholder': 'Send a follow-up or steer the current run…',
   'chat.composerNoModelPlaceholder': 'Configure a model in Settings to start chatting…',
+  'chat.openModelsSettings': 'Open Models settings',
   'chat.messageAria': 'Message',
   'chat.arguments': 'Arguments',
   'chat.messageAttachments': 'Message attachments',
@@ -734,6 +737,10 @@ export const en = {
   'teams.done': 'Done',
   'teams.workflow': 'Workflow',
   'teams.startChat': 'Start team chat',
+  'teams.modeSequentialShort': 'Sequential',
+  'teams.modeParallelShort': 'Parallel',
+  'teams.progressTreeAria': '{name} execution progress',
+  'teams.stepsShort': 'steps',
 
   // Extensions, Skills, MCP, Commands
   'extensions.title': 'Extensions',
@@ -1810,6 +1817,9 @@ export const en = {
 
   // HITL / Ask User
   'hitl.cardTitle': 'Input needed',
+  'hitl.pendingBanner': 'Waiting for your answer above',
+  'hitl.jumpToQuestion': 'Jump to question',
+  'hitl.composerPendingPlaceholder': 'Answer the question card above first…',
   'hitl.statusPending': 'Waiting for your answer',
   'hitl.statusAnswered': 'Answered',
   'hitl.statusCancelled': 'Skipped',

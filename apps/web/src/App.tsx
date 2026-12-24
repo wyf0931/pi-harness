@@ -1,4 +1,5 @@
 import { TurnProcess, fileSource, isProcess, transcriptTurns } from './TurnProcess.tsx'
+import { TeamProgressTree } from './TeamProgressTree.tsx'
 import { UserQuestionCard } from './UserQuestionCard.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
@@ -6,7 +7,7 @@ import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -33,11 +34,19 @@ const stageActionLabelKeys: Record<StageAction, MessageKey> = {
   verify: 'stage.action.verify', fix: 'stage.action.fix', approve: 'stage.action.approve',
 }
 
+type SavedDraft = { text: string; attachments: File[]; error?: string }
+const savedDrafts = new Map<string, SavedDraft>()
+
+function draftKey(sessionId?: number) {
+  return sessionId !== undefined ? String(sessionId) : 'draft'
+}
+
 export function App() {
   const { t } = useI18n()
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activityRunning, setActivityRunning] = useState<ReadonlySet<number> | null>(null)
+  const [activityWaiting, setActivityWaiting] = useState<ReadonlySet<number>>(() => new Set())
   const [completedSessions, setCompletedSessions] = useState<ReadonlySet<number>>(() => new Set())
   const [teams, setTeams] = useState<AgentTeam[]>([])
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
@@ -46,7 +55,7 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ohmyagent.sidebar-collapsed') === 'true')
   const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
-  const [prefill, setPrefill] = useState({ text: '', id: '' })
+  const [prefill, setPrefill] = useState<{ text: string; id: string; profileId?: string }>({ text: '', id: '' })
   const [error, setError] = useState('')
   const [settingsSection, setSettingsSection] = useState<SettingsSection>()
   const [updateFocusNonce, setUpdateFocusNonce] = useState(0)
@@ -126,9 +135,11 @@ export function App() {
       catch { return }
       if (!Array.isArray(payload?.running)) return
       const next = new Set(payload.running.filter((id): id is number => typeof id === 'number'))
+      const nextWaiting = new Set(Array.isArray(payload.waiting) ? payload.waiting.filter((id): id is number => typeof id === 'number') : [])
       const previous = prevRunningRef.current
       prevRunningRef.current = next
       setActivityRunning(next)
+      setActivityWaiting(nextWaiting)
       setCompletedSessions(current => {
         let updated: Set<number> | undefined
         for (const id of next) {
@@ -284,10 +295,10 @@ export function App() {
     select(child)
   }
 
-  function startDraft(text = '', workspaceId = '') {
+  function startDraft(text = '', workspaceId = '', profileId?: string) {
     setWorkspace(workspaceId)
     select(null)
-    setPrefill({ text, id: crypto.randomUUID() })
+    setPrefill({ text, id: crypto.randomUUID(), profileId })
   }
 
   async function refresh() {
@@ -339,7 +350,7 @@ export function App() {
       <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> {t('nav.newChat')}</button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
-        workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, runningSessions, completedSessions, workspace, selected,
+        workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, runningSessions, waitingSessions: activityWaiting, completedSessions, workspace, selected,
         canChooseWorkspaceFolder: settings?.canChooseWorkspaceFolder,
         selectWorkspace, newChat: id => startDraft('', id), selectSession: select, deleteSession, pinSession, renameSession,
         added: id => { selectWorkspace(id); reload() },
@@ -374,7 +385,10 @@ export function App() {
       </div>
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>{t('common.retry')}</button>}</div>}
       {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'extensions', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
-        teamAdded: team => setTeams(current => [...current, team]),
+        teamAdded: team => setTeams(current => current.some(item => item.id === team.id)
+          ? current.map(item => item.id === team.id ? team : item)
+          : [...current, team]),
+        teamRemoved: id => setTeams(current => current.filter(item => item.id !== id)),
         profileAdded: profile => {
           setProfiles(current => current.some(item => item.id === profile.id)
             ? current.map(item => item.id === profile.id ? profile : item)
@@ -388,12 +402,14 @@ export function App() {
           }).catch(cause => setError(errorText(cause)))
         },
         useSkill: content => startDraft(content, workspace),
+        useProfile: selection => startDraft('', workspace, selection),
       }} />}
-      {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} sessions={sessions} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+      {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? 'draft'}
+        session={session} sessions={sessions} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} prefill={prefill} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles}
         teams={teams}
+        openModelSettings={() => openSettingsSection('models')}
         create={create} select={select} renameSession={renameSession} onForked={sessionForked} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={!session && <Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: workspace,
@@ -436,22 +452,24 @@ function messageEntryId(messageId: string): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined
 }
 
-function Conversation({ session, sessions, settings, enabled, profiles, teams, create, select, renameSession, onForked, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
+function Conversation({ session, sessions, settings, enabled, profiles, teams, create, select, renameSession, onForked, refresh, workspacePicker, workspaceName, prefill, openModelSettings, modelChanged,
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
   session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; prefill: { text: string; id: string; profileId?: string }; openModelSettings: () => void; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
+  const key = draftKey(session?.id)
+  const initialSaved = savedDrafts.get(key)
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
-  const [draft, setDraft] = useState(initialDraft)
+  const [draft, setDraft] = useState(() => (!session && prefill.id ? prefill.text : '') || initialSaved?.text || '')
   const slash = useSlashMenu(workspace, draft, setDraft, visible, session?.originalWorkspace ? session.id : undefined)
-  const [profileId, setProfileId] = useState(DEFAULT_PROFILE_ID)
+  const [profileId, setProfileId] = useState(() => (!session && prefill.profileId) || DEFAULT_PROFILE_ID)
   const [worktreeChoice, setWorktreeChoice] = useState<CreateSessionWorktreeInput>({ mode: 'main' })
   const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => initialSaved?.error ?? '')
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
   const [draftStageOverride, setDraftStageOverride] = useState<boolean>()
@@ -460,7 +478,39 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const [connected, setConnected] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
   const [source, setSource] = useState<string>()
-  const [attachments, setAttachments] = useState<File[]>([])
+  const [attachments, setAttachments] = useState<File[]>(() => initialSaved?.attachments ?? [])
+  const [appliedPrefillId, setAppliedPrefillId] = useState(prefill.id)
+  const prevWorkspaceRef = useRef(workspace)
+
+  if (!session && prefill.id && prefill.id !== appliedPrefillId) {
+    setAppliedPrefillId(prefill.id)
+    setDraft(prefill.text)
+    if (prefill.profileId) {
+      setProfileId(prefill.profileId)
+      setDraftStageOverride(undefined)
+    }
+    setAttachments([])
+    setError('')
+  }
+
+  useEffect(() => {
+    if (!session && appliedPrefillId) createdSession.current = null
+  }, [session, appliedPrefillId])
+
+  useEffect(() => {
+    if (draft || attachments.length) {
+      savedDrafts.set(key, { text: draft, attachments })
+    } else {
+      savedDrafts.delete(key)
+    }
+  }, [key, draft, attachments])
+
+  useEffect(() => {
+    if (session || prevWorkspaceRef.current === workspace) return
+    prevWorkspaceRef.current = workspace
+    setWorktreeChoice({ mode: 'main' })
+    setError('')
+  }, [session, workspace])
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [savingTitle, setSavingTitle] = useState(false)
@@ -478,7 +528,9 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const scrollAdjustment = useRef<{ top: number; height: number } | null>(null)
   const filesRevision = snapshot?.messages.flatMap(message =>
     message.kind === 'generated-image' || message.kind === 'team-artifact' || (message.kind === 'user' && message.files?.length) ||
-      (message.kind === 'tool' && message.artifactId) ? [fileSource(message)] : []).join(',') + ':' + snapshot?.busy
+      (message.kind === 'tool' && message.artifactId) ? [fileSource(message)] : []).join(',')
+    + ':' + snapshot?.busy
+    + ':' + (snapshot?.teamProgress?.nodes.map(node => `${node.status}/${node.artifacts?.length ?? 0}`).join(',') ?? '')
 
   useEffect(() => {
     mounted.current = true
@@ -572,7 +624,8 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       ? { ...session.stageRouting, stage: snapshot.stageRouting.stage, replans: snapshot.stageRouting.replans }
       : session.stageRouting
     : snapshot?.stageRouting
-  const stageRoutingPicker: ModelPickerStageRouting = session || createdSession.current
+  const isTeamTarget = Boolean(session?.team || createdSession.current?.team || (!session && profileId.startsWith('team:')))
+  const stageRoutingPicker: ModelPickerStageRouting | undefined = isTeamTarget ? undefined : (session || createdSession.current
     ? {
       enabled: Boolean(activeStage?.enabled),
       ready: activeStage ? true : sessionStageFallback.ready,
@@ -586,8 +639,13 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       enabled: draftStageEnabled, ready: draftStage.ready, stage: 'plan',
       plan: draftStage.plan, execute: draftStage.execute, verify: draftStage.verify,
       onToggle: enabled => setDraftStageOverride(enabled),
-    }
+    })
   const hasMessage = Boolean(draft.trim() || attachments.length)
+  const pendingQuestion = useMemo(
+    () => messages.findLast((item): item is Extract<Message, { kind: 'user-question' }> =>
+      item.kind === 'user-question' && item.status === 'pending'),
+    [messages],
+  )
   const showStop = busy && (!whenBusy || !hasMessage)
 
   function closeFiles() {
@@ -682,10 +740,13 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     retry.current = { text, files: attachments, id: requestId }
     setPosting(true)
     setError('')
+    let target: Session | undefined = session ?? createdSession.current ?? undefined
     try {
       const requestedWorktree = developerTools && worktreeChoice.mode !== 'main' ? worktreeChoice : undefined
-      const target = session ?? createdSession.current ?? await create(draftModel?.choice, profileId, requestedWorktree,
-        draftStage.ready ? { enabled: draftStageEnabled } : undefined)
+      if (!target) {
+        target = await create(draftModel?.choice, profileId, requestedWorktree,
+          draftStage.ready ? { enabled: draftStageEnabled } : undefined)
+      }
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
       const mode = target.team ? undefined : (deliveryOverride ?? busyPreference)
@@ -695,12 +756,24 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       if (execution) await api.runCommand({ name: execution.command.name, args: execution.args, requestId, whenBusy: mode, files }, target.id)
       else await api.send(target.id, text, requestId, mode, files)
       retry.current = null
+      savedDrafts.delete(key)
       setDraft(current => current.trim() === draftText ? '' : current)
       setAttachments([])
       follow.current = true
       if (!session && mounted.current) select(target)
       refresh()
-    } catch (error) { setError(errorText(error)) }
+    } catch (cause) {
+      const message = errorText(cause)
+      if (!session && target && mounted.current) {
+        savedDrafts.delete(key)
+        savedDrafts.set(draftKey(target.id), { text: draft, attachments, error: message })
+        createdSession.current = null
+        select(target)
+        refresh()
+      } else {
+        setError(message)
+      }
+    }
     finally { setPosting(false) }
   }
 
@@ -731,6 +804,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     let lastEscape = 0
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || isImeComposing(event) || document.querySelector('dialog[open]:modal')) return
+      if (event.target instanceof Element && event.target.closest('.uq-card')) return
       const now = performance.now()
       if (lastEscape > 0 && now - lastEscape <= 500) {
         lastEscape = 0
@@ -795,7 +869,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         </>}
       </div>
         {profileName && <span className="topbar-meta topbar-profile" title={profileName}>
-          <UserRound size={16} aria-hidden="true" /><span>{profileName}</span>
+          {session.team ? <UsersRound size={16} aria-hidden="true" /> : <UserRound size={16} aria-hidden="true" />}<span>{profileName}</span>
         </span>}
         <span className="topbar-meta topbar-workspace" title={workspaceName}>
           <Folder size={16} aria-hidden="true" /><span>{workspaceName}</span>
@@ -808,9 +882,10 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           },
         }} />
         {(() => {
+          const teamConfig = session.team ? teams.find(item => item.id === session.team?.id) : undefined
           const effective = resolveClientEffectiveSandbox(settings.sandboxPolicy, {
             workspaceId: session.workspace,
-            profileId: session.profile?.id ?? DEFAULT_PROFILE_ID,
+            profileId: session.profile?.id ?? teamConfig?.leaderProfileId ?? DEFAULT_PROFILE_ID,
           })
           if (!effective?.enabled) return null
           const fs = effective.filesystemMode === 'workspace-strict' ? t('sandbox.fsShortStrict') : t('sandbox.fsShortWrite')
@@ -889,9 +964,12 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             )}
           </Fragment>
         })}
+        {snapshot?.teamProgress && (
+          <TeamProgressTree progress={snapshot.teamProgress} onOpenFiles={() => { setDrawerTab('files'); setFilesOpen(true) }} />
+        )}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
-        {busy && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
+        {busy && !snapshot?.teamProgress && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {' '}{session?.team ? t('chat.teamWorking', { name: session.team.name }) : t('chat.piWorking')}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted'
           ? t('chat.generationStopped')
@@ -904,7 +982,8 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       {!active && <>
         <h1 className="welcome"><BrandMark size={32} />{t('chat.heroTitle')}</h1>
         <div className="hero-workspace">
-          <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')} icon={<UserRound size={16} aria-hidden="true" />}
+          <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')}
+            icon={(session?.team || profileId.startsWith('team:')) ? <UsersRound size={16} aria-hidden="true" /> : <UserRound size={16} aria-hidden="true" />}
             value={session?.team ? 'team:' + session.team.id : session?.profile?.id ?? profileId}
             disabled={Boolean(session || createdSession.current || posting)}
             groups={[
@@ -923,6 +1002,18 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
+      {!canSend && !settings.configured && !session && !draftModel && <div role="status" className="composer-status composer-status-action">
+        <span>{t('chat.configureProviderHint')}</span>
+        <button className="btn btn-xs btn-primary" type="button" onClick={openModelSettings}>{t('chat.openModelsSettings')}</button>
+      </div>}
+      {pendingQuestion && <div role="status" className="composer-status composer-status-action question-pending-banner">
+        <span>{t('hitl.pendingBanner')}</span>
+        <button className="btn btn-xs btn-ghost" type="button" onClick={() => {
+          const card = transcript.current?.querySelector<HTMLElement>(`[data-user-question="${CSS.escape(pendingQuestion.questionId)}"]`)
+          card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          card?.querySelector<HTMLElement>('input, textarea, button')?.focus({ preventScroll: true })
+        }}>{t('hitl.jumpToQuestion')}</button>
+      </div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
       <form className="composer" onSubmit={event => void send(event)}>
@@ -941,7 +1032,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
           onBlur={() => slash.setFocused(false)}
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
-          aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={whenBusy ? deliveryHint : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
+          aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={pendingQuestion ? t('hitl.composerPendingPlaceholder') : whenBusy ? deliveryHint : !canSend && !settings.configured ? t('chat.composerNoModelPlaceholder') : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (isImeComposing(event)) return
             if (slash.keyDown(event)) return
@@ -985,7 +1076,13 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             catalogRevision: settings,
             stageRouting: stageRoutingPicker,
             onSelect: chooseModel,
+            onOpenSettings: openModelSettings,
           }} />
+          {busy && !showStop && <button className="btn btn-ghost icon-button stop-secondary" type="button"
+            title={t('chat.stop')} aria-label={t('chat.stopGenerationAria')} disabled={posting}
+            onClick={() => void stop()}>
+            <Square size={14} fill="currentColor" aria-hidden="true" />
+          </button>}
           <button className="btn btn-primary icon-button send" type={showStop ? 'button' : 'submit'}
             title={showStop ? t('chat.stop') : whenBusy ? deliveryHint : t('chat.send')}
             aria-label={showStop ? t('chat.stopGenerationAria') : t('chat.sendMessageAria')}

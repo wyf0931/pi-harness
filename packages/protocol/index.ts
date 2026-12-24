@@ -429,6 +429,34 @@ export type SessionStats = {
   ttftMs?: number
   tps?: number
 }
+export type TeamProgressArtifact = {
+  id: number
+  title: string
+  source: 'team' | 'text' | 'file' | 'image'
+  kind: ArtifactKind
+  path?: string
+}
+export type TeamProgressNode = {
+  id: string
+  kind: 'member' | 'leader'
+  role: string
+  profileName: string
+  status: 'waiting' | 'running' | 'done' | 'failed'
+  deliverable?: string
+  currentTool?: string
+  steps?: number
+  startedAt?: number
+  finishedAt?: number
+  usage?: ReplyUsage
+  contextUsage?: ContextUsage
+  artifacts?: TeamProgressArtifact[]
+}
+export type TeamProgress = {
+  teamName: string
+  mode: AgentTeam['mode']
+  status: 'working' | 'finished' | 'failed' | 'aborted'
+  nodes: TeamProgressNode[]
+}
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
@@ -436,6 +464,7 @@ export type Snapshot = {
   contextUsage?: ContextUsage
   stats?: SessionStats
   stageRouting?: SessionStageRouting
+  teamProgress?: TeamProgress
   before?: number
   busy: boolean
   partial: string

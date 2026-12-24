@@ -499,6 +499,66 @@ pre { line-height: var(--markdown-code-line); }
 .tool-detail p { margin: 4px 0; }
 .run-state, .composer-status { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .composer-status { margin: 0 0 8px; }
+.composer-status-action {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; border-radius: var(--r-md); background: var(--surface);
+}
+.question-pending-banner { border: 1px solid color-mix(in srgb, var(--warning, #d97706) 35%, var(--border)); }
+.session-waiting-dot {
+  width: 8px; height: 8px; border-radius: 999px; background: var(--warning, #d97706);
+  display: inline-block;
+}
+.session-team-icon { flex: none; color: var(--muted); }
+.stop-secondary {
+  width: 34px; height: 34px; border-radius: 999px; color: var(--error);
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+}
+.stop-secondary:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }
+.team-progress-tree {
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface); padding: 10px 14px; display: grid; gap: 8px;
+}
+.team-progress-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.team-progress-title {
+  display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg);
+}
+.team-progress-summary { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.team-progress-list {
+  list-style: none; margin: 0; padding: 0 0 0 14px;
+  border-left: 1px solid var(--border); display: grid; gap: 6px;
+}
+.team-progress-node { display: grid; gap: 4px; position: relative; }
+.team-progress-node::before {
+  content: ''; position: absolute; left: -14px; top: 10px; width: 10px; height: 1px; background: var(--border);
+}
+.team-progress-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; line-height: 1.4;
+}
+.team-tree-icon { flex: none; }
+.team-tree-icon.is-running { color: var(--accent); animation: spin 1s linear infinite; }
+.team-tree-icon.is-done { color: var(--success, #16a34a); }
+.team-tree-icon.is-failed { color: var(--error); }
+.team-tree-icon.is-waiting { color: var(--muted); opacity: 0.6; }
+.team-progress-role { font-weight: 500; color: var(--fg); }
+.team-progress-profile { color: var(--muted); font-size: 12px; }
+.team-progress-tool {
+  font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+}
+.team-progress-meta { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.team-progress-artifacts {
+  display: flex; flex-wrap: wrap; gap: 4px; padding-left: 20px;
+}
+.team-progress-artifact {
+  max-width: 240px; gap: 4px; font-size: 12px; color: var(--muted);
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+.team-progress-artifact span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.model-empty { display: grid; gap: 8px; padding: 6px 4px; justify-items: start; }
+.model-empty p { margin: 0; }
 [role="alert"] { color: var(--error); }
 .app-error { margin: 12px 24px 0; }
 .earlier { align-self: center; }

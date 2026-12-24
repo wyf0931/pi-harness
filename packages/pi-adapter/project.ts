@@ -3,7 +3,7 @@ import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, TeamProgress, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -130,7 +130,7 @@ function latestUsageIdentity(entries: readonly EntryRecord[], doc: unknown) {
   return index > 0 ? { provider: key.slice(0, index), model: key.slice(index + 1) } : { provider: '', model: key }
 }
 
-function projectSessionUsage(entries: readonly EntryRecord[], doc: unknown): ReplyUsage | undefined {
+export function projectSessionUsage(entries: readonly EntryRecord[], doc: unknown): ReplyUsage | undefined {
   const docTotals = usageFromDoc(doc)
   const totals = docTotals && hasUsage(docTotals) ? docTotals : usageFromEntries(entries)
   if (!totals || !hasUsage(totals)) return undefined
@@ -274,18 +274,21 @@ export function projectView(
   stats?: SessionStats,
   stageRouting?: SessionStageRouting,
   userQuestions?: ReadonlyMap<string, Readonly<UserQuestionRecord>>,
+  teamProgress?: TeamProgress,
+  usageOverride?: ReplyUsage,
 ): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
-  const usage = projectSessionUsage(view.entries, view.docs['pi.usage'])
+  const usage = usageOverride ?? projectSessionUsage(view.entries, view.docs['pi.usage'])
   return {
     messages: projectEntries(view.entries, live, privateCode, userQuestions),
     ...(usage ? { usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stats ? { stats } : {}),
     ...(stageRouting ? { stageRouting } : {}),
+    ...(teamProgress ? { teamProgress } : {}),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',
