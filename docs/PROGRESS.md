@@ -1,3 +1,15 @@
+## 2026-12-24 · #154 IME 组合确认 Enter 不再误发送/误提交（对齐 DeepSeek Harness）
+
+任务分支 `wyf0931/enter-deepseek-harness-ime-iscomposing-keycode-2`（修复提交 `f1a8ab0`，同步 `develop` 合并提交 `b2accbd`）已以 `git merge --no-ff` 合入本地 `develop`（`9654a1a`）。
+
+- **共享 IME 识别**：新增 `apps/web/src/keyboard.ts` 的 `isImeComposing(event)`，兼容原生与 React `KeyboardEvent`，识别 `isComposing`、遗留 `keyCode: 229`（以无弃用告警的字段读取替代直接访问）、`key === 'Process'` 与按输入目标跟踪的 `compositionstart`/`compositionend` 状态；`installImeCompositionTracking()` 在 `main.tsx` 安装，并在 WebKit 于 `compositionend` 后立即送达确认 Enter 的同一事件循环内兜底（仅针对真实浏览器事件），同时拦截 IME 确认 Enter 触发的隐式表单提交。
+- **输入入口统一拦截**：`App.tsx` Composer（Enter 发送、忙时 Mod/Ctrl+Enter 互补投递、Shift+Enter 换行保持原行为）、全局快捷键与双击 Esc 停止、标题内联编辑、会话标签导航；`SlashMenu.tsx`（Enter 选择、Escape、上下方向键）；`QueueDock.tsx` 编辑 textarea；`ModelPicker.tsx` 搜索与 Escape；`SelectMenu.tsx`；`ShortcutsSettings.tsx` 录制与 `shortcuts.ts` 的 `matchesShortcut` / `eventToShortcutBinding`；`TracePanel.tsx` Escape。组合期间直接返回且不调用 `preventDefault()`，不触发消息 POST、slash 命令选择、队列编辑保存或快捷键录制。
+- **自动化回归**：新增 `tests/ime.test.mjs`（`npm run test:ime`，4/4）覆盖 `isImeComposing` 原生/React 事件形态、Chrome Composer 的 `compositionstart + Enter (isComposing:true)` 与 `compositionend + Enter (isComposing:false, keyCode:229)`、composition 状态跟踪兜底、草稿保留与随后普通 Enter 发送、Shift+Enter 换行回归、ModelPicker 搜索与 composer 表单不隐式提交、SlashMenu Enter/Escape/方向键、SelectMenu Escape、QueueDock 编辑不提交（composing Enter 与 keyCode 229）及随后普通 Enter 保存、ShortcutsSettings 录制忽略 IME，以及 Playwright WebKit Composer 回归；`CHANGELOG.md` 同步。
+
+验证：任务分支与合入后的 `develop`（`9654a1a`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`；任务分支与 `develop` 均通过 `npm run test:ime`（4/4，Chrome + WebKit）、`npm run test:shortcuts`（2/2）与 `npm run test:ui-consistency`（2/2）。
+
+未验证条件：真实 macOS 中文/五笔等系统 IME 在 Omatelier.app / WKWebView 中的人工 UAT 待确认（自动化以 Playwright Chrome 与 WebKit 合成事件覆盖）；`npm run test:slash` 与 `npm run test:queue-dock` 在本机无已配置真实模型环境下因基线 `model_error` 未跑到对应断言，本次回归由新增 IME 专项测试覆盖；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`develop` 工作区既有 `docs/features.md` 未提交改动保持未纳入本次提交。
+
 ## 2026-12-24 · #156 Agents Tools 标签页显式化系统内置工具并新增独立 System 分组
 
 任务分支 `wyf0931/agents-tools-list_workspace_files-list_skills-lo`（提交 `8092bb0`，基于 `develop` `85e1370`）已以 `git merge --no-ff` 合入本地 `develop`（`0c2c5f3`，解决 `CHANGELOG.md` 与 `docs/DESIGN.md` 同 #157 的并行文档冲突）。
