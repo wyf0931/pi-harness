@@ -1,3 +1,16 @@
+## 2026-12-24 · #162 Settings 文案信息分层与字段帮助收敛
+
+任务分支 `wyf0931/settings-general-conversation-sandbox-fieldhelp`（修复提交 `4f81e31`，基于 `develop` `0378b30`）已以 `git merge --no-ff` 合入本地 `develop`（`b649b5f`）。
+
+- **Sandbox**：`Extra readable paths` / `Extra writable paths` 标签去掉括号格式备注，新增共享 `FieldHelp` 解释每行一个绝对路径或 `~/` 路径及用途（主设置、Profile 与 Workspace 覆盖编辑区复用，使用 `htmlFor`/`id` 保证点击标签聚焦控件且 `?` 不误触发）；顶部 `OS sandbox` 保留短定位句并把工具列表、与 Guardrails 关系、fail-closed 细节和隔离范围迁入标题旁 `?`，`sandbox.unavailableWarning` 安全警告仍直接可见；环境变量脱敏标签缩短为 `Strip secret environment variables` / `剥离敏感环境变量` + `?`；例外覆盖标题与 Profile / Workspace 沙箱说明迁入 `?`。
+- **Conversation**：`Model retries`、`Tool round limits` 与 `Guardrails` 长段说明迁入标题旁 `?`，保留实时计算的退避摘要与必要单位/数字提示，移除指向已删除段落的 `aria-describedby`。
+- **General 及其他 Settings 分区**：`Developer mode` 开关标签精简为 `Show chat Trace & Git worktree`，能力列表迁入标题 `?`；`OpenTelemetry (OTLP) export` 长段说明迁入标题 `?`，`Authorization header` 标签去掉备注并新增 `?` 说明可选/仅写入，`Configured (leave blank to keep)` 保持可操作；Shortcuts、Memory 存储说明与 Models 编排/辅助模型卡片的长段补充说明一并收敛到同一 `FieldHelp`，全部中英文键保持完整含义。
+- **测试与文档**：`tests/settings-field-help.test.mjs` 扩展覆盖 General / Conversation / Sandbox 简洁标签与 `?` 完整说明、可见长段不再渲染、标签点击聚焦控件、Profile / Workspace 复用、390px 浅色/深色视口定位、触屏开关与 Escape；`tests/i18n.test.mjs` 新增 #162 中英文标签与说明断言；同步 `docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：任务分支（`4f81e31`）与合入后的 `develop`（`b649b5f`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`；`npm run test:settings-help`（1/1）与 `OMA_SKIP_BUILD=1 node --test tests/i18n.test.mjs`（9/9）在任务分支与 `develop` 均通过；任务分支另通过 `OMA_SKIP_BUILD=1 node --test tests/os-sandbox.test.mjs tests/shortcuts.test.mjs tests/software-update.test.mjs tests/profile-workspace.test.mjs`（15/15）及 `tests/retry-policy.test.mjs` 的 Chrome Settings 用例。
+
+未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；真实 Omatelier.app 窗口的中英文视觉与人工 UAT 待在 `develop` 确认；既有基线 `tests/themes.test.mjs` 的 `meta Light select focus border` 断言与 `tests/retry-policy.test.mjs` 首个非 UI 用例在未含本次改动的 `develop` 基线上同样失败，`tests/default-workspace.test.mjs` 因本机未配置真实 Provider 凭据失败，`tests/turn-limits.test.mjs` 本地运行超时，均非本次改动引入，未作为本次验收证据。
+
 ## 2026-12-24 · #163 Agent Tools 分组优化与 New agent 默认工具
 
 任务分支 `wyf0931/agent-tools-system-5-read-write-delegation-new-a`（提交 `1ca6bf9`，基于 `develop` `0378b30`）已以 `git merge --no-ff` 合入本地 `develop`（`db159c5`）。
