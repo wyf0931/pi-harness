@@ -90,7 +90,7 @@ export function SelectMenu({
     <button className="btn btn-ghost select-menu-trigger" id={id} type="button" ref={trigger} disabled={disabled}
       role="combobox" aria-label={ariaLabel} aria-describedby={ariaDescribedBy} aria-haspopup="listbox"
       aria-expanded={visible} aria-controls={visible ? listId : undefined} aria-required={ariaRequired || undefined}
-      data-value={value} data-pending={pending ? 'true' : undefined}
+      title={currentLabel} data-value={value} data-pending={pending ? 'true' : undefined}
       onClick={() => setOpen(current => !current)}>
       {icon}
       <span>{currentLabel}</span>

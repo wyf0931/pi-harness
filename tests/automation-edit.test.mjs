@@ -86,6 +86,28 @@ function updateBody(input) {
   return { action: 'update', ...input }
 }
 
+async function assertScheduleLayout(dialog, { stacked = false } = {}) {
+  const row = await dialog.locator('.automation-schedule-fields').boundingBox()
+  const agentField = await dialog.locator('.automation-agent-field').boundingBox()
+  const repeatField = await dialog.locator('.automation-interval-field').boundingBox()
+  const agent = await dialog.getByRole('combobox', { name: 'Agent' }).boundingBox()
+  const repeat = await dialog.getByLabel('Repeat every (minutes)').boundingBox()
+  assert.ok(row && agentField && repeatField && agent && repeat, 'Automation schedule fields should have layout boxes')
+  if (stacked) {
+    assert.ok(repeatField.y >= agentField.y + agentField.height - 1, 'Repeat should stack below Agent on narrow screens')
+    assert.ok(Math.abs(agentField.x - repeatField.x) <= 1, 'Stacked fields should share the same left edge')
+    assert.ok(Math.abs(agentField.width - repeatField.width) <= 1, 'Stacked fields should fill the same width')
+  } else {
+    assert.ok(Math.abs(agentField.y - repeatField.y) <= 1, 'Agent and Repeat should share one row')
+    assert.ok(agentField.x + agentField.width < repeatField.x, 'Agent should be in the left column and Repeat in the right')
+    assert.ok(Math.abs(agentField.width - repeatField.width) <= 1, 'Agent and Repeat columns should have equal width')
+    assert.ok(Math.abs(agentField.width + repeatField.width + 12 - row.width) <= 2, 'The two columns should fill the row with the 12px gap')
+    assert.ok(Math.abs(agent.y - repeat.y) <= 1, 'Agent trigger and Repeat input should align vertically')
+  }
+  assert.ok(Math.abs(agent.height - repeat.height) <= 1, 'Agent trigger and Repeat input should have equal height')
+  assert.ok(Math.abs(agent.width - repeat.width) <= 1, 'Agent trigger and Repeat input should fill their columns equally')
+}
+
 test('edits persist, preserve identity and run records, recompute nextAt only when needed, and reject invalid updates', { timeout: 60_000 }, async () => {
   const working = await fixture()
   const endpoint = await startProvider()
@@ -355,13 +377,16 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     let dialog = page.getByRole('dialog', { name: 'New automation' })
     await dialog.getByLabel('Name').fill('Browser task')
     await chooseOption(dialog.getByLabel('Workspace'), 'workspace-two')
+    await assertScheduleLayout(dialog)
     const agent = dialog.getByRole('combobox', { name: 'Agent' })
     assert.match(await agent.textContent(), /Chat/)
+    assert.equal(await agent.getAttribute('title'), 'Chat')
     await agent.click()
     const agentList = dialog.getByRole('listbox', { name: 'Agent' })
     assert.deepEqual(await agentList.getByRole('option').allTextContents(), ['Chat', 'Custom Agent'])
     await agentList.getByRole('option', { name: 'Custom Agent', exact: true }).click()
     assert.match(await agent.textContent(), /Custom Agent/)
+    assert.equal(await agent.getAttribute('title'), 'Custom Agent')
     await dialog.getByLabel('Repeat every (minutes)').fill('45')
     await dialog.getByLabel('Prompt').fill('Browser prompt')
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
@@ -392,8 +417,10 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     assert.equal(await dialog.getByLabel('Repeat every (minutes)').inputValue(), '45')
     assert.equal(await dialog.getByLabel('Prompt').inputValue(), 'Browser prompt')
     assert.match(await dialog.getByRole('combobox', { name: 'Agent' }).textContent(), /Custom Agent/)
+    await assertScheduleLayout(dialog)
 
     await page.setViewportSize({ width: 390, height: 844 })
+    await assertScheduleLayout(dialog, { stacked: true })
     const bounds = await dialog.boundingBox()
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390)
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
@@ -457,7 +484,12 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     await page.getByRole('button', { name: 'Automations', exact: true }).click()
     await page.getByRole('button', { name: 'New automation' }).click()
     dialog = page.getByRole('dialog', { name: 'New automation' })
-    await dialog.getByRole('alert').getByText('Could not load agents. Close this dialog and try again.').waitFor(wait)
+    const profilesAlert = dialog.getByRole('alert').filter({ hasText: 'Could not load agents. Close this dialog and try again.' })
+    await profilesAlert.waitFor(wait)
+    const scheduleRow = await dialog.locator('.automation-schedule-fields').boundingBox()
+    const alertBox = await profilesAlert.boundingBox()
+    assert.ok(scheduleRow && alertBox && alertBox.y >= scheduleRow.y + scheduleRow.height - 1,
+      'Profile load error should appear below the schedule row')
     assert.equal(await dialog.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true)
     assert.equal(await dialog.getByRole('combobox', { name: 'Agent' }).isDisabled(), true)
   } finally {

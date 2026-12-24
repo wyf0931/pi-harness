@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - 启动加载 `preferences.json` 时幂等迁移：升级未修改的旧占位 `description` / `instructions` 为优化后的通用助理提示词；若同时存在旧版自定义 `Chat` Profile，则将其与 `defaultProfile` 合并（保留用户已选模型、编排、技能、扩展、MCP、工具、记忆与 Worktree 默认值），移除重复条目并重写 `automations` 与 `teams` 的 `profileId` 引用。
   - 在官方 Registry（`registry/agents.json`）发布 `Chat`（`official/agent-chat@1.0.0`），可移植、不含本机路径/凭据/私有 MCP 依赖；Discover 识别默认槽位为已安装，升级时原地更新默认 `Chat` 并保留模型/编排/Worktree 偏好，禁止卸载当前默认 `Chat`。
 
+- Align the New / Edit automation dialog form layout (#166): place **Agent** and **Repeat every (minutes)** side by side in an equal-width 1-row 2-column grid on desktop with matching control width and height (the Agent selector now fills its column instead of shrinking to an inline button and keeps the full selected name in `title`), keep Name / Workspace / Prompt / hints / alerts full-width, and stack back to a single column at 560px and below without horizontal overflow at 390px.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
