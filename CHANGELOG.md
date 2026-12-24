@@ -6,7 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 Chat 上传 PDF / 二进制附件后模型无法定位文件导致连续 `ENOENT` / `EISDIR` 失败的问题（[#167](https://github.com/wyf0931/pi-harness/issues/167)）：
+  - 发送消息时将附件以安全文件名原子落盘至受控目录 `<dataDir>/uploads/<conversationId>/`（保留 `app.chat-upload` SQLite 持久化与预览/下载），不污染工作区 Git 状态；删除会话时同步清理对应附件目录。
+  - OS Sandbox（macOS Seatbelt 与 `SandboxedExecutionEnv`）仅对**当前会话**自己的附件目录开放**只读**访问，`preferences.json`、`sessions.sqlite` 与其他会话的附件继续保持严格隔离不可读、不可写。
+  - `uploadBlocks()` / `uploadContext()` 改为向模型提供准确文件路径、MIME 类型与字节大小及文档/PDF/OCR 工具提示（含外发云端 OCR 隐私提醒），避免模型盲猜宿主目录。
+  - 进一步优化 `Chat` 默认 `instructions`（协议与官方 Registry 同步），明确附件路径使用规范、禁止扫描 `Downloads`/`Desktop`、工具错误即刻纠正策略与委派边界。
+
 ### Changed
+
+- 将默认 Agent 身份从 `Default` 统一为 `Chat`（[#165](https://github.com/wyf0931/pi-harness/issues/165)）：
+  - 内部保留稳定槽位 `DEFAULT_PROFILE_ID = 'default'`，对外名称与中英文 UI 文案（New chat、Agents、设置编辑弹窗、i18n `chat.defaultProfile` / `profiles.editDefaultProfile`）统一显示为 `Chat`。
+  - 启动加载 `preferences.json` 时幂等迁移：升级未修改的旧占位 `description` / `instructions` 为优化后的通用助理提示词；若同时存在旧版自定义 `Chat` Profile，则将其与 `defaultProfile` 合并（保留用户已选模型、编排、技能、扩展、MCP、工具、记忆与 Worktree 默认值），移除重复条目并重写 `automations` 与 `teams` 的 `profileId` 引用。
+  - 在官方 Registry（`registry/agents.json`）发布 `Chat`（`official/agent-chat@1.0.0`），可移植、不含本机路径/凭据/私有 MCP 依赖；Discover 识别默认槽位为已安装，升级时原地更新默认 `Chat` 并保留模型/编排/Worktree 偏好，禁止卸载当前默认 `Chat`。
 
 - Align the New / Edit automation dialog form layout (#166): place **Agent** and **Repeat every (minutes)** side by side in an equal-width 1-row 2-column grid on desktop with matching control width and height (the Agent selector now fills its column instead of shrinking to an inline button and keeps the full selected name in `title`), keep Name / Workspace / Prompt / hints / alerts full-width, and stack back to a single column at 560px and below without horizontal overflow at 390px.
 

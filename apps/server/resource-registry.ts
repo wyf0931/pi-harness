@@ -1526,22 +1526,27 @@ export function manageResourceRegistry(deps: {
       const record = kind === 'skill'
         ? findSkillInstallRecordForIdentity(skillIdentity, scope)
         : findInstallRecord(kind, request.name, scope)
-      if (!record) {
+      const isBuiltinDefaultChat = kind === 'agent'
+        && request.name.trim().toLowerCase() === 'chat'
+        && profiles.list().some(item => item.id === 'default' && item.name.toLowerCase() === 'chat')
+      if (!record && !isBuiltinDefaultChat) {
         throw new Error(`"${request.name}" is not tracked as a registry-installed ${kind}.`)
       }
-      const cmp = compareRegistryVersions(resolved.version, record.version)
-      if (cmp < 0 && !force) {
-        throw new RegistryConflictError(
-          `Installed version (${record.version}) is newer than registry version (${resolved.version}). Refusing to downgrade.`,
-          'installed_newer',
-        )
-      }
-      const localHash = await currentLocalHash(kind, request.name, record.scope, workspacePath, record.packageName)
-      if (localHash && record.contentHash && localHash !== record.contentHash && !force) {
-        throw new RegistryConflictError(
-          `"${request.name}" has local modifications. Confirm force upgrade to overwrite local changes.`,
-          'locally_modified',
-        )
+      if (record) {
+        const cmp = compareRegistryVersions(resolved.version, record.version)
+        if (cmp < 0 && !force) {
+          throw new RegistryConflictError(
+            `Installed version (${record.version}) is newer than registry version (${resolved.version}). Refusing to downgrade.`,
+            'installed_newer',
+          )
+        }
+        const localHash = await currentLocalHash(kind, request.name, record.scope, workspacePath, record.packageName)
+        if (localHash && record.contentHash && localHash !== record.contentHash && !force) {
+          throw new RegistryConflictError(
+            `"${request.name}" has local modifications. Confirm force upgrade to overwrite local changes.`,
+            'locally_modified',
+          )
+        }
       }
     }
 
@@ -1730,9 +1735,6 @@ export function manageResourceRegistry(deps: {
     if (existing && !overwrite) {
       throw new RegistryConflictError(`Agent profile "${request.name}" already exists.`, 'conflict')
     }
-    if (existing?.id === 'default') {
-      throw new RegistryConflictError('Cannot overwrite the built-in Default profile.', 'conflict')
-    }
 
     const warnings: string[] = []
     const allowUnresolved = Boolean(request.allowUnresolvedDependencies)
@@ -1885,7 +1887,24 @@ export function manageResourceRegistry(deps: {
       memory: p.memory ?? { ...DEFAULT_PROFILE_MEMORY },
     }
     let targetId: string
-    if (existing) {
+    if (existing?.id === 'default') {
+      const saved = await profiles.saveDefault({
+        description,
+        instructions: p.instructions,
+        skillIds,
+        extensionIds,
+        mcpServers,
+        tools: p.tools ?? [...DEFAULT_PROFILE_TOOLS],
+        memory: p.memory ?? { ...DEFAULT_PROFILE_MEMORY },
+        inheritSkills: skillIds.length > 0 ? false : (existing.inheritSkills ?? true),
+        inheritExtensions: extensionIds.length > 0 ? false : (existing.inheritExtensions ?? true),
+        inheritMcp: false,
+        worktreeDefault: existing.worktreeDefault,
+        defaultModel: existing.defaultModel,
+        stageRouting: existing.stageRouting,
+      })
+      targetId = saved.id
+    } else if (existing) {
       const saved = await profiles.save(existing.id, profileInput)
       if (!saved.profile) throw new Error(`Failed to update agent profile "${request.name}".`)
       targetId = saved.profile.id
@@ -2032,7 +2051,7 @@ export function manageResourceRegistry(deps: {
       await removeInstallRecord('agent', request.name, 'user')
       return { removed: false }
     }
-    if (profile.id === 'default') throw new Error('The Default profile cannot be uninstalled.')
+    if (profile.id === 'default') throw new Error('The default Chat agent cannot be uninstalled.')
     const referencedTeam = teams.list().find(team =>
       team.leaderProfileId === profile.id || team.members.some(member => member.profileId === profile.id))
     if (referencedTeam) {
