@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, FieldHelp, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
@@ -572,7 +572,12 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
         </div>}
       </div>
       <div {...panel('Sandbox')} className="profile-editor-panel profile-sandbox-panel">
-        <p className="control-muted">{t('sandbox.profileSectionHint')}</p>
+        <div className="field-label-with-help">
+          <h3>{t('sandbox.heading')}</h3>
+          <FieldHelp label={t('sandbox.profileSectionHelpAria')}>
+            <span className="field-help-tooltip-desc">{t('sandbox.profileSectionHint')}</span>
+          </FieldHelp>
+        </div>
         {sandboxData && <SandboxBaselineBanner policy={sandboxData.policy} status={sandboxData.status} />}
         <SandboxScopeOverrideFields draft={sandboxDraft} disabled={busy}
           onChange={next => { setSandboxDraft(next); setSandboxDirty(true) }} />

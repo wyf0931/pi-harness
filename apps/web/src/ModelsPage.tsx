@@ -6,7 +6,7 @@ import {
   type ModelInputModality, type ModelSettings, type ProviderSummary, type StageRoutingSettings, type ThinkingLevelMap,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, DeleteDialog, errorText, fieldValue, useLoad } from './control-ui.tsx'
+import { capture, DeleteDialog, errorText, FieldHelp, fieldValue, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
@@ -235,9 +235,11 @@ function StageRoutingForm({ settings, busy, submit }: {
     <div className="aux-model-header">
       <div className="aux-model-title">
         <h4>{t('models.stageTitle')}</h4>
+        <FieldHelp label={t('models.stageHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('models.stageHint')}</span>
+        </FieldHelp>
       </div>
     </div>
-    <p className="control-muted">{t('models.stageHint')}</p>
     <StageRoutingFields options={settings.options} value={roles} disabled={busy} onChange={next => { setRoles(next); setSaved(false) }} />
     <StageMaxReplansField value={maxReplans} disabled={busy}
       onChange={next => { setMaxReplans(next); setSaved(false) }} />
@@ -278,6 +280,9 @@ function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, 
     <div className="aux-model-header">
       <div className="aux-model-title">
         <h4>{title}</h4>
+        <FieldHelp label={t('models.auxHelpAria', { title })}>
+          <span className="field-help-tooltip-desc">{kind === 'image' ? t('models.auxHintImage') : t('models.auxHintDecision')}</span>
+        </FieldHelp>
         <span role="status" className="aux-status-pill" data-status={settings.status}>{status}</span>
       </div>
       <label className="aux-toggle-label">
@@ -287,7 +292,6 @@ function AuxiliaryModelForm({ kind, settings, providers, busy, editCredentials, 
           onChange={event => setEnabled(event.target.checked)} />
       </label>
     </div>
-    <p className="control-muted">{kind === 'image' ? t('models.auxHintImage') : t('models.auxHintDecision')}</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="control-form-field min-w-0">
         <span className="control-form-label">{t('models.provider')}</span>

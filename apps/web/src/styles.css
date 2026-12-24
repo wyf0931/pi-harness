@@ -1751,6 +1751,7 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .skill-directory-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .skill-directory-label label { cursor: pointer; }
 .field-label-with-help { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.control-form .control-form-label.field-label-with-help > label { display: inline; color: inherit; font-size: inherit; font-weight: inherit; gap: 0; cursor: pointer; }
 .field-help { position: relative; display: inline-flex; align-items: center; flex: none; }
 .field-help-button.btn { width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 999px; color: var(--muted); }
 .field-help-button.btn:hover, .field-help-button.btn:focus-visible { color: var(--ink); }

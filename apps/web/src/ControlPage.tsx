@@ -206,7 +206,6 @@ function DeveloperToolsSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const headingId = useId()
-  const hintId = useId()
 
   async function toggle(next: boolean) {
     setBusy(true)
@@ -217,11 +216,15 @@ function DeveloperToolsSettings() {
   }
 
   return <section className="control-form" aria-labelledby={headingId}>
-    <h3 id={headingId}>{t('settings.developerTools')}</h3>
-    <p className="control-muted" id={hintId}>{t('settings.developerToolsHint')}</p>
+    <div className="field-label-with-help">
+      <h3 id={headingId}>{t('settings.developerTools')}</h3>
+      <FieldHelp label={t('settings.developerToolsHelpAria')}>
+        <span className="field-help-tooltip-desc">{t('settings.developerToolsHint')}</span>
+      </FieldHelp>
+    </div>
     <label className="aux-toggle-label settings-toggle-row">
       <input className="toggle toggle-sm" type="checkbox" role="switch"
-        aria-describedby={hintId} checked={enabled} disabled={busy}
+        checked={enabled} disabled={busy}
         onChange={event => void toggle(event.target.checked)} />
       <span>{t('settings.showChatTrace')}</span>
     </label>
@@ -267,7 +270,6 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
-  const hint = useId()
   const headingId = useId()
 
   async function save() {
@@ -284,13 +286,17 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>{t('settings.toolRoundLimits')}</h2>
-    <p className="control-muted" id={hint}>{t('settings.toolRoundLimitsHint')}</p>
+    <div className="field-label-with-help">
+      <h2 id={headingId}>{t('settings.toolRoundLimits')}</h2>
+      <FieldHelp label={t('settings.toolRoundLimitsHelpAria')}>
+        <span className="field-help-tooltip-desc">{t('settings.toolRoundLimitsHint')}</span>
+      </FieldHelp>
+    </div>
     <div className="turn-limit-fields">
       {([['chat', 'settings.chatMaxToolRounds'], ['team', 'settings.teamMaxToolRounds']] as const).map(([key, labelKey]) =>
         <label key={key}>{t(labelKey)}
           <input className="input" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1}
-            aria-describedby={hint} placeholder={t('settings.unlimited')} value={values[key]} disabled={saving}
+            placeholder={t('settings.unlimited')} value={values[key]} disabled={saving}
             onChange={event => {
               setValues({ ...values, [key]: event.target.value })
               setSaved(false)
@@ -327,7 +333,6 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
-  const hint = useId()
   const headingId = useId()
 
   const maxRetries = Number(values.maxRetries)
@@ -368,8 +373,12 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>{t('settings.modelRetries')}</h2>
-    <p className="control-muted" id={hint}>{t('settings.modelRetriesHint')}</p>
+    <div className="field-label-with-help">
+      <h2 id={headingId}>{t('settings.modelRetries')}</h2>
+      <FieldHelp label={t('settings.modelRetriesHelpAria')}>
+        <span className="field-help-tooltip-desc">{t('settings.modelRetriesHint')}</span>
+      </FieldHelp>
+    </div>
     <label className="check-field">
       <input className="checkbox checkbox-sm" type="checkbox" checked={enabled} disabled={saving}
         onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
@@ -377,22 +386,22 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
     </label>
     <div className="turn-limit-fields">
       <label>{t('settings.maxRetries')}
-        <input className="input" type="number" min={0} max={20} step={1} required aria-describedby={hint}
+        <input className="input" type="number" min={0} max={20} step={1} required
           value={values.maxRetries} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, maxRetries: event.target.value }); setSaved(false) }} />
       </label>
       <label>{t('settings.initialBackoff')}
-        <input className="input" type="number" min={0.1} max={60} step={0.1} required aria-describedby={hint}
+        <input className="input" type="number" min={0.1} max={60} step={0.1} required
           value={values.baseSeconds} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, baseSeconds: event.target.value }); setSaved(false) }} />
       </label>
       <label>{t('settings.maxBackoff')}
-        <input className="input" type="number" min={0.1} max={300} step={0.1} required aria-describedby={hint}
+        <input className="input" type="number" min={0.1} max={300} step={0.1} required
           value={values.maxSeconds} disabled={saving || !enabled}
           onChange={event => { setValues({ ...values, maxSeconds: event.target.value }); setSaved(false) }} />
       </label>
       <label>{t('settings.requestTimeout')}
-        <input className="input" type="number" min={1} max={600} step={1} aria-describedby={hint}
+        <input className="input" type="number" min={1} max={600} step={1}
           placeholder={t('settings.providerDefault')} value={values.timeoutSeconds} disabled={saving}
           onChange={event => { setValues({ ...values, timeoutSeconds: event.target.value }); setSaved(false) }} />
       </label>
@@ -416,7 +425,6 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const headingId = useId()
-  const hint = useId()
 
   async function save() {
     setSaving(true)
@@ -442,8 +450,12 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
 
   return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h2 id={headingId}>{t('settings.guardrails')}</h2>
-    <p className="control-muted" id={hint}>{t('settings.guardrailsHint')}</p>
+    <div className="field-label-with-help">
+      <h2 id={headingId}>{t('settings.guardrails')}</h2>
+      <FieldHelp label={t('settings.guardrailsHelpAria')}>
+        <span className="field-help-tooltip-desc">{t('settings.guardrailsHint')}</span>
+      </FieldHelp>
+    </div>
     <div className="control-form-field">
       <span className="control-form-label field-label-with-help">
         {t('settings.guardrailMode')}
@@ -453,7 +465,7 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
           <span className="field-help-tooltip-item"><strong>{t('settings.guardrailStrict')}</strong><span>{t('settings.guardrailStrictHelp')}</span></span>
         </FieldHelp>
       </span>
-      <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={saving} ariaDescribedBy={hint}
+      <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={saving}
         onChange={value => { setMode(value as GuardrailMode); setSaved(false) }}>
         <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
         <option value="audit">{t('settings.guardrailAudit')}</option>
@@ -492,7 +504,7 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const headingId = useId()
-  const hint = useId()
+  const authHeaderId = useId()
 
   async function save() {
     setSaving(true)
@@ -518,10 +530,14 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
 
   return <form className="control-form" aria-labelledby={headingId}
     onSubmit={event => { event.preventDefault(); void save() }}>
-    <h3 id={headingId}>{t('settings.otlpTitle')}</h3>
-    <p className="control-muted" id={hint}>{t('settings.otlpHint')}</p>
+    <div className="field-label-with-help">
+      <h3 id={headingId}>{t('settings.otlpTitle')}</h3>
+      <FieldHelp label={t('settings.otlpHelpAria')}>
+        <span className="field-help-tooltip-desc">{t('settings.otlpHint')}</span>
+      </FieldHelp>
+    </div>
     <label className="aux-toggle-label settings-toggle-row">
-      <input className="toggle toggle-sm" type="checkbox" role="switch" aria-describedby={hint}
+      <input className="toggle toggle-sm" type="checkbox" role="switch"
         checked={otlpEnabled} disabled={saving}
         onChange={event => { setOtlpEnabled(event.target.checked); setSaved(false) }} />
       <span>{t('settings.otlpEnable')}</span>
@@ -537,12 +553,18 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
           onChange={event => { setServiceName(event.target.value); setSaved(false) }} />
       </label>
     </div>
-    <label>{t('settings.otlpAuthHeader')}
-      <input className="input" type="password" autoComplete="off"
+    <div className="control-form-field">
+      <span className="control-form-label field-label-with-help">
+        <label htmlFor={authHeaderId}>{t('settings.otlpAuthHeader')}</label>
+        <FieldHelp label={t('settings.otlpAuthHeaderHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('settings.otlpAuthHeaderHelp')}</span>
+        </FieldHelp>
+      </span>
+      <input id={authHeaderId} className="input" type="password" autoComplete="off"
         placeholder={telemetry.hasHeaders ? t('settings.otlpConfiguredPlaceholder') : 'Bearer ...'}
         value={authHeader} disabled={saving}
         onChange={event => { setAuthHeader(event.target.value); setSaved(false) }} />
-    </label>
+    </div>
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
       <span role="status">{saved ? t('common.saved') : ''}</span>

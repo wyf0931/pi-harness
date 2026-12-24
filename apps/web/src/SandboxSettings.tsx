@@ -228,6 +228,42 @@ function SandboxGitCredentialsHelp() {
   </FieldHelp>
 }
 
+function SandboxOverviewHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.overviewHelpAria')}>
+    <span className="field-help-tooltip-desc">{t('sandbox.overviewHelp')}</span>
+    <span className="field-help-tooltip-desc">{t('sandbox.scopeNote')}</span>
+  </FieldHelp>
+}
+
+function SandboxExtraReadHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.extraReadHelpAria')}>
+    <span className="field-help-tooltip-desc">{t('sandbox.extraReadHelp')}</span>
+  </FieldHelp>
+}
+
+function SandboxExtraWriteHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.extraWriteHelpAria')}>
+    <span className="field-help-tooltip-desc">{t('sandbox.extraWriteHelp')}</span>
+  </FieldHelp>
+}
+
+function SandboxSanitizeEnvHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.sanitizeEnvHelpAria')}>
+    <span className="field-help-tooltip-desc">{t('sandbox.sanitizeEnvHelp')}</span>
+  </FieldHelp>
+}
+
+function SandboxOverridesHelp() {
+  const { t } = useI18n()
+  return <FieldHelp label={t('sandbox.overridesHelpAria')}>
+    <span className="field-help-tooltip-desc">{t('sandbox.overridesHint')}</span>
+  </FieldHelp>
+}
+
 export function SandboxBaselineBanner({ policy, status }: { policy: SandboxPolicy; status?: SandboxStatus }) {
   const { t } = useI18n()
   const state = policy.enabled ? t('sandbox.baselineEnabled') : t('sandbox.baselineDisabled')
@@ -286,6 +322,8 @@ export function SandboxScopeOverrideFields({
   disabled?: boolean
 }) {
   const { t } = useI18n()
+  const extraReadId = useId()
+  const extraWriteId = useId()
   const isDisabledOverride = draft.mode === 'off'
   return <div className="sandbox-scope-fields">
     <div className="turn-limit-fields">
@@ -330,16 +368,24 @@ export function SandboxScopeOverrideFields({
       </div>
     </div>
     <div className="turn-limit-fields">
-      <label>{t('sandbox.extraReadLabel')}
-        <textarea className="textarea" rows={2} placeholder="/opt/datasets"
+      <div className="control-form-field">
+        <span className="control-form-label field-label-with-help">
+          <label htmlFor={extraReadId}>{t('sandbox.extraReadLabel')}</label>
+          <SandboxExtraReadHelp />
+        </span>
+        <textarea id={extraReadId} className="textarea" rows={2} placeholder="/opt/datasets"
           value={draft.extraReadText} disabled={disabled || isDisabledOverride}
           onChange={event => onChange({ ...draft, extraReadText: event.target.value })} />
-      </label>
-      <label>{t('sandbox.extraWriteLabel')}
-        <textarea className="textarea" rows={2} placeholder="~/Library/Caches/npm"
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label field-label-with-help">
+          <label htmlFor={extraWriteId}>{t('sandbox.extraWriteLabel')}</label>
+          <SandboxExtraWriteHelp />
+        </span>
+        <textarea id={extraWriteId} className="textarea" rows={2} placeholder="~/Library/Caches/npm"
           value={draft.extraWriteText} disabled={disabled || isDisabledOverride}
           onChange={event => onChange({ ...draft, extraWriteText: event.target.value })} />
-      </label>
+      </div>
     </div>
   </div>
 }
@@ -360,6 +406,9 @@ export function SandboxSettingsSection({
   const { t } = useI18n()
   const headingId = useId()
   const hintId = useId()
+  const sanitizeEnvId = useId()
+  const extraReadId = useId()
+  const extraWriteId = useId()
   const [enabled, setEnabled] = useState(initialPolicy.enabled)
   const [backend, setBackend] = useState<SandboxBackendId>(initialPolicy.backend)
   const [filesystemMode, setFilesystemMode] = useState<SandboxFilesystemMode>(initialPolicy.filesystemMode)
@@ -491,7 +540,10 @@ export function SandboxSettingsSection({
       onSubmit={event => { event.preventDefault(); void save() }}>
       <div className="memory-section-head">
         <div>
-          <h2 id={headingId}>{t('sandbox.heading')}</h2>
+          <div className="field-label-with-help">
+            <h2 id={headingId}>{t('sandbox.heading')}</h2>
+            <SandboxOverviewHelp />
+          </div>
           <p className="control-muted" id={hintId}>{t('sandbox.description')}</p>
         </div>
         <span className="memory-status-pill" data-status={status.available ? 'ready' : 'error'}>
@@ -570,30 +622,43 @@ export function SandboxSettingsSection({
         </p>
       )}
 
-      <label className="check-field">
-        <input className="checkbox checkbox-sm" type="checkbox" checked={sanitizeEnv} disabled={saving || testing}
-          onChange={event => { setSanitizeEnv(event.target.checked); setSavedFlag(false) }} />
-        <span>{t('sandbox.sanitizeEnvLabel')}</span>
-      </label>
+      <div className="field-label-with-help">
+        <label className="check-field" htmlFor={sanitizeEnvId}>
+          <input id={sanitizeEnvId} className="checkbox checkbox-sm" type="checkbox" checked={sanitizeEnv} disabled={saving || testing}
+            onChange={event => { setSanitizeEnv(event.target.checked); setSavedFlag(false) }} />
+          <span>{t('sandbox.sanitizeEnvLabel')}</span>
+        </label>
+        <SandboxSanitizeEnvHelp />
+      </div>
 
       <div className="turn-limit-fields">
-        <label>{t('sandbox.extraReadLabel')}
-          <textarea className="textarea" rows={2} placeholder="/opt/datasets"
+        <div className="control-form-field">
+          <span className="control-form-label field-label-with-help">
+            <label htmlFor={extraReadId}>{t('sandbox.extraReadLabel')}</label>
+            <SandboxExtraReadHelp />
+          </span>
+          <textarea id={extraReadId} className="textarea" rows={2} placeholder="/opt/datasets"
             value={extraReadText} disabled={saving || testing}
             onChange={event => { setExtraReadText(event.target.value); setSavedFlag(false) }} />
-        </label>
-        <label>{t('sandbox.extraWriteLabel')}
-          <textarea className="textarea" rows={2} placeholder="~/Library/Caches/npm"
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label field-label-with-help">
+            <label htmlFor={extraWriteId}>{t('sandbox.extraWriteLabel')}</label>
+            <SandboxExtraWriteHelp />
+          </span>
+          <textarea id={extraWriteId} className="textarea" rows={2} placeholder="~/Library/Caches/npm"
             value={extraWriteText} disabled={saving || testing}
             onChange={event => { setExtraWriteText(event.target.value); setSavedFlag(false) }} />
-        </label>
+        </div>
       </div>
 
       <div className="sandbox-overrides-block">
         <div className="sandbox-overrides-header">
           <div>
-            <h3>{t('sandbox.overridesHeading', { count: activeOverrideCount })}</h3>
-            <p className="control-muted">{t('sandbox.overridesHint')}</p>
+            <div className="field-label-with-help">
+              <h3>{t('sandbox.overridesHeading', { count: activeOverrideCount })}</h3>
+              <SandboxOverridesHelp />
+            </div>
           </div>
           {canAddMoreOverrides && !addingOverride && (
             <button className="btn btn-sm btn-ghost" type="button" disabled={saving || testing}
@@ -744,8 +809,6 @@ export function SandboxSettingsSection({
           </ul>
         </div>
       )}
-
-      <p className="control-muted sandbox-boundary-note">{t('sandbox.scopeNote')}</p>
 
       {error && <p role="alert">{error}</p>}
       <div className="control-actions">
