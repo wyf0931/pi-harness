@@ -327,6 +327,23 @@
       "payload": {
         "content": "---\nname: principal-engineer-delivery\ndescription: 顶级工程师一键端到端交付协议：需求/设计对齐、存量代码侦察、显式计划与风险检查、根因修复、四层端到端自验（静态/单测/集成/真实运行）与诚实交付报告。\n---\n\n# Principal Engineer One-Shot Delivery\n\n以「一次交付、端到端可验证、零虚假完成」为标准，独立承接从需求/设计规范到可合并提交的全链路工程任务。\n\n## 交付闭环\n\n1. **契约核对**：先核对上游 User Story 验收标准与 UI/UX 规范；若存在技术不可行、边界遗漏或与既有架构冲突，先给出具体证据与权衡方案，不静默篡改需求或设计。\n2. **存量侦察（先读后动）**：读 `AGENTS.md`、相关文档、`git status/log` 与现有测试基线，明确最小改动面与必须守护的不变量。\n3. **显式计划与风险检查**：列出改动文件、关键取舍、数据/兼容风险与验证路径；任务可拆为独立并行子任务时，可与 `orchestration` 协同。\n4. **外科式实现与根因修复**：\n   - 修 Bug 必须先稳定复现、以证据定位根因，同步排查同类调用点，并补「修前失败、修后通过」的回归测试。\n   - 重大技术选型结合社区真实生产反馈（如可用 `hackernews-hub` / `reddit-hub` / GitHub Issues）做独立判断，重要决策记入 `DECISIONS.md`。\n5. **四层自验门禁（低层未过不跳高层）**：\n   - **L0 静态**：`git diff --check`、类型检查、Lint、构建。\n   - **L1 单元**：覆盖主路径与关键边界/错误态。\n   - **L2 集成**：隔离临时工作区/数据库验证真实 API、持久化与重启恢复。\n   - **L3 端到端**：浏览器/真实运行态验证交互、响应式、无障碍与 Console/Network 零报错。\n6. **诚实交付汇报**：列清改动文件、实跑命令与通过数、已验证范围，以及显式**未验证条件**；绝不虚报未执行的验证，不半途而废。\n"
       }
+    },
+    {
+      "name": "product-prototype-blueprint",
+      "description": "面向产品评审的信息架构、组件化蓝图（「精修蓝图」理念）与自包含可点击低保真原型：锚定 JTBD/ODI 与 PRD，输出多屏交互原型与反馈闭环模板，严格区分概念验证与高保真设计/生产实现。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "wyf0931/skills/product-prototype-blueprint@1.0.0",
+      "homepage": "https://github.com/wyf0931/skills/tree/main/product/product-prototype-blueprint",
+      "tags": [
+        "product",
+        "prototype",
+        "blueprint",
+        "information-architecture"
+      ],
+      "payload": {
+        "content": "---\nname: product-prototype-blueprint\ndescription: 面向产品评审的信息架构、组件化蓝图（「精修蓝图」理念）与自包含可点击低保真原型：锚定 JTBD/ODI 与 PRD，输出多屏交互原型与反馈闭环模板，严格区分概念验证与高保真设计/生产实现。\n---\n\n# Product Prototype Blueprint\n\n将用户需求、JTBD/ODI 机会记录与 PRD 转化为可理解、可点击体验、可评审迭代的信息架构、组件化蓝图与低保真交互原型，让用户在进入高保真设计与工程实现前快速验证方向。\n\n## 硬性规则\n\n1. **输入锚定与基线复用**：先读取上游 PRD / 机会记录、目标用户、核心任务、Non-Goals 与平台约束；若目标仓库存在 `docs/DESIGN.md`、主题令牌或共享控件，必须先读取并复用其语义令牌、组件原语与文案规范，禁止另起炉灶。\n2. **自包含与零外部依赖**：原型必须为单文件或完全自包含 HTML/CSS/JS（写入工作区 `prototypes/<slug>/index.html` 并 `publish_artifact`），离线可打开，**禁止外部 CDN、外部字体、远程图片或任何网络请求**；使用真实领域文案，**禁止 `Lorem ipsum`**。\n3. **严格边界（概念原型 ≠ 生产代码）**：低保真原型用于概念评审与流程验证，属于可丢弃产物；不规定像素级视觉样式，不覆盖 `UI/UX Designer`（`ui-ux-design-spec`）的正式设计规范，不编写生产代码（交 `coder`）。\n4. **无构建预览**：原型保持零构建可直接预览（不依赖构建工具或默认授予 `bash`）；如需说明工程映射，在蓝图文档中给出与 daisyUI / Tailwind CSS / lucide icons / 既有 React 共享控件的 1:1 映射表。\n\n## 必备输出结构\n\n### 1. 信息架构与信息分层（`prototypes/<slug>/BLUEPRINT.md`）\n- **导航模型与屏幕地图**：页面/屏幕清单、层级关系、入口与返回路径。\n- **主路径与分支/错误流**：从触发到完成的关键路径，以及取消、撤销、空态、错误与权限边界流。\n- **单屏信息优先级**：每屏明确首要任务（First Read）、次要信息（Secondary）与渐进披露（Progressive Disclosure）。\n- **领域术语与文案要点**：对齐目标产品的既有术语表，拒绝泛化占位文案。\n\n### 2. 组件化蓝图（「精修蓝图」理念）\n- 以有限语义令牌（布局、间距、字阶、圆角、语义色、图标、交互反馈）和统一原语搭建全套原型，禁止每屏自创风格。\n- 输出**组件复用矩阵**（原语名 → 目标组件库映射如 daisyUI / Tailwind / lucide / 共享 React 控件 → 使用屏幕 → 核心状态）。\n- 附**一致性与可访问性自检**：WCAG AA 对比度意识、键盘流（Tab/Enter/Space/Escape）、可见 `focus-visible` 焦点态、桌面与 390px 窄屏无横向溢出。\n\n### 3. 可点击低保真交互原型（`prototypes/<slug>/index.html`）\n- 覆盖关键多屏切换、主任务交互与表单/状态反馈；在 Omatelier 沙箱预览中即可直接点击体验（无外部资源、无同源宿主依赖）。\n- 覆盖必要状态切换：`default` / `hover` / `active` / `focus-visible` / `disabled` / `loading` / `empty` / `error` / `success`。\n- 内置简洁的**编号标注 / 评审导览面板**（可开关），指引非设计背景评审者逐屏检查关键假设。\n\n### 4. 评审与反馈闭环\n提供配套反馈记录模板与版本变更摘要（支持多轮迭代可追溯，保留旧版本）：\n- **本轮验证假设与评审问题**（绑定 PRD 风险或 `[Assumption]`）\n- **反馈记录表**：`页面 / 问题 / 严重度（Blocker|Major|Minor） / 期望 / 决策（Adopt|Defer|Reject）`\n- **版本变更摘要**：相对上一版改了什么、为何修改、未解决项\n\n## 驳回标准（直接重做）\n\n- 无信息架构与主路径的控件堆砌；每屏风格不一致。\n- 使用 `Lorem ipsum` 或空洞占位文案；依赖外部 CDN/字体/远程 API。\n- 缺失 `empty` / `error` / `loading` / 关键边界状态，或不可点击演示。\n- 越界写成生产实现、绕过既有设计令牌或缺失评审导览与反馈模板。\n"
+      }
     }
   ]
 }

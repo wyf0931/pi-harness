@@ -1917,6 +1917,16 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
   font-size: 12px; line-height: 1.5; color: var(--ink);
 }
 .artifact-content .skill-preview { max-height: none; overflow: visible; margin: 0; }
+.artifact-html { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.artifact-html-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 12px; min-width: 0;
+}
+.artifact-html-note { font-size: 12px; overflow-wrap: anywhere; }
+.artifact-html-frame {
+  display: block; width: 100%; height: min(58dvh, 560px); min-height: 320px;
+  border: 1px solid var(--stroke); border-radius: 10px; background: var(--surface);
+}
 .artifact-csv :is(th, td) { min-width: 7rem; max-width: 22rem; vertical-align: top; white-space: pre-wrap; }
 .artifact-content :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in) { color: var(--accent); font-weight: 650; }
 .artifact-content :is(.hljs-string, .hljs-regexp) { color: var(--success); }

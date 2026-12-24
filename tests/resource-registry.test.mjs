@@ -367,7 +367,7 @@ if (cmd === 'install') {
     assert.ok(!agents['Standardization Researcher'].payload.recommendedSkills.includes('style-distillation'))
     assert.equal(agents['Data Collector'].payload.recommendedSkills.length, 14)
     assert.equal(agents['AI Newser'].payload.recommendedSkills.length, 4)
-    assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 5)
+    assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 6)
     assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 3)
     assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
     assert.equal(agents.coder.payload.recommendedSkills.length, 12)
@@ -987,11 +987,12 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 20)
+    assert.equal(skillCatalog.json.entries.length, 21)
 
     const newSkills = [
       'jtbd-odi-opportunity',
       'product-discovery-prd',
+      'product-prototype-blueprint',
       'user-story-delivery',
       'ui-ux-design-spec',
       'principal-engineer-delivery',
@@ -1030,7 +1031,25 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     assert.equal(odiScore(6, 7), 6)
     assert.equal(odiBand(odiScore(6, 7)), 'overserved')
 
-    // After installing the 5 official skills, agent catalog should clear their missingDependencies
+    // Verify product-prototype-blueprint contract & boundary requirements
+    const protoSkill = skillCatalog.json.entries.find(e => e.name === 'product-prototype-blueprint')
+    const protoContent = protoSkill.payload.content
+    for (const required of [
+      'docs/DESIGN.md',
+      'prototypes/<slug>/index.html',
+      'publish_artifact',
+      'Lorem ipsum',
+      'daisyUI',
+      'focus-visible',
+      '390px',
+      'Blocker|Major|Minor',
+      'Adopt|Defer|Reject',
+      'ui-ux-design-spec',
+    ]) {
+      assert.ok(protoContent.includes(required), `product-prototype-blueprint missing contract term: ${required}`)
+    }
+
+    // After installing the 6 official skills, agent catalog should clear their missingDependencies
     const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
     assert.equal(agentCatalog.status, 200)
     const pm = agentCatalog.json.entries.find(e => e.name === 'Product Manager')
@@ -1038,7 +1057,10 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     const designer = agentCatalog.json.entries.find(e => e.name === 'UI/UX Designer')
     const coder = agentCatalog.json.entries.find(e => e.name === 'coder')
     assert.ok(pm && pmo && designer && coder)
-    assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd')))
+    assert.equal(pm.version, '1.1.0')
+    assert.ok(!pm.payload.tools.includes('bash'), 'Product Manager must not request bash by default')
+    assert.ok(pm.payload.recommendedSkills.includes('product-prototype-blueprint'))
+    assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd') || d.includes('product-prototype-blueprint')))
     assert.ok(!pmo.missingDependencies?.some(d => d.includes('user-story-delivery')))
     assert.ok(!designer.missingDependencies?.some(d => d.includes('ui-ux-design-spec')))
     assert.ok(!coder.missingDependencies?.some(d => d.includes('principal-engineer-delivery')))
