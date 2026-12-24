@@ -118,7 +118,8 @@ function customProfile(input: ProfileInput, id: string): AgentProfile {
 export function manageProfiles(store: PreferenceStore) {
   const list = () => [
     normalizeProfileModel({
-      ...defaultProfile, ...store.read().defaultProfile, inheritMcp: false,
+      ...defaultProfile, ...store.read().defaultProfile,
+      id: defaultProfile.id, name: defaultProfile.name, inheritMcp: false,
       memory: normalizeMemory(store.read().defaultProfile?.memory),
     }),
     ...(store.read().profiles ?? []).map(profile => normalizeProfileModel(profile)),
@@ -136,11 +137,12 @@ export function manageProfiles(store: PreferenceStore) {
         extensionIds: inheritExtensions ? [] : [...new Set(input.extensionIds ?? [])],
         mcpServers: [...new Set(input.mcpServers)],
         memory: normalizeMemory(input.memory ?? draft.defaultProfile?.memory),
+        worktreeDefault: input.worktreeDefault ?? draft.defaultProfile?.worktreeDefault,
         ...(normalizeStageChoice(input.defaultModel ?? draft.defaultProfile?.defaultModel)
           ? { defaultModel: normalizeStageChoice(input.defaultModel ?? draft.defaultProfile?.defaultModel) } : {}),
         stageRouting: normalizeStageRouting(input.stageRouting ?? draft.defaultProfile?.stageRouting) ?? { enabled: false },
       }
-      return normalizeProfileModel({ ...defaultProfile, ...draft.defaultProfile })
+      return normalizeProfileModel({ ...defaultProfile, ...draft.defaultProfile, id: defaultProfile.id, name: defaultProfile.name })
     }),
     setTools: (id: string, tools: NonNullable<ProfileInput['tools']>) => store.update(draft => {
       const profile = draft.profiles?.find(item => item.id === id)

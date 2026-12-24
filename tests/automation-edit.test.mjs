@@ -223,7 +223,7 @@ test('legacy tasks without profileId migrate to Default and dispatch with that p
     assert.equal(run.status, 'succeeded')
     const session = (await json(host, '/sessions')).find(item => item.id === run.sessionId)
     assert.equal(session.profile.id, 'default')
-    assert.equal(session.profile.name, 'Default')
+    assert.equal(session.profile.name, 'Chat')
   } finally {
     await working.close()
     await endpoint.close()
@@ -356,10 +356,10 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     await dialog.getByLabel('Name').fill('Browser task')
     await chooseOption(dialog.getByLabel('Workspace'), 'workspace-two')
     const agent = dialog.getByRole('combobox', { name: 'Agent' })
-    assert.match(await agent.textContent(), /Default/)
+    assert.match(await agent.textContent(), /Chat/)
     await agent.click()
     const agentList = dialog.getByRole('listbox', { name: 'Agent' })
-    assert.deepEqual(await agentList.getByRole('option').allTextContents(), ['Default', 'Custom Agent'])
+    assert.deepEqual(await agentList.getByRole('option').allTextContents(), ['Chat', 'Custom Agent'])
     await agentList.getByRole('option', { name: 'Custom Agent', exact: true }).click()
     assert.match(await agent.textContent(), /Custom Agent/)
     await dialog.getByLabel('Repeat every (minutes)').fill('45')
@@ -409,7 +409,7 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     await dialog.getByLabel('Name').fill('Browser task edited')
     await chooseOption(dialog.getByLabel('Workspace'), 'workspace-one')
     await dialog.getByRole('combobox', { name: 'Agent' }).click()
-    await dialog.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Default', exact: true }).click()
+    await dialog.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Chat', exact: true }).click()
     await dialog.getByLabel('Repeat every (minutes)').fill('30')
     await dialog.getByLabel('Prompt').fill('Edited browser prompt')
     let updates = 0
@@ -434,7 +434,7 @@ test('Chrome creates, edits, filters agents, guards duplicate saves, and handles
     const editedRow = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Browser task edited', exact: true }) })
     await editedRow.waitFor(wait)
     assert.deepEqual((await editedRow.getByRole('cell').allTextContents()).slice(0, 4),
-      ['workspace-one', 'Default', 'Every 30 min', 'Active'])
+      ['workspace-one', 'Chat', 'Every 30 min', 'Active'])
     stored = (await json(host, '/automations'))[0]
     assert.equal(stored.name, 'Browser task edited')
     assert.equal(stored.profileId, 'default')
@@ -492,7 +492,7 @@ test('WebKit selects an Agent and edits a scheduled task', { skip: process.platf
     assert.match(await dialog.getByRole('combobox', { name: 'Agent' }).textContent(), /WebKit Agent/)
     await dialog.getByLabel('Name').fill('WebKit task edited')
     await dialog.getByRole('combobox', { name: 'Agent' }).click()
-    await dialog.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Default', exact: true }).click()
+    await dialog.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'Chat', exact: true }).click()
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await dialog.waitFor({ state: 'hidden', timeout: 15_000 })
     await page.getByRole('rowheader', { name: 'WebKit task edited', exact: true }).waitFor(wait)

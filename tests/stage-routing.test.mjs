@@ -471,8 +471,8 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     // Agent Model tab: off by default, configure default Provider/model, then enable orchestration with prefilled defaults.
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('heading', { name: 'Agents', exact: true }).waitFor()
-    await page.getByRole('button', { name: 'Edit Default agent', exact: true }).click()
-    const profileDialog = page.getByRole('dialog', { name: 'Edit Default agent' })
+    await page.getByRole('button', { name: 'Edit Chat agent', exact: true }).click()
+    const profileDialog = page.getByRole('dialog', { name: 'Edit Chat agent' })
     await page.mouse.move(0, 0)
     const profileInputPaint = await inputPaint(profileDialog.locator('input[name="description"]'))
     await profileDialog.getByRole('tab', { name: 'Model', exact: true }).click()
@@ -489,8 +489,8 @@ test('Settings defaults, Agent Model tab and New chat override shape orchestrati
     assert.equal(profiles.find(item => item.id === 'default').defaultModel.modelId, 'executor-model')
     assert.equal(profiles.find(item => item.id === 'default').stageRouting.enabled, false)
 
-    await page.getByRole('button', { name: 'Edit Default agent', exact: true }).click()
-    const profileDialog2 = page.getByRole('dialog', { name: 'Edit Default agent' })
+    await page.getByRole('button', { name: 'Edit Chat agent', exact: true }).click()
+    const profileDialog2 = page.getByRole('dialog', { name: 'Edit Chat agent' })
     await profileDialog2.getByRole('tab', { name: 'Model', exact: true }).click()
     const modelPanel2 = profileDialog2.getByRole('tabpanel', { name: 'Model' })
     await modelPanel2.getByRole('switch', { name: 'Enable orchestration for this agent' }).check()

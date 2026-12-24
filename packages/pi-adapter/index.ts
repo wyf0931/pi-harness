@@ -297,7 +297,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const listProfiles = (): AgentProfile[] => {
     const prefs = store.read()
     return [
-      normalizeProfileStage({ ...DEFAULT_AGENT_PROFILE, ...prefs.defaultProfile }),
+      normalizeProfileStage({ ...DEFAULT_AGENT_PROFILE, ...prefs.defaultProfile, id: DEFAULT_PROFILE_ID, name: DEFAULT_AGENT_PROFILE.name }),
       ...(prefs.profiles ?? []).map(profile => normalizeProfileStage({ ...profile, extensionIds: profile.extensionIds ?? [] })),
     ]
   }

@@ -340,6 +340,7 @@ if (cmd === 'install') {
       assert.ok(!agentCatalog.json.entries.some(e => e.name === removed))
     }
     const expectedAgents = [
+      'Chat',
       'Standardization Researcher',
       'Data Collector',
       'AI Newser',
@@ -351,6 +352,13 @@ if (cmd === 'install') {
     assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
     for (const name of expectedAgents) assert.ok(agents[name], `missing agent ${name}`)
+    assert.equal(agents.Chat.installed, true)
+    assert.equal(agents.Chat.installRef, 'official/agent-chat@1.0.0')
+    assert.equal(agents.Chat.payload.tools.includes('ask_user'), true)
+    assert.equal(agents.Chat.payload.tools.includes('delegate_agent'), true)
+    assert.equal(agents.Chat.payload.tools.includes('search_tools'), true)
+    assert.deepEqual(agents.Chat.payload.recommendedSkills, [])
+    assert.deepEqual(agents.Chat.payload.recommendedMcpServers, [])
     assert.deepEqual(agents['Standardization Researcher'].payload.recommendedMcpServers, ['deepseek-tools'])
     assert.deepEqual(agents['Data Collector'].payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     assert.deepEqual(agents['AI Newser'].payload.recommendedMcpServers, ['aihot', 'deepseek-tools'])
@@ -1671,6 +1679,69 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\\nname: ' + name + '\\ndescrip
     else process.env.FAKE_NPX_FAIL = previousNpxFail
     await rm(agentDir, { recursive: true, force: true })
     await rm(binDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('official Chat agent upgrades default slot in place and cannot be uninstalled', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-reg-chat-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-reg-chat-ws-'))
+  const host = await startHost({ port: 0, dataDir, logger: false })
+  try {
+    const saved = await apiJson(host.url, '/api/profiles/default', {
+      description: 'Customized Chat',
+      instructions: 'Stay sharp and concise.',
+      skillIds: [],
+      extensionIds: [],
+      mcpServers: [],
+      tools: ['read', 'ask_user'],
+      inheritSkills: true,
+      inheritExtensions: true,
+      inheritMcp: false,
+      worktreeDefault: 'new',
+      memory: { enabled: false, mode: 'deferred' },
+    })
+    assert.equal(saved.status, 200)
+
+    const catalog = await apiJson(host.url, '/api/registry/agent/catalog')
+    assert.equal(catalog.status, 200)
+    const chat = catalog.json.entries.find(e => e.name === 'Chat')
+    assert.ok(chat)
+    assert.equal(chat.installed, true)
+
+    // Upgrading Chat updates the default profile in place while preserving worktreeDefault.
+    const upgrade = await apiJson(host.url, '/api/registry/agent/upgrade', {
+      name: chat.name,
+      description: chat.description,
+      sourceId: chat.sourceId,
+      sourceKind: chat.sourceKind,
+      installRef: chat.installRef,
+      version: chat.version,
+      payload: chat.payload,
+    })
+    assert.equal(upgrade.status, 200, JSON.stringify(upgrade.json))
+    assert.equal(upgrade.json.targetId, 'default')
+
+    const profilesRes = await apiJson(host.url, '/api/profiles')
+    assert.equal(profilesRes.status, 200)
+    const defaultAfter = profilesRes.json.find(p => p.id === 'default')
+    assert.equal(defaultAfter.name, 'Chat')
+    assert.equal(defaultAfter.worktreeDefault, 'new')
+    assert.equal(defaultAfter.instructions, chat.payload.instructions)
+    assert.ok(defaultAfter.tools.includes('search_tools'))
+
+    // Default Chat cannot be uninstalled.
+    const uninstall = await apiJson(host.url, '/api/registry/agent/uninstall', {
+      name: chat.name,
+      sourceId: chat.sourceId,
+      sourceKind: chat.sourceKind,
+      installRef: chat.installRef,
+    })
+    assert.ok(uninstall.status >= 400)
+    assert.match(uninstall.json.error, /default Chat agent cannot be uninstalled/i)
+  } finally {
+    await host.close()
     await rm(dataDir, { recursive: true, force: true })
     await rm(workspaceDir, { recursive: true, force: true })
   }

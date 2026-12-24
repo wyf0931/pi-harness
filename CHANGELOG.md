@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- 将默认 Agent 身份从 `Default` 统一为 `Chat`（[#165](https://github.com/wyf0931/pi-harness/issues/165)）：
+  - 内部保留稳定槽位 `DEFAULT_PROFILE_ID = 'default'`，对外名称与中英文 UI 文案（New chat、Agents、设置编辑弹窗、i18n `chat.defaultProfile` / `profiles.editDefaultProfile`）统一显示为 `Chat`。
+  - 启动加载 `preferences.json` 时幂等迁移：升级未修改的旧占位 `description` / `instructions` 为优化后的通用助理提示词；若同时存在旧版自定义 `Chat` Profile，则将其与 `defaultProfile` 合并（保留用户已选模型、编排、技能、扩展、MCP、工具、记忆与 Worktree 默认值），移除重复条目并重写 `automations` 与 `teams` 的 `profileId` 引用。
+  - 在官方 Registry（`registry/agents.json`）发布 `Chat`（`official/agent-chat@1.0.0`），可移植、不含本机路径/凭据/私有 MCP 依赖；Discover 识别默认槽位为已安装，升级时原地更新默认 `Chat` 并保留模型/编排/Worktree 偏好，禁止卸载当前默认 `Chat`。
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
