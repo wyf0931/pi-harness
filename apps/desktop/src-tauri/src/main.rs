@@ -2,15 +2,15 @@
 
 mod updater;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
@@ -23,9 +23,12 @@ const PREFERRED_PORT: u16 = 4317;
 
 const DESKTOP_SHELL_SCRIPT: &str = include_str!("../../ui/desktop-shell.js");
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+const ACTIVITY_TIMEOUT: Duration = Duration::from_millis(1500);
+const FULLSCREEN_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 
 static SIGNAL_RECEIVED: AtomicBool = AtomicBool::new(false);
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
 extern "C" fn handle_signal(_signal: libc::c_int) {
     SIGNAL_RECEIVED.store(true, Ordering::SeqCst);
@@ -41,6 +44,40 @@ struct StartupStatus {
     data_dir: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct DesktopActivity {
+    #[serde(default)]
+    busy: bool,
+    #[serde(default)]
+    running_sessions: usize,
+    #[serde(default)]
+    queued_inputs: usize,
+    #[serde(default)]
+    pending_approvals: usize,
+    #[serde(default)]
+    running_automations: usize,
+    #[serde(default)]
+    running_delegations: usize,
+    #[serde(default)]
+    running_evals: usize,
+    #[serde(default)]
+    total: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloseAction {
+    Hide,
+    Quit,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConfirmAction {
+    Quit,
+    Update,
+}
+
 struct AppState {
     child: Mutex<Option<Child>>,
     status: Mutex<StartupStatus>,
@@ -48,6 +85,10 @@ struct AppState {
     log_path: PathBuf,
     data_dir: PathBuf,
     shutting_down: AtomicBool,
+    allow_exit: AtomicBool,
+    confirming_exit: AtomicBool,
+    user_hid_window: AtomicBool,
+    hide_token: AtomicU64,
 }
 
 impl AppState {
@@ -67,6 +108,10 @@ impl AppState {
             log_path,
             data_dir,
             shutting_down: AtomicBool::new(false),
+            allow_exit: AtomicBool::new(false),
+            confirming_exit: AtomicBool::new(false),
+            user_hid_window: AtomicBool::new(false),
+            hide_token: AtomicU64::new(0),
         };
         state.log("=== Omatelier desktop starting ===");
         state
@@ -88,6 +133,13 @@ impl AppState {
             .lock()
             .ok()
             .and_then(|status| status.url.clone())
+    }
+
+    fn current_phase(&self) -> String {
+        self.status
+            .lock()
+            .map(|status| status.phase.clone())
+            .unwrap_or_else(|_| "error".to_string())
     }
 
     fn set_ready(&self, url: &str) {
@@ -267,6 +319,403 @@ fn log_tail(path: &Path) -> Option<String> {
     }
 }
 
+fn parse_http_json_body(raw: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(raw).ok()?;
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    let mut lines = head.lines();
+    let status = lines.next()?;
+    if !status.starts_with("HTTP/1.1 200") && !status.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    let chunked = lines.any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+    if !chunked {
+        return Some(body.to_string());
+    }
+    let mut decoded = Vec::new();
+    let mut rest = body.as_bytes();
+    loop {
+        let pos = rest.windows(2).position(|w| w == b"\r\n")?;
+        let size_line = std::str::from_utf8(&rest[..pos]).ok()?.trim();
+        let size_hex = size_line.split(';').next()?.trim();
+        let size = usize::from_str_radix(size_hex, 16).ok()?;
+        rest = &rest[pos + 2..];
+        if size == 0 {
+            break;
+        }
+        if rest.len() < size + 2 {
+            return None;
+        }
+        decoded.extend_from_slice(&rest[..size]);
+        rest = &rest[size + 2..];
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn parse_desktop_activity(body: &str) -> Option<DesktopActivity> {
+    serde_json::from_str::<DesktopActivity>(body).ok()
+}
+
+fn http_get_local(url: &str, path: &str, timeout: Duration) -> Option<String> {
+    let port = url
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|rest| rest.trim_end_matches('/').parse::<u16>().ok())?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream = TcpStream::connect_timeout(&addr, timeout).ok()?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let request =
+        format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => {
+                buffer.extend_from_slice(&chunk[..count]);
+                if buffer.len() > 256 * 1024 {
+                    return None;
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                return None;
+            }
+            Err(_) => return None,
+        }
+    }
+    parse_http_json_body(&buffer)
+}
+
+fn fetch_desktop_activity(state: &AppState) -> Option<DesktopActivity> {
+    if state.current_phase() != "ready" {
+        return None;
+    }
+    let url = state.current_url()?;
+    match http_get_local(&url, "/api/desktop/activity", ACTIVITY_TIMEOUT) {
+        Some(body) => {
+            let parsed = parse_desktop_activity(&body);
+            if parsed.is_none() {
+                state.log("[desktop] failed to parse /api/desktop/activity response");
+            }
+            parsed
+        }
+        None => {
+            state.log("[desktop] could not query /api/desktop/activity");
+            None
+        }
+    }
+}
+
+fn decide_close_action(phase: &str, allow_exit: bool, shutting_down: bool) -> CloseAction {
+    if allow_exit || shutting_down || phase == "error" {
+        CloseAction::Quit
+    } else {
+        CloseAction::Hide
+    }
+}
+
+fn format_activity_count(count: usize, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("1 {singular}")
+    } else {
+        format!("{count} {plural}")
+    }
+}
+
+fn format_confirm_prompt(
+    activity: &DesktopActivity,
+    action: ConfirmAction,
+) -> (String, String, String) {
+    let mut parts = Vec::new();
+    if activity.running_sessions > 0 {
+        parts.push(format_activity_count(
+            activity.running_sessions,
+            "running chat",
+            "running chats",
+        ));
+    }
+    if activity.running_delegations > 0 {
+        parts.push(format_activity_count(
+            activity.running_delegations,
+            "active subagent",
+            "active subagents",
+        ));
+    }
+    if activity.queued_inputs > 0 {
+        parts.push(format_activity_count(
+            activity.queued_inputs,
+            "queued message",
+            "queued messages",
+        ));
+    }
+    if activity.pending_approvals > 0 {
+        parts.push(format_activity_count(
+            activity.pending_approvals,
+            "pending approval",
+            "pending approvals",
+        ));
+    }
+    if activity.running_automations > 0 {
+        parts.push(format_activity_count(
+            activity.running_automations,
+            "running automation",
+            "running automations",
+        ));
+    }
+    if activity.running_evals > 0 {
+        parts.push(format_activity_count(
+            activity.running_evals,
+            "running evaluation",
+            "running evaluations",
+        ));
+    }
+    let summary = if parts.is_empty() {
+        format_activity_count(activity.total.max(1), "active task", "active tasks")
+    } else {
+        parts.join(", ")
+    };
+    match action {
+        ConfirmAction::Quit => (
+            "Quit Omatelier?".to_string(),
+            format!(
+                "You have {summary} in progress. Quitting will interrupt them and stop the local Host. You can close the window instead to keep tasks running in the background."
+            ),
+            "Quit".to_string(),
+        ),
+        ConfirmAction::Update => (
+            "Install Update and Restart?".to_string(),
+            format!(
+                "You have {summary} in progress. Restarting to install the update will interrupt them and stop the local Host."
+            ),
+            "Restart & Update".to_string(),
+        ),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn activate_app() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if !ns_app.is_null() {
+            let _: () = msg_send![ns_app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn activate_app() {}
+
+#[cfg(target_os = "macos")]
+fn show_native_confirm(title: &str, message: &str, confirm_label: &str) -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, sel};
+    use objc2_foundation::NSString;
+
+    activate_app();
+    unsafe {
+        let alert: *mut AnyObject = msg_send![class!(NSAlert), alloc];
+        let alert: *mut AnyObject = msg_send![alert, init];
+        if alert.is_null() {
+            return true;
+        }
+        // NSAlertStyleWarning = 0
+        let _: () = msg_send![alert, setAlertStyle: 0isize];
+        let title_ns = NSString::from_str(title);
+        let message_ns = NSString::from_str(message);
+        let cancel_ns = NSString::from_str("Cancel");
+        let confirm_ns = NSString::from_str(confirm_label);
+        let _: () = msg_send![alert, setMessageText: &*title_ns];
+        let _: () = msg_send![alert, setInformativeText: &*message_ns];
+        // First button is the default (Return) rightmost button on macOS.
+        let _: *mut AnyObject = msg_send![alert, addButtonWithTitle: &*cancel_ns];
+        let confirm_button: *mut AnyObject = msg_send![alert, addButtonWithTitle: &*confirm_ns];
+        if !confirm_button.is_null() {
+            let selector = sel!(setHasDestructiveAction:);
+            let responds: bool = msg_send![confirm_button, respondsToSelector: selector];
+            if responds {
+                let _: () = msg_send![confirm_button, setHasDestructiveAction: true];
+            }
+        }
+        // NSAlertFirstButtonReturn = 1000 (Cancel), NSAlertSecondButtonReturn = 1001 (Quit/Restart)
+        let response: isize = msg_send![alert, runModal];
+        response == 1001
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_native_confirm(_title: &str, _message: &str, _confirm_label: &str) -> bool {
+    true
+}
+
+fn confirm_active_work(app: &AppHandle, activity: &DesktopActivity, action: ConfirmAction) -> bool {
+    let state = app.state::<Arc<AppState>>().inner().clone();
+    if state.confirming_exit.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let (title, message, confirm_label) = format_confirm_prompt(activity, action);
+    #[cfg(target_os = "macos")]
+    let confirmed = if objc2::MainThreadMarker::new().is_some() {
+        show_native_confirm(&title, &message, &confirm_label)
+    } else {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let title_owned = title.clone();
+        let message_owned = message.clone();
+        let label_owned = confirm_label.clone();
+        if app
+            .run_on_main_thread(move || {
+                let _ = tx.send(show_native_confirm(
+                    &title_owned,
+                    &message_owned,
+                    &label_owned,
+                ));
+            })
+            .is_ok()
+        {
+            rx.recv().unwrap_or(false)
+        } else {
+            false
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let confirmed = show_native_confirm(&title, &message, &confirm_label);
+    state.confirming_exit.store(false, Ordering::SeqCst);
+    confirmed
+}
+
+fn show_main_window(app: &AppHandle) {
+    let state = app.state::<Arc<AppState>>().inner().clone();
+    state.hide_token.fetch_add(1, Ordering::SeqCst);
+    state.user_hid_window.store(false, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    activate_app();
+}
+
+fn hide_main_window(app: &AppHandle) {
+    let state = app.state::<Arc<AppState>>().inner().clone();
+    let token = state.hide_token.fetch_add(1, Ordering::SeqCst) + 1;
+    state.user_hid_window.store(true, Ordering::SeqCst);
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    if window.is_fullscreen().unwrap_or(false) {
+        state.log("[desktop] exiting fullscreen before hiding main window");
+        let _ = window.set_fullscreen(false);
+        let app_handle = app.clone();
+        let watch_state = Arc::clone(&state);
+        thread::spawn(move || {
+            let deadline = Instant::now() + FULLSCREEN_EXIT_TIMEOUT;
+            loop {
+                if watch_state.hide_token.load(Ordering::SeqCst) != token
+                    || watch_state.shutting_down.load(Ordering::SeqCst)
+                {
+                    return;
+                }
+                let (tx, rx) = mpsc::sync_channel(1);
+                let query_app = app_handle.clone();
+                if app_handle
+                    .run_on_main_thread(move || {
+                        let fs = query_app
+                            .get_webview_window(MAIN_WINDOW)
+                            .and_then(|win| win.is_fullscreen().ok())
+                            .unwrap_or(false);
+                        let _ = tx.send(fs);
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                let still_fullscreen = rx.recv().unwrap_or(false);
+                if !still_fullscreen || Instant::now() >= deadline {
+                    let hide_app = app_handle.clone();
+                    let hide_state = Arc::clone(&watch_state);
+                    let _ = app_handle.run_on_main_thread(move || {
+                        if hide_state.hide_token.load(Ordering::SeqCst) != token
+                            || hide_state.shutting_down.load(Ordering::SeqCst)
+                        {
+                            return;
+                        }
+                        if let Some(win) = hide_app.get_webview_window(MAIN_WINDOW) {
+                            let _ = win.hide();
+                            hide_state.log("[desktop] main window hidden");
+                        }
+                    });
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        return;
+    }
+    let _ = window.hide();
+    state.log("[desktop] main window hidden");
+}
+
+fn handle_close_request(app: &AppHandle) {
+    let state = app.state::<Arc<AppState>>().inner().clone();
+    match decide_close_action(
+        &state.current_phase(),
+        state.allow_exit.load(Ordering::SeqCst),
+        state.shutting_down.load(Ordering::SeqCst),
+    ) {
+        CloseAction::Hide => {
+            hide_main_window(app);
+        }
+        CloseAction::Quit => {
+            state.allow_exit.store(true, Ordering::SeqCst);
+            shutdown_sidecar(&state);
+            app.exit(0);
+        }
+    }
+}
+
+fn approve_quit(app: &AppHandle, source: &str) -> bool {
+    let state = app.state::<Arc<AppState>>().inner().clone();
+    if state.allow_exit.load(Ordering::SeqCst) {
+        return true;
+    }
+    if state.confirming_exit.load(Ordering::SeqCst) {
+        return false;
+    }
+    if let Some(activity) = fetch_desktop_activity(&state) {
+        if activity.busy {
+            state.log(&format!(
+                "[desktop] quit requested ({source}) with active work: total={}",
+                activity.total
+            ));
+            if !confirm_active_work(app, &activity, ConfirmAction::Quit) {
+                state.log(&format!("[desktop] quit cancelled by user ({source})"));
+                return false;
+            }
+        }
+    }
+    state.log(&format!("[desktop] quit confirmed ({source})"));
+    state.allow_exit.store(true, Ordering::SeqCst);
+    shutdown_sidecar(&state);
+    true
+}
+
+fn request_quit(app: &AppHandle, source: &str) {
+    if approve_quit(app, source) {
+        app.exit(0);
+    }
+}
+
 fn fail_startup(app: &AppHandle, state: &AppState, reason: String) {
     if state.shutting_down.load(Ordering::SeqCst) {
         return;
@@ -278,6 +727,7 @@ fn fail_startup(app: &AppHandle, state: &AppState, reason: String) {
     }
     state.log(&format!("[desktop] startup failed: {message}"));
     state.set_error(message);
+    state.user_hid_window.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.show();
         let _ = window.set_focus();
@@ -521,8 +971,10 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
                                 );
                                 return;
                             }
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            if !state.user_hid_window.load(Ordering::SeqCst) {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
                             schedule_background_update_check(app.clone());
                         }
                         Err(error) => {
@@ -620,9 +1072,17 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
         .paste()
         .select_all()
         .build()?;
+    let close_window = MenuItemBuilder::with_id("close_window", "Close Window")
+        .accelerator("CmdOrCtrl+W")
+        .build(app)?;
+    let window_submenu = SubmenuBuilder::new(app, "Window")
+        .item(&close_window)
+        .minimize()
+        .build()?;
     MenuBuilder::new(app)
         .item(&app_submenu)
         .item(&edit_submenu)
+        .item(&window_submenu)
         .build()
 }
 
@@ -643,10 +1103,8 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
     let state = app.state::<Arc<AppState>>().inner().clone();
     match id {
         "check_updates" => {
+            show_main_window(app);
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
                 let _ = window
                     .eval("window.dispatchEvent(new CustomEvent('omatelier:check-for-updates'));");
             }
@@ -657,6 +1115,9 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
                     emit_update_state(&emit_app, &snapshot);
                 });
             });
+        }
+        "close_window" => {
+            handle_close_request(app);
         }
         "open_browser" => {
             if let Some(url) = state.current_url() {
@@ -673,8 +1134,7 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
             }
         }
         "quit" => {
-            shutdown_sidecar(&state);
-            app.exit(0);
+            request_quit(app, "menu");
         }
         _ => {}
     }
@@ -796,10 +1256,29 @@ fn install_update(
     state: State<'_, Arc<AppState>>,
     updater: State<'_, Arc<updater::UpdaterState>>,
 ) -> Result<String, String> {
-    let result = updater.prepare_install(prefer_open_dmg.unwrap_or(false))?;
+    let open_dmg = prefer_open_dmg.unwrap_or(false);
+    if !open_dmg {
+        let snapshot = updater.snapshot();
+        if snapshot.phase == "ready" && snapshot.can_auto_install {
+            if let Some(activity) = fetch_desktop_activity(&state) {
+                if activity.busy {
+                    state.log(&format!(
+                        "[desktop] update restart requested with active work: total={}",
+                        activity.total
+                    ));
+                    if !confirm_active_work(&app, &activity, ConfirmAction::Update) {
+                        state.log("[desktop] update restart cancelled by user");
+                        return Ok("cancelled".to_string());
+                    }
+                }
+            }
+        }
+    }
+    let result = updater.prepare_install(open_dmg)?;
     if result == "restarting" {
         let app_handle = app.clone();
         let app_state = state.inner().clone();
+        app_state.allow_exit.store(true, Ordering::SeqCst);
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(180));
             shutdown_sidecar(&app_state);
@@ -824,9 +1303,57 @@ fn open_update_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) {
-    shutdown_sidecar(&state);
-    app.exit(0);
+fn quit_app(app: AppHandle, _state: State<'_, Arc<AppState>>) {
+    request_quit(&app, "command");
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C-unwind" fn application_should_terminate(
+    _this: *mut objc2::runtime::AnyObject,
+    _sel: objc2::runtime::Sel,
+    _sender: *mut objc2::runtime::AnyObject,
+) -> usize {
+    // NSTerminateCancel = 0, NSTerminateNow = 1
+    let Some(app) = APP_HANDLE.get() else {
+        return 1;
+    };
+    if approve_quit(app, "system") {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_termination_handler() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, sel};
+    unsafe {
+        let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if ns_app.is_null() {
+            return;
+        }
+        let delegate: *mut AnyObject = msg_send![ns_app, delegate];
+        if delegate.is_null() {
+            return;
+        }
+        let cls = (*delegate).class();
+        let selector = sel!(applicationShouldTerminate:);
+        let imp: objc2::runtime::Imp = std::mem::transmute(
+            application_should_terminate
+                as unsafe extern "C-unwind" fn(
+                    *mut AnyObject,
+                    objc2::runtime::Sel,
+                    *mut AnyObject,
+                ) -> usize,
+        );
+        let _ = objc2::ffi::class_addMethod(
+            cls as *const objc2::runtime::AnyClass as *mut objc2::runtime::AnyClass,
+            selector,
+            imp,
+            c"Q@:@".as_ptr(),
+        );
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -861,11 +1388,7 @@ fn main() {
     disable_persistent_ui_restoration();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }))
         .invoke_handler(tauri::generate_handler![
             desktop_status,
@@ -887,6 +1410,9 @@ fn main() {
             let updater_state = Arc::new(updater::UpdaterState::new(&version));
             app.manage(updater_state);
             let handle = app.handle().clone();
+            let _ = APP_HANDLE.set(handle.clone());
+            #[cfg(target_os = "macos")]
+            install_termination_handler();
             let menu = build_menu(&handle)?;
             handle.set_menu(menu)?;
             #[cfg(unix)]
@@ -902,6 +1428,7 @@ fn main() {
                 }
                 if SIGNAL_RECEIVED.load(Ordering::SeqCst) {
                     let managed = signal_handle.state::<Arc<AppState>>().inner().clone();
+                    managed.allow_exit.store(true, Ordering::SeqCst);
                     shutdown_sidecar(&managed);
                     signal_handle.exit(0);
                     return;
@@ -942,17 +1469,118 @@ fn main() {
         .run(|app, event| match event {
             RunEvent::WindowEvent {
                 label,
-                event: WindowEvent::CloseRequested { .. },
+                event: WindowEvent::CloseRequested { api, .. },
                 ..
             } if label == MAIN_WINDOW => {
                 let state = app.state::<Arc<AppState>>().inner().clone();
-                shutdown_sidecar(&state);
-                app.exit(0);
+                match decide_close_action(
+                    &state.current_phase(),
+                    state.allow_exit.load(Ordering::SeqCst),
+                    state.shutting_down.load(Ordering::SeqCst),
+                ) {
+                    CloseAction::Hide => {
+                        api.prevent_close();
+                        hide_main_window(app);
+                    }
+                    CloseAction::Quit => {
+                        state.allow_exit.store(true, Ordering::SeqCst);
+                        shutdown_sidecar(&state);
+                    }
+                }
             }
-            RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => {
+                show_main_window(app);
+            }
+            RunEvent::ExitRequested { api, code, .. } => {
+                let state = app.state::<Arc<AppState>>().inner().clone();
+                if state.allow_exit.load(Ordering::SeqCst) {
+                    shutdown_sidecar(&state);
+                    return;
+                }
+                if code.is_none() {
+                    api.prevent_exit();
+                    request_quit(app, "exit-requested");
+                } else {
+                    shutdown_sidecar(&state);
+                }
+            }
+            RunEvent::Exit => {
                 let state = app.state::<Arc<AppState>>().inner().clone();
                 shutdown_sidecar(&state);
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decides_close_action_by_startup_and_exit_state() {
+        assert_eq!(
+            decide_close_action("starting", false, false),
+            CloseAction::Hide
+        );
+        assert_eq!(
+            decide_close_action("ready", false, false),
+            CloseAction::Hide
+        );
+        assert_eq!(
+            decide_close_action("error", false, false),
+            CloseAction::Quit
+        );
+        assert_eq!(decide_close_action("ready", true, false), CloseAction::Quit);
+        assert_eq!(decide_close_action("ready", false, true), CloseAction::Quit);
+    }
+
+    #[test]
+    fn parses_desktop_activity_and_http_bodies() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"busy\":true,\"runningSessions\":1,\"queuedInputs\":2,\"pendingApprovals\":0,\"runningAutomations\":1,\"runningDelegations\":0,\"runningEvals\":0,\"total\":4}";
+        let body = parse_http_json_body(raw).expect("body");
+        let activity = parse_desktop_activity(&body).expect("activity");
+        assert!(activity.busy);
+        assert_eq!(activity.running_sessions, 1);
+        assert_eq!(activity.queued_inputs, 2);
+        assert_eq!(activity.running_automations, 1);
+        assert_eq!(activity.total, 4);
+
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n{\"busy\":false,\"t\r\n9\r\notal\":0}\n\r\n0\r\n\r\n";
+        let chunked_body = parse_http_json_body(chunked).expect("chunked body");
+        let idle = parse_desktop_activity(&chunked_body).expect("idle activity");
+        assert!(!idle.busy);
+        assert_eq!(idle.total, 0);
+
+        assert!(parse_http_json_body(b"HTTP/1.1 500 Internal Server Error\r\n\r\n{}").is_none());
+        assert!(parse_desktop_activity("not json").is_none());
+    }
+
+    #[test]
+    fn formats_quit_and_update_confirmation_prompts() {
+        let activity = DesktopActivity {
+            busy: true,
+            running_sessions: 1,
+            queued_inputs: 2,
+            pending_approvals: 0,
+            running_automations: 1,
+            running_delegations: 1,
+            running_evals: 0,
+            total: 5,
+        };
+        let (title, message, button) = format_confirm_prompt(&activity, ConfirmAction::Quit);
+        assert_eq!(title, "Quit Omatelier?");
+        assert_eq!(button, "Quit");
+        assert!(message.contains("1 running chat"));
+        assert!(message.contains("1 active subagent"));
+        assert!(message.contains("2 queued messages"));
+        assert!(message.contains("1 running automation"));
+        assert!(message.contains("close the window instead"));
+
+        let (update_title, update_message, update_button) =
+            format_confirm_prompt(&activity, ConfirmAction::Update);
+        assert_eq!(update_title, "Install Update and Restart?");
+        assert_eq!(update_button, "Restart & Update");
+        assert!(update_message.contains("interrupt them"));
+    }
 }

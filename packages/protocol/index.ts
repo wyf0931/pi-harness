@@ -260,6 +260,23 @@ export type Session = {
   busy?: boolean
 }
 export type SessionActivity = { running: number[] }
+export type DesktopActivityItemKind = 'session' | 'queue' | 'approval' | 'automation' | 'delegation' | 'eval'
+export type DesktopActivityItem = {
+  kind: DesktopActivityItemKind
+  label: string
+  sessionId?: number
+}
+export type DesktopActivity = {
+  busy: boolean
+  runningSessions: number
+  queuedInputs: number
+  pendingApprovals: number
+  runningAutomations: number
+  runningDelegations: number
+  runningEvals: number
+  total: number
+  items: DesktopActivityItem[]
+}
 export type ToolMessage = {
   id: string
   kind: 'tool'

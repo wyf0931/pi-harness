@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -1593,6 +1593,66 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         else end()
       })
       return async () => { await watch.stop() }
+    },
+    async desktopActivity() {
+      const watch = await harness.watchTaskGraph(ctx)
+      let graph: TaskGraph
+      try {
+        graph = watch.value
+      } finally {
+        await watch.stop()
+      }
+      const activeIds = [...new Set(
+        Object.values(graph.tasks)
+          .filter(task => runTaskKinds.has(task.kind))
+          .map(task => task.conversationId),
+      )].sort((a, b) => a - b)
+
+      const items: DesktopActivityItem[] = []
+      let runningSessionCount = 0
+      let runningDelegationCount = 0
+      for (const id of activeIds) {
+        const info = await harness.snapshot(SessionInfo, id, ctx)
+        if (!info || info.deleted) continue
+        if (info.workspace && !info.internal) {
+          runningSessionCount += 1
+          items.push({ kind: 'session', label: info.title || `Session #${id}`, sessionId: id })
+        } else if (info.internal && info.parent) {
+          runningDelegationCount += 1
+          items.push({ kind: 'delegation', label: info.title || `Subagent #${id}`, sessionId: info.parent })
+        }
+      }
+
+      let queuedInputs = 0
+      let cursor: Cursor | undefined
+      do {
+        const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+        for (const record of page.items) {
+          const info = await harness.snapshot(SessionInfo, record.id, ctx)
+          if (!info?.workspace || info.deleted || info.internal) continue
+          const inbox = await harness.snapshot(InboxDoc, record.id, ctx)
+          const pending = (inbox?.items ?? []).filter(item => item.mode !== 'write').length
+          if (pending > 0) {
+            queuedInputs += pending
+            items.push({ kind: 'queue', label: info.title || `Session #${record.id}`, sessionId: record.id })
+          }
+        }
+        cursor = page.next
+      } while (cursor)
+
+      const evalIds = evalManager?.activeRuns() ?? []
+      for (const evalId of evalIds) {
+        items.push({ kind: 'eval', label: `Evaluation ${evalId.slice(0, 8)}` })
+      }
+
+      return {
+        runningSessions: runningSessionCount,
+        queuedInputs,
+        pendingApprovals: 0,
+        runningDelegations: runningDelegationCount,
+        runningEvals: evalIds.length,
+        items,
+      }
     },
     async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await osSandbox.close(); await mcp.close(); await memory.close() },
   }
