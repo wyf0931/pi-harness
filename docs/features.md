@@ -863,13 +863,16 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F60",
     "issue": 136,
     "stage": "active",
-    "behavior": "Scheduled tasks 支持编辑已创建任务（名称、Workspace、重复间隔、Prompt 与 Agent Profile），弹窗预填当前值，保存后列表与持久化数据更新并跨 Host 重启保留；保留任务 ID、启用状态与 lastSession/lastError 运行记录，启用的任务仅在间隔变更时按当前时间重算 nextAt，未变更间隔及暂停任务保留原 nextAt；进行中的 Run 使用派发时配置快照，编辑不创建会话、不触发运行；Host 按任务指定 Profile 解析并创建自动化会话（instructions/tools/skills/memory/MCP 按该 Agent 生效），Profile 缺失时保存返回可读 4xx 且调度失败记录到失败原因与 lastError，不静默回退其它 Agent；旧任务缺少 profileId 迁移为 Default；列表展示 Agent 列，新建/编辑弹窗使用共享 SelectMenu 选择 Agent，Profile 加载失败显示错误并禁用提交；支持中英文、焦点恢复、重复提交 busy 防护、390px 布局与 Chrome/WebKit 回归。",
+    "behavior": "Scheduled tasks 支持编辑已创建任务（名称、Workspace、重复间隔、Prompt 与 Agent Profile），弹窗预填当前值，保存后列表与持久化数据更新并跨 Host 重启保留；保留任务 ID、启用状态与 lastSession/lastError 运行记录，启用的任务仅在间隔变更时按当前时间重算 nextAt，未变更间隔及暂停任务保留原 nextAt；进行中的 Run 使用派发时配置快照，编辑不创建会话、不触发运行；Host 按任务指定 Profile 解析并创建自动化会话（instructions/tools/skills/memory/MCP 按该 Agent 生效），Profile 缺失时保存返回可读 4xx 且调度失败记录到失败原因与 lastError，不静默回退其它 Agent；旧任务缺少 profileId 迁移为 Default；列表展示 Agent 列，新建/编辑弹窗使用共享 SelectMenu 选择 Agent（桌面 Agent 与 Repeat every 为 1 行 2 列等宽同高并排，560px 以下单列，Agent 触发器撑满列宽并保留完整名称 title），Profile 加载失败显示错误并禁用提交，错误提示位于两列行下方；支持中英文、焦点恢复、重复提交 busy 防护、390px 布局与 Chrome/WebKit 回归。",
     "verification": "npm run test:automation-edit",
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-edit",
-      "verifiedAt": "2026-12-23T15:55:34.404Z",
-      "exitCode": 0
+      "verifiedAt": "2026-12-24T14:59:24.148Z",
+      "exitCode": 0,
+      "tests": 6,
+      "pass": 6,
+      "fail": 0
     }
   },
   {

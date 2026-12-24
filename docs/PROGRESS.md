@@ -1,3 +1,14 @@
+## 2026-12-24 · #166 Automations 弹窗 Agent 与 Repeat every 1 行 2 列布局
+
+任务分支 `wyf0931/new-edit-automation-agent-repeat-every-1-2`（提交 `db89289`，同步 `develop` 合并提交 `f72b155`）已以 `git merge --no-ff` 合入本地 `develop`（`2722f47`，解决 `CHANGELOG.md` 与 `tests/automation-edit.test.mjs` 中与 `develop` 新条目/`Chat` 默认 Agent 命名的冲突）。
+
+- **两列布局与控件对齐**：`apps/web/src/LibraryPages.tsx` 的 `AutomationDialog` 将 Agent 与 Repeat every (minutes) 包入 `.automation-schedule-fields` 行容器，桌面 `repeat(2, minmax(0, 1fr))` 等宽并排、gap `10px 12px`，Name / Workspace / Prompt / hint / 错误与 `DialogActions` 仍保持整行；Agent 选择器复用 `.select-control` 约定撑满列宽，触发器高度/圆角/背景与 `.input` 一致，`SelectMenu` 触发器新增当前标签 `title` 并在长名称下省略不挤压图标；Repeat 改为一致的 `control-form-field` 标签结构（保留可点击 label、`min/max/step` 与 60 默认值），`profileId` 状态与创建/保存 payload 不变；`@media (max-width: 560px)` 回退单列，390px 无横向溢出。
+- **测试与文档**：`tests/automation-edit.test.mjs` 新增 `assertScheduleLayout` 校验桌面同一水平行、两列等宽填满、Agent 触发器与 Repeat 输入同高同宽、390px 堆叠单列、Agent `title` 随选择更新、Profile 加载错误位于两列行下方；同步更新 `docs/features.md` F60 行为描述、`docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`OMA_SKIP_BUILD=1 node --test tests/automation-edit.test.mjs`（6/6，Chrome 与 WebKit）；同步 `develop` 后复跑 `npm run check`、`npm run lint`、`git diff --check`、`npm run build` 与 `tests/automation-edit.test.mjs`（6/6）；合入后的 `develop`（`2722f47`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F60`（6/6，F60 passing）。
+
+未验证条件：`tests/automation-runs.test.mjs` 两个真实运行用例因本机未配置模型凭据/默认模型分别以 `model_error` / `no_model` 失败（未含本次改动的基线同样失败，非本次改动引入）；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；真实 `Omatelier.app` 窗口中 Light/Dark 与中文窄屏视觉 UAT 待在 `develop` 确认。
+
 ## 2026-12-24 · #167 Chat 附件受控落盘、只读沙箱隔离与 `Chat` 指令优化
 
 任务分支 `wyf0931/fix-167-chat-upload-paths`（提交 `e9b0463`）已以 `git merge --no-ff` 合入本地 `develop`（`94d121f`）。
