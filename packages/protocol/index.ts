@@ -1396,8 +1396,8 @@ export type EvalComposeInput = {
   reflection?: string
 }
 
-// #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents)
-export const REGISTRY_RESOURCE_KINDS = ['skill', 'command', 'mcp', 'extension', 'agent'] as const
+// #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents / Teams)
+export const REGISTRY_RESOURCE_KINDS = ['skill', 'command', 'mcp', 'extension', 'agent', 'team'] as const
 export type RegistryResourceKind = typeof REGISTRY_RESOURCE_KINDS[number]
 export type RegistrySourceKind = 'official' | 'skills-sh' | 'custom'
 export type RegistryInstallScope = 'user' | 'workspace'
@@ -1442,12 +1442,29 @@ export type AgentRegistryPayload = {
   recommendedExtensions?: string[]
 }
 
+export type TeamRegistryMember = {
+  agent: string
+  agentRef?: string
+  role: string
+  artifact: string
+  handoff: string
+}
+export type TeamRegistryPayload = {
+  workflow: string
+  mode: TeamMode
+  leader: string
+  leaderRef?: string
+  members: TeamRegistryMember[]
+  recommendedAgents?: string[]
+}
+
 export type RegistryEntryPayload =
   | SkillRegistryPayload
   | CommandRegistryPayload
   | McpRegistryPayload
   | ExtensionRegistryPayload
   | AgentRegistryPayload
+  | TeamRegistryPayload
 
 export type InstalledRegistryRecord = {
   kind: RegistryResourceKind

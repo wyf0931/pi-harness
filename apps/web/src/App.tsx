@@ -291,9 +291,13 @@ export function App() {
   }
 
   async function refresh() {
-    const [config, existing] = await Promise.all([api.settings(), api.sessions()])
+    const [config, existing, availableProfiles, availableTeams] = await Promise.all([
+      api.settings(), api.sessions(), controls.profiles(), controls.teams(),
+    ])
     setSettings(config)
     setSessions(existing)
+    setProfiles(availableProfiles)
+    setTeams(availableTeams)
   }
 
   function reload() {

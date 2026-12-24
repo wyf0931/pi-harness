@@ -45,5 +45,28 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
         return { team }
       })
     },
+    async save(id: string, input: TeamInput) {
+      if (new Set(input.members.map(member => member.role.toLowerCase())).size !== input.members.length) return { error: 'Each member needs a unique name.' }
+      return store.update(draft => {
+        const index = (draft.teams ?? []).findIndex(team => team.id === id)
+        if (index < 0) return { error: 'Team not found.' }
+        const resolved = resolve(input)
+        if (!resolved) return { error: 'Choose available profiles.' }
+        if (draft.teams?.some(team => team.id !== id && team.name.toLowerCase() === input.name.toLowerCase())) {
+          return { error: 'A team with this name already exists.' }
+        }
+        const team: AgentTeam = { ...input, id }
+        draft.teams = [...(draft.teams ?? [])]
+        draft.teams[index] = team
+        return { team }
+      })
+    },
+    async remove(id: string) {
+      return store.update(draft => {
+        const before = (draft.teams ?? []).length
+        draft.teams = (draft.teams ?? []).filter(team => team.id !== id)
+        return draft.teams.length < before ? 'removed' as const : 'missing' as const
+      })
+    },
   }
 }

@@ -1,5 +1,15 @@
 # 设计决策
 
+## 2026-12-25 · 采用 Hub-and-Spoke 总参调度 + 磁盘事实源 + 独立 QA/Eval（替代消息总线与并发 Blackboard）（#169–#173）
+
+结合 Hacker News 工程实践、Anthropic *Building Effective Agents* / *Worse Together*、Martin Fowler *Accidental Blackboard* 与生产级 RAG 评估共识，团队编排与共享上下文做出以下架构决策：
+
+1. **拒绝扁平群聊、消息总线与自由竞争 Blackboard**：采用**单一总参（`Chief of Staff`）Orchestrator + 隔离 Worker + 磁盘事实源（`HANDBOOK.md` + 单写入 `PROGRESS.md` + 产物文件指针）**。所有委派通过精简 Context Pack（≤300 字）+ 文件路径指针传递，消除“传话筒失真”、Token 爆炸与并发覆盖竞态。
+2. **平台硬护栏而非纯提示词约束**：`extensionsFor` 将单一 `allowDelegation` 拆细为 `allowAskUser` / `allowSubagents` / `allowAgentAdmin`；子会话/Team/子代理恒强制 `allowAgentAdmin: false`；`orchestrator` Leader 的 `list_agents`/`delegate_agent` 强制限定在 `teamRoster` 内，且仅其 `ask_user` 卡片经 Pi Durable Signal 转发至父 Team 会话挂起/恢复。
+3. **Builder ≠ Verifier 独立验收与 RAG 黄金集解耦**：新增官方角色 **`QA & Eval Engineer`**（不具备 `create_agent`/`update_agent`/`delegate_agent`），把 Agent 与 RAG 从 MVP 推向生产时强制先单独评估检索层（`Recall@K`/`MRR`），再评估生成层（`Faithfulness`/`Answer Relevancy`/`Citation Coverage`/无答案拒答率）。
+4. **Team 模板可移植化**：`registry/teams.json` 严格引用可移植 Agent 名称（`scripts/validate-registry.mjs` 拒绝 UUID）；安装时自动补装缺失官方 Agent 并映射本地 UUID；卸载 Team 绝不误删被引用的 Agent Profiles。
+5. **高权限 Agent 管理工具保持 Opt-in**：`get_agent` / `create_agent` / `update_agent` 归入独立 **System** 分组，不进入 `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`；模型工具调用禁止授予管理权限或自身不具备的工具，禁止自我修改与未确认修改默认 `Chat`，全部写操作附 `expectedRevision` 并发保护与无凭据 `agentAuditLog`。
+
 ## 2026-12-24 · 通用 Deep Research Agent（`Researcher`）与双技能综合架构（#168）
 
 基于 Hacker News 对主流 Deep Research 工具高频失效模式（“信息墙/SEO 汇编”“骑墙无观点”“真链接错数字”“同源回声室”“过早收敛/死循环”“偷运前提”）及 DEFT/FINDER、FutureSearch RetroSearch 与 Anthropic 多代理研究实践的分析，在官方 Registry 新增通用探索性研究角色 **`Researcher`**（`official/agent-researcher@1.0.0`）及两项互补协议型技能：

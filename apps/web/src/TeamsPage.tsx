@@ -1,46 +1,64 @@
 import { Fragment, useState } from 'react'
-import { ChevronDown, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
+import { UsersRound } from 'lucide-react'
+import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 
-export function TeamsPage({ teams, profiles, added }: {
-  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void
+export function TeamsPage({ teams, profiles, added, changed }: {
+  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; changed?: () => void
 }) {
   const { t } = useI18n()
+  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [adding, setAdding] = useState(false)
+  const registry = useRegistryDiscover({
+    kind: 'team',
+    enabled: view === 'discover',
+    onChanged: async () => { changed?.() },
+  })
   const profileName = (id: string) => profiles.find(profile => profile.id === id)?.name ?? t('teams.unavailableProfile')
   return <div className="control-list">
     <div className="control-heading">
-      <h2>{t('teams.heading')}</h2>
-      <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setAdding(true)} />
+      <div className="skills-heading-group">
+        <h2>{view === 'discover' ? t('registry.discoverTeams') : t('teams.heading')}</h2>
+        <div className="app-tabs" role="tablist" aria-label={t('registry.teamsViewsAria')}>
+          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
+        </div>
+      </div>
+      {view === 'discover'
+        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
+        : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setAdding(true)} />}
     </div>
-    {!teams.length && <p className="control-empty">{t('teams.empty')}</p>}
-    <div className="control-grid">
-      {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
-        <div className="control-row"><UsersRound size={18} aria-hidden="true" /><h3>{team.name}</h3></div>
-        <p className="control-muted">
-          {team.mode === 'orchestrator'
-            ? t('teams.orchestratorMode')
-            : team.mode === 'sequential'
-              ? t('teams.sequentialHandoff')
-              : t('teams.parallelCollaboration')}
-          {' · '}{t('teams.membersCount', { count: team.members.length })}
-        </p>
-        <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
-        <details className="profile-details">
-          <summary>{t('teams.workflow')} <ChevronDown size={14} aria-hidden="true" /></summary>
-          {team.workflow && <p>{team.workflow}</p>}
-          <ul className="team-roster">{team.members.map(member => <li key={member.role}>
-            <strong>{member.role}</strong> · {profileName(member.profileId)}
-            <p className="control-muted">{member.artifact}{member.handoff && ' · ' + member.handoff}</p>
-          </li>)}</ul>
-        </details>
-      </article>)}
-    </div>
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
+      {!teams.length && <p className="control-empty">{t('teams.empty')}</p>}
+      <div className="control-grid">
+        {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
+          <div className="control-row"><UsersRound size={18} aria-hidden="true" /><h3>{team.name}</h3></div>
+          <p className="control-muted">
+            {team.mode === 'orchestrator'
+              ? t('teams.orchestratorMode')
+              : team.mode === 'sequential'
+                ? t('teams.sequentialHandoff')
+                : t('teams.parallelCollaboration')}
+            {' · '}{t('teams.membersCount', { count: team.members.length })}
+          </p>
+          <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
+          <details className="profile-details">
+            <summary>{t('teams.workflow')} <ChevronDown size={14} aria-hidden="true" /></summary>
+            {team.workflow && <p>{team.workflow}</p>}
+            <ul className="team-roster">{team.members.map(member => <li key={member.role}>
+              <strong>{member.role}</strong> · {profileName(member.profileId)}
+              <p className="control-muted">{member.artifact}{member.handoff && ' · ' + member.handoff}</p>
+            </li>)}</ul>
+          </details>
+        </article>)}
+      </div>
+    </>}
     {adding && <TeamDialog profiles={profiles} close={() => setAdding(false)}
       saved={team => { added(team); setAdding(false) }} />}
   </div>
