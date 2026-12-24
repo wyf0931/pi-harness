@@ -67,8 +67,8 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
   {
     id: 'system',
     label: 'System',
-    description: 'Workspace overview, skills, agent list, and Library publishing',
-    tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
+    description: 'Workspace overview, skills, agent list, Library publishing, and user questions',
+    tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user'],
   },
 ]
 
@@ -86,6 +86,7 @@ const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
   load_skill: 'Load skill',
   list_agents: 'List agents',
   publish_artifact: 'Publish artifact',
+  ask_user: 'Ask user',
 }
 
 export function profileToolLabel(tool: string): string {

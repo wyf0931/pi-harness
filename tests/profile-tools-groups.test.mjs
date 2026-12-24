@@ -22,7 +22,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['delegate_agent'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
-    ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
+    ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user'],
   ])
 
   const flattened = groups.flatMap(group => group.tools)
@@ -46,6 +46,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.equal(profileToolLabel('load_skill'), 'Load skill')
   assert.equal(profileToolLabel('list_agents'), 'List agents')
   assert.equal(profileToolLabel('publish_artifact'), 'Publish artifact')
+  assert.equal(profileToolLabel('ask_user'), 'Ask user')
   assert.equal(profileToolLabel('search_tools'), 'search_tools')
 })
 
@@ -250,7 +251,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Delegation', tools: ['delegate_agent'] },
       { name: 'Discovery', tools: ['search_tools'] },
       { name: 'Models', tools: ['generate_image', 'classify_text'] },
-      { name: 'System', tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'] },
+      { name: 'System', tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()
@@ -299,7 +300,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const expectedAfterCreate = [
       'read', 'edit', 'find', 'ls', 'delegate_agent',
-      'list_workspace_files', 'list_skills', 'load_skill',
+      'list_workspace_files', 'list_skills', 'load_skill', 'ask_user',
       'codemode', 'search_tools', 'generate_image', 'classify_text',
     ]
     const saved = (await json(host, '/profiles')).find(item => item.name === 'Grouped tools check')
@@ -325,7 +326,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const expectedAfterEdit = [
       'read', 'write', 'edit', 'find', 'ls', 'delegate_agent',
-      'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact',
+      'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact', 'ask_user',
       'codemode', 'search_tools', 'generate_image',
     ]
     await page.reload()

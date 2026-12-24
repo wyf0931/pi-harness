@@ -9,6 +9,7 @@ import { artifactFrom } from './artifacts.ts'
 import { delegationDetailsOf } from './delegation.ts'
 import type { DelegationDetails } from './delegation.ts'
 import { GuardrailEventEntry } from './guardrails.ts'
+import { UserQuestionEventEntry } from './user-questions.ts'
 import { StageEntry, StageRoutingDoc } from './orchestrator.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
@@ -163,6 +164,27 @@ async function entrySteps(
           ...(event.toolName ? { toolName: event.toolName } : {}),
         }),
         output: limitDetail(event.detail ? `${event.summary}\n\n${event.detail}` : event.summary),
+      })
+    }
+    if (UserQuestionEventEntry.is(entry) && entry.data) {
+      const event = entry.data
+      steps.push({
+        id: `${id}-${entry.id}-uq-${event.event}`,
+        kind: 'tool',
+        name: `ask_user (${event.event})`,
+        status: event.event === 'asked' ? 'starting'
+          : event.event === 'answered' ? 'succeeded'
+          : event.event === 'cancelled' ? 'stopped'
+          : 'failed',
+        at: event.at,
+        durationMs: event.durationMs,
+        seat,
+        params: structuredDetail({
+          questionId: event.questionId,
+          event: event.event,
+          questionCount: event.questionCount,
+          ...(event.cancelledReason ? { cancelledReason: event.cancelledReason } : {}),
+        }),
       })
     }
     if (AuxiliaryModelEntry.is(entry) && entry.data) {

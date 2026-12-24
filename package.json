@@ -86,6 +86,7 @@
     "test:desktop": "node --test tests/desktop.test.mjs",
     "test:ops": "node --test tests/ops.test.mjs",
     "test:ime": "npm run build && node --test tests/ime.test.mjs",
+    "test:user-questions": "npm run build && node --test tests/user-questions.test.mjs",
     "test:settings-help": "npm run build && node --test tests/settings-field-help.test.mjs"
   },
   "dependencies": {

@@ -10,6 +10,8 @@ import { artifactFrom } from './artifacts.ts'
 import { uploadedFiles } from './chat-uploads.ts'
 import { isRuntimeContextBlock, stripRuntimeContext } from './runtime-context.ts'
 import { StageEntry, isOrchestratorHandoff } from './orchestrator.ts'
+import { UserQuestionEntry, projectUserQuestionMessage } from './user-questions.ts'
+import type { UserQuestionRecord } from './user-questions.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -31,7 +33,7 @@ const toolActions: Record<string, readonly [string, string?]> = {
   list_workspace_files: ['List workspace files'], list_skills: ['List skills'],
   search_memory: ['Search memory', 'query'], read_memory: ['Read memory', 'id'],
   save_memory: ['Save memory', 'title'], delete_memory: ['Delete memory', 'id'],
-  list_agents: ['List agents'], delegate_agent: ['Delegate to', 'agent'],
+  list_agents: ['List agents'], delegate_agent: ['Delegate to', 'agent'], ask_user: ['Ask user'],
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {
@@ -135,12 +137,24 @@ function projectSessionUsage(entries: readonly EntryRecord[], doc: unknown): Rep
   return { ...latestUsageIdentity(entries, doc), ...totals }
 }
 
-export function projectEntries(entries: readonly EntryRecord[], live?: LiveState, privateCode = false): Message[] {
+export function projectEntries(
+  entries: readonly EntryRecord[],
+  live?: LiveState,
+  privateCode = false,
+  userQuestions?: ReadonlyMap<string, Readonly<UserQuestionRecord>>,
+): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
+  const seenQuestions = new Set<string>()
   let turnUsage: ReplyUsage | undefined
   let pendingCommand: { id: string; command: CommandRun } | undefined
   for (const entry of entries) {
+    if (UserQuestionEntry.is(entry) && entry.data) {
+      if (!seenQuestions.has(entry.data.questionId)) {
+        seenQuestions.add(entry.data.questionId)
+        messages.push(projectUserQuestionMessage(entry.id, entry.data, userQuestions?.get(entry.data.questionId)))
+      }
+    }
     if (GeneratedImageEntry.is(entry) && entry.data) {
       messages.push({ id: 'output-' + entry.id, kind: 'generated-image', artifactId: entry.id, title: entry.data.title })
     }
@@ -252,14 +266,22 @@ export function projectInbox(inbox: Readonly<InboxState> | undefined): QueuedInp
   }])
 }
 
-export function projectView(view: ConversationView, privateCode: boolean, maxRetries = DEFAULT_RETRY_POLICY.maxRetries, contextUsage?: ContextUsage, stats?: SessionStats, stageRouting?: SessionStageRouting): Snapshot {
+export function projectView(
+  view: ConversationView,
+  privateCode: boolean,
+  maxRetries = DEFAULT_RETRY_POLICY.maxRetries,
+  contextUsage?: ContextUsage,
+  stats?: SessionStats,
+  stageRouting?: SessionStageRouting,
+  userQuestions?: ReadonlyMap<string, Readonly<UserQuestionRecord>>,
+): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   const usage = projectSessionUsage(view.entries, view.docs['pi.usage'])
   return {
-    messages: projectEntries(view.entries, live, privateCode),
+    messages: projectEntries(view.entries, live, privateCode, userQuestions),
     ...(usage ? { usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stats ? { stats } : {}),

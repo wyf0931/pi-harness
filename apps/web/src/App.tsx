@@ -1,4 +1,5 @@
-import { fileSource, isProcess, transcriptTurns, TurnProcess } from './TurnProcess.tsx'
+import { TurnProcess, fileSource, isProcess, transcriptTurns } from './TurnProcess.tsx'
+import { UserQuestionCard } from './UserQuestionCard.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
@@ -860,7 +861,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             <TurnProcess messages={turn} busy={current && busy}
               failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
               pauseFollow={() => { follow.current = false }} reveal={source}
-              renderMessage={message => <TranscriptMessage message={message} />} />
+              renderMessage={message => <TranscriptMessage message={message} sessionId={session?.id} />} />
             {forkSource && index === forkBoundaryIndex && (
               <div className="fork-divider" role="separator" aria-label={t('chat.inheritedHistoryAbove')}>
                 <span className="fork-divider-line" aria-hidden="true" />
@@ -1025,7 +1026,7 @@ function readAttachment(file: File) {
   })
 }
 
-function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thinking' }> }) {
+function TranscriptMessage({ message, sessionId }: { message: Exclude<Message, { kind: 'thinking' }>; sessionId?: number }) {
   const { t } = useI18n()
   if (message.kind === 'generated-image') {
     const url = '/api/artifacts/' + message.artifactId
@@ -1058,6 +1059,16 @@ function TranscriptMessage({ message }: { message: Exclude<Message, { kind: 'thi
     <div className="markdown"><MarkdownContent text={message.text} /></div>
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
+  if (message.kind === 'user-question') {
+    if (sessionId === undefined) return null
+    return <UserQuestionCard
+      sessionId={sessionId}
+      message={message}
+      onReply={async (questionId, input) => {
+        await api.replyUserQuestion(sessionId, questionId, input)
+      }}
+    />
+  }
   if (message.kind === 'command') return <p className="control-muted slash-record">
     /{message.name}{message.args ? ' ' + message.args : ''} · {t('chat.commandAccepted')}
   </p>
