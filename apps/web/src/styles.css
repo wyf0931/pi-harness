@@ -926,6 +926,14 @@ pre { line-height: var(--markdown-code-line); }
 .deliverables-pagination .join-item.btn:disabled { opacity: .4; background: transparent; color: var(--muted); }
 .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 12px; margin-inline-start: -8px; color: var(--muted); font-size: 12px; }
 .reply-actions time { margin-inline-start: 4px; }
+.fork-divider { display: flex; align-items: center; gap: 10px; margin-block: 16px; color: var(--muted); font-size: 12px; line-height: 1.4; min-width: 0; }
+.fork-divider-line { flex: 1 1 24px; min-width: 12px; height: 1px; background: var(--border); }
+.fork-divider-label { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; min-width: 0; max-width: 100%; text-align: center; }
+.fork-divider-label svg { flex: none; }
+.fork-divider-source { color: var(--muted); font: inherit; background: transparent; border: 0; padding: 1px 4px; border-radius: 6px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.fork-divider-source { cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+button.fork-divider-source:hover { color: var(--ink); text-decoration-color: currentColor; }
+button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; color: var(--ink); }
 .chat-stats { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 6px;
   min-width: 0; margin-block-start: 6px; color: var(--muted); font-size: 12px; }
 .chat-token-trigger.btn, .chat-context-trigger.btn, .chat-session-stats-trigger.btn { display: inline-flex; align-items: center; gap: 5px;

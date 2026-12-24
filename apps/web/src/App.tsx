@@ -3,9 +3,9 @@ import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -271,6 +271,17 @@ export function App() {
     setError('')
   }
 
+  function sessionForked(child: Session) {
+    setSessions(current => {
+      const filtered = current.filter(item => item.id !== child.id)
+      const parentId = child.forkedFrom?.sessionId
+      const parentIndex = parentId === undefined ? -1 : filtered.findIndex(item => item.id === parentId)
+      if (parentIndex === -1) return [child, ...filtered]
+      return [...filtered.slice(0, parentIndex), child, ...filtered.slice(parentIndex)]
+    })
+    select(child)
+  }
+
   function startDraft(text = '', workspaceId = '') {
     setWorkspace(workspaceId)
     select(null)
@@ -373,11 +384,11 @@ export function App() {
         useSkill: content => startDraft(content, workspace),
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        session={session} sessions={sessions} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles}
         teams={teams}
-        create={create} select={select} renameSession={renameSession} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
+        create={create} select={select} renameSession={renameSession} onForked={sessionForked} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={!session && <Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
@@ -412,11 +423,18 @@ function RetryNotice({ retry }: { retry: LiveRetry }) {
   </p>
 }
 
-function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
+function messageEntryId(messageId: string): number | undefined {
+  const match = /^(?:output-)?(\d+)(?::|$)/.exec(messageId)
+  if (!match) return undefined
+  const value = Number(match[1])
+  return Number.isSafeInteger(value) ? value : undefined
+}
+
+function Conversation({ session, sessions, settings, enabled, profiles, teams, create, select, renameSession, onForked, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
-  session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -502,6 +520,19 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const turns = transcriptTurns(messages)
   const recentIds = new Set(snapshot?.messages.map(message => message.id))
   const latestReply = messages.findLast(message => message.kind === 'assistant')
+  const forkSource = session?.forkedFrom
+  const sourceSession = forkSource ? sessions.find(item => item.id === forkSource.sessionId) : undefined
+  const forkBoundaryIndex = forkSource
+    ? turns.findLastIndex(turn => turn.some(message => {
+      const entryId = messageEntryId(message.id)
+      return entryId !== undefined && entryId <= forkSource.atEntryId
+    }))
+    : -1
+  const forkDisabledReason = session?.team
+    ? t('chat.forkReplyTeamUnavailable')
+    : latestReply && (latestReply.interrupted || latestReply.final === false)
+      ? t('chat.forkReplyUnavailable')
+      : undefined
   const busy = Boolean(snapshot?.busy)
   const busyPreference = session?.team ? undefined : settings.busyEnter
   const whenBusy = busy ? busyPreference : undefined
@@ -823,10 +854,33 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {turns.map((turn, index) => {
           const current = index === turns.length - 1
           const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
-          return <TurnProcess key={anchor.id} messages={turn} busy={current && busy}
-            failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
-            pauseFollow={() => { follow.current = false }} reveal={source}
-            renderMessage={message => <TranscriptMessage message={message} />} />
+          return <Fragment key={anchor.id}>
+            <TurnProcess messages={turn} busy={current && busy}
+              failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
+              pauseFollow={() => { follow.current = false }} reveal={source}
+              renderMessage={message => <TranscriptMessage message={message} />} />
+            {forkSource && index === forkBoundaryIndex && (
+              <div className="fork-divider" role="separator" aria-label={t('chat.inheritedHistoryAbove')}>
+                <span className="fork-divider-line" aria-hidden="true" />
+                <span className="fork-divider-label">
+                  <GitBranch size={13} aria-hidden="true" />
+                  <span>{t('chat.inheritedHistoryAbove')}</span>
+                  {sourceSession ? (
+                    <button type="button" className="fork-divider-source"
+                      title={t('chat.forkedFromTooltip', { title: forkSource.title })}
+                      onClick={() => select(sourceSession)}>
+                      {t('chat.forkedFromTitle', { title: forkSource.title })}
+                    </button>
+                  ) : (
+                    <span className="fork-divider-source" title={t('chat.forkedFromTitle', { title: forkSource.title })}>
+                      {t('chat.forkedFromTitle', { title: forkSource.title })}
+                    </span>
+                  )}
+                </span>
+                <span className="fork-divider-line" aria-hidden="true" />
+              </div>
+            )}
+          </Fragment>
         })}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
@@ -835,7 +889,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted'
           ? t('chat.generationStopped')
           : `${t('chat.runEnded', { reason: snapshot.failure.reason.replaceAll('_', ' ') })}${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
-        {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
+        {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions"
+          props={{ sessionId: session.id, message: latestReply, forkDisabledReason, onForked }} />}
       </div>}
     </div>
     <div className="composer-area">
