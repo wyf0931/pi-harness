@@ -84,7 +84,8 @@
     "validate:themes": "node scripts/validate-themes.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
     "test:desktop": "node --test tests/desktop.test.mjs",
-    "test:ops": "node --test tests/ops.test.mjs"
+    "test:ops": "node --test tests/ops.test.mjs",
+    "test:ime": "npm run build && node --test tests/ime.test.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",

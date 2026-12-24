@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { isImeComposing } from './keyboard.ts'
 import { usePointerBlurGuard } from './popover-guard.ts'
 
 export type SelectMenuOption = {
@@ -79,6 +80,7 @@ export function SelectMenu({
     onPointerDown={blurGuard.press}
     onBlur={event => { if (blurGuard.closes(event)) setOpen(false) }}
     onKeyDown={event => {
+      if (isImeComposing(event)) return
       if (visible && event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -96,6 +98,7 @@ export function SelectMenu({
     </button>
     {visible && <div id={listId} ref={list} className="select-menu-popover" role="listbox" aria-label={ariaLabel}
       onKeyDown={event => {
+        if (isImeComposing(event)) return
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
         const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.select-menu-option:not(:disabled)'))
         if (!buttons.length) return

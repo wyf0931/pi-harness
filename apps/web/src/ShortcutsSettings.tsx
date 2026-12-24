@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Keyboard, RotateCcw } from 'lucide-react'
 import { useI18n } from './i18n/index.ts'
+import { isImeComposing } from './keyboard.ts'
 import {
   customizableShortcuts,
   eventToShortcutBinding,
@@ -26,7 +27,7 @@ export function ShortcutsSettings() {
     if (!editing) return
     const actionId = editing
     function onKeyDown(event: KeyboardEvent) {
-      if (event.repeat) return
+      if (event.repeat || isImeComposing(event)) return
       event.preventDefault()
       event.stopPropagation()
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()

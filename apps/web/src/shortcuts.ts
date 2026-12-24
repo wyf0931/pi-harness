@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isImeComposing } from './keyboard.ts'
 import type { MessageKey } from './i18n/index.ts'
 
 export type ShortcutCategoryId = 'session' | 'sidebar' | 'settings' | 'input' | 'menus'
@@ -179,7 +180,7 @@ export function isValidShortcutBinding(binding: string) {
 }
 
 export function eventToShortcutBinding(event: KeyboardEvent): string | undefined {
-  if (MODIFIER_KEYS.has(event.key)) return undefined
+  if (MODIFIER_KEYS.has(event.key) || isImeComposing(event)) return undefined
   const key = eventKey(event)
   if (!key) return undefined
   const mac = isMacPlatform()
@@ -195,6 +196,7 @@ export function eventToShortcutBinding(event: KeyboardEvent): string | undefined
 }
 
 export function matchesShortcut(event: KeyboardEvent, binding: string): boolean {
+  if (isImeComposing(event)) return false
   const parsed = parseShortcut(binding)
   if (!parsed) return false
   const key = eventKey(event)

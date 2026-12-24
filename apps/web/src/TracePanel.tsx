@@ -8,6 +8,7 @@ import { controls } from './control-api.ts'
 import { ArtifactDialog } from './ArtifactsPage.tsx'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { errorText, useLoad } from './control-ui.tsx'
+import { isImeComposing } from './keyboard.ts'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { RunStatus, RunTime, runDuration, runNote } from './RunStatus.tsx'
@@ -239,6 +240,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   useEffect(() => {
     if (!stepId) return
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return
       if (event.key === 'Escape') setStepId(undefined)
     }
     window.addEventListener('keydown', onKeyDown)
