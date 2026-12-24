@@ -939,8 +939,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "stage": "active",
     "behavior": "Chat detail 回复操作行新增分叉（Fork）按钮：在最新已完成 assistant 回复的操作组内提供分支图标按钮（中英文 aria-label/tooltip：分叉到新对话 / Fork into a new chat），点击调用 POST /api/sessions/:id/fork 基于 Pi Durable Conversation.fork() 创建独立新会话并自动打开；新会话拥有独立 session ID、完整继承截至锚点的历史消息与模型/Profile/workspace/worktree 配置、标题按 (1) 递增去重并出现在左侧 Sidebar 同一工作区（与源会话相邻），记录 forkedFrom 元数据并在继承历史与新消息之间显示分支分隔行（以上为继承的历史消息 / Inherited history above，可点击跳回源会话）；后续对话与源会话完全隔离，支持重命名/置顶/删除与重启持久化；运行中、Team、自动化、委派内部会话及非法锚点返回可读错误且不产生半成品会话。",
     "verification": "npm run test:session-fork",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-fork",
+      "verifiedAt": "2026-12-24T04:08:58.264Z",
+      "exitCode": 0
+    }
   }
 ]
 ```
