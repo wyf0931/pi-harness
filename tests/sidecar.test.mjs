@@ -82,9 +82,44 @@ test('Bun single-file sidecar runs `oma webui` with embedded assets, CodeMode wo
       ].join('\n\n'))
       return
     }
+    if (step === 2) {
+      step++
+      response.end([
+        'data: ' + JSON.stringify(frame({
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_ls_1',
+              type: 'function',
+              function: { name: 'ls', arguments: JSON.stringify({}) },
+            },
+            {
+              index: 1,
+              id: 'call_find_1',
+              type: 'function',
+              function: { name: 'find', arguments: JSON.stringify({ pattern: '**/*.txt' }) },
+            },
+            {
+              index: 2,
+              id: 'call_grep_1',
+              type: 'function',
+              function: { name: 'grep', arguments: JSON.stringify({ pattern: 'sidecar-needle' }) },
+            },
+          ],
+        }, null)),
+        'data: ' + JSON.stringify(frame({}, 'tool_calls')),
+        'data: [DONE]', '',
+      ].join('\n\n'))
+      return
+    }
     const serialized = JSON.stringify(payload.messages)
     assert.match(serialized, /EXT_OK:bun-standalone/)
     assert.match(serialized, /42/)
+    assert.match(serialized, /nested\//)
+    assert.match(serialized, /nested\/probe\.txt/)
+    assert.match(serialized, /sidecar-needle/)
+    assert.doesNotMatch(serialized, /dir\.close/)
     response.end([
       'data: ' + JSON.stringify(frame({ role: 'assistant', content: 'CLI_E2E_VERIFIED:42' }, null)),
       'data: ' + JSON.stringify(frame({}, 'stop')),
@@ -289,7 +324,7 @@ export default function register(pi: any) {
         instructions: 'Test profile',
         skillIds: [],
         extensionIds: [echoExt.id],
-        tools: ['read', 'codemode'],
+        tools: ['read', 'ls', 'find', 'grep', 'codemode'],
         mcpServers: [],
       },
       status: 201,
@@ -309,9 +344,17 @@ export default function register(pi: any) {
     const configured = providers.find(item => item.name === 'CLI test provider')
     assert.ok(configured)
 
+    const workspaces = await json(host, '/workspaces')
+    const activeWorkspace = workspaces[0]
+    assert.ok(activeWorkspace?.path)
+    await mkdir(join(activeWorkspace.path, 'nested'), { recursive: true })
+    await mkdir(join(activeWorkspace.path, 'empty'), { recursive: true })
+    await writeFile(join(activeWorkspace.path, 'nested', 'probe.txt'), 'hello sidecar-needle\n')
+
     const session = await json(host, '/sessions', {
       body: {
         profile: createdProfile.id,
+        workspace: activeWorkspace.id,
         model: { provider: configured.id, modelId: 'cli-test-model' },
       },
       status: 201,
