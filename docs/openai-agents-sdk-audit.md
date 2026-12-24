@@ -52,7 +52,7 @@
 | 护栏与安全 | 死循环检测与自动纠偏 / Tripwire 熔断 | ⚠️ 仅依赖 `max_turns` 硬停 | ✅ 领先（#99：`GenerationTask.afterTools` Doom-loop 检测，先 `steer` 换路再 `tripwire` 优雅止损） | 全自主运行关键稳定性保障 |
 | 护栏与安全 | HITL 人工审批与暂停/恢复（`needsApproval` / `RunState`） | ✅ 原生 `needsApproval` + `RunState` 序列化恢复 | 📋 已立项（#4 / F03，基于 Pi Durable `beforeTool` `sleep` signal） | 建议降级为 Guardrail 极高危可选升级动作，不频繁打断自主运行 |
 | 会话、记忆与状态 | 会话持久化与上下文压缩（Compaction） | ✅ `SQLiteSession` / `SQLAlchemySession` / Redis | ✅ 已支持（Pi Durable SQLite 会话持久化 + 自动 Compaction） | 原生事务一致 |
-| 会话、记忆与状态 | 跨会话长期记忆（Long-term Memory） | ⚠️ 需接入外部 Memory 服务或自定义 Session | ✅ 领先（#84 / F45：Per-Profile 隔离、`deferred`/`direct` 模式、`local` Markdown+FTS5 与 `mem0` 双后端） | 具备完整 WebUI 管理与检索 |
+| 会话、记忆与状态 | 跨会话长期记忆（Long-term Memory） | ⚠️ 需接入外部 Memory 服务或自定义 Session | ✅ 领先（#84 / F45 / #158：Per-Profile 隔离、`deferred`/`direct` 模式、Local-only Markdown+FTS5） | 具备完整 WebUI 管理与检索 |
 | 会话、记忆与状态 | 会话检查点（Checkpoint）与分支（Fork） | ⚠️ 需手动复制 Session 历史 | 📋 已立项（#5 / F15；Pi Durable 底层已有 `fork()`，待接出 WebUI 与命名检查点） | 建议结合文件回滚评估 |
 | 会话、记忆与状态 | 会话存储加密（`EncryptedSession`） | ✅ 内置 `EncryptedSession`（Fernet 加密） | ❌ 缺失（`sessions.sqlite` 明文存储；`preferences.json` 权限 `0600`） | 本地单用户场景低优，敏感部署按需评估 |
 | 可观测性与 Tracing | 本地可视化 Trace 时间线与只读回放 | ✅ 依赖 OpenAI Hosted Traces Dashboard 或第三方平台 | ✅ 领先（F10 + #33/#34/#40/#41：本地零外发时间线、耗时分布、脱敏详情、子代理与 Guardrail 步骤展开） | 数据完全留存本地 |

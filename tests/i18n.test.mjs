@@ -298,7 +298,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
       ['对话', '消息投递'],
       ['模型', '模型'],
       ['技能', '技能发现'],
-      ['记忆', '记忆后端'],
+      ['记忆', '本地记忆存储'],
     ]) {
       await settingsZh.getByRole('button', { name: sectionLabel, exact: true }).click()
       await settingsZh.getByRole('heading', { name: expectedHeading }).waitFor()

@@ -85,11 +85,6 @@ const automationFields = z.object({
 const automationInput = automationFields.extend({ profileId: token.default(DEFAULT_PROFILE_ID) })
 const memorySettingsInput = z.object({
   backend: z.enum(MEMORY_BACKENDS),
-  mem0BaseUrl: z.string().trim().min(1).max(4096).optional(),
-  mem0UserId: z.string().trim().min(1).max(128).optional(),
-  mem0TimeoutMs: z.number().int().min(1_000).max(60_000).optional(),
-  mem0ApiKey: z.string().trim().max(8192).optional(),
-  clearMem0ApiKey: z.boolean().optional(),
 }) satisfies z.ZodType<MemoryBackendSettingsInput>
 const memoryEntryInput = z.object({
   id: z.string().trim().min(1).max(120).optional(),
@@ -560,20 +555,20 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     return memory.settings()
   })
   server.post('/api/memory/settings', async (request, reply) => {
-    const input = memorySettingsInput.parse(request.body)
+    memorySettingsInput.parse(request.body)
     try {
       reply.header('Cache-Control', 'no-store')
-      return await memory.saveSettings(input)
+      return await memory.saveSettings()
     } catch (error) {
       return reply.code(400).send({ error: sanitizeMemoryError(error) })
     }
   })
   server.post('/api/memory/test', async (request, reply) => {
-    const body = request.body && typeof request.body === 'object' && Object.keys(request.body).length > 0
-      ? memorySettingsInput.parse(request.body)
-      : undefined
+    if (request.body && typeof request.body === 'object' && Object.keys(request.body).length > 0) {
+      memorySettingsInput.parse(request.body)
+    }
     reply.header('Cache-Control', 'no-store')
-    return memory.testConnection(body)
+    return memory.testConnection()
   })
   server.get('/api/memory/profiles/:profileId/entries', async (request, reply) => {
     const { profileId } = profileIdParam.parse(request.params)

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { LocalMarkdownMemoryBackend, Mem0MemoryBackend } from '../packages/pi-adapter/memory.ts'
+import { LocalMarkdownMemoryBackend } from '../packages/pi-adapter/memory.ts'
 import { chooseOption, eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -36,116 +36,6 @@ function sendText(response, model, content) {
     sseFrame(model, {}, 'stop') +
     'data: [DONE]\n\n',
   )
-}
-
-async function startMockMem0Server({ expectedToken, failWithSecret } = {}) {
-  const store = new Map()
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1')
-    const auth = request.headers.authorization
-    if (expectedToken && auth !== `Token ${expectedToken}`) {
-      response.writeHead(401, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ detail: failWithSecret ? `Invalid token ${expectedToken}` : 'Unauthorized' }))
-      return
-    }
-    const chunks = []
-    for await (const chunk of request) chunks.push(chunk)
-    const raw = Buffer.concat(chunks).toString('utf8')
-    const body = raw ? JSON.parse(raw) : undefined
-
-    if (request.method === 'POST' && url.pathname === '/v1/memories/search/') {
-      const query = String(body.query ?? '').toLowerCase()
-      const results = [...store.values()]
-        .filter(item => item.agent_id === body.agent_id && item.user_id === body.user_id)
-        .filter(item => !query || item.memory.toLowerCase().includes(query) || String(item.metadata?.title ?? '').toLowerCase().includes(query))
-        .slice(0, body.limit ?? 10)
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ results }))
-      return
-    }
-    if (request.method === 'POST' && url.pathname === '/v1/memories/') {
-      const id = 'm0-' + randomUUID().slice(0, 8)
-      const now = new Date().toISOString()
-      const text = body.messages?.[0]?.content ?? ''
-      const record = {
-        id,
-        memory: text,
-        agent_id: body.agent_id,
-        user_id: body.user_id,
-        metadata: body.metadata ?? {},
-        created_at: now,
-        updated_at: now,
-      }
-      store.set(id, record)
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ results: [record] }))
-      return
-    }
-    if (request.method === 'GET' && url.pathname === '/v1/memories/') {
-      const agentId = url.searchParams.get('agent_id')
-      const userId = url.searchParams.get('user_id')
-      const limit = Number(url.searchParams.get('limit') ?? 50)
-      const results = [...store.values()]
-        .filter(item => (!agentId || item.agent_id === agentId) && (!userId || item.user_id === userId))
-        .slice(0, limit)
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ results }))
-      return
-    }
-    if (request.method === 'DELETE' && url.pathname === '/v1/memories/') {
-      const agentId = url.searchParams.get('agent_id')
-      const userId = url.searchParams.get('user_id')
-      for (const [id, item] of store) {
-        if (item.agent_id === agentId && item.user_id === userId) store.delete(id)
-      }
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ deleted: true }))
-      return
-    }
-    const idMatch = url.pathname.match(/^\/v1\/memories\/([^/]+)\/?$/)
-    if (idMatch) {
-      const id = decodeURIComponent(idMatch[1])
-      const existing = store.get(id)
-      if (!existing) {
-        response.writeHead(404, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ detail: 'Not found' }))
-        return
-      }
-      if (request.method === 'GET') {
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify(existing))
-        return
-      }
-      if (request.method === 'PUT') {
-        const updated = {
-          ...existing,
-          memory: body.text ?? existing.memory,
-          metadata: { ...existing.metadata, ...body.metadata },
-          updated_at: new Date().toISOString(),
-        }
-        store.set(id, updated)
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify(updated))
-        return
-      }
-      if (request.method === 'DELETE') {
-        store.delete(id)
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ deleted: true }))
-        return
-      }
-    }
-    response.writeHead(404)
-    response.end()
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const { port } = server.address()
-  return {
-    baseUrl: `http://127.0.0.1:${port}`,
-    store,
-    close: () => new Promise(resolve => server.close(resolve)),
-  }
 }
 
 test('Local Markdown + SQLite FTS5 backend indexes EN/CJK queries, syncs manual edits, and enforces strict profile isolation', async () => {
@@ -226,72 +116,76 @@ test('Local Markdown + SQLite FTS5 backend indexes EN/CJK queries, syncs manual 
   }
 })
 
-test('Mem0 REST API v1 adapter enforces profile agent_id isolation, redacts secrets, and degrades gracefully on failure', async () => {
-  const secretKey = 'm0-super-secret-token-9999'
-  const mock = await startMockMem0Server({ expectedToken: secretKey, failWithSecret: true })
+test('Legacy Mem0 preferences migrate cleanly to Local without network calls, secret leaks, or local data loss', { timeout: 30_000 }, async () => {
+  const working = await fixture()
+  const legacySecret = 'm0-legacy-secret-do-not-leak-9999'
+  let externalRequests = 0
+  const trap = createServer((_req, res) => {
+    externalRequests += 1
+    res.writeHead(500)
+    res.end('Should never be called')
+  })
+  trap.listen(0, '127.0.0.1')
+  await once(trap, 'listening')
+  const trapUrl = `http://127.0.0.1:${trap.address().port}`
+
   try {
-    const unconfigured = new Mem0MemoryBackend(() => ({
-      baseUrl: 'https://api.mem0.ai',
-      userId: 'local',
-      timeoutMs: 3_000,
-    }))
-    assert.equal((await unconfigured.health()).status, 'unconfigured')
-
-    const badAuth = new Mem0MemoryBackend(() => ({
-      baseUrl: mock.baseUrl,
-      userId: 'local',
-      timeoutMs: 3_000,
-      apiKey: 'wrong-key-secret-value',
-    }))
-    const badHealth = await badAuth.health()
-    assert.equal(badHealth.status, 'error')
-    assert.doesNotMatch(badHealth.detail ?? '', /wrong-key-secret-value/)
-    assert.doesNotMatch(badHealth.detail ?? '', new RegExp(secretKey))
-
-    const backend = new Mem0MemoryBackend(() => ({
-      baseUrl: mock.baseUrl,
-      userId: 'dev-user',
-      timeoutMs: 5_000,
-      apiKey: secretKey,
-    }))
-    assert.equal((await backend.health()).status, 'ready')
-
-    const savedA = await backend.upsert('profile-a', {
-      title: 'Deploy preference',
-      category: 'preference',
-      content: 'Use single-binary Bun builds on macOS arm64.',
-      tags: ['bun'],
-    }, 'agent')
-    const savedB = await backend.upsert('profile-b', {
-      title: 'Other team note',
-      category: 'note',
-      content: 'Only visible to profile B.',
-      tags: [],
-    }, 'agent')
-
-    const searchA = await backend.list('profile-a', { query: 'Bun' })
-    assert.equal(searchA.entries.length, 1)
-    assert.equal(searchA.entries[0].id, savedA.id)
-
-    // Profile A cannot read or delete Profile B's entry even by ID
-    assert.equal(await backend.get('profile-a', savedB.id), undefined)
-    assert.equal(await backend.remove('profile-a', savedB.id), false)
-    assert.ok(await backend.get('profile-b', savedB.id))
-
-    const updatedA = await backend.upsert('profile-a', {
-      id: savedA.id,
-      title: 'Deploy preference',
-      category: 'preference',
-      content: 'Use Bun single-file builds with SHA-256 checksums.',
-      tags: ['bun', 'release'],
+    // Seed a local memory entry and a legacy Mem0 preference entry before starting the Host.
+    const seedBackend = new LocalMarkdownMemoryBackend(working.data)
+    const seeded = await seedBackend.upsert('default', {
+      title: 'Preserved local note',
+      category: 'fact',
+      content: 'This local Markdown memory must survive legacy Mem0 migration.',
+      tags: ['migration'],
     }, 'user')
-    assert.match(updatedA.content, /SHA-256/)
+    await seedBackend.close()
 
-    assert.equal(await backend.remove('profile-a', savedA.id), true)
-    assert.equal((await backend.list('profile-a')).total, 0)
-    assert.equal((await backend.list('profile-b')).total, 1)
+    const prefsPath = join(working.data, 'preferences.json')
+    await writeFile(prefsPath, JSON.stringify({
+      credentials: {},
+      workspaces: [],
+      mcp: {},
+      mcpEnabled: [],
+      automations: [],
+      memory: {
+        backend: 'mem0',
+        mem0BaseUrl: trapUrl,
+        mem0UserId: 'legacy-user',
+        mem0TimeoutMs: 5000,
+        mem0ApiKey: legacySecret,
+      },
+    }, null, 2) + '\n')
+
+    const host = await working.start()
+
+    // Host must return Local-only settings with no legacy mem0 fields or secrets
+    const apiSettings = await json(host, '/memory/settings')
+    assert.deepEqual(apiSettings.settings, { backend: 'local' })
+    assert.equal(apiSettings.health.backend, 'local')
+    assert.equal(apiSettings.health.status, 'ready')
+    assert.equal(apiSettings.health.totalEntries, 1)
+    assert.doesNotMatch(JSON.stringify(apiSettings), new RegExp(legacySecret))
+    assert.doesNotMatch(JSON.stringify(apiSettings), /mem0/i)
+
+    // Disk preferences.json must be scrubbed of legacy mem0 fields and plaintext key
+    const persistedRaw = await readFile(prefsPath, 'utf8')
+    assert.doesNotMatch(persistedRaw, new RegExp(legacySecret))
+    assert.doesNotMatch(persistedRaw, /mem0/i)
+    const persisted = JSON.parse(persistedRaw)
+    assert.deepEqual(persisted.memory, { backend: 'local' })
+
+    // No external network request was made to the legacy endpoint
+    assert.equal(externalRequests, 0)
+
+    // Existing local memory entry is intact and readable
+    const listed = await json(host, '/memory/profiles/default/entries')
+    assert.equal(listed.backend, 'local')
+    assert.equal(listed.total, 1)
+    assert.equal(listed.entries[0].id, seeded.id)
+    assert.match(listed.entries[0].content, /must survive legacy Mem0 migration/)
   } finally {
-    await mock.close()
+    await new Promise(resolve => trap.close(resolve))
+    await working.close()
   }
 })
 
@@ -503,10 +397,8 @@ test('Pi Durable enforces profile memory toggle, deferred search_tools discovery
   }
 })
 
-test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → Memory backend & secret safety, and 390px layout', { timeout: 60_000 }, async () => {
+test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → Memory Local-only UI, and 390px layout', { timeout: 60_000 }, async () => {
   const working = await fixture()
-  const secretKey = 'm0-browser-test-secret-4242'
-  const mockMem0 = await startMockMem0Server({ expectedToken: secretKey })
   let browser
   try {
     const host = await working.start()
@@ -567,12 +459,15 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await memDialog.getByRole('button', { name: 'Close dialog' }).click()
     await memDialog.waitFor({ state: 'hidden' })
 
-    // 3. Open Settings → Memory, verify profile isolation + Mem0 configuration & secret protection
+    // 3. Open Settings → Memory, verify Local-only UI & profile isolation
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
     await settingsDialog.getByRole('button', { name: 'Memory', exact: true }).click()
     await settingsDialog.getByText('Local (Markdown + SQLite FTS5)').waitFor()
 
+    assert.equal(await settingsDialog.getByText(/Mem0|OpenMemory/i).count(), 0)
+    assert.equal(await settingsDialog.getByLabel('Endpoint URL').count(), 0)
+    assert.equal(await settingsDialog.getByLabel(/API key/).count(), 0)
     assert.equal(await settingsDialog.getByRole('button', { name: 'Test connection' }).count(), 0)
 
     // Profile selector: Default has 0 entries, Memory Architect has 1 entry
@@ -581,31 +476,14 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await chooseOption(profileSelect, 'Memory Architect')
     await settingsDialog.locator('.memory-entry-card', { hasText: 'API error format' }).waitFor()
 
-    // Configure Mem0 backend pointed to mock server, test connection & save
-    await settingsDialog.getByText('Mem0 / OpenMemory (REST API)').click()
-    await settingsDialog.getByLabel('Endpoint URL').fill(mockMem0.baseUrl)
-    const testConnection = settingsDialog.getByRole('button', { name: 'Test connection' })
-    await testConnection.click()
-    await settingsDialog.getByRole('status').getByText(/Unauthorized/).waitFor()
-    await settingsDialog.getByLabel(/API key/).fill(secretKey)
-    await settingsDialog.getByText(/Unauthorized/).waitFor({ state: 'hidden' })
-    await testConnection.click()
-    await settingsDialog.getByRole('status').getByText('Connected', { exact: true }).waitFor()
-    await settingsDialog.getByLabel('Timeout (seconds)').fill('12')
-    await settingsDialog.getByText('Connected', { exact: true }).waitFor({ state: 'hidden' })
-    await settingsDialog.getByRole('button', { name: 'Save memory', exact: true }).click()
-    await settingsDialog.getByText('Saved', { exact: true }).waitFor()
+    // Trigger local index self-check/refresh
+    await settingsDialog.getByRole('button', { name: 'Check index' }).click()
+    await settingsDialog.getByRole('status').getByText('Ready', { exact: true }).waitFor()
 
-    // API must never return plaintext Mem0 API key
     const apiSettings = await json(host, '/memory/settings')
-    assert.equal(apiSettings.settings.backend, 'mem0')
-    assert.equal(apiSettings.settings.mem0ApiKeyConfigured, true)
-    assert.doesNotMatch(JSON.stringify(apiSettings), new RegExp(secretKey))
-
-    // Switch back to Local backend
-    await settingsDialog.getByText('Local (Markdown + SQLite FTS5)').click()
-    await settingsDialog.getByRole('button', { name: 'Save memory', exact: true }).click()
-    await settingsDialog.getByText('Saved', { exact: true }).waitFor()
+    assert.deepEqual(apiSettings.settings, { backend: 'local' })
+    assert.equal(apiSettings.health.backend, 'local')
+    assert.equal(apiSettings.health.status, 'ready')
 
     // 4. Narrow screen (390px) overflow check on Settings → Memory
     await page.setViewportSize({ width: 390, height: 844 })
@@ -620,7 +498,6 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     assert.ok(overflow.dialogOverflow <= 1, `Expected no Settings dialog horizontal overflow at 390px, got ${overflow.dialogOverflow}`)
   } finally {
     await browser?.close()
-    await mockMem0.close()
     await working.close()
   }
 })

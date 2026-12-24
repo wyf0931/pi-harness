@@ -626,7 +626,7 @@ export const DEFAULT_PROFILE_TOOLS = [
 export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'search_tools', 'generate_image', 'classify_text'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
-export const MEMORY_BACKENDS = ['local', 'mem0'] as const
+export const MEMORY_BACKENDS = ['local'] as const
 export type MemoryBackendId = typeof MEMORY_BACKENDS[number]
 export const MEMORY_DISCOVERY_MODES = ['deferred', 'direct'] as const
 export type MemoryDiscoveryMode = typeof MEMORY_DISCOVERY_MODES[number]
@@ -646,18 +646,9 @@ export const DEFAULT_PROFILE_MEMORY: ProfileMemoryConfig = {
 
 export type MemoryBackendSettings = {
   backend: MemoryBackendId
-  mem0BaseUrl: string
-  mem0UserId: string
-  mem0TimeoutMs: number
-  mem0ApiKeyConfigured: boolean
 }
 export type MemoryBackendSettingsInput = {
   backend: MemoryBackendId
-  mem0BaseUrl?: string
-  mem0UserId?: string
-  mem0TimeoutMs?: number
-  mem0ApiKey?: string
-  clearMem0ApiKey?: boolean
 }
 export type MemoryHealth = {
   backend: MemoryBackendId

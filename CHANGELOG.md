@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Removed
 
+- Remove the Mem0 / OpenMemory REST API memory adapter (#158), keeping only the local Markdown + `MEMORY.md` + SQLite FTS5 backend (`local`). Legacy `preferences.json` entries with `backend: 'mem0'` or `mem0*` fields (including stored `mem0ApiKey`) are automatically migrated to `{ backend: 'local' }` and stripped on startup without deleting local `memories/` or `memory-index.sqlite` data or making any external network requests. Settings → Memory now shows local storage status, directory path, and a **Check index** action alongside the cross-profile explorer.
+
 - Remove the standalone CLI distribution channel (`scripts/install.sh`, `oma install` / `oma update` / `oma uninstall`, `release/open-browser.ts`, `.tar.gz` release archives, and `build:cli` / `build:distribution` / `test:cli` / `test:distribution` scripts) in favor of the macOS Desktop App (`Omatelier.app` DMG and Homebrew cask) (#144). The Bun single-file binary (`npm run build:sidecar` / `npm run test:sidecar`) is kept as the embedded Host sidecar with minimal launch flags, and `~/Library/Application Support/ohmyagent` remains unchanged.
 
 ### Changed

@@ -7,20 +7,14 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { arr, int, lit, obj, opt, str, union } from '@earendil-works/pi-schema'
 import {
-  DEFAULT_PROFILE_ID, MEMORY_BACKENDS, MEMORY_CATEGORIES,
+  MEMORY_CATEGORIES,
 } from '../protocol/index.ts'
 import type {
-  MemoryBackendId, MemoryBackendSettings, MemoryBackendSettingsInput, MemoryCategory,
+  MemoryBackendId, MemoryBackendSettings, MemoryCategory,
   MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse,
 } from '../protocol/index.ts'
 import type { PreferenceStore, StoredMemorySettings } from './preferences.ts'
 import { isBunRuntime } from './sqlite.ts'
-
-export const DEFAULT_MEM0_BASE_URL = 'https://api.mem0.ai'
-export const DEFAULT_MEM0_USER_ID = 'local'
-export const DEFAULT_MEM0_TIMEOUT_MS = 10_000
-const MIN_MEM0_TIMEOUT_MS = 1_000
-const MAX_MEM0_TIMEOUT_MS = 60_000
 
 const MAX_TITLE_CHARS = 120
 const MAX_CONTENT_CHARS = 16_000
@@ -255,15 +249,6 @@ export function sanitizeMemoryError(error: unknown, secrets: readonly string[] =
     .replace(/\b(api_?key|token|secret|password|authorization)=([^\s&;]+)/gi, '$1=[REDACTED]')
   if (message.length > MAX_ERROR_CHARS) message = message.slice(0, MAX_ERROR_CHARS - 1) + '…'
   return message || 'Memory operation failed.'
-}
-
-export function validateMem0BaseUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, '')
-  const parsed = URL.parse(trimmed)
-  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new Error('Mem0 endpoint must be a valid http(s) URL without credentials, query, or fragment.')
-  }
-  return parsed.href.replace(/\/+$/, '')
 }
 
 function serializeMarkdownEntry(entry: MemoryEntry): string {
@@ -747,323 +732,12 @@ export class LocalMarkdownMemoryBackend implements MemoryBackend {
   }
 }
 
-type Mem0Config = {
-  baseUrl: string
-  userId: string
-  timeoutMs: number
-  apiKey?: string
-}
-
-type Mem0Record = {
-  id?: string
-  memory?: string
-  text?: string
-  content?: string
-  metadata?: Record<string, unknown>
-  agent_id?: string
-  created_at?: string | number
-  updated_at?: string | number
-  score?: number
-}
-
-function parseMem0Timestamp(value: unknown, fallback: number): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value > 1e12 ? value : value * 1000
-  if (typeof value === 'string') {
-    const ms = Date.parse(value)
-    if (Number.isFinite(ms)) return ms
-  }
-  return fallback
-}
-
-function mem0AgentId(profileId: string): string {
-  return `ohmyagent:${assertProfileId(profileId)}`
-}
-
-function mem0RecordToEntry(profileId: string, record: Mem0Record, query?: string): MemoryEntry | undefined {
-  const id = typeof record.id === 'string' && record.id.trim() ? record.id.trim() : undefined
-  const content = (record.memory ?? record.text ?? record.content ?? '').trim()
-  if (!id || !content) return undefined
-  const meta = record.metadata ?? {}
-  const now = Date.now()
-  const title = normalizeTitle(typeof meta.title === 'string' ? meta.title : '', content)
-  const category = normalizeCategory(meta.category)
-  const tags = normalizeTags(Array.isArray(meta.tags) ? meta.tags.map(String) : [])
-  const createdAt = parseMem0Timestamp(record.created_at, now)
-  const updatedAt = parseMem0Timestamp(record.updated_at, createdAt)
-  return {
-    id,
-    profileId,
-    title,
-    category,
-    content,
-    tags,
-    createdAt,
-    updatedAt,
-    source: meta.source === 'user' || meta.source === 'agent' ? meta.source : 'external',
-    snippet: makeSnippet(content, query),
-    ...(typeof record.score === 'number' && Number.isFinite(record.score) ? { score: Number(record.score.toFixed(3)) } : {}),
-  }
-}
-
-function extractMem0Records(payload: unknown): Mem0Record[] {
-  if (Array.isArray(payload)) return payload as Mem0Record[]
-  if (payload && typeof payload === 'object') {
-    const objPayload = payload as Record<string, unknown>
-    if (Array.isArray(objPayload.results)) return objPayload.results as Mem0Record[]
-    if (Array.isArray(objPayload.memories)) return objPayload.memories as Mem0Record[]
-    if (Array.isArray(objPayload.data)) return objPayload.data as Mem0Record[]
-    if (typeof objPayload.id === 'string') return [objPayload as Mem0Record]
-  }
-  return []
-}
-
-export class Mem0MemoryBackend implements MemoryBackend {
-  readonly id = 'mem0' as const
-  private readonly getConfig: () => Mem0Config
-
-  constructor(getConfig: () => Mem0Config) {
-    this.getConfig = getConfig
-  }
-
-  private secrets(): string[] {
-    const key = this.getConfig().apiKey
-    return key ? [key] : []
-  }
-
-  private async request(method: string, path: string, body?: unknown): Promise<unknown> {
-    const config = this.getConfig()
-    const baseUrl = validateMem0BaseUrl(config.baseUrl)
-    const headers: Record<string, string> = { Accept: 'application/json' }
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
-    if (config.apiKey) headers.Authorization = `Token ${config.apiKey}`
-    const url = `${baseUrl}${path}`
-    try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(config.timeoutMs),
-      })
-      const text = await response.text()
-      let data: unknown = undefined
-      if (text) {
-        try { data = JSON.parse(text) } catch { data = text }
-      }
-      if (!response.ok) {
-        const detail = typeof data === 'object' && data !== null && 'detail' in data
-          ? String((data as { detail: unknown }).detail)
-          : typeof data === 'object' && data !== null && 'error' in data
-            ? String((data as { error: unknown }).error)
-            : typeof data === 'string' && data ? data : response.statusText
-        throw new Error(`Mem0 returned HTTP ${response.status}: ${detail}`)
-      }
-      return data
-    } catch (error) {
-      throw new Error(sanitizeMemoryError(error, this.secrets()))
-    }
-  }
-
-  async health(): Promise<MemoryHealth> {
-    const config = this.getConfig()
-    let baseUrl: string
-    try {
-      baseUrl = validateMem0BaseUrl(config.baseUrl)
-    } catch (error) {
-      return { backend: 'mem0', status: 'error', detail: sanitizeMemoryError(error, this.secrets()) }
-    }
-    if (baseUrl === DEFAULT_MEM0_BASE_URL && !config.apiKey) {
-      return {
-        backend: 'mem0',
-        status: 'unconfigured',
-        detail: 'Add a Mem0 API key or point Base URL to a local OpenMemory / self-hosted Mem0 server.',
-      }
-    }
-    try {
-      const params = new URLSearchParams({
-        user_id: config.userId,
-        agent_id: mem0AgentId(DEFAULT_PROFILE_ID),
-        limit: '1',
-      })
-      await this.request('GET', `/v1/memories/?${params.toString()}`)
-      return {
-        backend: 'mem0',
-        status: 'ready',
-        detail: `Connected to Mem0 API (${baseUrl})`,
-      }
-    } catch (error) {
-      return {
-        backend: 'mem0',
-        status: 'error',
-        detail: sanitizeMemoryError(error, this.secrets()),
-      }
-    }
-  }
-
-  async list(rawProfileId: string, options: MemoryQueryOptions = {}): Promise<{ entries: MemoryEntry[]; total: number }> {
-    const profileId = assertProfileId(rawProfileId)
-    const config = this.getConfig()
-    const agentId = mem0AgentId(profileId)
-    const limit = Math.max(1, Math.min(options.limit ?? MAX_SEARCH_LIMIT, 100))
-    const query = options.query?.trim() ?? ''
-
-    let payload: unknown
-    if (query) {
-      payload = await this.request('POST', '/v1/memories/search/', {
-        query,
-        user_id: config.userId,
-        agent_id: agentId,
-        limit,
-      })
-    } else {
-      const params = new URLSearchParams({
-        user_id: config.userId,
-        agent_id: agentId,
-        limit: String(limit),
-      })
-      payload = await this.request('GET', `/v1/memories/?${params.toString()}`)
-    }
-
-    const records = extractMem0Records(payload)
-      .filter(record => !record.agent_id || record.agent_id === agentId)
-    const entries = records
-      .map(record => mem0RecordToEntry(profileId, record, query))
-      .filter((entry): entry is MemoryEntry => entry !== undefined)
-      .filter(entry => !options.category || entry.category === options.category)
-    return { entries, total: entries.length }
-  }
-
-  async get(rawProfileId: string, rawEntryId: string): Promise<MemoryEntry | undefined> {
-    const profileId = assertProfileId(rawProfileId)
-    const entryId = rawEntryId.trim()
-    if (!entryId || /[/?#\\]/.test(entryId)) throw new Error('Invalid memory entry ID.')
-    const agentId = mem0AgentId(profileId)
-    try {
-      const payload = await this.request('GET', `/v1/memories/${encodeURIComponent(entryId)}/`)
-      const [record] = extractMem0Records(payload)
-      if (!record) return undefined
-      if (record.agent_id && record.agent_id !== agentId) return undefined
-      const metaProfile = record.metadata?.ohmyagent_profile_id
-      if (typeof metaProfile === 'string' && metaProfile !== profileId) return undefined
-      return mem0RecordToEntry(profileId, record)
-    } catch (error) {
-      const msg = sanitizeMemoryError(error, this.secrets())
-      if (/HTTP 404\b/.test(msg)) return undefined
-      throw new Error(msg)
-    }
-  }
-
-  async upsert(rawProfileId: string, input: MemoryEntryInput, source: 'agent' | 'user'): Promise<MemoryEntry> {
-    const profileId = assertProfileId(rawProfileId)
-    const config = this.getConfig()
-    const content = normalizeContent(input.content)
-    const title = normalizeTitle(input.title, content)
-    const category = normalizeCategory(input.category)
-    const tags = normalizeTags(input.tags)
-    const agentId = mem0AgentId(profileId)
-    const metadata = {
-      title,
-      category,
-      tags,
-      source,
-      ohmyagent_profile_id: profileId,
-    }
-
-    if (input.id?.trim()) {
-      const entryId = input.id.trim()
-      if (/[/?#\\]/.test(entryId)) throw new Error('Invalid memory entry ID.')
-      const owned = await this.get(profileId, entryId)
-      if (!owned) throw new Error('Memory entry not found for this profile.')
-      const payload = await this.request('PUT', `/v1/memories/${encodeURIComponent(entryId)}/`, {
-        text: content,
-        metadata,
-      })
-      const [record] = extractMem0Records(payload)
-      return (record && mem0RecordToEntry(profileId, { ...record, id: record.id ?? entryId, memory: record.memory ?? content, metadata })) ?? {
-        ...owned,
-        title,
-        category,
-        content,
-        tags,
-        updatedAt: Date.now(),
-        source,
-      }
-    }
-
-    const payload = await this.request('POST', '/v1/memories/', {
-      messages: [{ role: 'user', content: `[${category}] ${title}: ${content}` }],
-      user_id: config.userId,
-      agent_id: agentId,
-      metadata,
-    })
-    const [record] = extractMem0Records(payload)
-    const now = Date.now()
-    if (record) {
-      const entry = mem0RecordToEntry(profileId, { ...record, metadata: { ...metadata, ...record.metadata } })
-      if (entry) return entry
-    }
-    return {
-      id: randomUUID(),
-      profileId,
-      title,
-      category,
-      content,
-      tags,
-      createdAt: now,
-      updatedAt: now,
-      source,
-    }
-  }
-
-  async remove(rawProfileId: string, rawEntryId: string): Promise<boolean> {
-    const profileId = assertProfileId(rawProfileId)
-    const entryId = rawEntryId.trim()
-    if (!entryId || /[/?#\\]/.test(entryId)) throw new Error('Invalid memory entry ID.')
-    const owned = await this.get(profileId, entryId)
-    if (!owned) return false
-    await this.request('DELETE', `/v1/memories/${encodeURIComponent(entryId)}/`)
-    return true
-  }
-
-  async clear(rawProfileId: string): Promise<number> {
-    const profileId = assertProfileId(rawProfileId)
-    const config = this.getConfig()
-    const listed = await this.list(profileId, { limit: 100 })
-    const params = new URLSearchParams({
-      user_id: config.userId,
-      agent_id: mem0AgentId(profileId),
-    })
-    await this.request('DELETE', `/v1/memories/?${params.toString()}`)
-    return listed.total
-  }
-}
-
-function readStoredSettings(store: PreferenceStore): StoredMemorySettings {
-  const raw = store.read().memory
-  const backend: MemoryBackendId = raw?.backend && (MEMORY_BACKENDS as readonly string[]).includes(raw.backend)
-    ? raw.backend
-    : 'local'
-  return {
-    backend,
-    mem0BaseUrl: raw?.mem0BaseUrl || DEFAULT_MEM0_BASE_URL,
-    mem0UserId: raw?.mem0UserId || DEFAULT_MEM0_USER_ID,
-    mem0TimeoutMs: clampTimeout(raw?.mem0TimeoutMs),
-    mem0ApiKey: raw?.mem0ApiKey,
-  }
-}
-
-function clampTimeout(value?: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MEM0_TIMEOUT_MS
-  return Math.max(MIN_MEM0_TIMEOUT_MS, Math.min(Math.round(value), MAX_MEM0_TIMEOUT_MS))
+function readStoredSettings(): StoredMemorySettings {
+  return { backend: 'local' }
 }
 
 function toPublicSettings(stored: StoredMemorySettings): MemoryBackendSettings {
-  return {
-    backend: stored.backend,
-    mem0BaseUrl: stored.mem0BaseUrl || DEFAULT_MEM0_BASE_URL,
-    mem0UserId: stored.mem0UserId || DEFAULT_MEM0_USER_ID,
-    mem0TimeoutMs: clampTimeout(stored.mem0TimeoutMs),
-    mem0ApiKeyConfigured: Boolean(stored.mem0ApiKey),
-  }
+  return { backend: stored.backend }
 }
 
 const categorySchema = union([
@@ -1080,18 +754,9 @@ export function manageMemory(
   resolveScope: (conversationId: ConversationId, context: Context) => Promise<MemoryScopeResolution>,
 ) {
   const local = new LocalMarkdownMemoryBackend(dataDir)
-  const mem0 = new Mem0MemoryBackend(() => {
-    const stored = readStoredSettings(store)
-    return {
-      baseUrl: stored.mem0BaseUrl || DEFAULT_MEM0_BASE_URL,
-      userId: stored.mem0UserId || DEFAULT_MEM0_USER_ID,
-      timeoutMs: clampTimeout(stored.mem0TimeoutMs),
-      apiKey: stored.mem0ApiKey,
-    }
-  })
 
   function activeBackend(): MemoryBackend {
-    return readStoredSettings(store).backend === 'mem0' ? mem0 : local
+    return local
   }
 
   function buildTools() {
@@ -1236,45 +901,21 @@ export function manageMemory(
     directExtension,
     deferredExtension,
     async settings() {
-      const stored = readStoredSettings(store)
-      const health = await activeBackend().health()
+      const stored = readStoredSettings()
+      const health = await local.health()
       return { settings: toPublicSettings(stored), health }
     },
-    async saveSettings(input: MemoryBackendSettingsInput) {
-      const baseUrl = input.mem0BaseUrl !== undefined ? validateMem0BaseUrl(input.mem0BaseUrl) : undefined
+    async saveSettings() {
       const stored = await store.update(draft => {
-        const current = draft.memory ?? { backend: 'local' as const }
-        const next: StoredMemorySettings = {
-          backend: input.backend,
-          mem0BaseUrl: baseUrl ?? current.mem0BaseUrl ?? DEFAULT_MEM0_BASE_URL,
-          mem0UserId: input.mem0UserId !== undefined ? (input.mem0UserId.trim() || DEFAULT_MEM0_USER_ID) : (current.mem0UserId ?? DEFAULT_MEM0_USER_ID),
-          mem0TimeoutMs: input.mem0TimeoutMs !== undefined ? clampTimeout(input.mem0TimeoutMs) : clampTimeout(current.mem0TimeoutMs),
-          mem0ApiKey: input.clearMem0ApiKey
-            ? undefined
-            : input.mem0ApiKey !== undefined && input.mem0ApiKey.trim() !== ''
-              ? input.mem0ApiKey.trim()
-              : current.mem0ApiKey,
-        }
+        const next: StoredMemorySettings = { backend: 'local' }
         draft.memory = next
         return next
       })
-      const health = await activeBackend().health()
+      const health = await local.health()
       return { settings: toPublicSettings(stored), health }
     },
-    async testConnection(candidate?: MemoryBackendSettingsInput): Promise<MemoryHealth> {
-      if (!candidate) return activeBackend().health()
-      if (candidate.backend === 'local') return local.health()
-      const current = readStoredSettings(store)
-      const apiKey = candidate.clearMem0ApiKey
-        ? undefined
-        : candidate.mem0ApiKey?.trim() || current.mem0ApiKey
-      const probe = new Mem0MemoryBackend(() => ({
-        baseUrl: candidate.mem0BaseUrl?.trim() || current.mem0BaseUrl || DEFAULT_MEM0_BASE_URL,
-        userId: candidate.mem0UserId?.trim() || current.mem0UserId || DEFAULT_MEM0_USER_ID,
-        timeoutMs: clampTimeout(candidate.mem0TimeoutMs ?? current.mem0TimeoutMs),
-        apiKey,
-      }))
-      return probe.health()
+    async testConnection(): Promise<MemoryHealth> {
+      return local.health()
     },
     async listEntries(profileId: string, options?: MemoryQueryOptions): Promise<MemoryListResponse> {
       const backend = activeBackend()

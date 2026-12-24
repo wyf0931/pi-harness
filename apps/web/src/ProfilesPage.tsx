@@ -565,7 +565,7 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
             </span>
           </div>
           <p className="control-muted">
-            {memoryInfo.data.settings.backend === 'local' ? t('profiles.memoryBackendLocal') : `Mem0 / OpenMemory (${memoryInfo.data.settings.mem0BaseUrl})`}
+            {t('profiles.memoryBackendLocal')}
             {initial && memoryInfo.data.health.profileCounts && ` · ${t('profiles.memoryStoredEntries', { count: memoryInfo.data.health.profileCounts[initial.id] ?? 0 })}`}
           </p>
           <p className="control-muted">{t('profiles.memoryManageInSettings')}</p>
