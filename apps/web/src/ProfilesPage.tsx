@@ -426,7 +426,9 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
                   {group.id === 'tools'
                     ? t('extensions.toolsCount', { count: item.tools.length })
                     : group.id === 'incompatible'
-                      ? (item.error ? t('extensions.error') : t('extensions.tuiOnly'))
+                      ? (item.compatibility === 'unsupported'
+                        ? t('extensions.unsupported')
+                        : item.error ? t('extensions.error') : t('extensions.tuiOnly'))
                       : item.source}
                   {item.hidden ? ` · ${t('common.hidden')}` : ''}
                 </span>

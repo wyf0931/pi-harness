@@ -11,6 +11,7 @@ const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
   compatible: 'extensions.compatible',
   partial: 'extensions.partial',
   'tui-only': 'extensions.tuiOnly',
+  unsupported: 'extensions.unsupported',
   error: 'extensions.error',
 }
 
@@ -118,10 +119,12 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
           {extension.hidden ? ` · ${t('common.hidden')}` : ''}
         </p>
         {extension.description && <p className="control-muted">{extension.description}</p>}
-        {extension.error && <p role="alert">{extension.error}</p>}
+        {extension.compatibility === 'unsupported'
+          ? <p className="control-muted" role="alert">{t('extensions.unsupportedReason')}</p>
+          : extension.error && <p role="alert">{extension.error}</p>}
         <details className="profile-details extension-details">
           <summary className="extension-details-summary">
-            {!extension.error && <span className="control-muted extension-counts">
+            {!extension.error && extension.compatibility !== 'unsupported' && <span className="control-muted extension-counts">
               {t('extensions.toolsCount', { count: extension.tools.length })}
               {' · '}{t('extensions.hooksCount', { count: extension.events.length })}
               {extension.commands.length > 0 ? ` · ${t('extensions.commandsCount', { count: extension.commands.length })}` : ''}

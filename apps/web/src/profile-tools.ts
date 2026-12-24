@@ -181,7 +181,7 @@ export function groupProfileExtensions(
   for (const ext of extensions) {
     if (seen.has(ext.id)) continue
     seen.add(ext.id)
-    if (ext.error || ext.compatibility === 'tui-only') {
+    if (ext.error || ext.compatibility === 'tui-only' || ext.compatibility === 'unsupported') {
       if (selected.has(ext.id)) incompatible.push(ext)
       continue
     }

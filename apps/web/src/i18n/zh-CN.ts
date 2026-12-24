@@ -716,6 +716,8 @@ export const zhCN: Record<MessageKey, string> = {
   'extensions.compatible': '完全兼容',
   'extensions.partial': '部分兼容（已跳过 TUI）',
   'extensions.tuiOnly': '仅限 TUI',
+  'extensions.unsupported': '不支持',
+  'extensions.unsupportedReason': '此扩展依赖 Pi CLI 子进程（使用 --no-extensions / --mode rpc 启动 pi），Omatelier 运行时为内置 Host sidecar，不支持该模式；请改用内置 delegate_agent / Teams。',
   'extensions.error': '加载错误',
   'extensions.showItem': '显示 {name}',
   'extensions.hideItem': '隐藏 {name}',
