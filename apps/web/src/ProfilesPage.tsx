@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Brain, ChevronDown, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
-import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, NEW_AGENT_DEFAULT_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
@@ -24,7 +24,6 @@ const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: Messa
   delegation: { label: 'profiles.toolGroupDelegation', desc: 'profiles.toolGroupDelegationDesc' },
   discovery: { label: 'profiles.toolGroupDiscovery', desc: 'profiles.toolGroupDiscoveryDesc' },
   models: { label: 'profiles.toolGroupModels', desc: 'profiles.toolGroupModelsDesc' },
-  system: { label: 'profiles.toolGroupSystem', desc: 'profiles.toolGroupSystemDesc' },
   other: { label: 'profiles.toolGroupOther', desc: 'profiles.toolGroupOtherDesc' },
 }
 
@@ -595,7 +594,7 @@ function selectedTools(form: FormData) {
 }
 
 function ToolChoices({
-  selected = DEFAULT_PROFILE_TOOLS,
+  selected = NEW_AGENT_DEFAULT_TOOLS,
   memoryEnabled = false,
   memoryMode = 'deferred',
   mcpCount = 0,
