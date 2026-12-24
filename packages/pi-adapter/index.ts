@@ -25,6 +25,7 @@ import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
+import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import { TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
@@ -392,6 +393,28 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       parentConversationId: info.parent,
     }
   })
+  const agentAdmin = agentManagementExtension({
+    store,
+    listProfiles,
+    listSkills: async workspacePath => readSkills(workspacePath),
+    listExtensions: async workspacePath => (await piExtensions.list(workspacePath)).map(item => ({ id: item.id, name: item.name })),
+    getSessionMeta: async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      if (!info) return undefined
+      const workspacePath = info.worktree?.path ?? sessionWorkspaces().find(item => item.id === info.workspace)?.path
+      return {
+        internal: info.internal,
+        automation: info.automation,
+        evalRunId: info.evalRunId,
+        profileId: info.profile?.id ?? DEFAULT_PROFILE_ID,
+        profileName: info.profile?.name ?? DEFAULT_AGENT_PROFILE.name,
+        workspacePath,
+      }
+    },
+  })
+  registry.install(agentAdmin.getAgentExt)
+  registry.install(agentAdmin.createAgentExt)
+  registry.install(agentAdmin.updateAgentExt)
   registry.install(userQuestionsExt)
   const extensionsFor = (
     profile: AgentProfile,
@@ -401,6 +424,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
     const allowAskUser = options?.allowAskUser !== false
     const allowSubagents = options?.allowSubagents !== false
+    const allowAgentAdmin = options?.allowAgentAdmin !== false
     const deferred = selection.has('search_tools')
     const memoryEnabled = Boolean(profile.memory?.enabled)
     const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
@@ -413,6 +437,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(allowAskUser && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
       ...(allowSubagents && selection.has('list_agents') ? [listAgentsExt] : []),
       ...(allowSubagents && selection.has('delegate_agent') ? [delegateAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('get_agent') ? [agentAdmin.getAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('create_agent') ? [agentAdmin.createAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('update_agent') ? [agentAdmin.updateAgentExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -444,11 +471,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const askUserGuidance = selection.has(USER_QUESTION_TOOL_NAME)
       ? 'When requirements are ambiguous, multiple valid approaches exist, or you need explicit user confirmation before proceeding, use ask_user to present concise structured choices instead of guessing. Do not overuse it for trivial facts you can inspect directly or information the user already gave.'
       : ''
+    const hasAgentAdmin = selection.has('get_agent') || selection.has('create_agent') || selection.has('update_agent')
+    const agentAdminGuidance = hasAgentAdmin
+      ? 'You have explicit agent management permissions (get_agent / create_agent / update_agent). Inspect with get_agent before proposing changes, enforce least privilege, never silently overwrite concurrent edits (pass expectedRevision), confirm with the user via ask_user before high-impact updates, and verify new/updated agents via delegate_agent when appropriate.'
+      : ''
     return [
       profile.instructions,
       skillsGuidance,
       delegationGuidance,
       askUserGuidance,
+      agentAdminGuidance,
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }

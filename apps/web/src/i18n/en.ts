@@ -620,6 +620,8 @@ export const en = {
   'profiles.toolGroupDiscoveryDesc': 'Find MCP and memory tools',
   'profiles.toolGroupModels': 'Models',
   'profiles.toolGroupModelsDesc': 'Requires CodeMode and Settings → Models',
+  'profiles.toolGroupSystem': 'System',
+  'profiles.toolGroupSystemDesc': 'Manage agent profiles (opt-in, top-level only)',
   'profiles.toolGroupOther': 'Other',
   'profiles.toolGroupOtherDesc': 'Additional tools',
   'profiles.toolLabelImage': 'Image generation',

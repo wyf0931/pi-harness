@@ -686,8 +686,24 @@ export const DEFAULT_PROFILE_TOOLS = [
 // stays unchanged so the Default profile and profiles without explicit tools do not gain
 // permissions, and saved profiles / official Registry agents keep their explicit tool lists.
 export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
-export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text'] as const
+export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent'] as const
+export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
+export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text', ...AGENT_ADMIN_TOOLS] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
+
+export type AgentAuditRecord = {
+  id: string
+  at: number
+  action: 'create' | 'update'
+  actorSessionId: number
+  actorProfileId: string
+  actorProfileName: string
+  targetProfileId: string
+  targetProfileName: string
+  changedFields: string[]
+  revision: number
+  warnings?: string[]
+}
 
 export const MEMORY_BACKENDS = ['local'] as const
 export type MemoryBackendId = typeof MEMORY_BACKENDS[number]
@@ -768,7 +784,10 @@ export type ProfileInput = {
   stageRouting?: ProfileStageRouting
 }
 export type DefaultProfileInput = Omit<ProfileInput, 'name'> & { inheritSkills: boolean; inheritExtensions?: boolean; inheritMcp?: boolean }
-export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>>
+export type AgentProfile = ProfileInput & ProfileRef & Partial<Pick<DefaultProfileInput, 'inheritSkills' | 'inheritExtensions' | 'inheritMcp'>> & {
+  revision?: number
+  updatedAt?: number
+}
 export const DEFAULT_PROFILE_ID = 'default'
 export const DEFAULT_CHAT_INSTRUCTIONS = [
   'You are Chat, the default general-purpose assistant in Omatelier.',

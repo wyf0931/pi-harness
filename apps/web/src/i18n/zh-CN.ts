@@ -622,6 +622,8 @@ export const zhCN: Record<MessageKey, string> = {
   'profiles.toolGroupDiscoveryDesc': '查找 MCP 与记忆工具',
   'profiles.toolGroupModels': '模型能力',
   'profiles.toolGroupModelsDesc': '需启用 CodeMode 并在「设置 → 模型」中配置',
+  'profiles.toolGroupSystem': '系统管理',
+  'profiles.toolGroupSystemDesc': '管理智能体配置（高权限，仅显式勾选且顶层会话可用）',
   'profiles.toolGroupOther': '其他',
   'profiles.toolGroupOtherDesc': '其他内置工具',
   'profiles.toolLabelImage': '图像生成',
