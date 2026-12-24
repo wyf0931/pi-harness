@@ -65,6 +65,8 @@ Settings → General 包含 Appearance、Default workspace、Developer tools（S
 
 Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显示最新一次写入的快照和来源聊天。不同绝对路径独立显示。具名文本在来源聊天内按标题显示最新发布。Trace 可按历史记录 ID 查看旧快照，文件下载读取工作区内的当前文件。macOS 桌面 App 内，Library 与 Chat files 对工作区文件提供 **Open Folder**：Host 仅按产物/文件 ID 解析并校验工作区内的真实路径，返回规范化的 `{ root, path }`，再由桌面壳的 `reveal_path` 命令校验后执行 `/usr/bin/open -R`；无磁盘路径的上传、具名文本、团队交接与生成图片保留 Download 作为另存入口，浏览器 WebUI 继续保留 Download。
 
+macOS 桌面 App 生命周期与退出语义：关闭主窗口（红色 × 或 `⌘W` / Window → Close Window）仅隐藏窗口（若处于原生全屏则先退出全屏再隐藏），WebView、Dock 图标、Host sidecar 与运行中任务保持存活；点击 Dock 图标（`RunEvent::Reopen`）或二次启动（single-instance）恢复同一窗口与现场。启动失败错误窗口关闭时直接退出并清理 sidecar。显式退出（`⌘Q`、菜单 Quit、Dock Quit、系统关机/重启）及应用内更新重启共用 Host 轻量接口 `GET /api/desktop/activity` 查询活跃工作（运行中会话、子代理/Team、排队输入、待审批、运行中 Automations 与运行中评测）；存在活跃工作时弹出原生 `NSAlert` 确认（Cancel 默认，确认后优雅停服）；空闲或确认后向 sidecar 发送 `SIGTERM` 并等待最多 5 秒优雅退出（超时回退 `SIGKILL`）。外部 `SIGTERM`/`SIGINT` 直接优雅停服，不弹确认框。
+
 ## Host 边界
 
 - 服务商的选择、共享和移除遵循 [BYOK 决策](DECISIONS.md#byok)。`preferences.json` 中的 `managedProviders` 记录已添加的服务商，`removedProviders` 记录显式移除的内置服务商。

@@ -18,7 +18,7 @@ The app is ad-hoc signed and not notarized. Prefer right-click **Open** on first
 
 ## Layout
 
-- `src-tauri/src/main.rs`: window, menu, single-instance focus, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown, the local startup/error page commands, and the validated `reveal_path` command that opens Finder with the current workspace file selected.
+- `src-tauri/src/main.rs`: window, menu (`Omatelier`, `Edit`, `Window`), hide-on-close lifecycle, Dock/single-instance reopen, native quit/update confirmation against `GET /api/desktop/activity`, `applicationShouldTerminate:` handler, sidecar spawn/health check, `SIGTERM` → `SIGKILL` shutdown (5s grace), the local startup/error page commands, and the validated `reveal_path` command that opens Finder with the current workspace file selected.
 - `src-tauri/tauri.conf.json`: `bundle.externalBin` (`binaries/oma`), `bundle.targets` (`app`, `dmg`), and hardened-runtime macOS config.
 - `src-tauri/capabilities/`: local error-page capability plus a minimal remote capability (`remote-drag.json`) that only allows window dragging/maximize and a read-only fullscreen query from the local `http://127.0.0.1:*` WebUI.
 - `ui/index.html`: loading/error page shown while the sidecar starts; on failure it displays the error, log path, and a **View Logs** button.
@@ -60,10 +60,11 @@ The build copies the Bun binary to `Contents/MacOS/oma-aarch64-apple-darwin` (th
 - Logs to `~/Library/Logs/Omatelier/desktop.log`.
 - Disables WKWebView rubber-banding on both axes (`_setRubberBandingEnabled:` when available) and back/forward navigation gestures, and applies `overscroll-behavior: none` to the root and main scroll containers so full-screen trackpad scrolling matches a native app instead of a browser.
 - Sets `ApplePersistenceIgnoreState` and `NSQuitAlwaysKeepsWindows = false` before AppKit starts so abrupt restarts do not block behind macOS's persistent-UI restore prompt.
-- Menu: **Open in Browser**, **Reveal Data Folder**, **Copy Local URL**, **Quit Omatelier**.
+- Menu: **Omatelier** (**Check for Updates…**, **Open in Browser**, **Reveal Data Folder**, **Copy Local URL**, **Quit Omatelier**), **Edit** (native roles), and **Window** (**Close Window** `Cmd+W`, **Minimize**).
 - Library and Chat files show **Open Folder** for workspace-backed files. The WebUI asks the Host for the canonical `{ root, path }` of a known artifact/file ID (rejecting moved files, workspace escapes, and non-disk entries), then invokes `reveal_path`; the Rust command canonicalizes both paths, requires the file to stay inside the workspace root, and runs `/usr/bin/open -R <file>`. Uploads, inline text, team handoffs, and generated images keep Download as the save entry, and browser WebUI keeps Download everywhere.
-- Closing the window, `Cmd+Q`, or `SIGTERM`/`SIGINT` sends `SIGTERM` to the sidecar, waits up to 3 seconds, then uses `SIGKILL` if needed.
-- `tauri-plugin-single-instance` focuses the existing window on a second launch.
+- Closing the main window (red close button or `Cmd+W`) hides the window instead of quitting while keeping the WebView state, Dock icon, Host sidecar, and running tasks alive (exiting native fullscreen before hiding when needed). Clicking the Dock icon (`RunEvent::Reopen`) or launching a second instance restores and focuses the same window. Closing a failed startup error window exits cleanly without leaving an orphan sidecar.
+- Explicit quit (**Cmd+Q**, menu **Quit Omatelier**, Dock **Quit**, system shutdown/restart, or `quit_app`) and in-app update restarts query `GET /api/desktop/activity` (running chats, active subagents/teams, queued messages, pending approvals, running automations, and running evaluations). If work is in progress, a native macOS `NSAlert` warns that tasks will be interrupted with **Cancel** as the default button; cancelling keeps the app and tasks running. Confirming quit (or quitting when idle) sends `SIGTERM` to the sidecar, waits up to 5 seconds for graceful shutdown, and falls back to `SIGKILL` if needed. External `SIGTERM`/`SIGINT` signals exit gracefully without blocking on a modal dialog.
+- `tauri-plugin-single-instance` restores and focuses the existing window on a second launch.
 - App updates ship as a new dmg or via `brew upgrade --cask omatelier`.
 
 ## Icon regeneration
