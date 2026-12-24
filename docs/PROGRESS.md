@@ -1,3 +1,15 @@
+## 2026-12-24 · #151 Skills Discover 按来源 installRef 匹配并区分同名技能
+
+任务分支 `wyf0931/skills-discover-uninstall-installref`（修复提交 `033106f`，同步 `develop` 解决 `CHANGELOG.md` / `apps/server/resource-registry.ts` / `apps/server/skill-registry.ts` / `tests/skill-registry.test.mjs` 冲突提交 `4e45f8b`）已以 `git merge --no-ff` 合入本地 `develop`（`6d29950`）。
+
+- **安装来源持久化**：Skills 安装（content 与 skills.sh npx 两条路径）在 `registryInstalls` 与技能目录 `.oma-source.json` 记录 `installRef`、`sourceId`/`sourceName`/`sourceKind`、`maintainer`、`repo`、`version`、`scope`、路径与时间；`packages/protocol/index.ts` 相应扩展 `InstalledRegistryRecord`、`RegistryCatalogEntry`（`repo`、`sameNameConflict`）、`SkillCatalogEntry`、`SkillInstallRequest` 与 `RegistryUninstallRequest`。
+- **按来源匹配与安全卸载**：`apps/server/skill-registry.ts` 以规范化 `installRef` 匹配，官方/自定义索引按稳定 `sourceKind + sourceId + name` identity 兼容版本变化；裸名称不再命中。`apps/server/resource-registry.ts` 汇总目录元数据与安装记录，只把精确来源条目标为 `installed`，其余同名条目展示本地/来源冲突信息；无元数据的手动本地同名技能不命中任何远程来源；`uninstall` 携带并校验 `installRef`/source，拒绝删除不同来源或未知来源目录。另一个同名不同来源技能默认返回 409 明确冲突，必须显式 `overwrite` 才替换并更新元数据，`Uninstall` 仅清理对应记录与目录。旧 `/api/skills/registry` 端点同步改为走统一注册表逻辑。
+- **卡片与提示**：`apps/web/src/RegistryDiscover.tsx` 卡片突出展示 `repo`（如 `janestreet/agent_skills`）与维护者，完整可换行显示 `installRef`（不再省略号截断）；安装/卸载提示使用完整 `installRef`；同名冲突卡片与安装确认弹窗给出明确来源/路径说明并强制勾选替换确认；卸载确认显示对应来源；中英文 i18n 与 390px 布局同步（`apps/web/src/styles.css`）。`apps/server/skills.ts` 发现结果补充目录路径供读取元数据；skills.sh 继续复用 #148 的共享 `npx` 解析（含 `OMA_NPX_BIN` / PATH 增强）。
+
+验证：任务分支与 `develop`（`6d29950`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`；`npm run test:skill-registry`（7/7，覆盖官方/自定义/冲突/同名来源匹配/无元数据本地目录/卸载来源校验/npx PATH），`npm run test:resource-registry`（5/5，新增同名 skills.sh 安装、Host 重启持久化、409 冲突提示、跨来源卸载拒绝、显式替换与仅删除匹配来源 API 用例），`npm run test:skills-discover`（1/1，Chrome 覆盖 6 个同名/different-name 卡片来源展示、仅精确条目 Uninstall、完整 installRef 不截断、刷新持久化、冲突替换确认、卸载来源提示、中英文切换与 390px 无溢出）；任务分支另通过 `npm run test:i18n`（7/7）、`npm run test:surface-cards`（3/3）与合并后 `npm run test:sidecar`（1/1）。
+
+未验证条件：真实 Omatelier.app 窗口中 Skills Discover 页面的视觉与人工 UAT 待确认；本次未重新构建/安装桌面 App 与 dmg；未使用真实 skills.sh 在线服务与真实 `npx skills add` 网络下载（自动化使用本地 fixtures：假 `npx` 创建技能目录 + 本地 skills.sh 搜索服务）；未运行依赖真实模型的测试。
+
 ## 2026-12-24 · #150 macOS 关闭主窗口隐藏后台与显式退出确认
 
 任务分支 `wyf0931/macos-host-q-quit`（功能提交 `926d45a`，同步 `develop` 解决 `apps/server/host.ts` 单行 import 冲突提交 `578869e`）已以 `git merge --no-ff` 合入本地 `develop`（`c33622a`）。
