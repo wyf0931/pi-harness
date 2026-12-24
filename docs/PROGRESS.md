@@ -1,3 +1,16 @@
+## 2026-12-24 · #160 Discover 安装/升级 Agent 自动安装并绑定推荐依赖（F66）
+
+任务分支 `wyf0931/discover-agent-skills-mcp-extensions-missing-rec`（提交 `9bc005b`，基于 `develop` `e4f12ab`）已以 `git merge --no-ff` 合入本地 `develop`（`b0af315`）。
+
+- **协议与解析结果**：`packages/protocol/index.ts` 新增 `RegistryAgentDependency` / `RegistryDependencyCandidate` / `RegistryDependencyOutcome` / `RegistryAgentDependencySummary` / `RegistryDependencySelection` 与 `RegistryCatalogEntry.dependencies`、`RegistryInstallRequest/UpgradeRequest.allowUnresolvedDependencies` / `dependencySelections`、`RegistryInstallResult.dependencies`，保留旧 `missingDependencies` 字符串数组兼容；`apps/server/control.ts` 同步校验新请求字段。
+- **自动安装与绑定**：`apps/server/resource-registry.ts` 在 Agent `applyWrite`（install 与 upgrade 两条路径）创建/更新 Profile 前解析 `recommendedSkills` / `recommendedMcpServers` / `recommendedExtensions`：复用已安装或手动放置的无来源元数据同名本地 Skill（保留原目录），缺失依赖按官方索引优先、自定义源其次、skills.sh 唯一精确同名匹配（多个同名来源返回结构化候选需显式选择）解析，并复用单资源安装逻辑（官方 payload、skills.sh `npx`、MCP 占位配置、npm Extension 与 `extensions.reload`）写入 `registryInstalls` 后绑定到 Profile 保留既有自定义绑定；未解析/歧义/同名不同来源冲突默认阻止创建 Profile（不静默覆盖，返回可读错误），用户显式确认 `allowUnresolvedDependencies` 后才跳过并在结果/警告中列出；单个依赖安装失败不创建半成品 Profile，重试幂等复用已成功依赖；MCP 仅保存 `${ENV_VAR}` 占位并在结果与警告中汇总 `requiredEnv`（不保存明文凭据）。
+- **Discover UI 与 i18n**：`apps/web/src/RegistryDiscover.tsx` 卡片改为正向展示推荐依赖数量与需确认数量；确认弹窗按 Skills / MCP servers / Extensions 分组展示已安装、将自动安装（含来源）、歧义候选选择（共享 `Select`）、无法解析/冲突原因与凭据提示，未解析或未选择歧义来源时需勾选显式继续；成功 notice 汇总安装/复用的 skills / MCP / extensions 数量、仍需填写的凭据变量与被跳过的依赖。中英文 i18n 与 `.registry-dependency-*` 390px 样式同步，移除旧 `Missing recommended dependencies` 文案。
+- **测试与文档**：`tests/resource-registry.test.mjs` 更新既有 Agent 安装用例并新增完整一键安装用例（Product Manager 官方 + 自定义源 Skills 与 deepseek-tools MCP 自动安装/绑定/重启持久化/Catalog 状态、Project Manager 幂等复用、fixture Agent 自动安装 npm Extension、skills.sh 同名歧义选择、未解析阻断与显式继续、本地手动同名 Skill 保留、同名不同来源冲突不覆盖、依赖失败中止后重试复用、升级补装并绑定）；`tests/skills-discover.test.mjs` 新增 Chrome Agents Discover 用例覆盖歧义选择、notice 汇总、凭据提示、中文与 390px；`tests/surface-cards.test.mjs` 更新 Agent 安装依赖弹窗与 notice 断言；新增功能项 `F66` 与 `scripts/verify-feature.mjs` 映射；同步 `docs/DESIGN.md`、`CHANGELOG.md` 与 `docs/features.md`。
+
+验证：任务分支（`9bc005b`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run validate:registry`（skills 21 / agents 7）与 `node --test tests/resource-registry.test.mjs tests/skill-registry.test.mjs tests/i18n.test.mjs tests/skills-discover.test.mjs tests/surface-cards.test.mjs`（27/27）；`develop`（`b0af315`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F66 F52`（各 7/7，F66 与 F52 passing）。
+
+未验证条件：`tests/profiles.test.mjs` 中依赖真实 Qwen 凭据的用例仍因本机未配置凭据在发送按钮禁用处超时（既有基线问题，非本次改动断言）；未使用真实 skills.sh 在线服务与真实 `npm install` 网络下载（自动化使用本地 fixtures：fake npx、fake npm、本地 skills.sh / custom registry 服务）；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；真实 `Omatelier.app` 窗口中 Discover 安装/升级与 390px 人工视觉 UAT 待确认。
+
 ## 2026-12-24 · #161 Product Manager 原型设计 Skill（`product-prototype-blueprint`）与沙箱 HTML 原型预览（承接 #155）
 
 任务分支 `wyf0931/registry-agent-profiles-ui-ux-coder-skills-jtbd`（提交 `502d5fd`，先 `ff-only` 同步 `develop` `77f5e41`）已以 `git merge --no-ff` 合入本地 `develop`（`07a2281`）。
