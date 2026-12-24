@@ -1385,6 +1385,63 @@ export type RegistrySkillNameConflict = {
   version?: string
 }
 
+export type RegistryDependencyKind = 'skill' | 'mcp' | 'extension'
+export type RegistryDependencyStatus = 'installed' | 'available' | 'ambiguous' | 'unresolved' | 'conflict'
+
+export type RegistryDependencyCandidate = {
+  source: string
+  sourceId: string
+  sourceKind: RegistrySourceKind
+  installRef: string
+  version: string
+}
+
+export type RegistryAgentDependency = {
+  kind: RegistryDependencyKind
+  name: string
+  status: RegistryDependencyStatus
+  source?: string
+  sourceId?: string
+  sourceKind?: RegistrySourceKind
+  installRef?: string
+  version?: string
+  installedScope?: RegistryInstallScope
+  existingSource?: string
+  reason?: string
+  candidates?: RegistryDependencyCandidate[]
+  requiredEnv?: string[]
+}
+
+export type RegistryDependencyOutcome = {
+  kind: RegistryDependencyKind
+  name: string
+  action: 'installed' | 'reused' | 'skipped'
+  source?: string
+  sourceId?: string
+  sourceKind?: RegistrySourceKind
+  installRef?: string
+  version?: string
+  targetId?: string
+  requiredEnv?: string[]
+  reason?: string
+}
+
+export type RegistryAgentDependencySummary = {
+  installed: RegistryDependencyOutcome[]
+  reused: RegistryDependencyOutcome[]
+  skipped: RegistryDependencyOutcome[]
+  requiredEnv: string[]
+}
+
+export type RegistryDependencySelection = {
+  kind: RegistryDependencyKind
+  name: string
+  sourceId: string
+  sourceKind: RegistrySourceKind
+  installRef: string
+  version?: string
+}
+
 export type RegistryCatalogEntry = {
   id: string
   kind: RegistryResourceKind
@@ -1411,6 +1468,7 @@ export type RegistryCatalogEntry = {
   installedNewer?: boolean
   locallyModified?: boolean
   missingDependencies?: string[]
+  dependencies?: RegistryAgentDependency[]
   sameNameConflict?: RegistrySkillNameConflict
 }
 
@@ -1435,6 +1493,8 @@ export type RegistryInstallRequest = {
   scope?: RegistryInstallScope
   workspace?: string
   overwrite?: boolean
+  allowUnresolvedDependencies?: boolean
+  dependencySelections?: RegistryDependencySelection[]
 }
 
 export type RegistryUpgradeRequest = {
@@ -1449,6 +1509,8 @@ export type RegistryUpgradeRequest = {
   scope?: RegistryInstallScope
   workspace?: string
   force?: boolean
+  allowUnresolvedDependencies?: boolean
+  dependencySelections?: RegistryDependencySelection[]
 }
 
 export type RegistryUninstallRequest = {
@@ -1467,6 +1529,7 @@ export type RegistryInstallResult = {
   destination: string
   targetId?: string
   warnings?: string[]
+  dependencies?: RegistryAgentDependencySummary
 }
 
 export type RegistrySourcesUpdate = {

@@ -65,6 +65,7 @@ const checks = new Map([
   ['F63', ['run', 'test:plugins-layout']],
   ['F64', ['run', 'test:shortcuts']],
   ['F65', ['run', 'test:session-fork']],
+  ['F66', ['run', 'test:resource-registry']],
 ])
 
 function runNpm(args, env = process.env) {

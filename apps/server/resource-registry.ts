@@ -18,6 +18,13 @@ import type {
   AgentRegistryPayload,
   CommandRegistryPayload,
   ExtensionRegistryPayload,
+  RegistryAgentDependency,
+  RegistryAgentDependencySummary,
+  RegistryDependencyCandidate,
+  RegistryDependencyKind,
+  RegistryDependencyOutcome,
+  RegistryDependencySelection,
+  RegistryDependencyStatus,
   InstalledRegistryRecord,
   McpRegistryPayload,
   ProfileTool,
@@ -71,6 +78,7 @@ type RawRegistryEntry = {
 }
 
 type InstalledSkillState = {
+  id: string
   name: string
   directory?: string
   localSource: string
@@ -576,6 +584,464 @@ export function manageResourceRegistry(deps: {
     return { sources: normalized, installScope: getInstallScope(kind) }
   }
 
+  type DependencyCandidateInternal = RegistryDependencyCandidate & {
+    name: string
+    description: string
+    maintainer?: string
+    repo?: string
+    payload?: RegistryEntryPayload
+  }
+
+  type ResolvedAgentDependency = {
+    kind: RegistryDependencyKind
+    name: string
+    status: RegistryDependencyStatus
+    source?: string
+    sourceId?: string
+    sourceKind?: RegistrySourceKind
+    installRef?: string
+    version?: string
+    installedScope?: RegistryInstallScope
+    existingSource?: string
+    reason?: string
+    candidates?: DependencyCandidateInternal[]
+    requiredEnv?: string[]
+    installedTargetId?: string
+    description?: string
+    maintainer?: string
+    repo?: string
+    payload?: RegistryEntryPayload
+  }
+
+  type DependencyContext = {
+    workspacePath?: string
+    skills: Awaited<ReturnType<typeof skillDiscovery.list>>
+    skillStates: InstalledSkillState[]
+    mcpServers: Awaited<ReturnType<typeof mcp.list>>['servers']
+    extensions: Awaited<ReturnType<typeof extensions.listAll>>
+    skillSources: RegistrySource[]
+    mcpSources: RegistrySource[]
+    extensionSources: RegistrySource[]
+    sourceEntries: Map<string, Promise<{ entries: RawRegistryEntry[]; error?: string }>>
+    skillsShResults: Map<string, Promise<{ candidates: DependencyCandidateInternal[]; error?: string }>>
+  }
+
+  async function createDependencyContext(workspacePath?: string): Promise<DependencyContext> {
+    const [skills, mcpList, discoveredExtensions] = await Promise.all([
+      skillDiscovery.list(workspacePath),
+      mcp.list(),
+      extensions.listAll(),
+    ])
+    return {
+      workspacePath,
+      skills,
+      skillStates: await collectInstalledSkillStates(skills),
+      mcpServers: mcpList.servers,
+      extensions: discoveredExtensions,
+      skillSources: getSources('skill'),
+      mcpSources: getSources('mcp'),
+      extensionSources: getSources('extension'),
+      sourceEntries: new Map(),
+      skillsShResults: new Map(),
+    }
+  }
+
+  function templateVariables(kind: RegistryDependencyKind, payload?: RegistryEntryPayload): string[] {
+    if (kind !== 'mcp' || !payload) return []
+    const mcpPayload = payload as McpRegistryPayload
+    const values = mcpPayload.transport === 'stdio'
+      ? Object.values(mcpPayload.env ?? {})
+      : Object.values(mcpPayload.headers ?? {})
+    const variables = new Set<string>()
+    for (const value of values) {
+      for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) variables.add(match[1])
+    }
+    return [...variables]
+  }
+
+  function storedMcpRequiredEnv(name: string): string[] {
+    const config = store.read().mcp[name]
+    if (!config) return []
+    return templateVariables('mcp', config.url !== undefined
+      ? { transport: 'http', url: config.url, headers: config.headers ?? {} }
+      : { transport: 'stdio', command: config.command ?? '', args: config.args ?? [], env: config.env ?? {} })
+  }
+
+  function candidateFromEntry(kind: RegistryDependencyKind, source: RegistrySource, entry: RawRegistryEntry): DependencyCandidateInternal {
+    const repo = entry.repo ?? (kind === 'skill' ? skillRepoFromInstallRef(entry.installRef) : undefined)
+    const maintainer = entry.maintainer ?? (kind === 'skill' ? skillMaintainerFromInstallRef(entry.installRef) : undefined)
+    return {
+      name: entry.name,
+      source: source.name,
+      sourceId: source.id,
+      sourceKind: source.kind,
+      installRef: entry.installRef,
+      version: source.kind === 'skills-sh' ? 'latest' : entry.version,
+      description: entry.description,
+      ...(maintainer ? { maintainer } : {}),
+      ...(repo ? { repo } : {}),
+      ...(entry.payload ? { payload: entry.payload } : {}),
+    }
+  }
+
+  async function loadSourceEntries(
+    ctx: DependencyContext,
+    kind: RegistryDependencyKind,
+    source: RegistrySource,
+  ): Promise<{ entries: RawRegistryEntry[]; error?: string }> {
+    const key = `${kind}:${source.id}:${source.url ?? ''}`
+    const cached = ctx.sourceEntries.get(key)
+    if (cached) return cached
+    const pending = (async () => {
+      try {
+        if (source.kind === 'official') return { entries: officialEntriesFor(kind) }
+        if (source.kind === 'custom' && source.url) {
+          const payload = await fetchJsonWithTimeout(source.url, 5000)
+          return { entries: parseCustomRegistryPayload(kind, payload, source).entries }
+        }
+        return { entries: [] }
+      } catch (cause) {
+        return { entries: [], error: cause instanceof Error ? cause.message : String(cause) }
+      }
+    })()
+    ctx.sourceEntries.set(key, pending)
+    return pending
+  }
+
+  async function querySkillsSh(
+    ctx: DependencyContext,
+    source: RegistrySource,
+    name: string,
+  ): Promise<{ candidates: DependencyCandidateInternal[]; error?: string }> {
+    const key = `${source.id}:${source.url ?? ''}:${name.trim().toLowerCase()}`
+    const cached = ctx.skillsShResults.get(key)
+    if (cached) return cached
+    const pending = (async () => {
+      try {
+        const policy = {
+          ...skillDiscovery.settings(),
+          registries: [source],
+        }
+        const catalog = await fetchSkillRegistryCatalog(policy, [], name, ctx.workspacePath)
+        const exact = catalog.entries.filter(item => item.name.trim().toLowerCase() === name.trim().toLowerCase())
+        const candidates = exact.map(item => ({
+          name: item.name,
+          source: item.source,
+          sourceId: item.sourceId ?? source.id,
+          sourceKind: 'skills-sh' as const,
+          installRef: item.installRef,
+          version: 'latest',
+          description: item.description,
+          ...(item.maintainer ? { maintainer: item.maintainer } : {}),
+          ...(item.repo ? { repo: item.repo } : {}),
+        }))
+        return {
+          candidates,
+          ...(catalog.warnings.length && candidates.length === 0 ? { error: catalog.warnings.join('; ') } : {}),
+        }
+      } catch (cause) {
+        return { candidates: [], error: cause instanceof Error ? cause.message : String(cause) }
+      }
+    })()
+    ctx.skillsShResults.set(key, pending)
+    return pending
+  }
+
+  function dedupeCandidates(candidates: DependencyCandidateInternal[]): DependencyCandidateInternal[] {
+    const seen = new Set<string>()
+    const result: DependencyCandidateInternal[] = []
+    for (const candidate of candidates) {
+      const key = `${candidate.sourceId}:${candidate.sourceKind}:${candidate.installRef.trim().toLowerCase()}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push(candidate)
+    }
+    return result
+  }
+
+  async function resolveRegistryCandidates(
+    ctx: DependencyContext,
+    kind: RegistryDependencyKind,
+    name: string,
+    includeSkillsSh: boolean,
+  ): Promise<{ candidates: DependencyCandidateInternal[]; reasons: string[] }> {
+    const sources = kind === 'skill' ? ctx.skillSources : kind === 'mcp' ? ctx.mcpSources : ctx.extensionSources
+    const normalized = name.trim().toLowerCase()
+    const reasons: string[] = []
+    for (const source of sources.filter(item => item.enabled && item.kind === 'official')) {
+      const loaded = await loadSourceEntries(ctx, kind, source)
+      if (loaded.error) {
+        reasons.push(`${source.name}: ${loaded.error}`)
+        continue
+      }
+      const matched = loaded.entries.filter(entry => entry.name.trim().toLowerCase() === normalized)
+      if (matched.length) return { candidates: dedupeCandidates(matched.map(entry => candidateFromEntry(kind, source, entry))), reasons }
+    }
+    const customCandidates: DependencyCandidateInternal[] = []
+    for (const source of sources.filter(item => item.enabled && item.kind === 'custom')) {
+      const loaded = await loadSourceEntries(ctx, kind, source)
+      if (loaded.error) {
+        reasons.push(`${source.name}: ${loaded.error}`)
+        continue
+      }
+      for (const entry of loaded.entries.filter(item => item.name.trim().toLowerCase() === normalized)) {
+        customCandidates.push(candidateFromEntry(kind, source, entry))
+      }
+    }
+    if (customCandidates.length) return { candidates: dedupeCandidates(customCandidates), reasons }
+    if (includeSkillsSh && kind === 'skill') {
+      const skillsShCandidates: DependencyCandidateInternal[] = []
+      for (const source of sources.filter(item => item.enabled && item.kind === 'skills-sh')) {
+        const result = await querySkillsSh(ctx, source, name)
+        if (result.error) reasons.push(`${source.name}: ${result.error}`)
+        skillsShCandidates.push(...result.candidates)
+      }
+      return { candidates: dedupeCandidates(skillsShCandidates), reasons }
+    }
+    return { candidates: [], reasons }
+  }
+
+  function findSkillState(ctx: DependencyContext, name: string): InstalledSkillState | undefined {
+    const normalized = name.trim().toLowerCase()
+    return ctx.skillStates.find(state => state.name.trim().toLowerCase() === normalized)
+  }
+
+  function extensionMatches(
+    extension: Awaited<ReturnType<typeof extensions.listAll>>[number],
+    name: string,
+    packageName?: string,
+  ): boolean {
+    const normalized = name.trim().toLowerCase()
+    let slug = ''
+    try {
+      slug = sanitizeSkillSlug(name)
+    } catch {
+      slug = normalized
+    }
+    const extName = extension.name.trim().toLowerCase()
+    const extPackage = extension.packageName?.trim().toLowerCase()
+    return extName === normalized
+      || extName === slug
+      || extPackage === normalized
+      || Boolean(packageName && extPackage === packageName.trim().toLowerCase())
+      || Boolean(packageName && extName === packageName.trim().toLowerCase())
+  }
+
+  async function resolveAgentDependency(
+    ctx: DependencyContext,
+    kind: RegistryDependencyKind,
+    name: string,
+  ): Promise<ResolvedAgentDependency> {
+    if (kind === 'skill') {
+      const state = findSkillState(ctx, name)
+      if (state) {
+        if (state.managed) {
+          const { candidates } = await resolveRegistryCandidates(ctx, 'skill', name, false)
+          if (candidates.length > 0) {
+            const identity = skillStateReference(state)
+            const matches = candidates.some(candidate => skillSourceMatches(candidate, identity))
+            if (!matches) {
+              return {
+                kind,
+                name,
+                status: 'conflict',
+                existingSource: state.installRef ?? state.sourceName ?? state.localSource,
+                reason: `Same-name skill is already installed from ${state.installRef ?? state.sourceName ?? 'another source'}.`,
+                candidates,
+                ...(state.scope ? { installedScope: state.scope } : {}),
+                installedTargetId: state.id,
+              }
+            }
+          }
+        }
+        return {
+          kind,
+          name,
+          status: 'installed',
+          source: state.sourceName ?? state.localSource,
+          ...(state.sourceId ? { sourceId: state.sourceId } : {}),
+          ...(state.sourceKind ? { sourceKind: state.sourceKind } : {}),
+          ...(state.installRef ? { installRef: state.installRef } : {}),
+          ...(state.version ? { version: state.version } : {}),
+          installedScope: state.scope,
+          installedTargetId: state.id,
+        }
+      }
+      const { candidates, reasons } = await resolveRegistryCandidates(ctx, 'skill', name, true)
+      return dependencyFromCandidates(kind, name, candidates, reasons, 'No enabled registry source provides this skill.')
+    }
+    if (kind === 'mcp') {
+      const normalized = name.trim().toLowerCase()
+      const existing = ctx.mcpServers.find(server => server.name.trim().toLowerCase() === normalized)
+      if (existing) {
+        const record = findInstallRecord('mcp', existing.name, 'user')
+        const requiredEnv = storedMcpRequiredEnv(existing.name)
+        return {
+          kind,
+          name,
+          status: 'installed',
+          source: existing.source,
+          ...(record?.sourceId ? { sourceId: record.sourceId } : {}),
+          ...(record?.sourceKind ? { sourceKind: record.sourceKind } : {}),
+          ...(record?.installRef ? { installRef: record.installRef } : {}),
+          ...(record?.version ? { version: record.version } : {}),
+          ...(requiredEnv.length ? { requiredEnv } : {}),
+          installedTargetId: existing.name,
+        }
+      }
+      const { candidates, reasons } = await resolveRegistryCandidates(ctx, 'mcp', name, false)
+      const resolved = dependencyFromCandidates(kind, name, candidates, reasons, 'No enabled registry source provides this MCP server.')
+      if (resolved.payload) {
+        const requiredEnv = templateVariables('mcp', resolved.payload)
+        if (requiredEnv.length) resolved.requiredEnv = requiredEnv
+      }
+      return resolved
+    }
+    const direct = ctx.extensions.find(extension => extensionMatches(extension, name))
+    if (direct) {
+      const record = findInstallRecord('extension', name, getInstallScope('extension'))
+      return {
+        kind,
+        name,
+        status: 'installed',
+        source: direct.source,
+        ...(record?.sourceId ? { sourceId: record.sourceId } : {}),
+        ...(record?.sourceKind ? { sourceKind: record.sourceKind } : {}),
+        ...(record?.installRef ? { installRef: record.installRef } : {}),
+        ...(direct.version || record?.version ? { version: direct.version ?? record?.version } : {}),
+        installedTargetId: direct.id,
+      }
+    }
+    const { candidates, reasons } = await resolveRegistryCandidates(ctx, 'extension', name, false)
+    const packageNames = candidates
+      .map(candidate => (isNpmExtensionPayload(candidate.payload) ? candidate.payload.packageName : undefined))
+      .filter((value): value is string => Boolean(value))
+    const installed = ctx.extensions.find(extension => extensionMatches(extension, name) || packageNames.some(pkg => extensionMatches(extension, name, pkg)))
+    if (installed) {
+      const record = findInstallRecord('extension', name, getInstallScope('extension'))
+      return {
+        kind,
+        name,
+        status: 'installed',
+        source: installed.source,
+        ...(record?.sourceId ? { sourceId: record.sourceId } : {}),
+        ...(record?.sourceKind ? { sourceKind: record.sourceKind } : {}),
+        ...(record?.installRef ? { installRef: record.installRef } : {}),
+        ...(installed.version || record?.version ? { version: installed.version ?? record?.version } : {}),
+        installedTargetId: installed.id,
+      }
+    }
+    return dependencyFromCandidates(kind, name, candidates, reasons, 'No enabled registry source provides this extension.')
+  }
+
+  function dependencyFromCandidates(
+    kind: RegistryDependencyKind,
+    name: string,
+    candidates: DependencyCandidateInternal[],
+    reasons: string[],
+    fallbackReason: string,
+  ): ResolvedAgentDependency {
+    if (candidates.length === 0) {
+      return { kind, name, status: 'unresolved', reason: reasons.length ? reasons.join('; ') : fallbackReason }
+    }
+    if (candidates.length > 1) {
+      return { kind, name, status: 'ambiguous', candidates, reason: 'Multiple same-name sources found.' }
+    }
+    const candidate = candidates[0]
+    return {
+      kind,
+      name,
+      status: 'available',
+      source: candidate.source,
+      sourceId: candidate.sourceId,
+      sourceKind: candidate.sourceKind,
+      installRef: candidate.installRef,
+      version: candidate.version,
+      description: candidate.description,
+      ...(candidate.maintainer ? { maintainer: candidate.maintainer } : {}),
+      ...(candidate.repo ? { repo: candidate.repo } : {}),
+      ...(candidate.payload ? { payload: candidate.payload } : {}),
+      ...(kind === 'mcp' ? { requiredEnv: templateVariables('mcp', candidate.payload) } : {}),
+    }
+  }
+
+  function selectionMatchesCandidate(selection: RegistryDependencySelection, candidate: DependencyCandidateInternal): boolean {
+    return selection.installRef.trim().toLowerCase() === candidate.installRef.trim().toLowerCase()
+      && selection.sourceId === candidate.sourceId
+      && selection.sourceKind === candidate.sourceKind
+  }
+
+  function applyDependencySelection(
+    dependency: ResolvedAgentDependency,
+    selections: RegistryDependencySelection[] | undefined,
+  ): ResolvedAgentDependency {
+    if (!selections?.length) return dependency
+    const selection = selections.find(item =>
+      item.kind === dependency.kind && item.name.trim().toLowerCase() === dependency.name.trim().toLowerCase())
+    if (!selection) return dependency
+    const candidate = dependency.candidates?.find(item => selectionMatchesCandidate(selection, item))
+    if (!candidate) {
+      if (dependency.status === 'ambiguous') {
+        return { ...dependency, reason: `Selected source for ${dependency.kind} "${dependency.name}" is not available.` }
+      }
+      return dependency
+    }
+    return {
+      kind: dependency.kind,
+      name: dependency.name,
+      status: 'available',
+      source: candidate.source,
+      sourceId: candidate.sourceId,
+      sourceKind: candidate.sourceKind,
+      installRef: candidate.installRef,
+      version: candidate.version,
+      description: candidate.description,
+      ...(candidate.maintainer ? { maintainer: candidate.maintainer } : {}),
+      ...(candidate.repo ? { repo: candidate.repo } : {}),
+      ...(candidate.payload ? { payload: candidate.payload } : {}),
+      ...(dependency.kind === 'mcp' ? { requiredEnv: templateVariables('mcp', candidate.payload) } : {}),
+    }
+  }
+
+  async function resolveAgentDependencies(
+    ctx: DependencyContext,
+    payload: AgentRegistryPayload,
+    selections?: RegistryDependencySelection[],
+  ): Promise<ResolvedAgentDependency[]> {
+    const specs: Array<{ kind: RegistryDependencyKind; name: string }> = [
+      ...(payload.recommendedSkills ?? []).map(name => ({ kind: 'skill' as const, name })),
+      ...(payload.recommendedMcpServers ?? []).map(name => ({ kind: 'mcp' as const, name })),
+      ...(payload.recommendedExtensions ?? []).map(name => ({ kind: 'extension' as const, name })),
+    ]
+    return await Promise.all(specs.map(async spec =>
+      applyDependencySelection(await resolveAgentDependency(ctx, spec.kind, spec.name), selections)))
+  }
+
+  function publicDependency(dependency: ResolvedAgentDependency): RegistryAgentDependency {
+    const candidates = dependency.candidates?.map(candidate => ({
+      source: candidate.source,
+      sourceId: candidate.sourceId,
+      sourceKind: candidate.sourceKind,
+      installRef: candidate.installRef,
+      version: candidate.version,
+    }))
+    return {
+      kind: dependency.kind,
+      name: dependency.name,
+      status: dependency.status,
+      ...(dependency.source ? { source: dependency.source } : {}),
+      ...(dependency.sourceId ? { sourceId: dependency.sourceId } : {}),
+      ...(dependency.sourceKind ? { sourceKind: dependency.sourceKind } : {}),
+      ...(dependency.installRef ? { installRef: dependency.installRef } : {}),
+      ...(dependency.version ? { version: dependency.version } : {}),
+      ...(dependency.installedScope ? { installedScope: dependency.installedScope } : {}),
+      ...(dependency.existingSource ? { existingSource: dependency.existingSource } : {}),
+      ...(dependency.reason ? { reason: dependency.reason } : {}),
+      ...(candidates?.length ? { candidates } : {}),
+      ...(dependency.requiredEnv?.length ? { requiredEnv: dependency.requiredEnv } : {}),
+    }
+  }
+
   function destinationFor(kind: RegistryResourceKind, scope: RegistryInstallScope, workspacePath?: string, name?: string, payload?: RegistryEntryPayload): string {
     if (kind === 'skill') {
       let base = join(homedir(), '.agents', 'skills')
@@ -655,6 +1121,7 @@ export function manageResourceRegistry(deps: {
       const sourceKind = metadata?.sourceKind ?? record?.sourceKind
       const scope = metadata?.scope ?? record?.scope ?? (skill.source === 'Workspace' ? 'workspace' : 'user')
       states.push({
+        id: skill.id,
         name: metadata?.name ?? skill.name,
         ...(directory ? { directory } : {}),
         localSource: skill.source,
@@ -805,23 +1272,38 @@ export function manageResourceRegistry(deps: {
     const installedSkills = kind === 'skill' || kind === 'agent'
       ? await skillDiscovery.list(workspacePath)
       : []
-    const installedSkillNames = new Set(installedSkills.map(s => s.name))
-    const installedSkillStates = kind === 'skill' ? await collectInstalledSkillStates(installedSkills) : []
+    const installedSkillStates = kind === 'skill' || kind === 'agent' ? await collectInstalledSkillStates(installedSkills) : []
     const installedSkillReferences = installedSkillStates.filter(state => state.managed).map(skillStateReference)
     const installedCommandNames = kind === 'command'
       ? new Set(commands.custom().map(c => c.name))
       : new Set<string>()
     const mcpList = kind === 'mcp' || kind === 'agent' ? await mcp.list() : undefined
     const installedMcpNames = new Set((mcpList?.servers ?? []).map(s => s.name))
-    const installedExtensions = kind === 'extension' || kind === 'agent'
-      ? await extensions.list(workspacePath)
-      : []
+    const installedExtensions = kind === 'agent'
+      ? await extensions.listAll()
+      : kind === 'extension'
+        ? await extensions.list(workspacePath)
+        : []
     const installedExtNames = new Set(installedExtensions.map(e => e.name.toLowerCase()))
     const installedExtPackages = new Map<string, string | undefined>()
     for (const ext of installedExtensions) {
       if (ext.packageName) installedExtPackages.set(ext.packageName.toLowerCase(), ext.version)
     }
     const installedProfiles = kind === 'agent' ? profiles.list() : []
+    const dependencyContext: DependencyContext | undefined = kind === 'agent'
+      ? {
+        workspacePath,
+        skills: installedSkills,
+        skillStates: installedSkillStates,
+        mcpServers: mcpList?.servers ?? [],
+        extensions: installedExtensions,
+        skillSources: getSources('skill'),
+        mcpSources: getSources('mcp'),
+        extensionSources: getSources('extension'),
+        sourceEntries: new Map(),
+        skillsShResults: new Map(),
+      }
+      : undefined
 
     const entries: RegistryCatalogEntry[] = []
 
@@ -876,16 +1358,15 @@ export function manageResourceRegistry(deps: {
       }
 
       const missingDependencies: string[] = []
-      if (kind === 'agent') {
+      let dependencies: RegistryAgentDependency[] | undefined
+      if (kind === 'agent' && dependencyContext) {
         const p = raw.payload as AgentRegistryPayload
-        for (const s of p.recommendedSkills ?? []) {
-          if (!installedSkillNames.has(s)) missingDependencies.push(`Skill: ${s}`)
-        }
-        for (const m of p.recommendedMcpServers ?? []) {
-          if (!installedMcpNames.has(m)) missingDependencies.push(`MCP server: ${m}`)
-        }
-        for (const e of p.recommendedExtensions ?? []) {
-          if (!installedExtNames.has(e.toLowerCase())) missingDependencies.push(`Extension: ${e}`)
+        const resolved = await resolveAgentDependencies(dependencyContext, p)
+        dependencies = resolved.map(publicDependency)
+        for (const dep of resolved) {
+          if (dep.status === 'installed') continue
+          const label = dep.kind === 'skill' ? 'Skill' : dep.kind === 'mcp' ? 'MCP server' : 'Extension'
+          missingDependencies.push(`${label}: ${dep.name}`)
         }
       }
 
@@ -918,6 +1399,7 @@ export function manageResourceRegistry(deps: {
         ...(installedNewer ? { installedNewer } : {}),
         ...(locallyModified ? { locallyModified } : {}),
         ...(missingDependencies.length ? { missingDependencies } : {}),
+        ...(dependencies?.length ? { dependencies } : {}),
         ...(sameNameConflict ? { sameNameConflict } : {}),
       }
     }
@@ -1253,25 +1735,143 @@ export function manageResourceRegistry(deps: {
     }
 
     const warnings: string[] = []
-    const discoveredSkills = await skillDiscovery.list(workspacePath)
-    const skillIds: string[] = []
-    for (const skillName of p.recommendedSkills ?? []) {
-      const found = discoveredSkills.find(s => s.name === skillName)
-      if (found) skillIds.push(found.id)
-      else warnings.push(`Recommended skill "${skillName}" is not installed yet.`)
+    const allowUnresolved = Boolean(request.allowUnresolvedDependencies)
+    const dependencyContext = await createDependencyContext(workspacePath)
+    const resolvedDependencies = await resolveAgentDependencies(dependencyContext, p, request.dependencySelections)
+    const dependencyLabel = (kind: RegistryDependencyKind) => kind === 'skill' ? 'skill' : kind === 'mcp' ? 'MCP server' : 'extension'
+    const blocking = resolvedDependencies.filter(dep => dep.status !== 'installed' && dep.status !== 'available')
+    if (blocking.length > 0 && !allowUnresolved) {
+      const details = blocking.map(dep => {
+        if (dep.status === 'ambiguous') {
+          return `${dependencyLabel(dep.kind)} "${dep.name}" has multiple sources (${(dep.candidates ?? []).map(candidate => candidate.installRef).join(', ')})`
+        }
+        if (dep.status === 'conflict') {
+          return `${dependencyLabel(dep.kind)} "${dep.name}" conflicts with existing ${dep.existingSource ?? 'installation'}`
+        }
+        return `${dependencyLabel(dep.kind)} "${dep.name}" cannot be resolved (${dep.reason ?? 'no source'})`
+      })
+      throw new Error(`Cannot install agent "${request.name}" because recommended dependencies need attention: ${details.join('; ')}. Resolve them, choose a source, or confirm installing without unresolved dependencies.`)
     }
-    const mcpServers: string[] = []
-    const mcpList = await mcp.list()
-    for (const serverName of p.recommendedMcpServers ?? []) {
-      if (mcpList.servers.some(s => s.name === serverName)) mcpServers.push(serverName)
-      else warnings.push(`Recommended MCP server "${serverName}" is not configured yet.`)
+
+    const installedOutcomes: RegistryDependencyOutcome[] = []
+    const reusedOutcomes: RegistryDependencyOutcome[] = []
+    const skippedOutcomes: RegistryDependencyOutcome[] = []
+    const requiredEnv = new Set<string>()
+    const skillBindings: Array<{ name: string; id?: string }> = []
+    const mcpBindings: string[] = []
+    const extensionBindings: Array<{ name: string; id?: string; packageName?: string }> = []
+
+    for (const dep of resolvedDependencies) {
+      const label = dependencyLabel(dep.kind)
+      if (dep.status === 'installed') {
+        const outcome: RegistryDependencyOutcome = {
+          kind: dep.kind,
+          name: dep.name,
+          action: 'reused',
+          ...(dep.source ? { source: dep.source } : {}),
+          ...(dep.sourceId ? { sourceId: dep.sourceId } : {}),
+          ...(dep.sourceKind ? { sourceKind: dep.sourceKind } : {}),
+          ...(dep.installRef ? { installRef: dep.installRef } : {}),
+          ...(dep.version ? { version: dep.version } : {}),
+          ...(dep.installedTargetId ? { targetId: dep.installedTargetId } : {}),
+          ...(dep.requiredEnv?.length ? { requiredEnv: dep.requiredEnv } : {}),
+        }
+        reusedOutcomes.push(outcome)
+        if (dep.kind === 'skill') skillBindings.push({ name: dep.name, ...(dep.installedTargetId ? { id: dep.installedTargetId } : {}) })
+        else if (dep.kind === 'mcp') mcpBindings.push(dep.installedTargetId ?? dep.name)
+        else extensionBindings.push({
+          name: dep.name,
+          ...(dep.installedTargetId ? { id: dep.installedTargetId } : {}),
+          ...(isNpmExtensionPayload(dep.payload) ? { packageName: dep.payload.packageName } : {}),
+        })
+        for (const key of dep.requiredEnv ?? []) requiredEnv.add(key)
+        if (dep.kind === 'mcp' && dep.requiredEnv?.length) {
+          warnings.push(`MCP server "${dep.name}" requires environment variables: ${dep.requiredEnv.join(', ')}.`)
+        }
+        continue
+      }
+      if (dep.status !== 'available') {
+        const reason = dep.status === 'ambiguous'
+          ? `multiple same-name sources found (${(dep.candidates ?? []).map(candidate => candidate.installRef).join(', ')})`
+          : dep.status === 'conflict'
+            ? `same-name resource already installed from ${dep.existingSource ?? 'another source'}`
+            : (dep.reason ?? 'no enabled source provides it')
+        skippedOutcomes.push({
+          kind: dep.kind,
+          name: dep.name,
+          action: 'skipped',
+          reason,
+          ...(dep.source ? { source: dep.source } : {}),
+          ...(dep.sourceId ? { sourceId: dep.sourceId } : {}),
+          ...(dep.sourceKind ? { sourceKind: dep.sourceKind } : {}),
+          ...(dep.installRef ? { installRef: dep.installRef } : {}),
+          ...(dep.existingSource ? { source: dep.existingSource } : {}),
+        })
+        warnings.push(`Recommended ${label} "${dep.name}" was not installed: ${reason}.`)
+        continue
+      }
+      if (!dep.sourceKind || !dep.installRef) {
+        throw new Error(`Failed to install recommended ${label} "${dep.name}" for agent "${request.name}": missing source information.`)
+      }
+      let result: RegistryInstallResult
+      try {
+        result = await applyWrite(dep.kind, 'install', {
+          name: dep.name,
+          ...(dep.description ? { description: dep.description } : {}),
+          ...(dep.sourceId ? { sourceId: dep.sourceId } : {}),
+          sourceKind: dep.sourceKind,
+          installRef: dep.installRef,
+          ...(dep.maintainer ? { maintainer: dep.maintainer } : {}),
+          ...(dep.version ? { version: dep.version } : {}),
+          ...(dep.payload ? { payload: dep.payload } : {}),
+          overwrite: false,
+        }, workspacePath)
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        throw new Error(`Failed to install recommended ${label} "${dep.name}" for agent "${request.name}": ${reason}`)
+      }
+      const outcome: RegistryDependencyOutcome = {
+        kind: dep.kind,
+        name: dep.name,
+        action: 'installed',
+        ...(dep.source ? { source: dep.source } : {}),
+        ...(dep.sourceId ? { sourceId: dep.sourceId } : {}),
+        ...(dep.sourceKind ? { sourceKind: dep.sourceKind } : {}),
+        ...(dep.installRef ? { installRef: dep.installRef } : {}),
+        version: result.version,
+        ...(result.targetId ?? result.destination ? { targetId: result.targetId ?? result.destination } : {}),
+        ...(dep.requiredEnv?.length ? { requiredEnv: dep.requiredEnv } : {}),
+      }
+      installedOutcomes.push(outcome)
+      if (dep.kind === 'skill') skillBindings.push({ name: dep.name })
+      else if (dep.kind === 'mcp') mcpBindings.push(dep.name)
+      else extensionBindings.push({
+        name: dep.name,
+        ...(isNpmExtensionPayload(dep.payload) ? { packageName: dep.payload.packageName } : {}),
+      })
+      for (const key of dep.requiredEnv ?? []) requiredEnv.add(key)
+      if (dep.kind === 'mcp' && dep.requiredEnv?.length) {
+        warnings.push(`MCP server "${dep.name}" requires environment variables: ${dep.requiredEnv.join(', ')}.`)
+      }
     }
-    const extensionIds: string[] = []
-    const discoveredExts = await extensions.listAll()
-    for (const extName of p.recommendedExtensions ?? []) {
-      const found = discoveredExts.find(e => e.name.toLowerCase() === extName.toLowerCase())
-      if (found) extensionIds.push(found.id)
-      else warnings.push(`Recommended extension "${extName}" is not installed yet.`)
+
+    const finalSkills = await skillDiscovery.list(workspacePath)
+    const finalExtensions = await extensions.listAll()
+    const skillIds: string[] = [...(existing?.skillIds ?? [])]
+    for (const binding of skillBindings) {
+      const id = binding.id ?? finalSkills.find(skill => skill.name.trim().toLowerCase() === binding.name.trim().toLowerCase())?.id
+      if (!id) throw new Error(`Installed recommended skill "${binding.name}" could not be discovered.`)
+      if (!skillIds.includes(id)) skillIds.push(id)
+    }
+    const mcpServers: string[] = [...(existing?.mcpServers ?? [])]
+    for (const name of mcpBindings) {
+      if (!mcpServers.includes(name)) mcpServers.push(name)
+    }
+    const extensionIds: string[] = [...(existing?.extensionIds ?? [])]
+    for (const binding of extensionBindings) {
+      const id = binding.id ?? finalExtensions.find(ext => extensionMatches(ext, binding.name, binding.packageName))?.id
+      if (!id) throw new Error(`Installed recommended extension "${binding.name}" could not be discovered.`)
+      if (!extensionIds.includes(id)) extensionIds.push(id)
     }
 
     const profileInput = {
@@ -1310,6 +1910,12 @@ export function manageResourceRegistry(deps: {
       updatedAt: now,
     })
 
+    const dependencySummary: RegistryAgentDependencySummary = {
+      installed: installedOutcomes,
+      reused: reusedOutcomes,
+      skipped: skippedOutcomes,
+      requiredEnv: [...requiredEnv],
+    }
     return {
       kind: 'agent',
       name: request.name.trim(),
@@ -1317,6 +1923,7 @@ export function manageResourceRegistry(deps: {
       destination: destinationFor('agent', 'user'),
       targetId,
       ...(warnings.length ? { warnings } : {}),
+      ...(resolvedDependencies.length ? { dependencies: dependencySummary } : {}),
     }
   }
 

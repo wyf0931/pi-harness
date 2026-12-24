@@ -636,6 +636,15 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
     workspace: token.optional(),
     overwrite: z.boolean().optional(),
     force: z.boolean().optional(),
+    allowUnresolvedDependencies: z.boolean().optional(),
+    dependencySelections: z.array(z.object({
+      kind: z.enum(['skill', 'mcp', 'extension']),
+      name: z.string().trim().min(1).max(120),
+      sourceId: z.string().trim().min(1).max(64),
+      sourceKind: z.enum(['official', 'skills-sh', 'custom']),
+      installRef: z.string().trim().min(1).max(512),
+      version: z.string().trim().max(64).optional(),
+    })).max(50).optional(),
   })
 
   server.get('/api/registry/:kind/sources', async request => {

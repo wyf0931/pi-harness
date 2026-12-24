@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { chromium } from 'playwright-core'
-import { fixture, json } from './host.mjs'
+import { chooseOption, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
@@ -220,6 +220,168 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
     await browser?.close()
     await new Promise(resolve => skillsSh.close(resolve))
     skillsSh.closeAllConnections()
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+    await rm(binDir, { recursive: true, force: true })
+    await temporary.close()
+  }
+})
+
+test('Chrome Agents Discover auto-installs chosen dependencies, summarizes them in the notice, and handles ambiguous/unresolved states in zh-CN and 390px', { timeout: 90_000 }, async () => {
+  const temporary = await fixture()
+  const binDir = await mkdtemp(join(tmpdir(), 'oma-agent-discover-bin-'))
+  const previousPath = process.env.PATH
+  const fakeNpx = join(binDir, 'npx')
+  await writeFile(fakeNpx, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const args = process.argv.slice(2)
+const addIndex = args.indexOf('add')
+if (addIndex === -1) process.exit(2)
+const ref = args[addIndex + 1]
+const name = ref.slice(ref.lastIndexOf('@') + 1)
+const dir = path.join(process.cwd(), '.agents', 'skills', name)
+fs.mkdirSync(dir, { recursive: true })
+fs.writeFileSync(path.join(dir, 'SKILL.md'),
+  '---\\nname: ' + name + '\\ndescription: Installed from ' + ref + '\\n---\\n\\n# ' + name + '\\n')
+`, { mode: 0o755 })
+  await chmod(fakeNpx, 0o755)
+  process.env.PATH = [binDir, previousPath ?? ''].filter(Boolean).join(delimiter)
+
+  const skillsSh = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? ''
+    if (q === 'ambiguous-skill') {
+      res.end(JSON.stringify({ skills: [
+        { name: 'ambiguous-skill', source: 'one/skills', description: 'First ambiguous source.' },
+        { name: 'ambiguous-skill', source: 'two/skills', description: 'Second ambiguous source.' },
+      ] }))
+      return
+    }
+    if (q === 'other-ambiguous') {
+      res.end(JSON.stringify({ skills: [
+        { name: 'other-ambiguous', source: 'three/skills', description: 'Third ambiguous source.' },
+        { name: 'other-ambiguous', source: 'four/skills', description: 'Fourth ambiguous source.' },
+      ] }))
+      return
+    }
+    res.end(JSON.stringify({ skills: [] }))
+  })
+  await new Promise(resolve => skillsSh.listen(0, '127.0.0.1', resolve))
+  const agentsRegistry = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      schemaVersion: 1,
+      kind: 'agent',
+      entries: [
+        {
+          name: 'Fixture Agent',
+          description: 'Custom agent with ambiguous skill and MCP dependency.',
+          version: '1.0.0',
+          installRef: 'custom/agent-fixture@1.0.0',
+          payload: {
+            instructions: 'Fixture agent instructions.',
+            tools: ['read'],
+            memory: { enabled: false, mode: 'deferred' },
+            recommendedSkills: ['ambiguous-skill'],
+            recommendedMcpServers: ['deepseek-tools'],
+            recommendedExtensions: [],
+          },
+        },
+        {
+          name: 'Fixture Agent Two',
+          description: 'Custom agent for Chinese locale checks.',
+          version: '1.0.0',
+          installRef: 'custom/agent-fixture-two@1.0.0',
+          payload: {
+            instructions: 'Fixture agent two instructions.',
+            tools: ['read'],
+            memory: { enabled: false, mode: 'deferred' },
+            recommendedSkills: ['other-ambiguous'],
+            recommendedMcpServers: [],
+            recommendedExtensions: [],
+          },
+        },
+      ],
+    }))
+  })
+  await new Promise(resolve => agentsRegistry.listen(0, '127.0.0.1', resolve))
+  let browser
+  try {
+    const host = await temporary.start()
+    await json(host, '/registry/skill/sources', {
+      body: {
+        sources: [
+          { id: 'official', name: 'Official Index', kind: 'official', enabled: true },
+          { id: 'skills-sh', name: 'skills.sh', kind: 'skills-sh', url: `http://127.0.0.1:${skillsSh.address().port}`, enabled: true },
+        ],
+        installScope: 'workspace',
+      },
+    })
+    await json(host, '/registry/agent/sources', {
+      body: {
+        sources: [
+          { id: 'official', name: 'Official Index', kind: 'official', enabled: false },
+          { id: 'custom-agents', name: 'Custom Agents', kind: 'custom', url: `http://127.0.0.1:${agentsRegistry.address().port}/agents.json`, enabled: true },
+        ],
+      },
+    })
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.setDefaultTimeout(10_000)
+    await page.goto(host.url + '/?page=profiles')
+    await page.getByRole('tab', { name: 'Discover', exact: true }).click()
+    const agentCard = page.locator('.skill-discover-card').filter({ hasText: 'Fixture Agent' }).first()
+    await agentCard.waitFor()
+    assert.match(await agentCard.textContent(), /Includes 2 recommended dependencies, installed automatically\./)
+    assert.match(await agentCard.textContent(), /1 need review before install\./)
+    await agentCard.getByRole('button', { name: 'Install', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Review & install Fixture Agent' })
+    const dependencyList = dialog.locator('.registry-dependency-list')
+    await dependencyList.waitFor()
+    assert.match(await dependencyList.textContent(), /Multiple same-name sources found/)
+    assert.match(await dependencyList.textContent(), /Will auto-install from Official Index/)
+    assert.match(await dependencyList.textContent(), /Requires credentials: DEEPSEEK_API_KEY/)
+    const confirm = dialog.getByRole('button', { name: 'Confirm install', exact: true })
+    assert.equal(await confirm.isDisabled(), true)
+    await chooseOption(dialog.getByRole('combobox', { name: 'Choose source', exact: true }), '0')
+    assert.equal(await confirm.isDisabled(), false)
+    await confirm.click()
+    await dialog.waitFor({ state: 'hidden' })
+    const notice = page.getByRole('status').filter({ hasText: 'Installed Fixture Agent (1.0.0) with 1 skill, 1 MCP server.' })
+    await notice.waitFor()
+    assert.match(await notice.textContent(), /DEEPSEEK_API_KEY/)
+    const profiles = await json(host, '/profiles')
+    const fixtureProfile = profiles.find(profile => profile.name === 'Fixture Agent')
+    assert.ok(fixtureProfile)
+    assert.ok(fixtureProfile.skillIds.length === 1)
+    assert.ok(fixtureProfile.mcpServers.includes('deepseek-tools'))
+
+    // Chinese locale + 390px shows the same dependency summary and dialog states without overflow.
+    await page.evaluate(() => localStorage.setItem('ohmyagent.locale', 'zh-CN'))
+    await page.reload()
+    await page.getByRole('tab', { name: '发现', exact: true }).click()
+    const zhCard = page.locator('.skill-discover-card').filter({ hasText: 'Fixture Agent Two' })
+    await zhCard.waitFor()
+    assert.match(await zhCard.textContent(), /含 1 项推荐依赖，安装时自动安装。/)
+    await zhCard.getByRole('button', { name: '安装', exact: true }).click()
+    const zhDialog = page.getByRole('dialog', { name: '检查并安装 Fixture Agent Two' })
+    await zhDialog.locator('.registry-dependency-list').waitFor()
+    assert.match(await zhDialog.textContent(), /推荐依赖/)
+    assert.match(await zhDialog.textContent(), /发现多个同名来源，请选择或跳过/)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= 390)
+    const overflow = await zhDialog.evaluate(element => element.scrollWidth > element.clientWidth + 1)
+    assert.equal(overflow, false)
+    await zhDialog.getByRole('button', { name: '取消', exact: true }).click()
+    await zhDialog.waitFor({ state: 'hidden' })
+  } finally {
+    await browser?.close()
+    await new Promise(resolve => skillsSh.close(resolve))
+    await new Promise(resolve => agentsRegistry.close(resolve))
+    skillsSh.closeAllConnections()
+    agentsRegistry.closeAllConnections()
     if (previousPath === undefined) delete process.env.PATH
     else process.env.PATH = previousPath
     await rm(binDir, { recursive: true, force: true })
