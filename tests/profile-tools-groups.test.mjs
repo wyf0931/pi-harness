@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from '../apps/web/src/profile-tools.ts'
-import { DEFAULT_PROFILE_TOOLS, PROFILE_TOOLS } from '../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_TOOLS, NEW_AGENT_DEFAULT_TOOLS, PROFILE_TOOLS } from '../packages/protocol/index.ts'
 import { fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -14,16 +14,27 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models'])
+  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models'])
   assert.deepEqual(groups.map(group => group.tools), [
-    ['read', 'grep', 'find', 'ls'],
-    ['write', 'edit'],
+    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'],
+    ['write', 'edit', 'publish_artifact'],
     ['bash', 'codemode'],
-    ['delegate_agent'],
+    ['delegate_agent', 'list_agents'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
-    ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
   ])
+  assert.equal(groups.find(group => group.id === 'discovery').description, 'Find MCP and memory tools')
+
+  // New-agent defaults include every Read tool, publish_artifact, and codemode without widening DEFAULT_PROFILE_TOOLS.
+  assert.deepEqual([...NEW_AGENT_DEFAULT_TOOLS], [...DEFAULT_PROFILE_TOOLS, 'codemode'])
+  assert.equal(DEFAULT_PROFILE_TOOLS.includes('codemode'), false)
+  assert.deepEqual(
+    groups.filter(group => group.id === 'read' || group.id === 'write' || group.id === 'script')
+      .flatMap(group => group.tools.filter(tool => NEW_AGENT_DEFAULT_TOOLS.includes(tool))),
+    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill',
+      'write', 'edit', 'publish_artifact', 'bash', 'codemode'],
+  )
 
   const flattened = groups.flatMap(group => group.tools)
   assert.equal(flattened.length, PROFILE_TOOLS.length)
@@ -230,7 +241,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
   const temporary = await fixture()
   let browser
   try {
-    const host = await temporary.start()
+    let host = await temporary.start()
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url)
@@ -244,13 +255,12 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const panel = dialog.getByRole('tabpanel', { name: 'Tools' })
     const expectedGroups = [
-      { name: 'Read', tools: ['read', 'grep', 'find', 'ls'] },
-      { name: 'Write', tools: ['write', 'edit'] },
-      { name: 'Script', tools: ['bash', 'codemode'] },
-      { name: 'Delegation', tools: ['delegate_agent'] },
-      { name: 'Discovery', tools: ['search_tools'] },
-      { name: 'Models', tools: ['generate_image', 'classify_text'] },
-      { name: 'System', tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'] },
+      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'] },
+      { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact'] },
+      { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
+      { name: 'Delegation', description: 'Delegate subtasks to other agents', tools: ['delegate_agent', 'list_agents'] },
+      { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
+      { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()
@@ -265,33 +275,40 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
         nodes => nodes.map(node => node.value),
       )
       assert.deepEqual(values, expected.tools)
+      assert.equal(await group.locator('.profile-tool-group-description').textContent(), expected.description)
       seenValues.push(...values)
     }
+    assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).count(), 0)
 
     assert.equal(seenValues.length, PROFILE_TOOLS.length)
     assert.equal(new Set(seenValues).size, PROFILE_TOOLS.length)
 
-    // Default checked state remains identical to DEFAULT_PROFILE_TOOLS.
+    // New agent defaults include all Read tools, publish_artifact, and codemode.
     for (const tool of PROFILE_TOOLS) {
       const box = panel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
-      assert.equal(await box.isChecked(), DEFAULT_PROFILE_TOOLS.includes(tool), `default state for ${tool}`)
+      assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `default state for ${tool}`)
+    }
+    for (const tool of ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact', 'codemode']) {
+      assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes(tool), true, `new agent default includes ${tool}`)
     }
 
-    // Check responsive narrow viewport has zero horizontal overflow.
+    // Check responsive narrow viewport has zero horizontal overflow and descriptions stay inside their cards.
     await page.setViewportSize({ width: 390, height: 700 })
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+    for (const group of await panel.locator('section.profile-tool-group').all()) {
+      assert.equal(await group.locator('.profile-tool-group-description').evaluate(element => element.scrollWidth <= element.clientWidth), true)
+    }
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    // Select and deselect tools across every group including System.
+    // Select and deselect tools across every group (no System group).
     await panel.getByRole('checkbox', { name: 'grep', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
-    await panel.getByRole('checkbox', { name: 'codemode', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'search_tools', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Image generation', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Decision model', exact: true }).check()
-    await panel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'List agents', exact: true }).uncheck()
 
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
@@ -320,12 +337,13 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await editPanel.getByRole('checkbox', { name: 'write', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'Decision model', exact: true }).uncheck()
     await editPanel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).check()
+    await editPanel.getByRole('checkbox', { name: 'List agents', exact: true }).check()
     await edit.getByRole('button', { name: 'Save', exact: true }).click()
     await edit.waitFor({ state: 'hidden' })
 
     const expectedAfterEdit = [
       'read', 'write', 'edit', 'find', 'ls', 'delegate_agent',
-      'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact',
+      'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact',
       'codemode', 'search_tools', 'generate_image',
     ]
     await page.reload()
@@ -337,6 +355,39 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     for (const tool of PROFILE_TOOLS) {
       const box = reopenedPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), expectedAfterEdit.includes(tool), `reloaded state for ${tool}`)
+    }
+    await reopened.getByRole('button', { name: 'Cancel' }).click()
+    await reopened.waitFor({ state: 'hidden' })
+
+    // Create with untouched New agent defaults: persisted tools equal NEW_AGENT_DEFAULT_TOOLS and survive a Host restart.
+    await page.getByRole('button', { name: 'New agent' }).click()
+    const defaultDialog = page.getByRole('dialog', { name: 'New agent' })
+    await defaultDialog.getByLabel('Name', { exact: true }).fill('Default tools check')
+    await defaultDialog.getByLabel('Agent instructions').fill('Keep the default tool set.')
+    await defaultDialog.getByRole('tab', { name: 'Tools', exact: true }).click()
+    const defaultPanel = defaultDialog.getByRole('tabpanel', { name: 'Tools' })
+    for (const tool of PROFILE_TOOLS) {
+      const box = defaultPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `untouched new-agent default for ${tool}`)
+    }
+    await defaultDialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await defaultDialog.waitFor({ state: 'hidden' })
+    const defaultSaved = (await json(host, '/profiles')).find(item => item.name === 'Default tools check')
+    assert.ok(defaultSaved)
+    assert.deepEqual(defaultSaved.tools, [...NEW_AGENT_DEFAULT_TOOLS])
+
+    await host.stop()
+    host = await temporary.start()
+    assert.deepEqual((await json(host, '/profiles')).find(item => item.name === 'Default tools check').tools, [...NEW_AGENT_DEFAULT_TOOLS])
+    await page.goto(host.url)
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit agent: Default tools check' }).click()
+    const restarted = page.getByRole('dialog', { name: 'Edit agent: Default tools check' })
+    await restarted.getByRole('tab', { name: 'Tools', exact: true }).click()
+    const restartedPanel = restarted.getByRole('tabpanel', { name: 'Tools' })
+    for (const tool of PROFILE_TOOLS) {
+      const box = restartedPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `restarted state for ${tool}`)
     }
   } finally {
     await browser?.close()

@@ -1,7 +1,7 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
 
-export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'system' | 'other'
+export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'other'
 
 export type ProfileToolGroup<T extends string = ProfileTool> = {
   id: ProfileToolGroupId
@@ -23,6 +23,8 @@ type ToolCategoryDefinition = {
  * Cross-category rule: each tool is assigned to one primary group based on its main
  * user-facing capability so entries are never duplicated across groups (`codemode` in
  * Script, `search_tools` in Discovery, `generate_image` and `classify_text` in Models).
+ * Workspace overview / skill tools live with Read, `publish_artifact` with Write, and
+ * `list_agents` with Delegation instead of a separate System group.
  *
  * Uncategorized rule: any tool not matched by an explicit category is collected once
  * into a trailing `Other` group (omitted when empty) so new tools stay discoverable.
@@ -31,14 +33,14 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
   {
     id: 'read',
     label: 'Read',
-    description: 'Read files and search the workspace',
-    tools: ['read', 'grep', 'find', 'ls'],
+    description: 'Read files, search, and load skills',
+    tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'],
   },
   {
     id: 'write',
     label: 'Write',
-    description: 'Create and edit workspace files',
-    tools: ['write', 'edit'],
+    description: 'Create, edit, and publish workspace files',
+    tools: ['write', 'edit', 'publish_artifact'],
   },
   {
     id: 'script',
@@ -50,12 +52,12 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     id: 'delegation',
     label: 'Delegation',
     description: 'Delegate subtasks to other agent profiles',
-    tools: ['delegate_agent'],
+    tools: ['delegate_agent', 'list_agents'],
   },
   {
     id: 'discovery',
     label: 'Discovery',
-    description: 'Find and load MCP and memory tools on demand',
+    description: 'Find MCP and memory tools',
     tools: ['search_tools'],
   },
   {
@@ -63,12 +65,6 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     label: 'Models',
     description: 'Requires CodeMode and Settings → Models',
     tools: ['generate_image', 'classify_text'],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    description: 'Workspace overview, skills, agent list, and Library publishing',
-    tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
   },
 ]
 

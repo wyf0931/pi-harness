@@ -623,7 +623,11 @@ export const DEFAULT_PROFILE_TOOLS = [
   'delegate_agent',
   'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact',
 ] as const
-export const PROFILE_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode', 'search_tools', 'generate_image', 'classify_text'] as const
+// New agents default to the runtime essentials above plus CodeMode. `DEFAULT_PROFILE_TOOLS`
+// stays unchanged so the Default profile and profiles without explicit tools do not gain
+// permissions, and saved profiles / official Registry agents keep their explicit tool lists.
+export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
+export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text'] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
 
 export const MEMORY_BACKENDS = ['local'] as const
