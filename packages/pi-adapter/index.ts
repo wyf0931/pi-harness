@@ -190,8 +190,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   }
   const mcp = manageMcp(store, registry)
   const piExtensions = managePiExtensions(store, registry, sessionWorkspaces)
-  const skills = defineExtension({
-    name: 'profile-skills',
+  const listSkillsExt = defineExtension({
+    name: 'profile-tool-list_skills',
     tools: [
       defineTool({
         name: 'list_skills', description: 'List skills available to the active agent profile.', parameters: obj({}),
@@ -201,6 +201,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           return { output: [{ type: 'text', text: text.slice(0, 16_000) || 'No skills available.' }] }
         },
       }),
+    ],
+  })
+  const loadSkillExt = defineExtension({
+    name: 'profile-tool-load_skill',
+    tools: [
       defineTool({
         name: 'load_skill', description: 'Read the full instructions of an available skill by its name.',
         parameters: obj({ name: str() }),
@@ -213,7 +218,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }),
     ],
   })
-  registry.install(skills)
+  registry.install(listSkillsExt)
+  registry.install(loadSkillExt)
 
   const runLimits = defineExtension({
     name: 'app-run-limits',
@@ -243,7 +249,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (info?.worktree) return info.worktree.path
     return sessionWorkspaces().find(item => item.id === info?.workspace)?.path
   })
-  registry.install(artifacts)
+  const publishArtifactExt = defineExtension({
+    name: 'profile-tool-publish_artifact',
+    tools: artifacts.tools ?? [],
+  })
+  registry.install(publishArtifactExt)
   const thinkingTrace = thinkingTraceExtension()
   registry.install(thinkingTrace)
   const teamFiles = defineExtension({ name: 'team-file-artifacts', hooks: artifacts.hooks })
@@ -312,8 +322,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
     await configure(tx, child, {
       model, thinkingLevel,
-      extensions: extensionsFor(profile, workspacePath, { allowDelegation: false }).map(extension =>
-        extension.name === artifacts.name ? teamFiles : extension),
+      extensions: extensionsFor(profile, workspacePath, { allowDelegation: false }),
       instructions: [profile.instructions, roleGuidance, memoryHintFor(profile)].filter(Boolean).join('\n\n'),
     })
   }
@@ -325,17 +334,32 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const delegation = delegationExtension(listProfiles, configureChild, async profile => {
     await mcp.ensureForServers(profile.mcpServers)
   }, runtime?.clock)
-  registry.install(delegation)
+  const listAgentsExt = defineExtension({
+    name: 'profile-tool-list_agents',
+    tools: delegation.tools?.filter(tool => tool.name === 'list_agents') ?? [],
+  })
+  const delegateAgentExt = defineExtension({
+    name: 'profile-tool-delegate_agent',
+    tools: delegation.tools?.filter(tool => tool.name === 'delegate_agent') ?? [],
+  })
+  registry.install(listAgentsExt)
+  registry.install(delegateAgentExt)
   const orchestrator = createOrchestratorExtension(runtime?.clock)
   registry.install(orchestrator)
   const extensionsFor = (profile: AgentProfile, workspacePath?: string, options?: { allowDelegation?: boolean }) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
+    const allowDelegation = options?.allowDelegation !== false
     const deferred = selection.has('search_tools')
     const memoryEnabled = Boolean(profile.memory?.enabled)
     const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
     const needsToolSearch = deferred || memoryDeferred
-    return [artifacts, runLimits, guardrails, inspect, skills,
-      ...(options?.allowDelegation !== false && selection.has('delegate_agent') ? [delegation] : []),
+    return [teamFiles, runLimits, guardrails,
+      ...(selection.has('list_workspace_files') ? [inspect] : []),
+      ...(selection.has('list_skills') ? [listSkillsExt] : []),
+      ...(selection.has('load_skill') ? [loadSkillExt] : []),
+      ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
+      ...(allowDelegation && selection.has('list_agents') ? [listAgentsExt] : []),
+      ...(allowDelegation && selection.has('delegate_agent') ? [delegateAgentExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -346,12 +370,28 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   }
   const instructionsFor = (profile: AgentProfile) => {
     const selection = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS)
+    const hasListSkills = selection.has('list_skills')
+    const hasLoadSkill = selection.has('load_skill')
+    const skillsGuidance = hasListSkills && hasLoadSkill
+      ? 'Use list_skills to discover applicable skills and load_skill to read one when needed.'
+      : hasListSkills
+        ? 'Use list_skills to discover applicable skills.'
+        : hasLoadSkill
+          ? 'Use load_skill to read an applicable skill when needed.'
+          : ''
+    const hasListAgents = selection.has('list_agents')
+    const hasDelegateAgent = selection.has('delegate_agent')
+    const delegationGuidance = hasListAgents && hasDelegateAgent
+      ? 'When a request benefits from specialized agent profiles or parallel subtasks, use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks.'
+      : hasDelegateAgent
+        ? 'When a request benefits from specialized agent profiles or parallel subtasks, use delegate_agent to delegate self-contained subtasks.'
+        : hasListAgents
+          ? 'Use list_agents to inspect available agent profiles.'
+          : ''
     return [
       profile.instructions,
-      'Use list_skills to discover applicable skills and load_skill to read one when needed.',
-      selection.has('delegate_agent')
-        ? 'When a request benefits from specialized agent profiles or parallel subtasks, use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks.'
-        : '',
+      skillsGuidance,
+      delegationGuidance,
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }

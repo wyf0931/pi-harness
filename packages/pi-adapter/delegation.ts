@@ -111,7 +111,7 @@ export function delegationDetailsFrom(entry: EntryRecord): DelegationDetails[] {
 }
 
 function summarizeProfile(profile: AgentProfile): string {
-  const tools = (profile.tools ?? DEFAULT_PROFILE_TOOLS).filter(tool => tool !== 'delegate_agent')
+  const tools = (profile.tools ?? DEFAULT_PROFILE_TOOLS).filter(tool => tool !== 'delegate_agent' && tool !== 'list_agents')
   const parts = [
     profile.description.trim() || 'No description provided.',
     `tools: ${tools.length ? tools.join(', ') : 'none'}`,

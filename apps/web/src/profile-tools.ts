@@ -1,7 +1,7 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
 
-export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'other'
+export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'system' | 'other'
 
 export type ProfileToolGroup<T extends string = ProfileTool> = {
   id: ProfileToolGroupId
@@ -64,6 +64,12 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     description: 'Requires CodeMode and Settings → Models',
     tools: ['generate_image', 'classify_text'],
   },
+  {
+    id: 'system',
+    label: 'System',
+    description: 'Workspace overview, skills, agent list, and Library publishing',
+    tools: ['list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'],
+  },
 ]
 
 const OTHER_GROUP = {
@@ -75,6 +81,11 @@ const OTHER_GROUP = {
 const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
   generate_image: 'Image generation',
   classify_text: 'Decision model',
+  list_workspace_files: 'List workspace files',
+  list_skills: 'List skills',
+  load_skill: 'Load skill',
+  list_agents: 'List agents',
+  publish_artifact: 'Publish artifact',
 }
 
 export function profileToolLabel(tool: string): string {

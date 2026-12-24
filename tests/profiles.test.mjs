@@ -176,7 +176,7 @@ test('Chrome creates a scoped profile and real Qwen loads its selected skill', {
     assert.equal(specialist.description, 'Edited description')
     assert.equal(specialist.instructions, instructions)
     assert.deepEqual(specialist.mcpServers, ['installed_files'])
-    assert.deepEqual(specialist.tools, ['read', 'edit', 'grep', 'find', 'ls'])
+    assert.deepEqual(specialist.tools, ['read', 'edit', 'grep', 'find', 'ls', 'delegate_agent', 'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact'])
     assert.equal(specialist.skillIds.length, 0)
     await json(host, `/profiles/${specialist.id}`, { body: { ...specialist, name: 'DEFAULT' }, status: 409 })
     const workspaceTeam = await json(host, '/teams', { status: 201, body: {
