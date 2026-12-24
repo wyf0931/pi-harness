@@ -1,9 +1,9 @@
-import { HelpCircle, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { DEFAULT_SKILL_DISCOVERY, DEFAULT_SKILL_REGISTRIES } from '../../../packages/protocol/index.ts'
 import type { SkillDiscoveryPolicy, SkillInstallTarget, SkillRegistrySource } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { capture, DialogActions, errorText, FieldHelp, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
 
@@ -36,31 +36,13 @@ function DirectorySwitch({ label, path, description, checked, change }: {
 }) {
   const { t } = useI18n()
   const switchId = useId()
-  const tipId = useId()
-  const [open, setOpen] = useState(false)
   return <div className="skill-directory-row">
     <div className="skill-directory-label">
       <label htmlFor={switchId}>{label}</label>
-      <span className="skill-directory-help-wrap"
-        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-        <button type="button" className="btn btn-ghost icon-button skill-directory-help"
-          aria-label={t('skills.pathInfoAria', { label })} aria-describedby={open ? tipId : undefined}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && open) {
-              event.preventDefault()
-              event.stopPropagation()
-              setOpen(false)
-            }
-          }}
-          onClick={() => setOpen(value => !value)}>
-          <HelpCircle size={14} aria-hidden="true" />
-        </button>
-        {open && <span id={tipId} role="tooltip" className="skill-directory-tooltip">
-          <span className="skill-directory-tooltip-desc">{description}</span>
-          <code>{path}</code>
-        </span>}
-      </span>
+      <FieldHelp label={t('skills.pathInfoAria', { label })}>
+        <span className="field-help-tooltip-desc">{description}</span>
+        <code>{path}</code>
+      </FieldHelp>
     </div>
     <input id={switchId} className="toggle toggle-sm" type="checkbox" role="switch" checked={checked}
       aria-label={label} onChange={event => change(event.target.checked)} />
