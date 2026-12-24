@@ -1,6 +1,52 @@
 import { useEffect, useState } from 'react'
 import type { FileRevealTarget } from '../../../packages/protocol/index.ts'
 
+export type UpdateChannel = 'stable' | 'beta'
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'upToDate'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error'
+
+export type UpdateReleaseInfo = {
+  version: string
+  tagName: string
+  name: string
+  body: string
+  htmlUrl: string
+  publishedAt: string | null
+  prerelease: boolean
+  assetName: string | null
+  assetUrl: string | null
+  assetSize: number | null
+  checksumUrl: string | null
+  checksumSource: string | null
+}
+
+export type UpdateStateSnapshot = {
+  phase: UpdatePhase
+  currentVersion: string
+  channel: UpdateChannel
+  homebrewManaged: boolean
+  checkedAt: number | null
+  release: UpdateReleaseInfo | null
+  downloadedBytes: number
+  totalBytes: number
+  downloadPath: string | null
+  verifiedSha256: string | null
+  error: string | null
+  canAutoInstall: boolean
+  releasesUrl: string
+}
+
+export const UPDATE_STATE_EVENT = 'omatelier:update-state'
+export const CHECK_FOR_UPDATES_EVENT = 'omatelier:check-for-updates'
+
 type TauriInternals = {
   invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>
 }
@@ -28,8 +74,69 @@ export function useDesktopApp() {
   return desktop
 }
 
-export async function revealInFinder(target: FileRevealTarget) {
+async function invokeDesktop<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const invoke = internals()?.invoke
-  if (typeof invoke !== 'function') throw new Error('Opening folders is only available in the Omatelier desktop app.')
-  await invoke('reveal_path', { root: target.root, path: target.path })
+  if (typeof invoke !== 'function') {
+    throw new Error('This action is only available in the Omatelier desktop app.')
+  }
+  return await invoke(command, args) as T
+}
+
+export async function revealInFinder(target: FileRevealTarget) {
+  await invokeDesktop<void>('reveal_path', { root: target.root, path: target.path })
+}
+
+export async function getUpdateStatus() {
+  return await invokeDesktop<UpdateStateSnapshot>('update_status')
+}
+
+export async function checkForUpdates() {
+  return await invokeDesktop<UpdateStateSnapshot>('check_for_updates')
+}
+
+export async function downloadUpdate() {
+  return await invokeDesktop<UpdateStateSnapshot>('download_update')
+}
+
+export async function cancelUpdateDownload() {
+  return await invokeDesktop<UpdateStateSnapshot>('cancel_update_download')
+}
+
+export async function setUpdateChannel(channel: UpdateChannel) {
+  return await invokeDesktop<UpdateStateSnapshot>('set_update_channel', { channel })
+}
+
+export async function installUpdate(preferOpenDmg = false) {
+  return await invokeDesktop<string>('install_update', { preferOpenDmg })
+}
+
+export async function openUpdateUrl(url: string) {
+  await invokeDesktop<void>('open_update_url', { url })
+}
+
+export function useDesktopUpdates(desktop: boolean) {
+  const [state, setState] = useState<UpdateStateSnapshot | null>(null)
+
+  useEffect(() => {
+    if (!desktop) return
+    let active = true
+    void getUpdateStatus()
+      .then(snapshot => {
+        if (active) setState(snapshot)
+      })
+      .catch(() => {})
+
+    function onUpdateState(event: Event) {
+      const detail = (event as CustomEvent<UpdateStateSnapshot>).detail
+      if (detail && active) setState(detail)
+    }
+
+    window.addEventListener(UPDATE_STATE_EVENT, onUpdateState)
+    return () => {
+      active = false
+      window.removeEventListener(UPDATE_STATE_EVENT, onUpdateState)
+    }
+  }, [desktop])
+
+  return [state, setState] as const
 }

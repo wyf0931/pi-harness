@@ -394,6 +394,13 @@ test('desktop shell reveals workspace files through a validated native command',
     'core:window:allow-internal-toggle-maximize',
     'core:window:allow-is-fullscreen',
     'allow-reveal-path',
+    'allow-update-status',
+    'allow-check-for-updates',
+    'allow-download-update',
+    'allow-cancel-update-download',
+    'allow-install-update',
+    'allow-set-update-channel',
+    'allow-open-update-url',
   ])
   const localCapability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/default.json'), 'utf8'))
   assert.deepEqual(localCapability.permissions, [

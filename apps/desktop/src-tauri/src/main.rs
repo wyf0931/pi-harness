@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updater;
+
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -521,6 +523,7 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
                             }
                             let _ = window.show();
                             let _ = window.set_focus();
+                            schedule_background_update_check(app.clone());
                         }
                         Err(error) => {
                             fail_startup(
@@ -555,7 +558,38 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
     }
 }
 
+fn emit_update_state(app: &AppHandle, snapshot: &updater::UpdateStateSnapshot) {
+    if let Ok(json) = serde_json::to_string(snapshot) {
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+            let script = format!(
+                "window.dispatchEvent(new CustomEvent('omatelier:update-state', {{ detail: {json} }}));"
+            );
+            let _ = window.eval(&script);
+        }
+    }
+}
+
+fn schedule_background_update_check(app: AppHandle) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(4));
+        if app
+            .state::<Arc<AppState>>()
+            .shutting_down
+            .load(Ordering::SeqCst)
+        {
+            return;
+        }
+        let updater = app.state::<Arc<updater::UpdaterState>>().inner().clone();
+        let emit_app = app.clone();
+        let _ = updater.check_for_updates(move |snapshot| {
+            emit_update_state(&emit_app, &snapshot);
+        });
+    });
+}
+
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    let check_updates =
+        MenuItemBuilder::with_id("check_updates", "Check for Updates…").build(app)?;
     let open = MenuItemBuilder::with_id("open_browser", "Open in Browser")
         .accelerator("CmdOrCtrl+Alt+O")
         .build(app)?;
@@ -569,6 +603,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
     let app_submenu = SubmenuBuilder::new(app, "Omatelier")
+        .item(&check_updates)
+        .separator()
         .item(&open)
         .item(&reveal)
         .item(&copy)
@@ -606,6 +642,22 @@ fn copy_to_clipboard(text: &str) {
 fn handle_menu_event(app: &AppHandle, id: &str) {
     let state = app.state::<Arc<AppState>>().inner().clone();
     match id {
+        "check_updates" => {
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                let _ = window
+                    .eval("window.dispatchEvent(new CustomEvent('omatelier:check-for-updates'));");
+            }
+            let updater = app.state::<Arc<updater::UpdaterState>>().inner().clone();
+            let emit_app = app.clone();
+            thread::spawn(move || {
+                let _ = updater.check_for_updates(move |snapshot| {
+                    emit_update_state(&emit_app, &snapshot);
+                });
+            });
+        }
         "open_browser" => {
             if let Some(url) = state.current_url() {
                 let _ = Command::new("/usr/bin/open").arg(url).spawn();
@@ -688,6 +740,90 @@ fn open_logs(state: State<'_, Arc<AppState>>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn update_status(updater: State<'_, Arc<updater::UpdaterState>>) -> updater::UpdateStateSnapshot {
+    updater.snapshot()
+}
+
+#[tauri::command]
+fn check_for_updates(
+    app: AppHandle,
+    updater: State<'_, Arc<updater::UpdaterState>>,
+) -> updater::UpdateStateSnapshot {
+    let updater = updater.inner().clone();
+    let emit_app = app.clone();
+    thread::spawn(move || {
+        let _ = updater.check_for_updates(move |snapshot| {
+            emit_update_state(&emit_app, &snapshot);
+        });
+    });
+    app.state::<Arc<updater::UpdaterState>>().snapshot()
+}
+
+#[tauri::command]
+fn download_update(
+    app: AppHandle,
+    updater: State<'_, Arc<updater::UpdaterState>>,
+) -> Result<updater::UpdateStateSnapshot, String> {
+    let updater = updater.inner().clone();
+    let emit_app = app.clone();
+    updater.start_download(move |snapshot| {
+        emit_update_state(&emit_app, &snapshot);
+    })
+}
+
+#[tauri::command]
+fn cancel_update_download(
+    updater: State<'_, Arc<updater::UpdaterState>>,
+) -> updater::UpdateStateSnapshot {
+    updater.cancel_download()
+}
+
+#[tauri::command]
+fn set_update_channel(
+    channel: String,
+    app: AppHandle,
+    updater: State<'_, Arc<updater::UpdaterState>>,
+) -> updater::UpdateStateSnapshot {
+    let snapshot = updater.set_channel(&channel);
+    emit_update_state(&app, &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+fn install_update(
+    prefer_open_dmg: Option<bool>,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    updater: State<'_, Arc<updater::UpdaterState>>,
+) -> Result<String, String> {
+    let result = updater.prepare_install(prefer_open_dmg.unwrap_or(false))?;
+    if result == "restarting" {
+        let app_handle = app.clone();
+        let app_state = state.inner().clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(180));
+            shutdown_sidecar(&app_state);
+            app_handle.exit(0);
+        });
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn open_update_url(url: String) -> Result<(), String> {
+    let allowed = url.starts_with("https://github.com/wyf0931/pi-harness/")
+        || url.starts_with("http://127.0.0.1:");
+    if !allowed {
+        return Err("Unsupported update URL.".to_string());
+    }
+    Command::new("/usr/bin/open")
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) {
     shutdown_sidecar(&state);
     app.exit(0);
@@ -735,11 +871,21 @@ fn main() {
             desktop_status,
             open_logs,
             reveal_path,
-            quit_app
+            quit_app,
+            update_status,
+            check_for_updates,
+            download_update,
+            cancel_update_download,
+            install_update,
+            set_update_channel,
+            open_update_url
         ])
         .setup(move |app| {
             let state = Arc::new(AppState::new());
             app.manage(Arc::clone(&state));
+            let version = app.package_info().version.to_string();
+            let updater_state = Arc::new(updater::UpdaterState::new(&version));
+            app.manage(updater_state);
             let handle = app.handle().clone();
             let menu = build_menu(&handle)?;
             handle.set_menu(menu)?;

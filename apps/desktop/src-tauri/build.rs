@@ -7,6 +7,13 @@ fn main() {
             "open_logs",
             "quit_app",
             "reveal_path",
+            "update_status",
+            "check_for_updates",
+            "download_update",
+            "cancel_update_download",
+            "install_update",
+            "set_update_channel",
+            "open_update_url",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

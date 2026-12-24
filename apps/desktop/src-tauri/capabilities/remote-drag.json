@@ -10,6 +10,13 @@
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-is-fullscreen",
-    "allow-reveal-path"
+    "allow-reveal-path",
+    "allow-update-status",
+    "allow-check-for-updates",
+    "allow-download-update",
+    "allow-cancel-update-download",
+    "allow-install-update",
+    "allow-set-update-channel",
+    "allow-open-update-url"
   ]
 }

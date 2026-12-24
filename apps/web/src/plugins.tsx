@@ -44,7 +44,7 @@ export type WorkspaceSidebarProps = {
   added: (id: string) => void
   workspaceChanged: (removed?: string) => Promise<void>
 }
-type SidebarLinks = { page: ControlPage | null; open: (page: ControlPage) => void }
+type SidebarLinks = { page: ControlPage | null; open: (page: ControlPage) => void; updateAvailable?: boolean }
 
 type Slots = {
   'workspace.picker': { workspaces: Workspace[]; selected: string; onSelect: (id: string) => void }
@@ -53,7 +53,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; activeSessionsCount?: number; updateFocusNonce?: number; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }

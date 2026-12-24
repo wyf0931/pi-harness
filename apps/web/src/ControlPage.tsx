@@ -9,6 +9,7 @@ import type { MessageKey } from './i18n/index.ts'
 import { ModelsPage } from './ModelsPage.tsx'
 import { ShortcutsSettings } from './ShortcutsSettings.tsx'
 import { SandboxSettingsSection } from './SandboxSettings.tsx'
+import { SoftwareUpdateSettings } from './SoftwareUpdateSettings.tsx'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
 import { controls } from './control-api.ts'
@@ -47,6 +48,8 @@ type SettingsProps = {
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
   initialSection?: SettingsSection
+  activeSessionsCount?: number
+  updateFocusNonce?: number
 }
 
 export function SettingsDialog({ close, ...props }: SettingsProps & { close: () => void }) {
@@ -111,7 +114,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, initialSection }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
   const { t } = useI18n()
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'models')
   useEffect(() => { if (initialSection) setSection(initialSection) }, [initialSection])
@@ -139,6 +142,8 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <RetryPolicyPreference policy={retryPolicy} changed={changed} />
       <GuardrailPolicyPreference policy={guardrailPolicy} changed={changed} />
     </section> : <div className="general-settings">
+      <SoftwareUpdateSettings activeSessionsCount={activeSessionsCount} focusNonce={updateFocusNonce} />
+      <div className="settings-section-divider software-update-divider" aria-hidden="true" />
       <LanguagePreference />
       <div className="settings-section-divider" aria-hidden="true" />
       <Appearance />
