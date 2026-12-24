@@ -124,6 +124,8 @@ export const zhCN: Record<MessageKey, string> = {
   'sidebar.chatsRunning': '{count, plural, one {# 个对话运行中} other {# 个对话运行中}}',
   'sidebar.chatsCompleted': '{count, plural, one {# 个对话已完成} other {# 个对话已完成}}',
   'sidebar.sessionTitleRunning': '{title} — 运行中',
+  'sidebar.sessionTitleWaiting': '{title} — 等待你的回答',
+  'sidebar.needsInput': '等待输入',
   'sidebar.sessionTitleCompleted': '{title} — 已完成',
   'sidebar.pinChat': '置顶对话',
   'sidebar.unpinChat': '取消置顶',
@@ -321,6 +323,7 @@ export const zhCN: Record<MessageKey, string> = {
   'chat.composerQueueHint': '排队发送下一轮消息…',
   'chat.composerBusyPlaceholder': '发送补充消息或实时引导当前运行…',
   'chat.composerNoModelPlaceholder': '请先在设置中配置模型以开始对话…',
+  'chat.openModelsSettings': '前往模型设置',
   'chat.messageAria': '消息输入框',
   'chat.arguments': '参数',
   'chat.messageAttachments': '消息附件',
@@ -731,6 +734,10 @@ export const zhCN: Record<MessageKey, string> = {
   'teams.done': '完成',
   'teams.workflow': '工作流',
   'teams.startChat': '发起团队对话',
+  'teams.modeSequentialShort': '串行',
+  'teams.modeParallelShort': '并行',
+  'teams.progressTreeAria': '{name} 执行进展',
+  'teams.stepsShort': '步',
 
   // Extensions, Skills, MCP, Commands
   'extensions.title': '扩展',
@@ -1802,6 +1809,9 @@ export const zhCN: Record<MessageKey, string> = {
 
   // HITL / Ask User
   'hitl.cardTitle': '需要你的确认',
+  'hitl.pendingBanner': '上方有待你回答的问题',
+  'hitl.jumpToQuestion': '定位到问题',
+  'hitl.composerPendingPlaceholder': '请先在上方问题卡片中作答…',
   'hitl.statusPending': '等待回答',
   'hitl.statusAnswered': '已回答',
   'hitl.statusCancelled': '已跳过',

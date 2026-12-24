@@ -44,5 +44,30 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
         return { team }
       })
     },
+    async save(id: string, input: TeamInput) {
+      if (new Set(input.members.map(member => member.role.toLowerCase())).size !== input.members.length) {
+        return { status: 'invalid' as const, error: 'Each member needs a unique name.' }
+      }
+      return store.update(draft => {
+        const current = draft.teams ?? []
+        if (!current.some(team => team.id === id)) return { status: 'missing' as const, error: 'Team not found.' }
+        const resolved = resolve(input)
+        if (!resolved) return { status: 'invalid' as const, error: 'Choose available profiles.' }
+        if (current.some(team => team.id !== id && team.name.toLowerCase() === input.name.toLowerCase())) {
+          return { status: 'duplicate' as const, error: 'A team with this name already exists.' }
+        }
+        const team: AgentTeam = { ...input, id }
+        draft.teams = current.map(item => item.id === id ? team : item)
+        return { status: 'ok' as const, team }
+      })
+    },
+    async remove(id: string) {
+      return store.update(draft => {
+        const current = draft.teams ?? []
+        if (!current.some(team => team.id === id)) return 'missing' as const
+        draft.teams = current.filter(team => team.id !== id)
+        return 'removed' as const
+      })
+    },
   }
 }

@@ -58,7 +58,7 @@ function RunningSpinner({ size = 14, className }: { size?: number; className?: s
   </span>
 }
 
-export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, runningSessions, completedSessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorkspaceFolder, sessions, runningSessions, waitingSessions, completedSessions, workspace, selected, selectWorkspace, newChat, selectSession, deleteSession, pinSession, renameSession, added, workspaceChanged }: WorkspaceSidebarProps) {
   const { t } = useI18n()
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -151,21 +151,25 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
         {expanded && <div className="workspace-sessions">
           {!rows.length && <p className="none">{t('sidebar.noSessionsYet')}</p>}
           {rows.map(session => {
-            const running = runningSessions.has(session.id)
-            const completed = !running && completedSessions.has(session.id)
+            const waiting = Boolean(waitingSessions?.has(session.id))
+            const running = !waiting && runningSessions.has(session.id)
+            const completed = !waiting && !running && completedSessions.has(session.id)
             return <div className="session-record" key={session.id}>
               <button className={'btn btn-ghost session-item' + (selected === session.id ? ' active' : '')}
                 aria-current={selected === session.id ? 'page' : undefined}
-                aria-description={running ? t('common.running') : completed ? t('common.completed') : undefined}
+                aria-description={waiting ? t('sidebar.needsInput') : running ? t('common.running') : completed ? t('common.completed') : undefined}
+                data-waiting={waiting ? 'true' : undefined}
                 data-running={running ? 'true' : undefined}
                 data-completed={completed ? 'true' : undefined}
-                title={running ? t('sidebar.sessionTitleRunning', { title: session.title })
+                title={waiting ? t('sidebar.sessionTitleWaiting', { title: session.title })
+                  : running ? t('sidebar.sessionTitleRunning', { title: session.title })
                   : completed ? t('sidebar.sessionTitleCompleted', { title: session.title })
                   : session.title}
                 onClick={() => selectSession(session)}>
-                {(running || completed) && <span className="session-status-slot" aria-hidden="true">
-                  {running ? <RunningSpinner size={14} /> : <span className="session-done-dot" />}
+                {(waiting || running || completed) && <span className="session-status-slot" aria-hidden="true">
+                  {waiting ? <span className="session-waiting-dot" /> : running ? <RunningSpinner size={14} /> : <span className="session-done-dot" />}
                 </span>}
+                {session.team && <UsersRound size={14} className="session-team-icon" aria-hidden="true" />}
                 <span>{session.title}</span>
               </button>
               <button className="btn btn-ghost icon-button session-pin" type="button"

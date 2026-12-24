@@ -126,11 +126,11 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
-      ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} added={props.profileAdded} changed={props.changed} /> : null))
+      ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} /> : null))
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
-      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} /> : null))
+      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} startChat={id => props.useProfile('team:' + id)} /> : null))
   } },
   { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'

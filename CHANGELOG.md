@@ -6,7 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Team 运行实时进展树、子会话遥测聚合与产物直达（[#176](https://github.com/wyf0931/pi-harness/issues/176)）：
+  - 在 `packages/protocol` 与 `packages/pi-adapter` 聚合 Team 所有 Member / Leader 子会话的执行状态、当前工具、步数、Token 用量、上下文占用及产出 Artifact（含 `write` / `publish_artifact` / `generate_image` 与交接产物），运行期间自动实时刷新。
+  - Chat 消息流内新增紧凑 `TeamProgressTree` 进展树（展示串行/并行模式、进度计数、各成员与 Leader 状态、当前工具、步数/Token/上下文占比及可点击 Artifact 徽标），无需开启 Developer Mode 即可观察进展；底部 `Token usage`、`Session stats` 与 `Context used` 同步聚合真实多 Agent 消耗。
+  - Team 会话隐藏会触发 400 的 Stage Routing 开关，顶栏 Sandbox 盾牌改为解析 Team Leader 对应 Profile 而非错误回退至默认 `Chat`。
+
 ### Fixed
+
+- 修复 Chat 首次无模型配置死路与切换工作区/会话静默丢稿（[#178](https://github.com/wyf0931/pi-harness/issues/178)）：无可用 Provider 时 Composer 与 ModelPicker 明确提示并提供直达 `Settings → Models` 按钮；移除 `Conversation` 随工作区切换的强制重挂载并按会话保存未发送草稿与附件；首条消息创建会话成功但发送失败时立即切入新会话保留草稿与错误提示，避免锁死与孤儿会话。
+- 修复 Teams 只写死锁并补齐运行入口与身份识别（[#180](https://github.com/wyf0931/pi-harness/issues/180)）：新增 `POST /api/teams/:id` 与 `POST /api/teams/:id/remove` 及 Teams 卡片编辑/二次确认删除，解除被 Team 引用 Profile 无法删除的 409 死锁；Teams 与 Agents 卡片均新增一键发起新对话入口；侧栏、顶栏与首页选择器对 Team 会话使用团队 `<UsersRound>` 图标区分。
+- 修复 Chat 运行态与 HITL `ask_user` 交互阻塞（[#177](https://github.com/wyf0931/pi-harness/issues/177)）：运行中输入草稿时保持独立 Stop 按钮始终可见；侧栏接入 `SessionActivity.waiting` 显示“等待输入”状态；会话内存在待答卡片时显示固定提醒与跳转条；焦点在 `UserQuestionCard` 内时抑制全局双 `Esc` 中止运行，并修复 `multi_select` `"Other"` 达上限未禁用、多题单行回车误提交与 `ConfirmField` 方向键切换。
 
 - 修复 Chat 上传 PDF / 二进制附件后模型无法定位文件导致连续 `ENOENT` / `EISDIR` 失败的问题（[#167](https://github.com/wyf0931/pi-harness/issues/167)）：
   - 发送消息时将附件以安全文件名原子落盘至受控目录 `<dataDir>/uploads/<conversationId>/`（保留 `app.chat-upload` SQLite 持久化与预览/下载），不污染工作区 Git 状态；删除会话时同步清理对应附件目录。

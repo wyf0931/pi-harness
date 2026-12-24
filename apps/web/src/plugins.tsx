@@ -20,11 +20,13 @@ export type ControlProps = {
   skillDiscoveryRevision: number
   teams: AgentTeam[]
   teamAdded: (team: AgentTeam) => void
+  teamRemoved: (id: string) => void
   profileAdded: (profile: AgentProfile) => void
   close: () => void
   changed: () => void
   openSession: (id: number, trace?: string) => void
   useSkill: (content: string) => void
+  useProfile: (selection: string) => void
 }
 export type WorkspaceSidebarProps = {
   workspace: string
@@ -34,6 +36,7 @@ export type WorkspaceSidebarProps = {
   selected: number | null
   sessions: Session[]
   runningSessions: ReadonlySet<number>
+  waitingSessions?: ReadonlySet<number>
   completedSessions: ReadonlySet<number>
   selectWorkspace: (id: string) => void
   newChat: (workspace: string) => void

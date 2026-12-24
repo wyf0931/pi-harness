@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Brain, ChevronDown, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
+import { Brain, ChevronDown, MessageSquarePlus, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, NEW_AGENT_DEFAULT_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -53,8 +53,8 @@ function routingSummaryKey(profile: AgentProfile): MessageKey {
   return profile.stageRouting?.enabled ? 'profiles.summaryRoutingOn' : 'profiles.summaryRoutingOff'
 }
 
-export function ProfilesPage({ profiles, workspace, added, changed }: {
-  profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void
+export function ProfilesPage({ profiles, workspace, added, changed, startChat }: {
+  profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void; startChat?: (id: string) => void
 }) {
   const { t } = useI18n()
   const [view, setView] = useState<'installed' | 'discover'>('installed')
@@ -86,6 +86,9 @@ export function ProfilesPage({ profiles, workspace, added, changed }: {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
         return <article className="control-card surface-card profile-card" key={profile.id}>
         <div className="control-row"><UserRound size={17} aria-hidden="true" /><h3 className="grow">{profile.name}</h3>
+          {startChat && <IconAction label={`${t('skills.useInNewChat')}: ${profile.name}`} tip={t('skills.useInNewChat')} onClick={() => startChat(profile.id)}>
+            <MessageSquarePlus size={16} aria-hidden="true" />
+          </IconAction>}
           <IconAction label={t('profiles.manageMemoriesNamed', { name: profile.name })} tip={t('profiles.memories')} onClick={() => setMemoryProfile(profile)}>
             <Brain size={16} aria-hidden="true" />
           </IconAction>
