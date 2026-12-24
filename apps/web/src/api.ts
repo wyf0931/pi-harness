@@ -49,6 +49,7 @@ export const api = {
     request<WorktreeRemovalResult>(`/sessions/${id}/worktree/remove`, force ? { force: true } : {}),
   setPinned: (id: number, body: SessionPinUpdate) => request<SessionPin>(`/sessions/${id}/pin`, body),
   renameSession: (id: number, body: SessionRename) => request<Session>(`/sessions/${id}/rename`, body),
+  forkSession: (id: number, messageId: string) => request<Session>(`/sessions/${id}/fork`, { messageId }),
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: SessionModelChoice) => request<Session>(`/sessions/${id}/model`, choice),

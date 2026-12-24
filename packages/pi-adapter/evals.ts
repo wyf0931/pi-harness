@@ -1638,6 +1638,10 @@ export function createEvalManager(
     return structuredClone(doc?.reflections ?? [])
   }
 
+  function activeRuns(): string[] {
+    return [...activeRunners.keys()]
+  }
+
   async function close(): Promise<void> {
     for (const controller of controllers.values()) controller.abort()
     await Promise.allSettled(activeRunners.values())
@@ -1677,6 +1681,7 @@ export function createEvalManager(
     dismissProposal,
     listReflections,
     resumePendingRuns,
+    activeRuns,
     close,
     storage,
   }

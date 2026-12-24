@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, extname, join, posix, resolve } from 'node:path'
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { extname, join, posix, resolve } from 'node:path'
 import { isValidSemver } from '../release/semver.ts'
 
 const SUPPORTED_TARGETS = new Map([
@@ -78,7 +77,7 @@ const run = (file, args, options = {}) => execFileSync(file, args, { stdio: 'inh
 try {
   execFileSync('bun', ['--version'], { stdio: 'ignore' })
 } catch {
-  throw new Error('Bun is required to build the standalone CLI. Install Bun from https://bun.sh and ensure `bun` is on PATH.')
+  throw new Error('Bun is required to build the Omatelier sidecar binary. Install Bun from https://bun.sh and ensure `bun` is on PATH.')
 }
 
 if (!process.env.OHMYAGENT_SKIP_WEB_BUILD) {
@@ -92,8 +91,6 @@ if (!webFiles.some(file => file.urlPath === '/index.html')) {
 }
 
 const stageRoot = resolve('dist/.bun-entry-' + process.pid)
-const temporary = await mkdtemp(join(tmpdir(), 'ohmyagent-release-'))
-const bundleDir = join(temporary, 'ohmyagent')
 
 try {
   await mkdir(stageRoot, { recursive: true })
@@ -151,37 +148,7 @@ await runCli({
     binaryPath,
   ])
   await chmod(binaryPath, 0o755)
-
-  await mkdir(bundleDir, { recursive: true })
-  await copyFile(binaryPath, join(bundleDir, 'oma'))
-  await chmod(join(bundleDir, 'oma'), 0o755)
-  await symlink('oma', join(bundleDir, 'ohmyagent'))
-
-  const licenseFiles = execFileSync('git', ['ls-files', '-z', '--', 'licenses'], { encoding: 'utf8' }).split('\0').filter(Boolean)
-  for (const [source, destination] of [
-    ...licenseFiles.map(path => [path, path]),
-    ['LICENSE.md', 'LICENSE.md'],
-    ['node_modules/mermaid/LICENSE', 'licenses/mermaid.txt'],
-    ['node_modules/mermaid/THIRD_PARTY_NOTICES', 'licenses/mermaid-notices.txt'],
-  ]) {
-    const target = join(bundleDir, destination)
-    await mkdir(dirname(target), { recursive: true })
-    await copyFile(source, target)
-  }
-
-  const artifact = join(outDir, `ohmyagent-${version}-${platformKey}.tar.gz`)
-  const tarBin = process.platform === 'darwin' ? '/usr/bin/tar' : 'tar'
-  run(tarBin, ['-czf', artifact, '-C', temporary, 'ohmyagent'], {
-    env: { ...process.env, COPYFILE_DISABLE: '1' },
-  })
-  const archiveBytes = await readFile(artifact)
-  const sha256 = createHash('sha256').update(archiveBytes).digest('hex')
-  const checksumLine = `${sha256}  ${basename(artifact)}\n`
-  await writeFile(`${artifact}.sha256`, checksumLine)
-  await writeFile(join(outDir, 'SHA256SUMS.txt'), checksumLine)
   console.log(binaryPath)
-  console.log(artifact)
 } finally {
   await rm(stageRoot, { recursive: true, force: true })
-  await rm(temporary, { recursive: true, force: true })
 }

@@ -1,3 +1,149 @@
+## 2026-12-24 · #150 macOS 关闭主窗口隐藏后台与显式退出确认
+
+任务分支 `wyf0931/macos-host-q-quit`（功能提交 `926d45a`，同步 `develop` 解决 `apps/server/host.ts` 单行 import 冲突提交 `578869e`）已以 `git merge --no-ff` 合入本地 `develop`（`c33622a`）。
+
+- **Host 活跃任务接口**：`packages/protocol/index.ts` 新增 `DesktopActivityItemKind` / `DesktopActivityItem` / `DesktopActivity`。`packages/pi-adapter/index.ts` 新增 `desktopActivity()`（读取 Pi Durable 实时 `TaskGraph` 区分可见会话与内部子代理/委派，扫描可见会话 `InboxDoc` 统计排队/steering 输入，汇总 `evalManager.activeRuns()`），`packages/pi-adapter/evals.ts` 暴露 `activeRuns()`，`apps/server/automations.ts` 暴露 `activeRuns()`，`apps/server/host.ts` 新增 `GET /api/desktop/activity`（`Cache-Control: no-store`，`pendingApprovals` 预留为 `0`）。无新增持久化。
+- **macOS 桌面壳（Rust）**：`apps/desktop/src-tauri/src/main.rs` 拦截主窗口 `WindowEvent::CloseRequested`（`starting`/`ready` 阶段 `api.prevent_close()` + `hide_main_window()`，原生全屏时先退出全屏再隐藏并用 `hide_token` 防竞态；`error` 阶段直接退出并清理 sidecar）。新增 **Window** 子菜单（`Close Window` `CmdOrCtrl+W` 与 `Minimize`），`RunEvent::Reopen` 与 single-instance 回调复用 `show_main_window()` 恢复同一窗口并激活应用。所有显式退出入口（`⌘Q` / 菜单 Quit / `quit_app` / Dock Quit 及系统关机重启经 `class_addMethod` 注册 `applicationShouldTerminate:` / `RunEvent::ExitRequested`）与 #147 `install_update` 重启前统一查询 `GET /api/desktop/activity`；有活跃任务时弹出原生 `NSAlert`（**Cancel** 默认，**Quit** / **Restart & Update** 为 destructive 按钮，带 `confirming_exit` 防重入），取消后保持窗口与任务继续，空闲或确认后将 `SHUTDOWN_GRACE` 提至 5 秒执行 `SIGTERM` → 超时 `SIGKILL` 优雅停服；外部 `SIGTERM`/`SIGINT` 直接优雅停服不弹模态框。同步 `apps/desktop/README.md`、`docs/DESIGN.md`、`CHANGELOG.md` 与 `tests/desktop.test.mjs`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run build`、`npm run check:rust`、`git diff --check`、`npm run build:desktop`（完整 Bun sidecar + Tauri v2 release + ad-hoc 签名 + dmg，首次因 macOS `hdiutil` 资源忙失败后重跑成功）、`cargo test`（6/6，含新增 `decide_close_action` / `parse_http_json_body` / `parse_desktop_activity` / `format_confirm_prompt` 单测）、`npm run test:sidecar`（1/1）、`tests/software-update.test.mjs`（1/1）及 `OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop` 中的 11/12 项（handshake、Spotlight 排除、bundle/签名/dmg、menu、lifecycle 静态契约、`GET /api/desktop/activity` 空闲/运行中会话/排队输入/运行中自动化、login PATH、fullscreen 能力、reveal_path、rustfmt、WebKit smoke）；同步 `develop` 后重跑 `check`、`lint`、`build`、`check:rust`、`build:sidecar` 与 `GET /api/desktop/activity`（1/1）全部通过。`develop`（`c33622a`）通过 `npm run check`、`npm run lint`、`npm run check:rust` 与 `git diff --check`。
+
+未验证条件：`tests/desktop.test.mjs` 的 `Omatelier.app shares sidecar data...`（含二次启动保留 sidecar PID 与启动失败无孤儿 sidecar 断言）因本机已有运行中的 `/Applications/Omatelier.app`（pid 99896）占用 single-instance 锁而超时，未中断用户正在运行的应用；未在真实 `Omatelier.app` 中人工 UAT 红色 × / `⌘W` 关闭隐藏、全屏退出再隐藏、Dock 点击恢复、活跃任务 `⌘Q` / Dock Quit 弹窗 Cancel 与确认退出以及更新重启前确认。
+
+## 2026-12-24 · #135 Chat detail actions 增加手动 Fork 分叉会话（F65）
+
+任务分支 `wyf0931/chat-detail-actions-fork-deepseek-harness` 提交 `bef2cc0` 已以 `git merge --no-ff` 合入本地 `develop`（`bf931a8`）。
+
+- **协议与后端**：`packages/protocol/index.ts` 新增 `SessionForkSource`、`SessionForkInput` 与 `Session.forkedFrom`。`packages/pi-adapter/index.ts` 新增 `SessionForkError`、`nextForkTitle`（兼容 ASCII `(1)` 与全角 `（1）` 递增去重并限制 120 字符）、`collectConversationEntriesAscending`（使 forked 会话统计包含继承历史）以及 `fork(conversation, messageId)`：校验会话状态（拒绝已删除/内部委派/评测/Team/自动化/运行中）与可见的 completed assistant 锚点，调用 Pi Durable `conversation.fork(atEntryId, ...)` 在同一事务中创建独立普通会话，完整继承截至锚点的历史消息、`workspace`、`Profile`、`model`/`modelChoice`、`thinkingLevel`、`worktree`（共享原路径）、`ProfileScope` 与编排默认配置（重置运行时状态），记录 `forkedFrom` 元数据；`apps/server/host.ts` 新增 `POST /api/sessions/:id/fork` 并映射 `SessionForkError` 状态码。
+- **前端与 i18n**：`apps/web/src/ReplyActions.tsx` 在复制按钮旁新增 `GitBranch` 分叉图标按钮（`Fork into a new chat` / `分叉到新对话`），支持 loading 防重复点击、Team/非完成态禁用原因与 `role="alert"` 错误提示；`apps/web/src/App.tsx` 在 fork 成功后将新会话置于源会话相邻位置并自动切换打开，在子会话继承历史与新消息之间渲染 `.fork-divider`（分支图标 + `Inherited history above` / `以上为继承的历史消息` + 可点击跳回源会话的来源链接）；同步 `apps/web/src/api.ts`、`plugins.tsx`、`styles.css`、`i18n/en.ts`、`i18n/zh-CN.ts`、`CHANGELOG.md`、`docs/features.md`（F65）与 `scripts/verify-feature.mjs`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run build`、`git diff --check`、`tests/session-fork.test.mjs`（3/3，覆盖标题递增、API 错误路径、两次分叉与跨级分叉、上下文继承、双向对话隔离、重启持久化、删除隔离，以及 Chrome E2E 按钮/自动跳转/侧栏独立项/分隔行/继续对话/源会话回跳/中英文/390px）、`tests/i18n.test.mjs`（7/7）与 `tests/session-rename-actions.test.mjs`（2/2）。`develop`（`bf931a8`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F65`（3/3，已写入 `passing` 证据）。
+
+未验证条件：未重新打包桌面 App/dmg（按约定普通功能任务默认不打包）；未运行 WebKit/WKWebView 与真实模型 Provider 的端到端 fork 验收，待用户在 `develop` 进行人工 UAT 确认。
+
+## 2026-12-24 · #147 macOS Desktop 应用内版本检查与更新
+
+任务分支 `wyf0931/macos-desktop-pi-durable-engine-cordis` 提交 `2d4c02f` 已以 `git merge --no-ff` 合入本地 `develop`（`0b2824c`）。
+
+- **桌面壳（Rust）**：新增 `apps/desktop/src-tauri/src/updater.rs`（零额外 Cargo 依赖，复用系统 `curl` / `shasum` / `hdiutil` / `ditto`），支持 SemVer 2.0.0 比较、Stable / Beta 渠道切换、GitHub Releases API 检查、`darwin-arm64.dmg` / `darwin-x64.dmg` 资产与 `.sha256` / `SHA256SUMS.txt` 匹配、可取消的后台下载与实时字节进度、SHA-256 校验（失败删除文件且禁止安装）、Homebrew Cask 检测（`/Applications/Omatelier.app` 且存在 `Caskroom/omatelier`），以及可写 `.app` 原子替换（含失败回滚与重启）或打开 `.dmg` 降级。在 `Omatelier` 系统菜单栏新增 `Check for Updates…`，启动就绪后 4 秒静默后台检查；在 `build.rs`、`capabilities/remote-drag.json` 与 `main.rs` 注册 `update_status` / `check_for_updates` / `download_update` / `cancel_update_download` / `install_update` / `set_update_channel` / `open_update_url`。
+- **Web UI**：新增 `apps/web/src/SoftwareUpdateSettings.tsx`（接入 **Settings → General**，仅桌面端显示，复用 `.control-card.surface-card` 与共享 `Select`）、扩展 `apps/web/src/desktop.ts` 状态订阅与事件桥接、在侧栏 Settings 按钮上显示可用更新提示点（`.sidebar-update-dot`），安装重启前检查当前运行中会话并弹出确认警告，补齐中英文 i18n 文案与 `CHANGELOG.md`。
+- **关于 Pi Durable 插件化**：按 issue 结论当前不将 Pi Durable engine 做成 Cordis plugin，应用本体升级通过整体替换 `.app` + 优雅重启完成。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warning / 0 error）、`npm run check:rust`、`npm run build`、`git diff --check`、`npm run build:desktop`（完整 Bun sidecar + Tauri v2 release + ad-hoc 签名）、`cargo test`（3/3）、`tests/i18n.test.mjs`（7/7）、`tests/software-update.test.mjs`（1/1）与 `OHMYAGENT_TEST_PREBUILT=1` 桌面测试（bundle layout、menu、reveal_path、rustfmt、WebKit smoke 5/5）。`develop`（`0b2824c`）通过 `npm run check`、`npm run lint`、`npm run check:rust`、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（7/7）与 `tests/software-update.test.mjs`（1/1）。
+
+未验证条件：`tests/desktop.test.mjs` 的单实例用例因本机已有运行中的 `/Applications/Omatelier.app`（pid 99896）未中断用户应用而超时（其余 8 项在更新 capability 断言后全部通过）；真实 GitHub Releases 线上新版本端到端下载、SHA-256 校验与 `/Applications/Omatelier.app` 原地替换重启待下次发版后人工 UAT 验证。
+
+## 2026-12-24 · #152 对齐 DeepSeek Harness Chat detail Markdown 排版与主题解耦令牌
+
+任务分支 `wyf0931/deepseek-harness-chat-detail-markdown-markdown` 提交 `5c5d1e4` 已以 `git merge --no-ff` 合入本地 `develop`（`cc0286c`，仅解决 `CHANGELOG.md` `## [Unreleased]` 冲突）。
+
+- 在 `:root` 抽取主题解耦的 `--markdown-*` 语义排版/节奏/颜色令牌（不向 `:root[data-palette]` 添加非色板属性，保持 19-token 主题 schema 校验通过），并抽取共享次级字号/行高派生令牌 `--content-font-size-secondary` / `--content-font-delta-secondary` / `--code-font-delta` 供表格与 `.turn-thought` 复用。
+- 对齐正文与块级排版：16px 统一块间距（文档首尾归零）、h1–h3（21/30、19/28、18/26，700，32/16）与 h4–h6（正文大小，600，16/16，紧接列表收紧为 8px）、列表（缩进 18px、项间 6px、嵌套 4px、项内段落 8px）与 GFM 任务列表、链接（默认无下划线、500、hover/focus-visible 3px 偏移点状下划线）、引用块（2px 左竖线、14px 左内边距）、分隔线（0.5px、上下 32px）、行内代码（0.875em 跟随正文、8px 圆角、0.5px 描边、`display: inline` + `box-decoration-break: clone` 保持长路径换行与单行行高 24px），以及 `[data-markdown-variant="compact"]` 紧凑变体令牌覆写。出于本地优先安全考虑，Markdown 继续禁用 `<img>`（`disallowedElements={['img']}`）。
+- 新增 `apps/web/src/MarkdownCodeBlock.tsx` 与中英文文案（`chat.copyCode`、`chat.codeCopied`、`chat.wrapCode`、`chat.unwrapCode`），并接入 `MarkdownContent`、`AssistantMarkdown`、`ArtifactContents`：非空 fenced 代码块渲染为 `.md-code-block` 卡片（16px 圆角、0.5px 描边、语言标签、自动换行开关与复制按钮，`pre` 默认 11px/19px 随代码字号平移，内边距 `6px 22px 20px`）。`.reply-actions` 调整为 `margin-block-start: 12px; margin-inline-start: -8px` 使首图标与正文左边缘视觉对齐。
+- 更新 `tests/typography.test.mjs`、`tests/artifact-markdown-preview.test.mjs`、`docs/DESIGN.md` 与 `CHANGELOG.md`。
+
+验证：
+- 任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run validate:themes`（3 个主题 × 19 tokens × 5 contrast rules），以及 `tests/typography.test.mjs`（修复测试夹具中普通列表与任务列表被 CommonMark 合并为同一个 `<ul>` 后通过）、`tests/markdown-table.test.mjs`、`tests/artifact-markdown-preview.test.mjs`、`tests/i18n.test.mjs`、`tests/turn-process.test.mjs`、`tests/mermaid.test.mjs`（15/15）。
+- `develop`（`cc0286c`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`npm run validate:themes` 与上述 6 个测试文件（15/15）。
+
+已知既有问题（与本任务无关，未修改）：`tests/themes.test.mjs:98` 在点击 Light/Dark 后断言 `meta Light select focus border should match --accent` 失败（实际 `rgba(0, 0, 0, 0)`，因 `SelectMenu.tsx` 使用 `btn btn-ghost select-menu-trigger`，被 `:root[data-input-modality="pointer"] .btn-ghost:is(:focus, :focus-visible) { border-color: transparent }` 覆盖），已在任务分支与 `develop` 复现。
+
+未验证条件：未重新构建/安装桌面 App 与 dmg（按优化后流程默认不打包）；真实 Omatelier.app 窗口人工视觉 UAT 与 Safari/WebKit 字体渲染差异待确认。
+
+## 2026-12-24 · 优化验证流程：去重构建、静默输出、默认不打包
+
+任务分支 `chore/optimize-verification-workflow` 提交 `8fb3565` 已以 `git merge --no-ff` 合入本地 `develop`（`0a057ac`）。
+
+- 新增 `scripts/build-web.mjs` 并接入 `package.json` 的 `"build"`：默认使用 `vite build --logLevel warn` 去除大段 chunk 列表噪声（保留警告与错误）；设置 `OMA_SKIP_BUILD=1` 且 `dist/web/index.html` 已存在时直接跳过重复构建。
+- 升级 `scripts/verify-feature.mjs` 支持一次传入多个功能 ID（`npm run verify:feature -- <ID1> <ID2>`）：提前校验全部 ID 与台账一致，多 ID 时先执行一次共享 `npm run build`，随后透传 `OMA_SKIP_BUILD=1` 串行跑完所有检查并原子写回 `docs/features.md`；完全兼容单 ID 调用。
+- 更新 `AGENTS.md` 与 `docs/git-workflow.md`：明确**默认不打包**（普通功能/缺陷任务完成自测并合入本地 `develop` 即结束，不执行 `build:sidecar` / `build:desktop` / `test:sidecar` / `test:desktop`；仅涉及打包/分发/桌面壳/sidecar/构建链路的任务才按需打包）；收紧任务分支与 `develop` 无冲突合入后的测试范围，只跑直接受影响的测试与核心验证器。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`（静默输出）、`OMA_SKIP_BUILD=1 npm run build`（瞬时跳过）、`git diff --check`、`npm run test:homebrew`（3/3）与 `OMA_SKIP_BUILD=1 npm run test:release-system`（4/4）；`develop` 通过 `npm run check`、`npm run lint`、`git diff --check` 与批量 `npm run verify:feature -- F44 F58`（单次构建，F44 4/4、F58 3/3 全部 passing）。未执行桌面/sidecar 打包（按新规则跳过）。
+
+## 2026-12-23 · #144 移除独立 CLI 分发通道，全面转向 macOS Desktop App
+
+任务分支 `chore/remove-standalone-cli-144` 提交 `4fab825` 已以 `git merge --no-ff` 合入本地 `develop`（`c0700b8`）。
+
+- 移除独立 CLI 分发与代码：删除 `scripts/install.sh`、`release/open-browser.ts`、`tests/distribution.test.mjs`；精简 `release/cli.ts`（372 行净减）为桌面壳内置 sidecar 最小入口，仅保留 `webui`、`--port`、`--host`、`--data-dir`、`--no-open`（兼容桌面壳）、`--verbose`、`--print-json`、`--version`、`--help`，`install`/`update`/`uninstall` 均返回 `Unknown command`。保留 `release/semver.ts` 供发版脚本与 workflow 使用。
+- 构建、发布与脚本：`scripts/build-distribution.mjs` 仅编译 Bun 单文件 sidecar `dist/release/oma`，不再生成 `.tar.gz`/`.tar.gz.sha256`/tarball `SHA256SUMS.txt`；`package.json` 将 `build:cli` / `build:distribution` / `test:cli` / `test:distribution` 替换为 `build:sidecar` / `test:sidecar`；`scripts/build-desktop.mjs` 支持 `OHMYAGENT_SKIP_SIDECAR_BUILD`（兼容旧环境变量 `OHMYAGENT_SKIP_CLI_BUILD`）并更新 dmg `READ ME.txt`；`.github/workflows/release.yml` 与 `scripts/release.mjs` 仅产出并上传 `.dmg`、`.dmg.sha256`、`SHA256SUMS.txt`（保留 `#146` Rust 工具链固定与 `npm run check:rust`）；`scripts/update-homebrew-cask.mjs` 移除 caveats 中的 `oma CLI` 描述；`scripts/verify-feature.mjs` 移除 `F29` 并将 `F43` 切换为 `test:sidecar`。
+- 测试与核心文档：`tests/cli.test.mjs` 重命名为 `tests/sidecar.test.mjs` 并增加 `install`/`update`/`uninstall` 被拒绝断言；`tests/release-system.test.mjs` 移除 `install.sh` 用例（4/4）；`tests/homebrew.test.mjs` 更新 cask caveats 与无 `.tar.gz` workflow 断言（3/3）；`tests/desktop.test.mjs` 更新测试标题。清理 `README.md`、`AGENTS.md`、`apps/desktop/README.md`、`docs/BOOTSTRAP.md`、`docs/RELEASE.md`、`docs/DECISIONS.md`、`docs/distribution-research.md`、`docs/guardrails-and-observability-guide.md`、`docs/features.md`（F29 标为 `paused` 并更新 F43/F44/F54 描述）与 `CHANGELOG.md`（`### Removed`），数据目录 `~/Library/Application Support/ohmyagent` 保持不变。
+
+验证：
+- 静态与审查：任务分支与 `develop` 均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；全仓 `grep` 审计无面向用户的 `install.sh` / `oma update` / 独立 CLI 安装指引。
+- 任务分支回归：`npm run test:sidecar`（1/1）、`npm run test:release-system`（4/4）、`npm run test:homebrew`（3/3）、`npm run test:ops`（3/3）、`npm run build:desktop`、`OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop`（10/10，含 `#146` Rust 工具链/rustfmt 门禁、单实例、硬签名、sidecar `SharedArrayBuffer`、dmg 校验和/挂载、WebKit 冒烟）；已执行 `./ops.sh clean`。
+- `develop` 串行功能验收：`F43`（1/1）、`F44`（4/4）、`F58`（3/3）、`F54`（10/10，重新完整构建 App/dmg）全部 passing，并执行 `./ops.sh clean`。
+
+未验证条件：未重新安装 `/Applications/Omatelier.app`（`test:desktop` 单实例测试后需手动或由用户重新打开）；未实际推送运行 GitHub Actions 远端 release workflow（dmg-only 发布）或执行线上 `brew install --cask omatelier` / `brew upgrade --cask omatelier`；人工视觉 UAT 待确认。
+
+## 2026-12-23 · #146 桌面 Rust 壳 rustfmt 门禁与工具链固定
+
+任务分支 `wyf0931/chore-desktop-rust-shell-rustfmt-build.rs-main.r` 提交 `3937497`（合入前两次同步 `develop`，合并提交 `ee8d651` / `f9b18d5` / `a5c0067`）已以 `git merge --no-ff` 合入本地 `develop`（`5cce470`）。
+
+- 新增 `apps/desktop/src-tauri/rust-toolchain.toml` 固定 Rust `1.91.1` 与 `rustfmt` 组件；`cargo fmt` 统一 `build.rs` 与 `src/main.rs` 格式（仅格式改动）。
+- 新增本地脚本 `npm run check:rust`（`cd apps/desktop/src-tauri && cargo fmt --check`）；`.github/workflows/ci.yml` 的 `desktop-dmg` job 与 `.github/workflows/release.yml` 均把 `dtolnay/rust-toolchain` 固定到 `toolchain: '1.91.1'` + `components: rustfmt`，并在构建前执行 `npm run check:rust`。
+- `tests/desktop.test.mjs` 新增回归用例校验工具链固定、CI/release 门禁与本地脚本，并在本机有 `cargo` 时实际执行 `cargo fmt --check`；同步 `docs/BOOTSTRAP.md`、`apps/desktop/README.md` 与 `CHANGELOG.md`。
+
+验证：任务分支与合入后的 `develop`（`5cce470`）通过 `npm run check:rust`、`npm run check`、`npm run lint`、`npm run build`、`git diff --check`；同步 `develop` 前的任务分支通过 `npm run build:desktop`、`OHMYAGENT_TEST_PREBUILT=1 npm run test:desktop`（9/9，含桌面布局/菜单/签名/dmg/WebKit 冒烟）与 `OHMYAGENT_TEST_PREBUILT=1 npm run test:cli`（2/2）。合入最新 `develop` 后重新打包因本机残留 dmg 挂载点（`hdiutil: couldn't unmount`）中止，按用户要求不再重复打包。
+
+未验证条件：GitHub Actions 远端 `desktop-dmg` / release workflow 上新增的 `cargo fmt --check` 门禁尚未实际推送运行；合入最新 `develop` 后未重新运行完整 `npm run test:desktop` 打包链，桌面 App / dmg 的实际构建与人工 UAT 待用户确认。
+
+## 2026-12-23 · #148 macOS App skills.sh 安装找不到 npx（GUI 启动 Host 的 PATH 问题）
+
+任务分支 `wyf0931/desktop-app-skills.sh-gui-host-npx-executable-no` 提交 `736ceba`（合入前同步最新 `develop` `d6aeddf` 并解决 `CHANGELOG.md` 冲突，合并提交 `66183c9`）已以 `git merge --no-ff` 合入本地 `develop`（`92e39fe`）。
+
+- 共享外部可执行文件解析：新增 `apps/server/executables.ts` 的 `resolveExternalExecutable()`，保留原 PATH 顺序并去重补充 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/share/pi-node/current/bin`、`~/.volta/bin`、`~/.nvm/current/bin` 与 `~/.nvm/versions/node/*/bin`、fnm（`~/.local/share/fnm`、`~/.fnm`、macOS Application Support、`FNM_DIR`）及 asdf shims（含 `ASDF_DATA_DIR`）；支持 `OMA_NPM_BIN` 与 `OMA_NPX_BIN` 覆盖，并在 `OMA_NPM_BIN` 同目录存在可执行 `npx` 时自动推导。`apps/server/skill-registry.ts` 的 `npx --yes skills add ...` 改用该助手注入 command 与 env；`apps/server/resource-registry.ts` 的 npm 调用复用同一 PATH/覆盖解析。
+- 可操作错误：`npx`/`npm` 缺失时返回说明需要 Node.js、设置 `OMA_NPX_BIN`（或 `OMA_NPM_BIN`）/`OMA_NPM_BIN` 并重启 Omatelier 后重试的错误，不再直接暴露 `Executable not found in $PATH`；其他 `npx skills add` 失败附带截断后的上游 stderr/stdout 摘要。
+- 桌面壳 PATH 兜底：`apps/desktop/src-tauri/src/main.rs` 的 `spawn_sidecar()` 通过 `/bin/zsh -lc` 解析登录 shell PATH（3 秒超时、stdout 用 `__OMA_LOGIN_PATH__` 标记隔离、stderr 丢弃、失败/超时回退原 PATH），与原 PATH 去重合并后注入 sidecar，保留 `OMA_*` 覆盖且不 `env_clear()`。
+- 测试与文档：`tests/skill-registry.test.mjs` 新增/扩展覆盖 PATH 补全与去重、仅系统 PATH + 隔离 HOME 下 nvm `npx` 成功写入 `~/.agents/skills/socratic-tutor/SKILL.md`、`OMA_NPX_BIN` 覆盖、`OMA_NPM_BIN` 同目录派生、缺失时可操作错误（共 5/5）；`tests/desktop.test.mjs` 新增登录 shell PATH 兜底的静态断言；同步 `CHANGELOG.md` 与 `apps/desktop/README.md`。
+
+验证：任务分支（同步 `develop` `d6aeddf` 前）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`node --test tests/skill-registry.test.mjs`（5/5）、`npm run test:resource-registry`（4/4）、`npm run test:cli`（2/2，Bun 单文件产物）、`npm run test:desktop`（9/9，含 Rust sidecar 构建、单实例、签名、dmg 与 WebKit 冒烟）。`develop`（`92e39fe`）通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`tests/skill-registry.test.mjs`（5/5）、`npm run test:resource-registry`（4/4）与 `npm run test:cli`（2/2）。`npm run test:skill-discovery` 在本次改动前的基线 `develop`（`4831509`）与本次分支均在首条用例等待 Plugins → Skills 的 `explain-fixture` 标题处超时失败，与本次改动无关，未修改该用例；`develop` 上 `npm run test:desktop` 在用户要求无需打包后中止，未重新安装 `/Applications/Omatelier.app`。
+
+未验证条件：真实 Omatelier.app 重启后从 Finder 路径启动并从 Plugins → Skills → Discover 安装 skills.sh 技能的人工 UAT 待用户确认；未用真实 `npx skills add` 访问 skills.sh 网络（自动化使用隔离 HOME 下的 fake npx）；`npm run test:skill-discovery` 的既有基线失败待单独处理；工作区 `apps/desktop/src-tauri` 的既有 `cargo fmt --check` 差异（`build.rs` 与 `reveal_path` 既有格式）未纳入本次改动。
+
+## 2026-12-23 · #145 升级 Pi Durable 及 @earendil-works/* 依赖（1.8.0 → 1.11.0）
+
+任务分支 `wyf0931/pi-durable-earendil-works-1.8.0-1.11.0` 提交 `cb6490c`（合入前同步最新 `develop` `b28c479` 并解决 `CHANGELOG.md` 冲突，合并提交 `787a0e8`）已以 `git merge --no-ff` 合入本地 `develop`（`0ce6d5a`）。
+
+- 依赖升级：`package.json` 与 `package-lock.json` 将 `@earendil-works/chord`、`@earendil-works/pi-ai`、`@earendil-works/pi-codemode`、`@earendil-works/pi-durable`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`（及传递依赖 `@earendil-works/pi-telemetry`）由 `1.8.0` 升级到 `1.11.0`；`@earendil-works/pi-images` 保持 `0.1.1`，`package.json` 项目版本号保持 `0.7.0`。
+- 上游变更与适配：`packages/durable` 唯一 breaking change 为 `Conversation.abort()` / `ConversationHandle.abort()` 返回值从 `void` 改为 `ConversationAbortResult`（`{ withdrawn }`）。`packages/pi-adapter/index.ts` 将 `stop()` 改为 `async stop(...): Promise<void> { await conversation.abort(ctx) }`，保持适配器对外返回契约。`pi.live` 升级至 v4（`retry` 增加 `from`）、`pi.tool` 升级至 v5（pending namespaces / `subject`），均由 Pi Durable 自动原地迁移；`packages/durable/src/storage` 在 v1.8.0..v1.11.0 间无变更，SQLite 表结构不变。同期引入的新模型、CodeMode `api()` 发现 / pending namespaces / parked-script 持久化、增量 prompt/tool 补丁、MCP stdio 关闭清理与 Qwen Token Plan thinking-off 修复已记入 `CHANGELOG.md`。
+
+验证：
+- 静态与构建：任务分支与 `develop`（`npm ci` 后）均通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`；全部 20 个 `@earendil-works/*` 子路径导出解析正常。
+- SQLite 1.8.0 → 1.11.0 向后兼容（隔离临时目录，未触碰 `~/Library/Application Support/ohmyagent/`）：在 1.8.0 `develop` Host 创建会话并完成 `list_workspace_files` 工具调用与回复后，用 1.11.0 Host 原地打开同一 `sessions.sqlite`，验证会话列表、历史、Trace 与 SSE 快照完整，续发新一轮对话并重启 1.11.0 Host 确认持久化（`SQLITE_COMPAT_OK`）。
+- 回归与端到端：任务分支通过 `test:agent-delegation`（2/2）、`test:guardrails-trace`（2/2）、`test:resource-registry`（4/4）、`test:git-worktree`（3/3）、`test:stage-routing`（2/2，含合入 `#149` 后复跑）、`test:session-stats`（5/5）、`test:context-usage`（3/3）、`test:pi-extensions`（3/3）、`test:turn-process`（2/2）、`test:mcp-edit-delete`（2/2）、`test:os-sandbox`（4/4）、`test:profile-memory`（4/4）、`test:custom-provider-models`（5/5）、`test:automation-edit`（6/6）、`test:session-files`（2/2）、`test:evaluations`（2/2）、`test:evaluations-lifecycle`（3/3）、`token-usage`（3/3）、`i18n`（7/7）、`shortcuts`（2/2）、`surface-cards`（3/3）、`plugins-card-layout`（2/2）、`ui-consistency`（2/2）、`slash-projection`（2/2）、`profile-workspace`（3/3）、`catalog-visibility`（2/2）、`sidebar-running-status`（2/2）、`tests/trace.test.mjs` 确定性用例（1/1）、`test:cli`（2/2，Bun 单文件产物 2184 modules）、`npm run build:desktop` 与 `tests/desktop.test.mjs`（8/8，含单实例、硬签名、sidecar `SharedArrayBuffer`、dmg 校验和/挂载、WebKit 冒烟）；已执行 `./ops.sh clean`。
+- 真实模型（实际模型：SenseNova `sensenova-6.9-flash`，`PI_TEST_MODEL=sensenova-6.9-flash`）：`tests/profile-tools.test.mjs`（3/3，含文件工具边界、CodeMode SIGKILL 恢复不重放已完成子调用、MCP `search_tools` 延迟发现与隔离）、`tests/runtime-time-context.test.mjs`（3/3）、`tests/thinking-level.test.mjs`（3/3，1 条 DeepSeek-only 跳过）。
+- `develop` 串行功能验收（14 项全部 passing）：`F31`（2/2）、`F32`（2/2）、`F37`（2/2）、`F41`（3/3）、`F43`（2/2）、`F45`（4/4）、`F46`（2/2）、`F48`（4/4）、`F50`（3/3）、`F52`（4/4）、`F56`（3/3）、`F57`（5/5）、`F59`（2/2）、`F60`（6/6）。
+
+未验证条件：真实用户数据目录 `~/Library/Application Support/ohmyagent/` 迁移与 Omatelier.app / 浏览器人工视觉 UAT 待确认；未重新安装 `/Applications/Omatelier.app`（`tests/desktop.test.mjs` 运行期间因单实例检测退出了用户原本运行的 App，结束时已尝试恢复打开）；依赖 Qwen 凭据的用例未覆盖（`tests/durable.test.mjs` 及 `teams`/`artifacts`/`trace`/`queue-dock` 中 Qwen 用例因 `qwen-token-plan-cn` 未配置失败）；既有 `<runtime_context>` mock 断言问题保留未改动（`tests/retry-policy.test.mjs:128`、`tests/turn-limits.test.mjs` 45s 超时、`tests/auxiliary-models.test.mjs:35` `JSON.parse`）。
+
+## 2026-12-23 · #149 Orchestration「Maximum re-plans / fix loops」表单字段样式统一
+
+任务分支 `wyf0931/settings-models-orchestration-maximum-re-plans-f` 提交 `e552050` 已以 `git merge --no-ff` 合入本地 `develop`（`b28c479`）。
+
+- `apps/web/src/StageRoutingFields.tsx` 抽出共享 `StageMaxReplansField`，统一使用 `.control-form-field` + `.control-form-label` 字段结构并保留 `<label>` 点击聚焦与 `aria-label`；`ModelsPage.tsx` 的 `StageRoutingForm` 为 `<form>` 补上 `control-form`，与 `ProfilesPage.tsx` 的 Agents → Model（Routing）编辑弹窗共同复用该字段。
+- `styles.css` 将 `.stage-max-replans-field .control-muted` 提示文案设为 `12px` / `font-weight: 400`，与 stage 角色卡片说明一致；标签继承 `.control-form-field` 的 `12px` / `500` / `--muted`，数字输入框在 `.control-form` 下使用统一 `.input` 样式；`.stage-routing-form` 保留 `12px` 间距。
+- `tests/stage-routing.test.mjs` 在 Settings → Models → Orchestration 与 Agents → Model 两处断言标签/提示计算样式与参考字段一致、输入框圆角/边框/字号/高度一致（各自上下文背景符合 `--canvas` / 同一表单 `.input`）、点击标签聚焦输入框、390px 窄屏无横向溢出；同步 `CHANGELOG.md`。
+
+验证：任务分支与 `develop` 均通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run test:stage-routing`（2/2）；`develop` 通过 `npm run verify:feature -- F59`（2/2）。
+
+未验证条件：真实 Omatelier.app / 浏览器中 Settings → Models → Orchestration 与 Agents → Model 的中英文、Light/Dark 与 Meta / Pinterest / Apple 主题人工视觉 UAT 待确认；本次未重新构建桌面 App / dmg，未运行依赖真实模型的测试。
+
+## 2026-12-23 · 快捷键绑定与 Settings → Shortcuts 管理页（#143 / F64）
+
+任务分支 `feat/shortcuts-settings` 提交 `797064f` 已以 `git merge --no-ff` 合入本地 `develop`（`b858738`）。
+
+- 参考 DeepSeek Harness 0.3.0-rc.4 macOS 桌面默认键位，按现有功能拟定并实现快捷键绑定清单（见 `docs/shortcuts.md`）：
+  - 可编辑：新会话 `⌘N`、搜索会话 `⌘K`、添加工作区 `⌘O`、重命名会话 `⌥⌘G`、展开／收起左侧栏 `⌘B`、展开／收起文件面板 `⌥⌘B`、打开设置 `⌘,`、快捷键速查 `⌘/`（打开 Settings → Shortcuts）。
+  - 固定只读：消息发送 `Enter`、换行 `Shift+Enter`、互补 Queue／Steer `⌘Enter`（`⌃Enter` 也可）、`/` 命令菜单、500 ms 内双按 `Esc` 停止生成、增大字号 `⌘=`／`⇧⌘=`、减小字号 `⌘-`、菜单 `↑`/`↓`/`Enter`/`Esc`。
+  - 未实现功能（分叉/归档会话、已读未读、工作区文件树、浏览器、终端、分栏、面板全屏、刷新、关闭窗口、在本地打开、`@` 引用菜单、审批）未列入。
+- 新增 `apps/web/src/shortcuts.ts` 快捷键注册表、Mac/非 Mac 键位格式化与匹配（按 `event.code` 兼容 `Option` 组合键）、冲突与修饰键校验、localStorage `ohmyagent.shortcuts` 持久化与重置；`App`、`SidebarPanels`、`Conversation`、`SlashMenu` 接入实际行为，Composer 支持 `⌘/⌃Enter` 互补投递与双 `Esc` 停止生成。
+- 新增 `apps/web/src/ShortcutsSettings.tsx` 与 Settings “Shortcuts” tab：按分类展示可编辑与固定绑定、录制新组合键、显示 Modified/Fixed 标记、单项/全部重置、冲突提示与窄屏布局；同步 en / zh-CN 文案与 `styles.css`。
+- 桌面壳 **Open in Browser** 菜单快捷键改为 `CmdOrCtrl+Alt+O`（`⌥⌘O`），避免与添加工作区 `⌘O` 冲突；同步 `tests/desktop.test.mjs`。
+- 登记 F64（issue #143）与 `npm run test:shortcuts`；新增 `tests/shortcuts.test.mjs` 覆盖键位定义/格式化、Settings Shortcuts 展示与跳过项、冲突校验、录制、持久化、重置、实际快捷键（搜索/添加工作区/设置/速查/重命名/文件面板/新会话/字号/左侧栏）、互补 Queue/Steer 与双 Esc 停止、390px 布局；同步 `CHANGELOG.md`、`docs/features.md`、`docs/shortcuts.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check`、`npm run test:shortcuts`（2/2）、`npm run test:i18n`（7/7）、`npm run test:ui-consistency`（2/2）、`npm run test:cli`（2/2）与 `npm run test:desktop`（8/8，含 Tauri 重新构建、dmg、桌面菜单与 WebKit 冒烟）；`develop` 通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `npm run verify:feature -- F64`（2/2）。
+
+未验证条件：真实 Omatelier.app 窗口（需重新构建/安装 App 与 dmg）中的快捷键手感、Option 组合键实际键盘布局与人工视觉 UAT 待确认；Web 与 Windows/Linux 平台键位映射仅由单测与 Playwright Control 组合覆盖，未在真实 Windows/Linux 浏览器验证；快捷键设置仅持久化于浏览器 localStorage，未做跨设备同步；未重新构建/安装 `/Applications/Omatelier.app`；develop 工作区 `apps/desktop/src-tauri/src/main.rs` 既有 rustfmt 未提交改动保留未纳入提交。
+
 ## 2026-12-23 · Extensions Discover 迁移到可安装 npm Pi 包
 
 任务分支 `wyf0931/extension-discover` 提交 `e7a2eef` 已以 `git merge --no-ff` 合入本地 `develop`（`ebc31f0`）。

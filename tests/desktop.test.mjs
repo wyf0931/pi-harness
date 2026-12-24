@@ -135,7 +135,7 @@ test('oma webui --print-json prints a JSON startup handshake', { skip: !isMac, t
   }
 })
 
-test('Omatelier.app shares CLI data, enforces single instance, and cleans up the sidecar on exit', { skip: !isMac, timeout: 120_000 }, async () => {
+test('Omatelier.app shares sidecar data, enforces single instance, and cleans up the sidecar on exit', { skip: !isMac, timeout: 120_000 }, async () => {
   ensureBuilt()
   const temp = await mkdtemp(join(tmpdir(), 'omatelier-app-'))
   const home = join(temp, 'home')
@@ -193,17 +193,20 @@ test('Omatelier.app shares CLI data, enforces single instance, and cleans up the
     const app = launch()
     const url = await waitReadyCount(2)
     const port = new URL(url).port
-    assert.ok(sidecarLines(port).length >= 1)
+    const initialSidecars = sidecarLines(port)
+    assert.equal(initialSidecars.length, 1, 'Expected exactly one Host sidecar')
+    const initialSidecarPid = initialSidecars[0].split(/\s+/)[0]
     const sessions = await (await fetch(url + '/api/sessions')).json()
     assert.ok(sessions.some(session => session.id === sessionId), 'App should see sessions created by the CLI')
-    assert.equal(sidecarLines(port).length, 1, 'Expected exactly one Host sidecar')
 
     // Second launch must focus the existing app and exit without spawning another Host.
     const second = spawn(appBinary, [], { env, stdio: ['ignore', 'ignore', 'ignore'] })
     const [secondCode, secondSignal] = await once(second, 'close')
     assert.equal(secondCode, 0, `Second instance exited with ${secondCode}/${secondSignal}`)
     await new Promise(resolve => setTimeout(resolve, 300))
-    assert.equal(sidecarLines(port).length, 1, 'Second launch must not spawn a second Host')
+    const afterReopenSidecars = sidecarLines(port)
+    assert.equal(afterReopenSidecars.length, 1, 'Second launch must not spawn a second Host')
+    assert.equal(afterReopenSidecars[0].split(/\s+/)[0], initialSidecarPid, 'Second launch must preserve the running sidecar PID')
 
     // Graceful termination stops the sidecar and frees its port.
     app.kill('SIGTERM')
@@ -223,6 +226,32 @@ test('Omatelier.app shares CLI data, enforces single instance, and cleans up the
     relaunch.kill('SIGTERM')
     await once(relaunch, 'close')
     await waitFor(() => sidecarLines(new URL(nextUrl).port).length === 0, { label: 'relaunch sidecar exit' })
+
+    // Startup failure leaves no orphan sidecar processes.
+    const badDataPath = join(temp, 'not-a-directory')
+    await writeFile(badDataPath, 'blocks mkdir')
+    const failEnv = baseEnv(home, { PI_DATA_DIR: badDataPath })
+    const prevLog = await readFile(logPath, 'utf8').catch(() => '')
+    const failed = spawn(appBinary, [], { env: failEnv, stdio: ['ignore', 'ignore', 'ignore'] })
+    apps.push(failed)
+    const failLog = await waitFor(async () => {
+      const text = await readFile(logPath, 'utf8').catch(() => '')
+      const slice = text.slice(prevLog.length)
+      return slice.includes('startup failed:') ? slice : null
+    }, { label: 'startup failure log' })
+    const spawnedPid = [...failLog.matchAll(/Host sidecar pid (\d+)/g)].at(-1)?.[1]
+    if (spawnedPid) {
+      await waitFor(() => {
+        try {
+          process.kill(Number(spawnedPid), 0)
+          return false
+        } catch (error) {
+          return error?.code === 'ESRCH'
+        }
+      }, { label: `startup-failure sidecar pid ${spawnedPid} exit` })
+    }
+    failed.kill('SIGTERM')
+    await once(failed, 'close')
   } finally {
     for (const child of apps) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
@@ -328,21 +357,232 @@ test('desktop menu includes the native Edit submenu roles and keeps custom short
   const menuBody = source.match(/fn build_menu[\s\S]*?\n}\n/)
   assert.ok(menuBody, 'Missing build_menu() in the desktop shell')
   const menu = menuBody[0]
-  assert.match(menu, /MenuBuilder::new\(app\)\s*\.item\(&app_submenu\)\s*\.item\(&edit_submenu\)\s*\.build\(\)/)
+  assert.match(menu, /MenuBuilder::new\(app\)\s*\.item\(&app_submenu\)\s*\.item\(&edit_submenu\)\s*\.item\(&window_submenu\)\s*\.build\(\)/)
   const editMenu = menu.match(/let edit_submenu = SubmenuBuilder::new\(app, "Edit"\)([\s\S]*?)\.build\(\)\?;/)
   assert.ok(editMenu, 'Missing Edit submenu in build_menu()')
   const roles = [...editMenu[1].matchAll(/\.(\w+)\(\)/g)].map(match => match[1])
   assert.deepEqual(roles, ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'select_all'])
   assert.doesNotMatch(editMenu[1], /CmdOrCtrl\+Shift\+C|copy_url/)
+  const windowMenu = menu.match(/let window_submenu = SubmenuBuilder::new\(app, "Window"\)([\s\S]*?)\.build\(\)\?;/)
+  assert.ok(windowMenu, 'Missing Window submenu in build_menu()')
+  assert.match(windowMenu[1], /\.minimize\(\)/)
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   for (const [id, label, accelerator] of [
-    ['open_browser', 'Open in Browser', 'CmdOrCtrl+O'],
+    ['open_browser', 'Open in Browser', 'CmdOrCtrl+Alt+O'],
     ['reveal_data', 'Reveal Data Folder', 'CmdOrCtrl+Shift+D'],
     ['copy_url', 'Copy Local URL', 'CmdOrCtrl+Shift+C'],
     ['quit', 'Quit Omatelier', 'CmdOrCtrl+Q'],
+    ['close_window', 'Close Window', 'CmdOrCtrl+W'],
   ]) {
     assert.match(menu, new RegExp(`with_id\\("${id}", "${escape(label)}"\\)[\\s\\S]*?\\.accelerator\\("${escape(accelerator)}"\\)`))
   }
+})
+
+test('desktop shell hides on window close, reopens on Dock/single-instance, and confirms quit on active work', async () => {
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  assert.match(source, /WindowEvent::CloseRequested \{ api, \.\. \}[\s\S]*?api\.prevent_close\(\);\s*hide_main_window\(app\);/)
+  assert.match(source, /fn hide_main_window[\s\S]*?is_fullscreen\(\)[\s\S]*?set_fullscreen\(false\)[\s\S]*?\.hide\(\)/)
+  assert.match(source, /RunEvent::Reopen \{ \.\. \} => \{\s*show_main_window\(app\);\s*\}/)
+  assert.match(source, /tauri_plugin_single_instance::init\(\|app, _args, _cwd\| \{\s*show_main_window\(app\);\s*\}\)/)
+  assert.match(source, /"close_window" => \{\s*handle_close_request\(app\);\s*\}/)
+  assert.match(source, /"quit" => \{\s*request_quit\(app, "menu"\);\s*\}/)
+  assert.match(source, /fn quit_app[\s\S]*?request_quit\(&app, "command"\)/)
+  assert.match(source, /applicationShouldTerminate:/)
+  assert.match(source, /fetch_desktop_activity\(&state\)/)
+  assert.match(source, /\/api\/desktop\/activity/)
+  assert.match(source, /fn show_native_confirm[\s\S]*?addButtonWithTitle: &\*cancel_ns[\s\S]*?addButtonWithTitle: &\*confirm_ns[\s\S]*?response == 1001/)
+  assert.match(source, /fn install_update[\s\S]*?fetch_desktop_activity\(&state\)[\s\S]*?confirm_active_work\(&app, &activity, ConfirmAction::Update\)[\s\S]*?return Ok\("cancelled"\.to_string\(\)\)/)
+  assert.match(source, /RunEvent::ExitRequested \{ api, code, \.\. \}[\s\S]*?api\.prevent_exit\(\);\s*request_quit\(app, "exit-requested"\);/)
+})
+
+test('GET /api/desktop/activity reports idle, running sessions, queued inputs, and running automations', { skip: !isMac, timeout: 60_000 }, async () => {
+  ensureBuilt()
+  const temp = await mkdtemp(join(tmpdir(), 'omatelier-activity-'))
+  const home = join(temp, 'home')
+  const data = join(temp, 'data')
+  await mkdir(home)
+  const binary = resolve('dist/release/oma')
+  const env = baseEnv(home)
+  const releases = []
+  let waiters = []
+  const waitForNextStream = () => new Promise(resolve => { waiters.push(resolve) })
+  const releaseAllStreams = () => {
+    while (releases.length) releases.shift()?.()
+  }
+  const provider = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const payload = JSON.parse(body || '{}')
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
+      id: 'chatcmpl-activity', object: 'chat.completion.chunk', created: 1, model: payload.model,
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n'
+    response.write(frame({ role: 'assistant', content: 'working...' }, null))
+    const done = new Promise(resolve => {
+      releases.push(resolve)
+      request.once('close', resolve)
+    })
+    while (waiters.length) waiters.shift()?.()
+    await done
+    if (!response.writableEnded && !response.destroyed) {
+      response.end(frame({}, 'stop') + 'data: [DONE]\n\n')
+    }
+  })
+  let host
+  try {
+    provider.listen(0, '127.0.0.1')
+    await once(provider, 'listening')
+    host = await startOma(binary, ['webui', '--port', '0', '--no-open', '--print-json', '--data-dir', data], env)
+
+    const idle = await (await fetch(host.url + '/api/desktop/activity')).json()
+    assert.deepEqual(idle, {
+      busy: false,
+      runningSessions: 0,
+      queuedInputs: 0,
+      pendingApprovals: 0,
+      runningAutomations: 0,
+      runningDelegations: 0,
+      runningEvals: 0,
+      total: 0,
+      items: [],
+    })
+
+    const providerResponse = await fetch(host.url + '/api/models/custom-provider', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Activity fixture',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
+        models: [{ id: 'activity-model', name: 'Activity model', contextWindow: 8192, maxTokens: 256 }],
+      }),
+    })
+    assert.equal(providerResponse.status, 200)
+    const { providers } = await (await fetch(host.url + '/api/models')).json()
+    const configured = providers.find(item => item.name === 'Activity fixture')
+    assert.ok(configured)
+    const defaultRes = await fetch(host.url + '/api/models/default', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: configured.id, modelId: 'activity-model' }),
+    })
+    assert.equal(defaultRes.status, 200)
+
+    const sessionResponse = await fetch(host.url + '/api/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: { provider: configured.id, modelId: 'activity-model' } }),
+    })
+    assert.equal(sessionResponse.status, 201)
+    const session = await sessionResponse.json()
+
+    // Start a run and hold it open.
+    const firstStream = waitForNextStream()
+    const send1 = await fetch(`${host.url}/api/sessions/${session.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Hold stream', requestId: '11111111-1111-4111-8111-111111111111' }),
+    })
+    assert.equal(send1.status, 202)
+    await firstStream
+
+    const running = await waitFor(async () => {
+      const state = await (await fetch(host.url + '/api/desktop/activity')).json()
+      return state.runningSessions === 1 ? state : null
+    }, { label: 'running session in desktop activity' })
+    assert.equal(running.busy, true)
+    assert.equal(running.items.some(item => item.kind === 'session' && item.sessionId === session.id), true)
+
+    // Queue a follow-up message while busy.
+    const send2 = await fetch(`${host.url}/api/sessions/${session.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Queued item', requestId: '22222222-2222-4222-8222-222222222222', whenBusy: 'followUp' }),
+    })
+    assert.equal(send2.status, 202)
+    const queued = await waitFor(async () => {
+      const state = await (await fetch(host.url + '/api/desktop/activity')).json()
+      return state.queuedInputs >= 1 ? state : null
+    }, { label: 'queued input in desktop activity' })
+    assert.equal(queued.busy, true)
+    assert.equal(queued.items.some(item => item.kind === 'queue' && item.sessionId === session.id), true)
+
+    // Stop the session (clears the running turn and queued input).
+    const stopRes = await fetch(`${host.url}/api/sessions/${session.id}/stop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    assert.equal(stopRes.status, 200)
+    releaseAllStreams()
+    await waitFor(async () => {
+      const state = await (await fetch(host.url + '/api/desktop/activity')).json()
+      return !state.busy && state.total === 0
+    }, { label: 'desktop activity idle after stop' })
+
+    // Verify active automation reporting.
+    const workspaces = await (await fetch(host.url + '/api/workspaces')).json()
+    assert.ok(workspaces.length > 0)
+    const autoStream = waitForNextStream()
+    const createdAuto = await (await fetch(host.url + '/api/automations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Activity Auto',
+        workspace: workspaces[0].id,
+        intervalMinutes: 60,
+        prompt: 'Automation hold test',
+      }),
+    })).json()
+    assert.ok(createdAuto?.id)
+    const runRes = await fetch(`${host.url}/api/automations/${createdAuto.id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'run' }),
+    })
+    assert.equal(runRes.status, 200)
+    await autoStream
+    const autoActive = await waitFor(async () => {
+      const state = await (await fetch(host.url + '/api/desktop/activity')).json()
+      return state.runningAutomations === 1 ? state : null
+    }, { label: 'running automation in desktop activity' })
+    assert.equal(autoActive.busy, true)
+    assert.equal(autoActive.items.some(item => item.kind === 'automation' && item.label === 'Activity Auto'), true)
+    releaseAllStreams()
+    await waitFor(async () => {
+      const state = await (await fetch(host.url + '/api/desktop/activity')).json()
+      return !state.busy
+    }, { label: 'desktop activity idle after automation completes' })
+  } finally {
+    releaseAllStreams()
+    provider.closeAllConnections?.()
+    if (host) await host.stop('SIGTERM').catch(() => {})
+    provider.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('desktop shell resolves a login-shell PATH fallback for the sidecar without clearing OMA overrides', async () => {
+  const source = await readFile(resolve('apps/desktop/src-tauri/src/main.rs'), 'utf8')
+  const loginStart = source.indexOf('fn login_shell_path')
+  const mergeStart = source.indexOf('fn merge_sidecar_path')
+  const spawnStart = source.indexOf('fn spawn_sidecar')
+  assert.ok(loginStart >= 0 && mergeStart > loginStart && spawnStart > mergeStart, 'Missing login PATH helpers in the desktop shell')
+  const login = source.slice(loginStart, mergeStart)
+  assert.match(login, /Path::new\("\/bin\/zsh"\)/)
+  assert.match(login, /\.args\(\["-lc",[\s\S]*?__OMA_LOGIN_PATH__/)
+  assert.match(login, /Duration::from_secs\(3\)/)
+  assert.match(login, /child\.kill\(\)/)
+  assert.match(login, /\.stderr\(Stdio::null\(\)\)/)
+  const merge = source.slice(mergeStart, spawnStart)
+  assert.match(merge, /split\(':'\)/)
+  const spawn = source.slice(spawnStart, source.indexOf('\nfn wait_for_host'))
+  assert.match(spawn, /login_shell_path\(\)/)
+  assert.match(spawn, /merge_sidecar_path\(current_path\.as_deref\(\), login_path\.as_deref\(\)\)/)
+  assert.match(spawn, /\.env\("PATH", path\)/)
+  assert.match(spawn, /\.env\("OMA_NO_OPEN", "1"\)/)
+  assert.doesNotMatch(spawn, /\.env_clear\(\)/)
 })
 
 test('desktop shell can query native fullscreen state from the local WebUI', async () => {
@@ -372,6 +612,13 @@ test('desktop shell reveals workspace files through a validated native command',
     'core:window:allow-internal-toggle-maximize',
     'core:window:allow-is-fullscreen',
     'allow-reveal-path',
+    'allow-update-status',
+    'allow-check-for-updates',
+    'allow-download-update',
+    'allow-cancel-update-download',
+    'allow-install-update',
+    'allow-set-update-channel',
+    'allow-open-update-url',
   ])
   const localCapability = JSON.parse(await readFile(resolve('apps/desktop/src-tauri/capabilities/default.json'), 'utf8'))
   assert.deepEqual(localCapability.permissions, [
@@ -382,6 +629,28 @@ test('desktop shell reveals workspace files through a validated native command',
   ])
   const buildScript = await readFile(resolve('apps/desktop/src-tauri/build.rs'), 'utf8')
   assert.match(buildScript, /AppManifest::new\(\)\.commands\(&\[[\s\S]*?"reveal_path"/)
+})
+
+test('desktop Rust shell pins its toolchain and enforces rustfmt formatting', async t => {
+  const toolchain = await readFile(resolve('apps/desktop/src-tauri/rust-toolchain.toml'), 'utf8')
+  assert.match(toolchain, /channel\s*=\s*"1\.91\.1"/)
+  assert.match(toolchain, /components\s*=\s*\[[^\]]*"rustfmt"/)
+  assert.match(packageJson.scripts['check:rust'], /cargo fmt .*--check/)
+  const ci = await readFile(resolve('.github/workflows/ci.yml'), 'utf8')
+  const desktopJob = ci.match(/desktop-dmg:[\s\S]*/)
+  assert.ok(desktopJob, 'Missing desktop-dmg job in CI')
+  assert.match(desktopJob[0], /toolchain:\s*['"]?1\.91\.1['"]?/)
+  assert.match(desktopJob[0], /components:\s*rustfmt/)
+  assert.match(desktopJob[0], /npm run check:rust/)
+  const release = await readFile(resolve('.github/workflows/release.yml'), 'utf8')
+  assert.match(release, /toolchain:\s*['"]?1\.91\.1['"]?/)
+  assert.match(release, /npm run check:rust/)
+  const fmt = spawnSync('cargo', ['fmt', '--check'], { cwd: resolve('apps/desktop/src-tauri'), encoding: 'utf8' })
+  if (fmt.error?.code === 'ENOENT') {
+    t.skip('cargo is not installed')
+    return
+  }
+  assert.equal(fmt.status, 0, `${fmt.stdout}\n${fmt.stderr}`)
 })
 
 test('WebKit smoke covers load, attachment upload, SSE streaming, download, open folder, and localStorage', { skip: !isMac, timeout: 120_000 }, async () => {

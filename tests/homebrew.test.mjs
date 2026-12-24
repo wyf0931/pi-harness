@@ -50,7 +50,8 @@ test('Homebrew cask renders an app-only unsigned cask with pinned dmg checksum a
   assert.match(cask, /not notarized by Apple/)
   assert.match(cask, /xattr -dr com\.apple\.quarantine \/Applications\/Omatelier\.app/)
   assert.match(cask, /--no-quarantine/)
-  assert.match(cask, /does not install the oma CLI/)
+  assert.doesNotMatch(cask, /oma CLI/)
+  assert.match(cask, /stores user data in ~\/Library\/Application Support\/ohmyagent/)
   assert.match(cask, /--zap removes it/)
   assert.match(cask, /livecheck do/)
 
@@ -167,10 +168,11 @@ test('update-homebrew-cask.mjs syncs latest release dmg checksum into a tap chec
 
 test('release workflow publishes the Apple Silicon dmg and dispatches only stable releases to the Homebrew tap', async () => {
   const workflow = await readFile(resolve('.github/workflows/release.yml'), 'utf8')
-  assert.match(workflow, /OHMYAGENT_SKIP_CLI_BUILD=1 npm run build:desktop/)
+  assert.match(workflow, /OHMYAGENT_SKIP_SIDECAR_BUILD=1 npm run build:desktop/)
   assert.match(workflow, /OHMYAGENT_TEST_PREBUILT=1 node --test --test-name-pattern="desktop bundle layout" tests\/desktop\.test\.mjs/)
   assert.match(workflow, /ohmyagent-\*-darwin-arm64\.dmg/)
   assert.match(workflow, /ohmyagent-\*-darwin-arm64\.dmg\.sha256/)
+  assert.doesNotMatch(workflow, /\.tar\.gz/)
   assert.match(workflow, /Resolve source commit/)
   assert.match(workflow, /run: echo "commit=\$\(git rev-parse HEAD\)" >> "\$GITHUB_OUTPUT"/)
   assert.ok(workflow.includes('--target "${{ needs.build.outputs.commit }}"'))

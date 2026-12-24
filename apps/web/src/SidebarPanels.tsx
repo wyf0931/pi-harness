@@ -13,6 +13,7 @@ import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } 
 import { draftFromOverride, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
+import { SHORTCUT_ACTION_EVENT } from './shortcuts.ts'
 
 export const navigationItems: readonly { page: ControlPage; labelKey: MessageKey; icon: typeof UserRound }[] = [
   { page: 'profiles', labelKey: 'nav.profiles', icon: UserRound },
@@ -33,11 +34,14 @@ export function PanelLinks({ page, open }: { page: ControlPage | null; open: (pa
   </nav>
 }
 
-export function FooterLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
+export function FooterLinks({ page, open, updateAvailable }: { page: ControlPage | null; open: (page: ControlPage) => void; updateAvailable?: boolean }) {
   const { t } = useI18n()
+  const label = updateAvailable ? t('nav.settingsUpdateAvailable') : t('nav.settings')
   return <div className="sidebar-footer">
     <button className="btn btn-ghost session-item sidebar-settings-link" type="button" aria-current={page === 'settings' ? 'page' : undefined}
-      onClick={() => open('settings')}><Settings2 size={16} /><span>{t('nav.settings')}</span></button>
+      title={label} aria-label={label}
+      onClick={() => open('settings')}><Settings2 size={16} /><span>{t('nav.settings')}</span>
+      {updateAvailable && <span className="sidebar-update-dot" aria-hidden="true" />}</button>
     <ColorModeQuickSwitch />
   </div>
 }
@@ -64,7 +68,26 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
   const [renaming, setRenaming] = useState<Session>()
   const [editing, setEditing] = useState<{ item: Workspace; action: 'rename' | 'settings' | 'remove' }>()
   const [pinning, setPinning] = useState<ReadonlySet<number>>(new Set())
+  const searchInput = useRef<HTMLInputElement>(null)
   const search = query.trim().toLowerCase()
+
+  useEffect(() => {
+    function onShortcut(event: Event) {
+      const action = (event as CustomEvent<string>).detail
+      if (action === 'session.search') {
+        setSearchOpen(true)
+        setQuery('')
+        requestAnimationFrame(() => searchInput.current?.focus())
+      } else if (action === 'workspace.add') {
+        setAdding(true)
+      } else if (action === 'session.rename') {
+        const current = sessions.find(session => session.id === selected)
+        if (current) setRenaming(current)
+      }
+    }
+    window.addEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+    return () => window.removeEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+  }, [sessions, selected])
 
   async function togglePin(session: Session) {
     setPinning(current => new Set(current).add(session.id))
@@ -85,7 +108,7 @@ export function WorkspaceSidebar({ workspaces, defaultWorkspace, canChooseWorksp
         aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setQuery('') }}><Search size={15} /></button>
       <button className="btn btn-ghost icon-button" aria-label={t('sidebar.addWorkspace')} title={t('sidebar.addWorkspace')} type="button" onClick={() => setAdding(true)}><Plus size={17} /></button>
     </div>
-    {searchOpen && <label className="control-search workspace-search"><Search size={14} /><input aria-label={t('sidebar.findWorkspacesOrSessions')} placeholder={t('common.search')} autoFocus
+    {searchOpen && <label className="control-search workspace-search"><Search size={14} /><input ref={searchInput} aria-label={t('sidebar.findWorkspacesOrSessions')} placeholder={t('common.search')} autoFocus
       value={query} onChange={event => setQuery(event.target.value)} /></label>}
     {workspaces.filter(item => !search || item.label.toLowerCase().includes(search) ||
       sessions.some(session => session.workspace === item.id && session.title.toLowerCase().includes(search))).map(item => {

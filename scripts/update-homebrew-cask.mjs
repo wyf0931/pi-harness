@@ -97,10 +97,9 @@ cask "${CASK_TOKEN}" do
     quarantine check for this download.
       brew install --cask --no-quarantine omatelier
 
-    This cask installs the Omatelier app only; it does not install the oma CLI.
-    Omatelier shares ~/Library/Application Support/ohmyagent with the CLI.
+    Omatelier stores user data in ~/Library/Application Support/ohmyagent.
     "brew uninstall --cask omatelier" keeps that folder; adding --zap removes it
-    (including data shared with a CLI installation) along with app caches and logs.
+    along with app caches and logs.
   EOS
 end
 `

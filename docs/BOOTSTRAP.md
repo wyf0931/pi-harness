@@ -36,6 +36,7 @@ npm run dev
 ```sh
 npm run check
 npm run lint
+npm run check:rust   # 改动桌面壳时执行；使用 apps/desktop/src-tauri/rust-toolchain.toml 固定的 Rust 1.91.1 + rustfmt
 git diff --check
 npm run verify:feature -- F02
 ```
@@ -46,7 +47,7 @@ npm run verify:feature -- F02
 
 ### Homebrew 安装验收
 
-tap 仓库为 `wyf0931/homebrew-omatelier`，只提供 App cask，不提供 CLI formula（CLI 仍走 `scripts/install.sh` 与 `oma update`）。在包含 dmg 资产的稳定版 Release 发布后执行：
+tap 仓库为 `wyf0931/homebrew-omatelier`，提供 `Omatelier.app` cask（独立 CLI 通道已在 #144 移除）。在包含 dmg 资产的稳定版 Release 发布后执行：
 
 ```sh
 brew tap wyf0931/omatelier
@@ -56,7 +57,7 @@ brew uninstall --cask omatelier        # 保留用户数据
 brew uninstall --cask --zap omatelier  # 清理 ~/Library/Application Support/ohmyagent 等
 ```
 
-验收要点：GitHub Actions 的 `desktop-dmg` CI job 与 release workflow 均在 `macos-15` Apple Silicon（arm64）runner 构建 `Omatelier.app` 与 `ohmyagent-<version>-darwin-arm64.dmg`，发布资产同时包含 tar.gz、dmg、各自 `.sha256` 与包含两者的 `SHA256SUMS.txt`；确认 cask 的 `version` / `sha256` 与同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` / `.sha256` 一致；未公证 App 首次启动按 dmg 内 `READ ME.txt` 的 Gatekeeper 指引（右键打开或 `xattr -dr com.apple.quarantine /Applications/Omatelier.app`），不得声称已公证；`--no-quarantine` 会跳过隔离检查，只在信任发布来源时使用。发版后 tap workflow 自动更新 `Casks/omatelier.rb`：配置 `HOMEBREW_TAP_TOKEN` 可立即 `repository_dispatch`，否则由 tap 每小时定时同步。回归命令为 `npm run test:homebrew`。
+验收要点：GitHub Actions 的 `desktop-dmg` CI job 与 release workflow 均在 `macos-15` Apple Silicon（arm64）runner 构建 `Omatelier.app` 与 `ohmyagent-<version>-darwin-arm64.dmg`，发布资产包含 dmg、`.dmg.sha256` 与 `SHA256SUMS.txt`；确认 cask 的 `version` / `sha256` 与同一 Tag Release 的 `ohmyagent-<version>-darwin-arm64.dmg` / `.dmg.sha256` 一致；未公证 App 首次启动按 dmg 内 `READ ME.txt` 的 Gatekeeper 指引（右键打开或 `xattr -dr com.apple.quarantine /Applications/Omatelier.app`），不得声称已公证；`--no-quarantine` 会跳过隔离检查，只在信任发布来源时使用。发版后 tap workflow 自动更新 `Casks/omatelier.rb`：配置 `HOMEBREW_TAP_TOKEN` 可立即 `repository_dispatch`，否则由 tap 每小时定时同步。回归命令为 `npm run test:homebrew`。
 
 ### 真实模型测试
 

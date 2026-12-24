@@ -32,7 +32,7 @@ const markNeverIndex = async dir => {
 await markNeverIndex(join(root, 'dist'))
 await markNeverIndex(join(desktopRoot, 'target'))
 
-if (!process.env.OHMYAGENT_SKIP_CLI_BUILD) {
+if (!process.env.OHMYAGENT_SKIP_SIDECAR_BUILD && !process.env.OHMYAGENT_SKIP_CLI_BUILD) {
   run('node', [join(root, 'scripts/build-distribution.mjs')], {
     cwd: root,
     env: { ...process.env, OHMYAGENT_BUILD_VERSION: version },
@@ -40,7 +40,7 @@ if (!process.env.OHMYAGENT_SKIP_CLI_BUILD) {
 }
 const binary = join(root, 'dist/release/oma')
 if (!existsSync(binary)) {
-  throw new Error('Missing dist/release/oma. Run npm run build:cli first.')
+  throw new Error('Missing dist/release/oma. Run npm run build:sidecar first.')
 }
 await mkdir(sidecarDir, { recursive: true })
 await copyFile(binary, sidecar)
@@ -106,7 +106,7 @@ try {
 
 1. Drag Omatelier.app into the Applications folder.
 2. Open Omatelier from Applications. No terminal is required.
-3. Omatelier shares ~/Library/Application Support/ohmyagent with the oma CLI.
+3. User data is stored in ~/Library/Application Support/ohmyagent.
 
 If macOS blocks the first launch because the app is not notarized:
   - Right-click (or Control-click) Omatelier.app and choose Open, then confirm Open.

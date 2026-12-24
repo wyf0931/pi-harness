@@ -233,6 +233,14 @@ export type WorktreeRemovalResult = {
   path?: string
   message: string
 }
+export type SessionForkSource = {
+  sessionId: number
+  title: string
+  atEntryId: number
+  messageId: string
+  forkedAt: number
+}
+export type SessionForkInput = { messageId: string }
 export type Session = {
   team?: ProfileRef
   profile?: ProfileRef
@@ -246,11 +254,29 @@ export type Session = {
   modelChoice?: ModelChoice
   thinkingLevel?: ThinkingLevel
   stageRouting?: SessionStageRouting
+  forkedFrom?: SessionForkSource
   demo?: boolean
   pinnedAt?: number
   busy?: boolean
 }
 export type SessionActivity = { running: number[] }
+export type DesktopActivityItemKind = 'session' | 'queue' | 'approval' | 'automation' | 'delegation' | 'eval'
+export type DesktopActivityItem = {
+  kind: DesktopActivityItemKind
+  label: string
+  sessionId?: number
+}
+export type DesktopActivity = {
+  busy: boolean
+  runningSessions: number
+  queuedInputs: number
+  pendingApprovals: number
+  runningAutomations: number
+  runningDelegations: number
+  runningEvals: number
+  total: number
+  items: DesktopActivityItem[]
+}
 export type ToolMessage = {
   id: string
   kind: 'tool'

@@ -1,18 +1,11 @@
 import { strict as assert } from 'node:assert'
-import { execFile, execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { once } from 'node:events'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { promisify } from 'node:util'
 import { bumpSemver, compareSemver, isNewerVersion, isPrerelease, isValidSemver } from '../release/semver.ts'
 import { extractChangelogSection, formatConventionalCommits, promoteChangelog } from '../scripts/release.mjs'
-
-const execFileAsync = promisify(execFile)
-const tarBin = process.platform === 'darwin' ? '/usr/bin/tar' : 'tar'
 
 test('SemVer 2.0.0 parsing, precedence, and pre-release bump lifecycle', () => {
   assert.equal(isValidSemver('0.2.0'), true)
@@ -192,127 +185,4 @@ test('conventional commit formatter and changelog promoter handle breaking chang
   })
   assert.match(promoted.updated, /## \[0\.2\.0\] - 2026-12-15/)
   assert.match(promoted.notes, /add release manager/)
-})
-
-test('scripts/install.sh installs stable, pre-release, explicit version, and rejects SHA-256 tampering', async () => {
-  const temp = await mkdtemp(join(tmpdir(), 'ohmyagent-install-script-'))
-  const installScript = resolve('scripts/install.sh')
-  const platformKey = `${process.platform}-${process.arch}`
-
-  async function makeFixtureArchive(version) {
-    const stage = join(temp, `stage-${version}`)
-    const pkgDir = join(stage, 'ohmyagent')
-    await mkdir(pkgDir, { recursive: true })
-    const fakeBin = join(pkgDir, 'oma')
-    await writeFile(fakeBin, `#!/bin/sh
-set -eu
-if [ "\${1:-}" = "install" ]; then
-  mkdir -p "$HOME/.local/bin"
-  printf '%s\\n' '${version}' > "$HOME/.local/bin/installed-version"
-  echo "Installed fixture ohmyagent ${version}"
-  exit 0
-fi
-echo "${version}"
-`)
-    await chmod(fakeBin, 0o755)
-    const archiveName = `ohmyagent-${version}-${platformKey}.tar.gz`
-    const archivePath = join(temp, archiveName)
-    execFileSync(tarBin, ['-czf', archivePath, '-C', stage, 'ohmyagent'])
-    const bytes = await readFile(archivePath)
-    const digest = createHash('sha256').update(bytes).digest('hex')
-    return { version, archiveName, bytes, digest }
-  }
-
-  let tamperDigest = false
-  const stable = await makeFixtureArchive('0.2.0')
-  const pre = await makeFixtureArchive('0.3.0-rc.1')
-
-  const server = createServer((req, res) => {
-    const base = `http://127.0.0.1:${server.address().port}`
-    const releaseObj = (item, isPre) => ({
-      tag_name: `v${item.version}`,
-      draft: false,
-      prerelease: isPre,
-      assets: [{
-        name: item.archiveName,
-        digest: 'sha256:' + (tamperDigest ? '0'.repeat(64) : item.digest),
-        browser_download_url: `${base}/download/${item.archiveName}`,
-      }],
-    })
-    if (req.url === '/releases/latest') {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(releaseObj(stable, false)))
-      return
-    }
-    if (req.url === '/releases?per_page=20') {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify([releaseObj(pre, true), releaseObj(stable, false)]))
-      return
-    }
-    if (req.url === `/releases/tags/v${stable.version}`) {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(releaseObj(stable, false)))
-      return
-    }
-    if (req.url === `/download/${stable.archiveName}`) {
-      res.writeHead(200, { 'content-type': 'application/gzip' })
-      res.end(stable.bytes)
-      return
-    }
-    if (req.url === `/download/${pre.archiveName}`) {
-      res.writeHead(200, { 'content-type': 'application/gzip' })
-      res.end(pre.bytes)
-      return
-    }
-    res.writeHead(404).end('not found')
-  })
-
-  try {
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const base = `http://127.0.0.1:${server.address().port}`
-
-    const runInstall = async (homeDir, extraEnv = {}) => {
-      await mkdir(homeDir, { recursive: true })
-      return execFileAsync('/bin/sh', [installScript], {
-        env: {
-          ...process.env,
-          HOME: homeDir,
-          OMA_RELEASE_API_BASE: base,
-          OMA_ALLOW_UNVERIFIED_PLATFORM: '1',
-          ...extraEnv,
-        },
-        encoding: 'utf8',
-      })
-    }
-
-    // 1. Default stable channel installs 0.2.0
-    const homeStable = join(temp, 'home-stable')
-    const outStable = await runInstall(homeStable)
-    assert.match(outStable.stdout, /Downloading Omatelier 0\.2\.0/)
-    assert.equal((await readFile(join(homeStable, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.2.0')
-
-    // 2. Pre-release channel installs 0.3.0-rc.1
-    const homePre = join(temp, 'home-pre')
-    const outPre = await runInstall(homePre, { OMA_PRERELEASE: '1' })
-    assert.match(outPre.stdout, /Downloading Omatelier 0\.3\.0-rc\.1/)
-    assert.equal((await readFile(join(homePre, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.3.0-rc.1')
-
-    // 3. Explicit OMA_VERSION installs exact version
-    const homeExact = join(temp, 'home-exact')
-    const outExact = await runInstall(homeExact, { OMA_VERSION: 'v0.2.0' })
-    assert.match(outExact.stdout, /Downloading Omatelier 0\.2\.0/)
-    assert.equal((await readFile(join(homeExact, '.local', 'bin', 'installed-version'), 'utf8')).trim(), '0.2.0')
-
-    // 4. Tampered SHA-256 fails before unpacking
-    tamperDigest = true
-    const homeBad = join(temp, 'home-bad')
-    await assert.rejects(
-      () => runInstall(homeBad),
-      error => /Checksum mismatch/.test(String(error.stderr ?? error.message)),
-    )
-  } finally {
-    server.close()
-    await rm(temp, { recursive: true, force: true })
-  }
 })

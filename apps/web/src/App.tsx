@@ -3,25 +3,28 @@ import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, Folder, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
 import { resolveClientEffectiveSandbox } from './SandboxSettings.tsx'
-import type { ControlPage, PluginTab } from './plugins.tsx'
+import type { ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
 import { Slot, useUiPlugins } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
+import { useAppearance } from './Appearance.tsx'
+import { emitShortcutAction, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
+import { CHECK_FOR_UPDATES_EVENT, useDesktopApp, useDesktopUpdates } from './desktop.ts'
 
 const stageActionLabelKeys: Record<StageAction, MessageKey> = {
   enter: 'stage.action.enter', plan: 'stage.action.plan', replan: 'stage.action.replan',
@@ -43,6 +46,13 @@ export function App() {
   const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
   const [prefill, setPrefill] = useState({ text: '', id: '' })
   const [error, setError] = useState('')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>()
+  const [updateFocusNonce, setUpdateFocusNonce] = useState(0)
+  const desktopApp = useDesktopApp()
+  const [updateState] = useDesktopUpdates(desktopApp)
+  const updateAvailable = Boolean(updateState && (updateState.phase === 'available' || updateState.phase === 'ready'))
+  const [appearance, updateAppearance] = useAppearance()
+  const shortcutState = useShortcutState()
 
   const onPop = useCallback(() => { setDrawer(false); setError('') }, [])
   const navigation = useNavigation(onPop)
@@ -151,16 +161,56 @@ export function App() {
 
   useEffect(() => {
     function onShortcut(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat ||
-          event.key.toLowerCase() !== 'b' || document.querySelector('dialog[open]') ||
-          document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) return
-      event.preventDefault()
-      if (matchMedia('(max-width: 710px)').matches) setDrawer(value => !value)
-      else setCollapsed(value => !value)
+      if (event.repeat || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]:modal')) return
+      if (matchesShortcut(event, 'Mod+=') || matchesShortcut(event, 'Shift+Mod+=')) {
+        event.preventDefault()
+        updateAppearance({
+          contentFontSize: Math.min(22, appearance.contentFontSize + 1),
+          codeFontSize: Math.min(16, appearance.codeFontSize + 1),
+        })
+        return
+      }
+      if (matchesShortcut(event, 'Mod+-')) {
+        event.preventDefault()
+        updateAppearance({
+          contentFontSize: Math.max(10, appearance.contentFontSize - 1),
+          codeFontSize: Math.max(10, appearance.codeFontSize - 1),
+        })
+        return
+      }
+      const action = matchCustomShortcut(event, shortcutState.bindings)
+      if (!action) return
+      let handled = true
+      if (action === 'session.new') {
+        if (!settings || !workspace) handled = false
+        else startDraft()
+      } else if (action === 'sidebar.toggle') {
+        if (matchMedia('(max-width: 710px)').matches) setDrawer(value => !value)
+        else setCollapsed(value => !value)
+      } else if (action === 'settings.open') {
+        openSettingsSection()
+      } else if (action === 'shortcuts.cheatsheet') {
+        openSettingsSection('shortcuts')
+      } else if (action === 'files.toggle') {
+        if (page !== null) handled = false
+        else emitShortcutAction(action)
+      } else {
+        emitShortcutAction(action)
+      }
+      if (handled) event.preventDefault()
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [])
+  }, [shortcutState.bindings, settings, workspace, page, appearance.contentFontSize, appearance.codeFontSize])
+
+  useEffect(() => {
+    function onCheckUpdates() {
+      openSettingsSection('general')
+      setUpdateFocusNonce(value => value + 1)
+    }
+    window.addEventListener(CHECK_FOR_UPDATES_EVENT, onCheckUpdates)
+    return () => window.removeEventListener(CHECK_FOR_UPDATES_EVENT, onCheckUpdates)
+  }, [chat, control])
 
   function select(session: Session | null, run?: string) {
     setPrefill({ text: '', id: '' })
@@ -221,6 +271,17 @@ export function App() {
     setError('')
   }
 
+  function sessionForked(child: Session) {
+    setSessions(current => {
+      const filtered = current.filter(item => item.id !== child.id)
+      const parentId = child.forkedFrom?.sessionId
+      const parentIndex = parentId === undefined ? -1 : filtered.findIndex(item => item.id === parentId)
+      if (parentIndex === -1) return [child, ...filtered]
+      return [...filtered.slice(0, parentIndex), child, ...filtered.slice(parentIndex)]
+    })
+    select(child)
+  }
+
   function startDraft(text = '', workspaceId = '') {
     setWorkspace(workspaceId)
     select(null)
@@ -239,8 +300,16 @@ export function App() {
 
   function selectWorkspace(id: string) { setWorkspace(id); select(null) }
   function openPage(target: ControlPage) {
-    if (target === 'settings') navigate({ kind: 'settings' }, { chat, settingsFrom: control })
-    else if (target !== page) navigate({ kind: 'control', page: target }, { chat })
+    if (target === 'settings') {
+      setSettingsSection(undefined)
+      navigate({ kind: 'settings' }, { chat, settingsFrom: control })
+    } else if (target !== page) navigate({ kind: 'control', page: target }, { chat })
+    setDrawer(false)
+  }
+
+  function openSettingsSection(section?: SettingsSection) {
+    setSettingsSection(section)
+    navigate({ kind: 'settings' }, { chat, settingsFrom: control })
     setDrawer(false)
   }
 
@@ -273,7 +342,7 @@ export function App() {
           if (removed) setWorkspace(current => current === removed ? '' : current)
         },
       }} />
-      <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage }} />
+      <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage, updateAvailable }} />
     </aside>
 
     <main className="main-pane">
@@ -315,11 +384,11 @@ export function App() {
         useSkill: content => startDraft(content, workspace),
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? ('draft-' + workspace + prefill.id)}
-        session={session} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
+        session={session} sessions={sessions} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} initialDraft={prefill.text} enabled={Boolean(currentWorkspace)}
         trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
         profiles={profiles}
         teams={teams}
-        create={create} select={select} renameSession={renameSession} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
+        create={create} select={select} renameSession={renameSession} onForked={sessionForked} modelChanged={updated => setSessions(items => items.map(item => item.id === updated.id ? updated : item))}
         workspacePicker={!session && <Slot name="workspace.picker" props={{
           workspaces: settings.workspaces, selected: workspace,
           onSelect: selectWorkspace,
@@ -327,7 +396,8 @@ export function App() {
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
-      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder,
+      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
+      activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
   </div>
 }
@@ -353,11 +423,18 @@ function RetryNotice({ retry }: { retry: LiveRetry }) {
   </p>
 }
 
-function Conversation({ session, settings, enabled, profiles, teams, create, select, renameSession, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
+function messageEntryId(messageId: string): number | undefined {
+  const match = /^(?:output-)?(\d+)(?::|$)/.exec(messageId)
+  if (!match) return undefined
+  const value = Number(match[1])
+  return Number.isSafeInteger(value) ? value : undefined
+}
+
+function Conversation({ session, sessions, settings, enabled, profiles, teams, create, select, renameSession, onForked, refresh, workspacePicker, workspaceName, initialDraft, modelChanged,
   trace, developerTools, chooseTrace, visible, workspace }: {
   workspace: string
-  session?: Session; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
+  session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; initialDraft: string; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -403,6 +480,19 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   }, [])
 
   useEffect(() => {
+    function onShortcut(event: Event) {
+      if ((event as CustomEvent<string>).detail !== 'files.toggle' || !visible || tracing || !session) return
+      if (filesOpen) closeFiles()
+      else {
+        setDrawerTab('files')
+        setFilesOpen(true)
+      }
+    }
+    window.addEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+    return () => window.removeEventListener(SHORTCUT_ACTION_EVENT, onShortcut)
+  }, [visible, tracing, session, filesOpen])
+
+  useEffect(() => {
     if (!session) return
     const stream = api.events(session.id)
     stream.onmessage = event => {
@@ -430,6 +520,19 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
   const turns = transcriptTurns(messages)
   const recentIds = new Set(snapshot?.messages.map(message => message.id))
   const latestReply = messages.findLast(message => message.kind === 'assistant')
+  const forkSource = session?.forkedFrom
+  const sourceSession = forkSource ? sessions.find(item => item.id === forkSource.sessionId) : undefined
+  const forkBoundaryIndex = forkSource
+    ? turns.findLastIndex(turn => turn.some(message => {
+      const entryId = messageEntryId(message.id)
+      return entryId !== undefined && entryId <= forkSource.atEntryId
+    }))
+    : -1
+  const forkDisabledReason = session?.team
+    ? t('chat.forkReplyTeamUnavailable')
+    : latestReply && (latestReply.interrupted || latestReply.final === false)
+      ? t('chat.forkReplyUnavailable')
+      : undefined
   const busy = Boolean(snapshot?.busy)
   const busyPreference = session?.team ? undefined : settings.busyEnter
   const whenBusy = busy ? busyPreference : undefined
@@ -563,7 +666,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     finally { setChangingModel(false) }
   }
 
-  async function send(event?: FormEvent) {
+  async function send(event?: FormEvent, deliveryOverride?: BusyInputMode) {
     event?.preventDefault()
     const draftText = draft.trim()
     if (!hasMessage || posting || (busy && !whenBusy) || !canSend || (session && !connected)) return
@@ -579,7 +682,7 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         draftStage.ready ? { enabled: draftStageEnabled } : undefined)
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
-      const mode = target.team ? undefined : busyPreference
+      const mode = target.team ? undefined : (deliveryOverride ?? busyPreference)
       const files = attachments.length
         ? await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
         : undefined
@@ -616,6 +719,24 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
     catch (error) { setError(errorText(error)) }
     finally { setPosting(false) }
   }
+
+  useEffect(() => {
+    if (!visible || !busy) return
+    let lastEscape = 0
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || document.querySelector('dialog[open]:modal')) return
+      const now = performance.now()
+      if (lastEscape > 0 && now - lastEscape <= 500) {
+        lastEscape = 0
+        event.preventDefault()
+        void stop()
+      } else {
+        lastEscape = now
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, busy, session?.id, posting])
 
   useEffect(() => {
     setEditingTitle(false)
@@ -733,10 +854,33 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {turns.map((turn, index) => {
           const current = index === turns.length - 1
           const anchor = turn.find(message => recentIds.has(message.id)) ?? turn[0]
-          return <TurnProcess key={anchor.id} messages={turn} busy={current && busy}
-            failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
-            pauseFollow={() => { follow.current = false }} reveal={source}
-            renderMessage={message => <TranscriptMessage message={message} />} />
+          return <Fragment key={anchor.id}>
+            <TurnProcess messages={turn} busy={current && busy}
+              failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
+              pauseFollow={() => { follow.current = false }} reveal={source}
+              renderMessage={message => <TranscriptMessage message={message} />} />
+            {forkSource && index === forkBoundaryIndex && (
+              <div className="fork-divider" role="separator" aria-label={t('chat.inheritedHistoryAbove')}>
+                <span className="fork-divider-line" aria-hidden="true" />
+                <span className="fork-divider-label">
+                  <GitBranch size={13} aria-hidden="true" />
+                  <span>{t('chat.inheritedHistoryAbove')}</span>
+                  {sourceSession ? (
+                    <button type="button" className="fork-divider-source"
+                      title={t('chat.forkedFromTooltip', { title: forkSource.title })}
+                      onClick={() => select(sourceSession)}>
+                      {t('chat.forkedFromTitle', { title: forkSource.title })}
+                    </button>
+                  ) : (
+                    <span className="fork-divider-source" title={t('chat.forkedFromTitle', { title: forkSource.title })}>
+                      {t('chat.forkedFromTitle', { title: forkSource.title })}
+                    </span>
+                  )}
+                </span>
+                <span className="fork-divider-line" aria-hidden="true" />
+              </div>
+            )}
+          </Fragment>
         })}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
@@ -745,7 +889,8 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted'
           ? t('chat.generationStopped')
           : `${t('chat.runEnded', { reason: snapshot.failure.reason.replaceAll('_', ' ') })}${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
-        {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions" props={{ sessionId: session.id, message: latestReply }} />}
+        {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions"
+          props={{ sessionId: session.id, message: latestReply, forkDisabledReason, onForked }} />}
       </div>}
     </div>
     <div className="composer-area">
@@ -793,8 +938,11 @@ function Conversation({ session, settings, enabled, profiles, teams, create, sel
           onKeyDown={event => {
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              const complementary = busy && busyPreference
+                ? (busyPreference === 'steer' ? 'followUp' : 'steer')
+                : undefined
               event.preventDefault()
-              void send()
+              void send(undefined, event.metaKey || event.ctrlKey ? complementary : undefined)
             }
           }} />
         </div>

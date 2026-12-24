@@ -67,7 +67,7 @@ export function useSlashMenu(workspace: string, draft: string, setDraft: (text: 
     } else if (options.length && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       const change = event.key === 'ArrowUp' ? -1 : 1
       setSelected((active + change + options.length) % options.length)
-    } else if (options.length && event.key === 'Enter' && !event.shiftKey) {
+    } else if (options.length && event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
       choose(options[active])
     } else return false
     event.preventDefault()

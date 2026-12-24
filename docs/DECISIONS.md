@@ -1,8 +1,12 @@
 # 设计决策
 
+## 2026-12-23 · 移除独立 CLI 分发通道，全面转向 macOS Desktop App（#144）
+
+产品已全面转向 macOS Desktop App（`Omatelier.app`，通过 DMG 与 Homebrew cask 分发），独立 CLI 通道（`scripts/install.sh`、`oma install`/`update`/`uninstall`、`~/.local/share/ohmyagent` 与 `.tar.gz` Release 资产）不再维护。`scripts/build-distribution.mjs` 产出的 Bun 单文件二进制继续保留作为桌面壳内置 sidecar（保留 `webui`、`--port`、`--host`、`--data-dir`、`--no-open`、`--verbose`、`--print-json`、`--version`、`--help` 最小入口），用户数据目录 `~/Library/Application Support/ohmyagent` 保持不变。
+
 ## 2026-12-21 · Homebrew 只发布 App cask（#120）
 
-Homebrew tap（`wyf0931/homebrew-omatelier`）仅发布 `omatelier` cask，不提供 `oma` CLI formula。现有 CLI 只是内置 sidecar 的一层薄入口（`webui`、`install`、`update`、`uninstall` 等少量命令），再维护一套 formula 会重复发布、升级与校验链路；CLI 继续通过 `scripts/install.sh` 与 `oma update` 维护，App 则通过 `brew install --cask omatelier` / `brew upgrade` 安装升级。cask 只引用与 Tag 同源的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 自动更新，不手工改版本；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理（会同步影响共用该目录的 CLI 数据）。
+Homebrew tap（`wyf0931/homebrew-omatelier`）仅发布 `omatelier` cask，不提供 CLI formula。cask 只引用与 Tag 同源的 `ohmyagent-<version>-darwin-arm64.dmg` 与 `.dmg.sha256`，由 tap workflow 自动更新，不手工改版本；`brew uninstall --cask` 保留 `~/Library/Application Support/ohmyagent`，`--zap` 才清理。
 
 ## 2026-12-01 · 嵌入 Pi Durable 1.7.0
 

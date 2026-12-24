@@ -24,7 +24,6 @@ const checks = new Map([
   ['F21', ['run', 'test:slash']],
   ['F26', ['run', 'test:typography']],
   ['F27', ['run', 'test:workspace-actions']],
-  ['F29', ['run', 'test:distribution']],
   ['F31', ['run', 'test:turn-process']],
   ['F33', ['run', 'test:image-model']],
   ['F34', ['run', 'test:decision-model']],
@@ -43,7 +42,7 @@ const checks = new Map([
   ['F40', ['run', 'test:retry-policy']],
   ['F41', ['run', 'test:pi-extensions']],
   ['F42', ['run', 'test:catalog-visibility']],
-  ['F43', ['run', 'test:cli']],
+  ['F43', ['run', 'test:sidecar']],
   ['F44', ['run', 'test:release-system']],
   ['F45', ['run', 'test:profile-memory']],
   ['F46', ['run', 'test:evaluations']],
@@ -64,14 +63,31 @@ const checks = new Map([
   ['F61', ['run', 'test:surface-cards']],
   ['F62', ['run', 'test:plugins-layout']],
   ['F63', ['run', 'test:plugins-layout']],
+  ['F64', ['run', 'test:shortcuts']],
+  ['F65', ['run', 'test:session-fork']],
 ])
 
-const [, , id, ...extra] = process.argv
-const args = checks.get(id)
-if (!args || extra.length > 0) {
-  console.error('Submit one registered feature ID: ' + [...checks.keys()].join(', '))
+function runNpm(args, env = process.env) {
+  return new Promise(resolve => {
+    const child = spawn('npm', args, { cwd: root, env, stdio: ['inherit', 'pipe', 'inherit'], shell: false })
+    const counts = {}
+    const output = createInterface({ input: child.stdout })
+    output.on('line', line => {
+      console.log(line)
+      const match = line.match(/^# (tests|pass|fail) ([0-9]+)$/)
+      if (match) counts[match[1]] = Number(match[2])
+    })
+    child.once('error', error => resolve({ status: null, error: error.message, counts }))
+    child.once('close', (status, signal) => resolve({ status, error: signal, counts }))
+  })
+}
+
+const ids = process.argv.slice(2)
+if (ids.length === 0 || ids.some(id => !checks.has(id)) || new Set(ids).size !== ids.length) {
+  console.error('Submit one or more unique registered feature IDs: ' + [...checks.keys()].join(', '))
   process.exit(2)
 }
+
 try {
   await mkdir(lock)
 } catch (error) {
@@ -85,36 +101,47 @@ try {
   const block = text.match(/^\x60{3}json\n([\s\S]+?)\n\x60{3}$/m)
   if (!block) throw new Error('The feature list needs a fenced JSON array')
   const features = JSON.parse(block[1])
-  const matches = features.filter(item => item.id === id)
-  if (matches.length !== 1) throw new Error('Expected a unique feature ID in the ledger')
-  const feature = matches[0]
-  const command = ['npm', ...args].join(' ')
-  if (feature.verification !== command) throw new Error('The ledger command differs from the registered check')
 
-  const child = spawn('npm', args, { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], shell: false })
-  const counts = {}
-  const output = createInterface({ input: child.stdout })
-  output.on('line', line => {
-    console.log(line)
-    const match = line.match(/^# (tests|pass|fail) ([0-9]+)$/)
-    if (match) counts[match[1]] = Number(match[2])
+  // Validate every requested ID against the ledger before running any test.
+  const targets = ids.map(id => {
+    const args = checks.get(id)
+    const matches = features.filter(item => item.id === id)
+    if (matches.length !== 1) throw new Error(`Expected a unique feature ID in the ledger: ${id}`)
+    const feature = matches[0]
+    const command = ['npm', ...args].join(' ')
+    if (feature.verification !== command) {
+      throw new Error(`The ledger command differs from the registered check for ${id}`)
+    }
+    return { id, args, command, feature }
   })
-  const result = await new Promise(resolve => {
-    child.once('error', error => resolve({ status: null, error: error.message }))
-    child.once('close', (status, signal) => resolve({ status, error: signal }))
-  })
-  const passed = result.status === 0 && !result.error
-  feature.state = passed ? 'passing' : 'failing'
-  feature.evidence = { command, verifiedAt: new Date().toISOString(), exitCode: result.status, ...counts }
-  if (result.error) feature.evidence.error = result.error
+
+  // For multi-ID batches, build dist/web once upfront and reuse it across checks.
+  const childEnv = { ...process.env }
+  if (targets.length > 1 && process.env.OMA_SKIP_BUILD !== '1') {
+    const buildResult = await runNpm(['run', 'build'], childEnv)
+    if (buildResult.status !== 0 || buildResult.error) {
+      throw new Error(`Shared web build failed (status=${buildResult.status}${buildResult.error ? `, error=${buildResult.error}` : ''})`)
+    }
+    childEnv.OMA_SKIP_BUILD = '1'
+  }
+
+  let allPassed = true
+  for (const { id, args, command, feature } of targets) {
+    const result = await runNpm(args, childEnv)
+    const passed = result.status === 0 && !result.error
+    if (!passed) allPassed = false
+    feature.state = passed ? 'passing' : 'failing'
+    feature.evidence = { command, verifiedAt: new Date().toISOString(), exitCode: result.status, ...result.counts }
+    if (result.error) feature.evidence.error = result.error
+    console.log(`${id} ${feature.state}`)
+  }
 
   if (await readFile(ledger, 'utf8') !== text) throw new Error('The feature ledger changed during verification')
   const offset = block.index + block[0].indexOf('\n') + 1
   const next = join(lock, 'features.md')
   await writeFile(next, text.slice(0, offset) + JSON.stringify(features, null, 2) + text.slice(offset + block[1].length))
   await rename(next, ledger)
-  console.log(`${id} ${feature.state}`)
-  process.exitCode = passed ? 0 : 1
+  process.exitCode = allPassed ? 0 : 1
 } finally {
   await rm(lock, { recursive: true, force: true })
 }

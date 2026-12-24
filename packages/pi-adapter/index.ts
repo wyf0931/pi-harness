@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -72,7 +72,35 @@ const ProfileScope = defineDoc<{ skillIds?: string[]; profileId?: string; memory
   fork: 'current', checkpointWhen: () => false, initial: () => ({}),
 })
 
-const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; parent?: ConversationId; evalRunId?: string }>({
+export class SessionForkError extends Error {
+  readonly statusCode: number
+  constructor(message: string, statusCode: number) {
+    super(message)
+    this.name = 'SessionForkError'
+    this.statusCode = statusCode
+  }
+}
+
+const MAX_SESSION_TITLE_LENGTH = 120
+
+export function nextForkTitle(sourceTitle: string, existingTitles: Iterable<string>): string {
+  const trimmed = sourceTitle.trim() || 'New session'
+  const match = /^(.*?)\s*(?:\((\d+)\)|（(\d+)）)$/.exec(trimmed)
+  const base = match?.[1]?.trim() || trimmed
+  const used = new Set(existingTitles)
+  let index = match ? Number(match[2] ?? match[3]) + 1 : 1
+  if (!Number.isSafeInteger(index) || index < 1) index = 1
+  for (;;) {
+    const suffix = ` (${index})`
+    const maxBase = Math.max(1, MAX_SESSION_TITLE_LENGTH - suffix.length)
+    const candidate = `${base.slice(0, maxBase).trimEnd()}${suffix}`
+    const fullWidthCandidate = `${base.slice(0, maxBase).trimEnd()}（${index}）`
+    if (!used.has(candidate) && !used.has(fullWidthCandidate)) return candidate
+    index += 1
+  }
+}
+
+const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & { deleted?: boolean; internal?: boolean; automation?: boolean; parent?: ConversationId; evalRunId?: string }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
@@ -614,6 +642,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return items
   }
 
+  async function collectConversationEntriesAscending(conversation: NonNullable<Awaited<ReturnType<typeof harness.conversation>>>): Promise<EntryRecord[]> {
+    const items: EntryRecord[] = []
+    let cursor: Cursor | undefined
+    do {
+      const page = await conversation.entries({ order: 'ascending' }, 200, cursor, ctx)
+      items.push(...page.items)
+      cursor = page.next
+    } while (cursor)
+    return items
+  }
+
   return {
     mcp,
     memory,
@@ -1065,7 +1104,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           instructions: instructionsFor(profile),
         },
         init: async (tx, id) => {
-          if (automationRunId) await tx.doc(AutomationSession, automationRunId, id)
+          if (automationRunId) {
+            await tx.doc(AutomationSession, automationRunId, id)
+            ;(await tx.doc(SessionInfo, id)).automation = true
+          }
           Object.assign(await tx.doc(SessionInfo, id), {
             workspace: workspace.id,
             ...(boundWorktree ? { worktree: boundWorktree } : {}),
@@ -1112,6 +1154,150 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         profile: selectedProfile,
         team: teamRef,
       }
+    },
+    async fork(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      messageId: string,
+    ): Promise<Session> {
+      const parsed = /^([1-9]\d*):(0|[1-9]\d*)$/.exec(messageId)
+      if (!parsed) throw new SessionForkError('Invalid fork message anchor.', 400)
+      const atEntryId = Number(parsed[1])
+      const index = Number(parsed[2])
+      if (!Number.isSafeInteger(atEntryId) || !Number.isSafeInteger(index)) {
+        throw new SessionForkError('Invalid fork message anchor.', 400)
+      }
+      const parentInfo = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!parentInfo || parentInfo.deleted) throw new SessionForkError('Session not found.', 404)
+      if (parentInfo.internal || !parentInfo.workspace || parentInfo.evalRunId) {
+        throw new SessionForkError('This session cannot be forked.', 400)
+      }
+      if (parentInfo.team) throw new SessionForkError('Team sessions cannot be forked.', 400)
+      if (parentInfo.automation) throw new SessionForkError('Automation sessions cannot be forked.', 400)
+
+      const live = await harness.snapshot(LiveDoc, conversation.id, ctx)
+      if (live?.run) throw new SessionForkError('Wait for the current response to finish before forking.', 409)
+
+      const targetPage = await conversation.entries({ maxEntryId: atEntryId as EntryId }, 1, undefined, ctx)
+      const anchorEntry = targetPage.items[0]
+      if (!anchorEntry || anchorEntry.id !== atEntryId) {
+        throw new SessionForkError('The selected message does not belong to this session.', 400)
+      }
+      const projected = projectEntries([anchorEntry])
+      const anchorMessage = projected.find(item => item.id === messageId && item.kind === 'assistant')
+      if (!anchorMessage || anchorMessage.kind !== 'assistant' || anchorMessage.interrupted || anchorMessage.final === false) {
+        throw new SessionForkError('Only a completed assistant reply can be forked.', 400)
+      }
+
+      const workspaceRecord = sessionWorkspaces().find(item => item.id === parentInfo.workspace)
+      const effectiveCwd = parentInfo.worktree?.path ?? workspaceRecord?.path
+      const parentProfile = parentInfo.profile
+        ? listProfiles().find(item => item.id === parentInfo.profile?.id)
+        : undefined
+      const parentAgent = await harness.snapshot(AgentDoc, conversation.id, ctx)
+      const parentStage = await harness.snapshot(StageRoutingDoc, conversation.id, ctx)
+      const parentScope = await harness.snapshot(ProfileScope, conversation.id, ctx)
+      const existingSessions = await this.list()
+      const existingTitles = existingSessions
+        .filter(item => item.workspace === parentInfo.workspace)
+        .map(item => item.title)
+      const title = nextForkTitle(parentInfo.title, existingTitles)
+
+      if (parentProfile && effectiveCwd) {
+        await piExtensions.ensureForProfile(parentProfile, effectiveCwd)
+        await mcp.ensureForServers(parentProfile.mcpServers)
+      }
+
+      const modelChoice = parentInfo.modelChoice ?? parentAgent?.model
+      const model = parentInfo.model ?? (modelChoice ? modelManager.label(modelChoice) : undefined)
+      const thinkingLevel = parentInfo.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, parentAgent?.thinkingLevel) : undefined)
+      const profileRef = parentInfo.profile ? { id: parentInfo.profile.id, name: parentInfo.profile.name } : undefined
+      const worktree = parentInfo.worktree ? { ...parentInfo.worktree } : undefined
+      const worktreeStatus = worktree ? (await validateSessionWorktree(worktree)).status : undefined
+      const forkedFrom = {
+        sessionId: conversation.id,
+        title: parentInfo.title,
+        atEntryId,
+        messageId,
+        forkedAt: Date.now(),
+      }
+
+      const hasStageConfig = Boolean(parentStage?.enabled && parentStage.plan && parentStage.execute)
+      const extensions = parentProfile && effectiveCwd
+        ? extensionsFor(parentProfile, effectiveCwd)
+        : undefined
+      if (hasStageConfig && extensions && !extensions.includes(orchestrator)) {
+        extensions.push(orchestrator)
+      }
+      const agentOptions = {
+        ...(modelChoice ? { model: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+        ...(parentAgent?.instructions !== undefined ? { instructions: parentAgent.instructions } : {}),
+        ...(extensions ? { extensions } : {}),
+      }
+
+      const child = await conversation.fork(atEntryId as EntryId, {
+        ownership: { kind: 'ownerless' },
+        agent: agentOptions,
+        init: async (tx, id) => {
+          Object.assign(await tx.doc(SessionInfo, id), {
+            workspace: parentInfo.workspace,
+            title,
+            ...(worktree ? { worktree } : {}),
+            ...(model ? { model } : {}),
+            ...(modelChoice ? { modelChoice: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+            ...(thinkingLevel ? { thinkingLevel } : {}),
+            ...(profileRef ? { profile: profileRef } : {}),
+            forkedFrom,
+          })
+          if (hasStageConfig && parentStage?.plan && parentStage.execute) {
+            const stageState = await tx.doc(StageRoutingDoc, id)
+            Object.assign(stageState, {
+              enabled: true,
+              stage: 'plan' as const,
+              plan: { ...parentStage.plan },
+              execute: { ...parentStage.execute },
+              ...(parentStage.verify ? { verify: { ...parentStage.verify } } : {}),
+              maxReplans: parentStage.maxReplans ?? 1,
+              replans: 0,
+            })
+            const childAgent = await tx.doc(AgentDoc, id)
+            applyStageAgent(childAgent, 'plan', parentStage.plan, Boolean(parentStage.verify))
+            ensureOrchestratorExtension(childAgent, true)
+          }
+          if (parentScope) {
+            const scope = await tx.doc(ProfileScope, id)
+            if (parentScope.profileId !== undefined) scope.profileId = parentScope.profileId
+            if (parentScope.memoryEnabled !== undefined) scope.memoryEnabled = parentScope.memoryEnabled
+            if (parentScope.skillIds !== undefined) scope.skillIds = [...parentScope.skillIds]
+            else delete scope.skillIds
+          }
+        },
+      }, ctx)
+
+      const stageRouting = hasStageConfig && parentStage?.plan && parentStage.execute
+        ? sessionStageRouting({
+          enabled: true,
+          stage: 'plan',
+          plan: parentStage.plan,
+          execute: parentStage.execute,
+          ...(parentStage.verify ? { verify: parentStage.verify } : {}),
+          maxReplans: parentStage.maxReplans ?? 1,
+          replans: 0,
+        })
+        : undefined
+      return groupedSession({
+        id: child.id,
+        title,
+        workspace: parentInfo.workspace,
+        ...(worktree ? { worktree, worktreeStatus } : {}),
+        ...(model ? { model } : {}),
+        ...(modelChoice ? { modelChoice: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        ...(stageRouting ? { stageRouting } : {}),
+        ...(profileRef ? { profile: profileRef } : {}),
+        forkedFrom,
+      })
     },
     find,
     async trace(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, run?: string, before?: string) {
@@ -1340,7 +1526,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         return true
       }, ctx)
     },
-    stop: (conversation: NonNullable<Awaited<ReturnType<typeof find>>>) => conversation.abort(ctx),
+    async stop(conversation: NonNullable<Awaited<ReturnType<typeof find>>>): Promise<void> {
+      await conversation.abort(ctx)
+    },
     async history(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, before: number) {
       const page = await conversation.entries({ maxEntryId: before as EntryId }, 100, undefined, ctx)
       const entries = [...page.items].reverse()
@@ -1373,7 +1561,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (statsCache && statsCache.tail === tail) stats = statsCache.stats
         else {
           try {
-            stats = projectSessionStats(await collectEntriesAscending(conversation.id))
+            stats = projectSessionStats(await collectConversationEntriesAscending(conversation))
           } catch {
             stats = undefined
           }
@@ -1405,6 +1593,66 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         else end()
       })
       return async () => { await watch.stop() }
+    },
+    async desktopActivity() {
+      const watch = await harness.watchTaskGraph(ctx)
+      let graph: TaskGraph
+      try {
+        graph = watch.value
+      } finally {
+        await watch.stop()
+      }
+      const activeIds = [...new Set(
+        Object.values(graph.tasks)
+          .filter(task => runTaskKinds.has(task.kind))
+          .map(task => task.conversationId),
+      )].sort((a, b) => a - b)
+
+      const items: DesktopActivityItem[] = []
+      let runningSessionCount = 0
+      let runningDelegationCount = 0
+      for (const id of activeIds) {
+        const info = await harness.snapshot(SessionInfo, id, ctx)
+        if (!info || info.deleted) continue
+        if (info.workspace && !info.internal) {
+          runningSessionCount += 1
+          items.push({ kind: 'session', label: info.title || `Session #${id}`, sessionId: id })
+        } else if (info.internal && info.parent) {
+          runningDelegationCount += 1
+          items.push({ kind: 'delegation', label: info.title || `Subagent #${id}`, sessionId: info.parent })
+        }
+      }
+
+      let queuedInputs = 0
+      let cursor: Cursor | undefined
+      do {
+        const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+        for (const record of page.items) {
+          const info = await harness.snapshot(SessionInfo, record.id, ctx)
+          if (!info?.workspace || info.deleted || info.internal) continue
+          const inbox = await harness.snapshot(InboxDoc, record.id, ctx)
+          const pending = (inbox?.items ?? []).filter(item => item.mode !== 'write').length
+          if (pending > 0) {
+            queuedInputs += pending
+            items.push({ kind: 'queue', label: info.title || `Session #${record.id}`, sessionId: record.id })
+          }
+        }
+        cursor = page.next
+      } while (cursor)
+
+      const evalIds = evalManager?.activeRuns() ?? []
+      for (const evalId of evalIds) {
+        items.push({ kind: 'eval', label: `Evaluation ${evalId.slice(0, 8)}` })
+      }
+
+      return {
+        runningSessions: runningSessionCount,
+        queuedInputs,
+        pendingApprovals: 0,
+        runningDelegations: runningDelegationCount,
+        runningEvals: evalIds.length,
+        items,
+      }
     },
     async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await osSandbox.close(); await mcp.close(); await memory.close() },
   }

@@ -54,7 +54,7 @@
 
 ## 暂停
 
-暂无。暂停时将条目 `stage` 改为 `paused` 并在此记录原因与恢复条件。
+- **F29 · 独立 CLI 分发归档**（[#54](https://github.com/wyf0931/pi-harness/issues/54)，[#144](https://github.com/wyf0931/pi-harness/issues/144)）：产品全面转向 macOS Desktop App（F54 / F58），独立 CLI 安装/更新/卸载与 `.tar.gz` 分发通道已在 #144 移除；Bun 单文件构建仅保留给桌面 sidecar（F43）。仅在重新决定恢复独立 CLI 通道时恢复。
 
 ## 体验修正（不新增功能 ID）
 
@@ -446,8 +446,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
   {
     "id": "F29",
     "issue": 54,
-    "stage": "planned",
-    "behavior": "macOS arm64 用户可从独立安装包启动本地工作台，首次运行创建自己的数据。ohmyagent 和 oma 支持相同命令，安装会保留已有的同名程序。更新和卸载保留数据库、配置和工作区。",
+    "stage": "paused",
+    "behavior": "已暂停/移除（#144）：原 macOS arm64 独立 CLI 安装包、更新与卸载流程已退役，产品全面转向 macOS Desktop App（F54）与 Homebrew App cask（F58）；Bun 单文件二进制仅作为桌面 sidecar 保留（F43）。",
     "verification": "npm run test:distribution",
     "state": "passing",
     "evidence": {
@@ -478,11 +478,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-files",
-      "verifiedAt": "2026-12-21T15:13:08.089Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:14.255Z",
+      "exitCode": 0
     }
   },
   {
@@ -509,11 +506,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:turn-process",
-      "verifiedAt": "2026-12-03T18:56:18.129Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:05.747Z",
+      "exitCode": 0
     }
   },
   {
@@ -570,7 +564,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:mcp-edit-delete",
-      "verifiedAt": "2026-12-15T16:43:01.596Z",
+      "verifiedAt": "2026-12-23T15:53:19.588Z",
       "exitCode": 0
     }
   },
@@ -620,11 +614,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:pi-extensions",
-      "verifiedAt": "2026-12-21T13:29:32.225Z",
-      "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:53:29.260Z",
+      "exitCode": 0
     }
   },
   {
@@ -643,27 +634,24 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F43",
     "issue": 80,
     "stage": "active",
-    "behavior": "Bun 编译生成的独立单文件 CLI 提供 `oma webui` 子命令（兼容无子命令快捷启动与 `ohmyagent` 别名），不依赖源码仓库或 Node 运行时即可启动本地 WebUI、输出可访问地址并按策略自动打开默认浏览器（支持 `--port`、`--host`、`--no-open`、`--data-dir`、`--help`、`--version`、端口占用与参数错误提示及 `SIGINT`/`SIGTERM` 优雅退出），同时完整运行嵌入式前端、Pi Durable SQLite、CodeMode QuickJS Worker 与外部社区 Pi Extension。",
-    "verification": "npm run test:cli",
+    "behavior": "Bun 编译生成的单文件 Host sidecar（供 Omatelier.app 内置启动）提供 `oma webui` 与最小启动参数（`--port`、`--host`、`--no-open`、`--data-dir`、`--print-json`、`--help`、`--version`，已移除独立 CLI 的 `install`/`update`/`uninstall` 子命令），不依赖源码仓库或 Node 运行时即可启动本机回环 Host 并完整运行嵌入式前端、Pi Durable SQLite、CodeMode QuickJS Worker 与外部社区 Pi Extension。",
+    "verification": "npm run test:sidecar",
     "state": "passing",
     "evidence": {
-      "command": "npm run test:cli",
-      "verifiedAt": "2026-12-21T13:29:46.142Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "command": "npm run test:sidecar",
+      "verifiedAt": "2026-12-23T16:05:07.403Z",
+      "exitCode": 0
     }
   },
   {
     "id": "F44",
     "stage": "active",
-    "behavior": "建立 SemVer 2.0.0 单一事实来源版本与发布体系：支持稳定版与预发布版（`-rc.N`/`-beta.N`/`-alpha.N`）精确比较与升版、`scripts/release.mjs` 自动同步 `package.json`/`package-lock.json`/`CHANGELOG.md` 并生成 annotated tag 与 Release Notes、`scripts/install.sh` 一键安装（含稳定/预发布/指定版本与 SHA-256 校验）、以及 `oma update --pre` 预发布更新与 CI/Tag 发布工作流解耦。",
+    "behavior": "建立 SemVer 2.0.0 单一事实来源版本与发布体系：支持稳定版与预发布版（`-rc.N`/`-beta.N`/`-alpha.N`）精确比较与升版、`scripts/release.mjs` 自动同步 `package.json`/`package-lock.json`/`CHANGELOG.md` 并生成 annotated tag 与 Release Notes，并与 CI/Tag 桌面 dmg 发布工作流解耦。",
     "verification": "npm run test:release-system",
     "state": "passing",
     "evidence": {
       "command": "npm run test:release-system",
-      "verifiedAt": "2026-12-15T02:51:39.052Z",
+      "verifiedAt": "2026-12-23T16:16:14.389Z",
       "exitCode": 0
     }
   },
@@ -676,7 +664,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:profile-memory",
-      "verifiedAt": "2026-12-15T10:32:20.835Z",
+      "verifiedAt": "2026-12-23T15:53:52.887Z",
       "exitCode": 0
     }
   },
@@ -689,7 +677,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:evaluations",
-      "verifiedAt": "2026-12-15T08:27:20.294Z",
+      "verifiedAt": "2026-12-23T15:54:13.592Z",
       "exitCode": 0
     }
   },
@@ -715,7 +703,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:os-sandbox",
-      "verifiedAt": "2026-12-16T16:29:33.253Z",
+      "verifiedAt": "2026-12-23T15:54:27.783Z",
       "exitCode": 0
     }
   },
@@ -741,7 +729,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:git-worktree",
-      "verifiedAt": "2026-12-16T16:29:22.535Z",
+      "verifiedAt": "2026-12-23T15:54:48.805Z",
       "exitCode": 0
     }
   },
@@ -767,11 +755,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-23T05:37:34.474Z",
-      "exitCode": 0,
-      "tests": 4,
-      "pass": 4,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:54:52.687Z",
+      "exitCode": 0
     }
   },
   {
@@ -794,16 +779,13 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "id": "F54",
     "issue": 119,
     "stage": "active",
-    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；沿用 ~/Library/Application Support/ohmyagent 与 CLI 共享会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。Library 与 Chat files 对工作区文件提供 Open Folder，经 Host 路径校验与桌面壳 reveal_path 在 Finder 中显示文件。",
+    "behavior": "macOS 桌面应用 Omatelier.app 与 .dmg 内置 Bun 单文件 oma sidecar：使用 overlay 标题栏让内容铺满窗口并将 macOS 交通灯对齐到侧栏顶部，双击安装启动后自动拉起本地 Host 并加载完整 WebUI，关闭窗口 / Cmd+Q 完全停止 sidecar，重复启动只保留一个实例；使用 ~/Library/Application Support/ohmyagent 保存会话、Profile、Workspace 与设置，卸载 App 保留数据，并保留 --print-json 启动握手与 ad-hoc 签名说明。Library 与 Chat files 对工作区文件提供 Open Folder，经 Host 路径校验与桌面壳 reveal_path 在 Finder 中显示文件。",
     "verification": "npm run test:desktop",
     "state": "passing",
     "evidence": {
       "command": "npm run test:desktop",
-      "verifiedAt": "2026-12-22T14:21:12.823Z",
-      "exitCode": 0,
-      "tests": 8,
-      "pass": 8,
-      "fail": 0
+      "verifiedAt": "2026-12-23T16:06:00.054Z",
+      "exitCode": 0
     }
   },
   {
@@ -831,11 +813,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:context-usage",
-      "verifiedAt": "2026-12-21T15:45:11.256Z",
-      "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:01.470Z",
+      "exitCode": 0
     }
   },
   {
@@ -847,11 +826,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:session-stats",
-      "verifiedAt": "2026-12-21T16:44:11.869Z",
-      "exitCode": 0,
-      "tests": 5,
-      "pass": 5,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:10.614Z",
+      "exitCode": 0
     }
   },
   {
@@ -863,11 +839,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:homebrew",
-      "verifiedAt": "2026-12-22T14:18:32.367Z",
-      "exitCode": 0,
-      "tests": 3,
-      "pass": 3,
-      "fail": 0
+      "verifiedAt": "2026-12-23T16:16:14.868Z",
+      "exitCode": 0
     }
   },
   {
@@ -879,11 +852,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:stage-routing",
-      "verifiedAt": "2026-12-22T14:54:11.273Z",
-      "exitCode": 0,
-      "tests": 2,
-      "pass": 2,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:18.376Z",
+      "exitCode": 0
     }
   },
   {
@@ -895,11 +865,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:automation-edit",
-      "verifiedAt": "2026-12-21T17:07:14.235Z",
-      "exitCode": 0,
-      "tests": 6,
-      "pass": 6,
-      "fail": 0
+      "verifiedAt": "2026-12-23T15:55:34.404Z",
+      "exitCode": 0
     }
   },
   {
@@ -948,6 +915,35 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "tests": 2,
       "pass": 2,
       "fail": 0
+    }
+  },
+  {
+    "id": "F64",
+    "issue": 143,
+    "stage": "active",
+    "behavior": "快捷键绑定：参考 DSH macOS 桌面默认键位但只保留 Omatelier 已有功能，提供可编辑快捷键（新会话 ⌘N、搜索会话 ⌘K、添加工作区 ⌘O、重命名会话 ⌥⌘G、左侧栏 ⌘B、文件面板 ⌥⌘B、设置 ⌘,、快捷键速查 ⌘/）与固定只读动作（消息输入 Enter/Shift+Enter/⌘Enter 或 ⌃Enter 互补 Queue/Steer、`/` 命令菜单、500ms 内双击 Esc 停止生成，增大/减小字号，菜单 ↑/↓/Enter/Esc）；Settings → Shortcuts 展示全部分组，支持录制新组合键、冲突与缺少修饰键校验、单项/全部重置、修改标记与 localStorage 持久化，固定动作用 Fixed 标记且不可编辑；不存在对应功能的 DSH 动作不显示；Web/Windows/Linux 将 Mod 映射为 Ctrl。",
+    "verification": "npm run test:shortcuts",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:shortcuts",
+      "verifiedAt": "2026-12-23T06:07:11.767Z",
+      "exitCode": 0,
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    }
+  },
+  {
+    "id": "F65",
+    "issue": 135,
+    "stage": "active",
+    "behavior": "Chat detail 回复操作行新增分叉（Fork）按钮：在最新已完成 assistant 回复的操作组内提供分支图标按钮（中英文 aria-label/tooltip：分叉到新对话 / Fork into a new chat），点击调用 POST /api/sessions/:id/fork 基于 Pi Durable Conversation.fork() 创建独立新会话并自动打开；新会话拥有独立 session ID、完整继承截至锚点的历史消息与模型/Profile/workspace/worktree 配置、标题按 (1) 递增去重并出现在左侧 Sidebar 同一工作区（与源会话相邻），记录 forkedFrom 元数据并在继承历史与新消息之间显示分支分隔行（以上为继承的历史消息 / Inherited history above，可点击跳回源会话）；后续对话与源会话完全隔离，支持重命名/置顶/删除与重启持久化；运行中、Team、自动化、委派内部会话及非法锚点返回可读错误且不产生半成品会话。",
+    "verification": "npm run test:session-fork",
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:session-fork",
+      "verifiedAt": "2026-12-24T04:08:58.264Z",
+      "exitCode": 0
     }
   }
 ]
