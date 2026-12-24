@@ -1,3 +1,16 @@
+## 2026-12-24 · #167 Chat 附件受控落盘、只读沙箱隔离与 `Chat` 指令优化
+
+任务分支 `wyf0931/fix-167-chat-upload-paths`（提交 `e9b0463`）已以 `git merge --no-ff` 合入本地 `develop`（`94d121f`）。
+
+- **根因判断与存储设计**：原实现中上传附件仅以 base64 存储在 SQLite `app.chat-upload` 中，磁盘上并不存在文件，导致 `uploadBlocks()` 输出 `(content unavailable to the model)`，模型反复猜测路径触发 `ENOENT` / `EISDIR`。本次没有把隐私附件（如简历 PDF）直接写入用户工作区污染 `git status`，而是原子落盘至受控目录 `<dataDir>/uploads/<conversationId>/<hash8>-<safeName>`（严格清洗文件名防止路径穿越、幂等复用、保留 `app.chat-upload` 预览/下载兼容性，删除会话时自动清理对应目录）。
+- **只读单会话沙箱放行（`packages/pi-adapter/sandbox.ts`）**：`SandboxExecSpec` / `SandboxManager.createExecutionEnv` 新增可选 `uploadDir`，仅当规范路径严格位于 `<dataDir>/uploads/<单层会话目录>` 时在 macOS Seatbelt SBPL 与 `SandboxedExecutionEnv.checkPath` 中开放**只读**访问；写入该目录、读取其他会话附件与读取 `preferences.json` / `sessions.sqlite` 仍被内核与执行层双层阻断。
+- **上下文提示与 `Chat` 指令协同优化（承接 #165）**：`uploadBlocks()` / `uploadContext()` 对二进制/PDF、文本（含 >8KB 截断）与图片均注入精确 `saved at:` 路径、MIME 与字节大小，并对 PDF 附带文档技能/本地解析/外发云端 OCR 隐私提示；同步打磨 `packages/protocol/index.ts` 与 `registry/agents.json` 中的 `Chat` 指令，明确禁止盲猜宿主目录（`Downloads`/`Desktop`）、要求读取工具错误后立即调整策略并保留诚实与委派规范。同步 `CHANGELOG.md`。
+- **测试**：新增 `tests/chat-uploads-path.test.mjs`（3/3，覆盖文件名清洗、幂等落盘与 `uploadBlocks`/`uploadContext` 契约、以及 macOS Seatbelt 内核级只读隔离：本会话可读、不可写、跨会话与 `preferences.json` 不可读）。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run validate:registry`（agents 8）、`npm run build`、`git diff --check`、`tests/chat-uploads-path.test.mjs`（3/3）、`tests/os-sandbox.test.mjs`（4/4）与 `tests/resource-registry.test.mjs`（8/8）；合入后的 `develop`（`94d121f`）通过 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run validate:registry`。
+
+未验证条件：本轮未新增 Settings 中“自定义附件存储目录 / 存入工作区”配置项（已向用户说明不污染工作区与防误提交的权衡，待确认是否作为后续需求）；未运行真实模型上传 PDF 端到端 UAT；未执行打包（`build:sidecar` / `build:desktop` / `test:desktop`）。
+
 ## 2026-12-24 · #165 默认 Agent 从 Default 改为 Chat、幂等迁移与发布官方 Registry
 
 任务分支 `wyf0931/agent-default-chat-agent-chat-registry`（提交 `420e278`）已以 `git merge --no-ff` 合入本地 `develop`（`21e7cf9`）。
