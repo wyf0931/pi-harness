@@ -840,7 +840,7 @@ export const DEFAULT_SKILL_DISCOVERY: SkillDiscoveryPolicy = {
 }
 
 export type PiExtensionSource = 'Pi' | 'Pi package' | 'User' | 'Workspace'
-export type PiExtensionCompatibility = 'compatible' | 'partial' | 'tui-only' | 'error'
+export type PiExtensionCompatibility = 'compatible' | 'partial' | 'tui-only' | 'unsupported' | 'error'
 export type PiExtensionDiscoveryPolicy = {
   includePiHome: boolean
   includePiPackages: boolean

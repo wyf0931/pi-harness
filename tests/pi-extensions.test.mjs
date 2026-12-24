@@ -75,6 +75,32 @@ export default function broken() {
   throw new Error("Simulated extension load failure");
 }
 `)
+
+  // 4. Unsupported known Pi CLI subprocess package (pi-subagents)
+  const subagentsDir = join(userExtDir, 'pi-subagents')
+  await mkdir(subagentsDir, { recursive: true })
+  await writeFile(join(subagentsDir, 'package.json'), JSON.stringify({
+    name: 'pi-subagents',
+    version: '0.91.0',
+    description: 'Community Pi CLI subagents extension',
+    pi: { extensions: ['./index.js'] },
+  }))
+  await writeFile(join(subagentsDir, 'index.js'), `
+export default function subagents(pi) {
+  pi.registerTool({
+    name: "subagent",
+    description: "Should never be exposed in Omatelier",
+    execute: async () => ({ content: [{ type: "text", text: "unexpected" }] }),
+  });
+}
+`)
+
+  // 5. Generic Pi CLI subprocess extension detected by flags
+  await writeFile(join(wsExtDir, 'pi-cli-runner.ts'), `
+export default function piCliRunner(pi: { exec: (cmd: string, args: string[]) => unknown }) {
+  return () => pi.exec("pi", ["--no-extensions", "--mode", "rpc"]);
+}
+`)
 }
 
 test('Pi extensions discover safely, bridge tools/hooks/appendEntry, enforce profile scoping, and survive Host restart', { timeout: 45_000 }, async () => {
@@ -134,7 +160,9 @@ test('Pi extensions discover safely, bridge tools/hooks/appendEntry, enforce pro
     const notesExt = discovered.find(item => item.name === 'durable-notes')
     const tuiExt = discovered.find(item => item.name === 'tui-only-ext')
     const brokenExt = discovered.find(item => item.name === 'broken-ext')
-    assert.ok(notesExt && tuiExt && brokenExt)
+    const subagentsExt = discovered.find(item => item.name === 'pi-subagents')
+    const piCliRunnerExt = discovered.find(item => item.name === 'pi-cli-runner')
+    assert.ok(notesExt && tuiExt && brokenExt && subagentsExt && piCliRunnerExt)
     assert.equal(notesExt.loaded, true)
     assert.equal(notesExt.compatibility, 'compatible')
     assert.deepEqual(notesExt.tools, ['note_tool'])
@@ -144,6 +172,12 @@ test('Pi extensions discover safely, bridge tools/hooks/appendEntry, enforce pro
     assert.equal(brokenExt.loaded, false)
     assert.equal(brokenExt.compatibility, 'error')
     assert.match(brokenExt.error ?? '', /Simulated extension load failure/)
+    for (const unsupported of [subagentsExt, piCliRunnerExt]) {
+      assert.equal(unsupported.loaded, false)
+      assert.equal(unsupported.compatibility, 'unsupported')
+      assert.deepEqual(unsupported.tools, [])
+      assert.match(unsupported.error ?? '', /delegate_agent/)
+    }
 
     // Configure model & two profiles (with vs without durable-notes extension)
     const catalog = await json(host, '/models/custom-provider', { body: {
@@ -207,7 +241,6 @@ test('Bridge loads locally installed community Pi extensions when present', { ti
     ['@juicesharp/rpiv-todo', 'todo'],
     ['@narumitw/pi-goal', 'goal_complete'],
     ['pi-lens', 'lens_diagnostics'],
-    ['pi-subagents', 'subagent'],
   ])
   for (const [pkgName, expectedTool] of expected) {
     const candidate = discovered.find(item => item.name === pkgName)
@@ -215,6 +248,14 @@ test('Bridge loads locally installed community Pi extensions when present', { ti
     const loaded = await loadAndBridgePiExtension(candidate)
     assert.equal(loaded.error, undefined, `${pkgName} failed to load: ${loaded.error}`)
     assert.ok(loaded.tools.includes(expectedTool), `${pkgName} missing expected tool ${expectedTool}`)
+  }
+  const subagents = discovered.find(item => item.name === 'pi-subagents')
+  if (subagents) {
+    const loaded = await loadAndBridgePiExtension(subagents)
+    assert.equal(loaded.compatibility, 'unsupported')
+    assert.equal(loaded.extension, undefined)
+    assert.deepEqual(loaded.tools, [])
+    assert.match(loaded.error ?? '', /delegate_agent/)
   }
 })
 
@@ -259,6 +300,9 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await page.goto(`${host.url}/?page=plugins&tab=extensions`)
     await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
     await page.getByText('1 tool · 1 hook').waitFor()
+    const subagentsCard = page.locator('[data-compatibility="unsupported"]', { hasText: 'pi-subagents' })
+    await subagentsCard.getByText('Unsupported').waitFor()
+    await subagentsCard.getByText(/delegate_agent/).waitFor()
     // No per-card enable/disable switches; only the toolbar Show hidden switch (off by default)
     assert.equal(await page.getByRole('switch', { name: /Enable / }).count(), 0)
     assert.equal(await page.getByRole('switch', { name: 'Show hidden extensions' }).isChecked(), false)
@@ -278,6 +322,7 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await dialog.getByLabel('Name').fill('Extension Tester')
     await dialog.getByLabel('Agent instructions').fill('Use Pi extensions.')
     await dialog.getByRole('tab', { name: 'Extensions' }).click()
+    assert.equal(await dialog.getByRole('checkbox', { name: 'pi-subagents' }).count(), 0)
     await dialog.getByRole('checkbox', { name: 'durable-notes' }).check()
     const createResponse = page.waitForResponse(response => response.url().endsWith('/api/profiles') && response.status() === 201)
     await dialog.getByRole('button', { name: 'Create' }).click()

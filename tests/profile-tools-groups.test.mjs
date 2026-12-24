@@ -61,6 +61,7 @@ test('groupProfileSkills and groupProfileExtensions group cleanly without duplic
     { id: 'e2', name: 'turn-timer', description: '', source: 'Pi', entryPath: '', loaded: true, compatibility: 'compatible', tools: [], commands: ['turn-time'], events: ['agent_settled'], skippedApis: [] },
     { id: 'e3', name: 'tui-only-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'tui-only', tools: [], commands: [], events: [], skippedApis: ['registerShortcut'] },
     { id: 'e4', name: 'broken-ext', description: '', source: 'Pi', entryPath: '', loaded: false, compatibility: 'error', tools: [], commands: [], events: [], skippedApis: [], error: 'boom' },
+    { id: 'e5', name: 'pi-subagents', description: '', source: 'Pi package', entryPath: '', loaded: false, compatibility: 'unsupported', tools: [], commands: [], events: [], skippedApis: [], error: 'Requires Pi CLI subprocess mode.' },
   ]
   const unselectedGroups = groupProfileExtensions(sampleExts, [])
   assert.deepEqual(unselectedGroups.map(group => [group.label, Boolean(group.collapsible), group.extensions.map(item => item.name)]), [
@@ -68,11 +69,11 @@ test('groupProfileSkills and groupProfileExtensions group cleanly without duplic
     ['Hooks & CLI scripts', true, ['turn-timer']],
   ])
 
-  const withSelectedIncompatible = groupProfileExtensions(sampleExts, ['e3'])
+  const withSelectedIncompatible = groupProfileExtensions(sampleExts, ['e3', 'e5'])
   assert.deepEqual(withSelectedIncompatible.map(group => [group.label, group.extensions.map(item => item.name)]), [
     ['Tool extensions', ['pi-lens']],
     ['Hooks & CLI scripts', ['turn-timer']],
-    ['Incompatible extensions', ['tui-only-ext']],
+    ['Incompatible extensions', ['tui-only-ext', 'pi-subagents']],
   ])
 
   const mcpGroups = groupProfileMcpServers([

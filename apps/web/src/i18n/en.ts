@@ -714,6 +714,8 @@ export const en = {
   'extensions.compatible': 'Compatible',
   'extensions.partial': 'Partial (TUI skipped)',
   'extensions.tuiOnly': 'TUI-only',
+  'extensions.unsupported': 'Unsupported',
+  'extensions.unsupportedReason': 'This extension requires Pi CLI subprocess mode (spawning pi with --no-extensions / --mode rpc), which Omatelier sidecar Host does not support. Use built-in delegate_agent / Teams instead.',
   'extensions.error': 'Load error',
   'extensions.showItem': 'Show {name}',
   'extensions.hideItem': 'Hide {name}',
