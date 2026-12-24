@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Align the New / Edit automation dialog form layout (#166): place **Agent** and **Repeat every (minutes)** side by side in an equal-width 1-row 2-column grid on desktop with matching control width and height (the Agent selector now fills its column instead of shrinking to an inline button and keeps the full selected name in `title`), keep Name / Workspace / Prompt / hints / alerts full-width, and stack back to a single column at 560px and below without horizontal overflow at 390px.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

@@ -985,6 +985,14 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 
 .collection-actions { flex-wrap: nowrap; justify-content: start; gap: 4px; }
 .automation-error { font-size: 12px; font-weight: normal; color: var(--error); }
+.automation-schedule-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: stretch; }
+.automation-schedule-fields > label, .automation-schedule-fields > .control-form-field { grid-template-rows: 1fr auto; min-width: 0; }
+.automation-agent-picker { width: 100%; min-width: 0; }
+.automation-agent-picker .select-menu-trigger.btn { min-width: 0; }
+.automation-agent-picker .select-menu-trigger > span { min-width: 0; }
+@media (max-width: 560px) {
+  .automation-schedule-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .skill-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50dvh; overflow: auto; margin-bottom: 10px; }
 .control-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 @container (min-width: 620px) {

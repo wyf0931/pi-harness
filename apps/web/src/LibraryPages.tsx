@@ -292,16 +292,21 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
           {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </Select>
       </div>
-      <div className="control-form-field">
-        <span className="control-form-label">{t('chat.agentProfile')}</span>
-        <SelectMenu className="automation-agent-picker" ariaLabel={t('chat.agentProfile')}
-          icon={<UserRound size={16} aria-hidden="true" />} value={profileId}
-          fallbackLabel={t('teams.unavailableProfile')} disabled={profilesUnavailable || busy}
-          groups={[{ label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) }]}
-          onSelect={setProfileId} />
+      <div className="automation-schedule-fields">
+        <div className="control-form-field automation-agent-field">
+          <span className="control-form-label">{t('chat.agentProfile')}</span>
+          <SelectMenu className="select-control automation-agent-picker" ariaLabel={t('chat.agentProfile')}
+            icon={<UserRound size={16} aria-hidden="true" />} value={profileId}
+            fallbackLabel={t('teams.unavailableProfile')} disabled={profilesUnavailable || busy}
+            groups={[{ label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) }]}
+            onSelect={setProfileId} />
+        </div>
+        <label className="control-form-field automation-interval-field">
+          <span className="control-form-label">{t('automations.repeatEvery')}</span>
+          <input className="input" type="number" name="interval" min="1" max="43200" defaultValue={initial?.intervalMinutes ?? 60} required />
+        </label>
       </div>
       {profilesError && <p role="alert">{profilesError}</p>}
-      <label>{t('automations.repeatEvery')}<input className="input" type="number" name="interval" min="1" max="43200" defaultValue={initial?.intervalMinutes ?? 60} required /></label>
       <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} defaultValue={initial?.prompt} required /></label>
       <p className="control-muted">{t('automations.localHostHint')}</p>
       {error && <p role="alert">{error}</p>}
