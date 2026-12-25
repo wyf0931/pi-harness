@@ -1431,6 +1431,7 @@ export const en = {
   'evals.status.passed': 'passed',
   'evals.status.error': 'error',
   'evals.status.skipped': 'skipped',
+  'evals.status.incomplete': 'incomplete',
   'evals.graderSummaryDet': 'Deterministic · {mode}',
   'evals.graderSummaryTraj': 'Trajectory',
   'evals.graderSummaryOut': 'Outcome',

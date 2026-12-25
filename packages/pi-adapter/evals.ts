@@ -590,6 +590,14 @@ function percentile(values: number[], p: number): number | undefined {
   return sorted[index]
 }
 
+export function datasetRequiresIsolation(dataset: Pick<EvalDataset, 'cases'>): boolean {
+  return dataset.cases.some(evalCase =>
+    evalCase.graders.some(grader =>
+      grader.kind === 'outcome' || (grader.kind === 'deterministic' && grader.mode === 'command'),
+    ),
+  )
+}
+
 export function computeSummary(results: readonly EvalCaseResult[], trials = 1): EvalRunSummary {
   const total = results.length
   let completed = 0
@@ -597,9 +605,13 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
   let failed = 0
   let errored = 0
   let stopped = 0
+  let incomplete = 0
   let totalTokens = 0
   let totalCostUsd = 0
   let hasCost = false
+  let judgeTokens = 0
+  let judgeCostUsd = 0
+  let hasJudgeCost = false
   let totalDurationMs = 0
   const durations: number[] = []
   let humanReviewed = 0
@@ -611,26 +623,30 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
     if (item.status !== 'pending' && item.status !== 'running') completed++
     if (effectiveStatus === 'passed') passed++
     else if (effectiveStatus === 'failed') failed++
+    else if (item.status === 'incomplete') incomplete++
     else if (item.status === 'error') errored++
     else if (item.status === 'stopped') stopped++
 
     if (item.totalTokens) totalTokens += item.totalTokens
     if (item.costUsd !== undefined) { totalCostUsd += item.costUsd; hasCost = true }
+    if (item.judgeTokens) judgeTokens += item.judgeTokens
+    if (item.judgeCostUsd !== undefined) { judgeCostUsd += item.judgeCostUsd; hasJudgeCost = true }
     if (item.durationMs !== undefined) {
       totalDurationMs += item.durationMs
       durations.push(item.durationMs)
     }
-    if (item.humanReview) {
+    if (item.humanReview && (item.status === 'passed' || item.status === 'failed')) {
       humanReviewed++
-      const autoVerdict = item.status === 'passed' ? 'passed' : 'failed'
-      if (autoVerdict === item.humanReview.verdict) humanAgreed++
+      if (item.status === item.humanReview.verdict) humanAgreed++
     }
     const list = byCase.get(item.caseId) ?? []
     list.push(item)
     byCase.set(item.caseId, list)
   }
 
-  const passRate = completed > 0 ? Number((passed / completed).toFixed(4)) : 0
+  // Exclude errored, stopped, and incomplete cases from the passRate denominator (#201).
+  const evaluated = passed + failed
+  const passRate = evaluated > 0 ? Number((passed / evaluated).toFixed(4)) : 0
   let passAtK: number | undefined
   let passPowK: number | undefined
   if (trials > 1 && byCase.size > 0) {
@@ -658,11 +674,14 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
     failed,
     errored,
     stopped,
+    ...(incomplete > 0 ? { incomplete } : {}),
     passRate,
     ...(passAtK !== undefined ? { passAtK, passPowK } : {}),
     ...(durations.length ? { p50DurationMs: percentile(durations, 0.5), p95DurationMs: percentile(durations, 0.95) } : {}),
     totalTokens,
     ...(hasCost ? { totalCostUsd: Number(totalCostUsd.toFixed(6)) } : {}),
+    ...(judgeTokens > 0 ? { judgeTokens } : {}),
+    ...(hasJudgeCost ? { judgeCostUsd: Number(judgeCostUsd.toFixed(6)) } : {}),
     totalDurationMs,
     ...(humanReviewed > 0 ? {
       humanReviewed,
@@ -955,9 +974,8 @@ export function createEvalManager(
         }
 
         const preferredJudge = activeRun.judgeModel ?? store.read().evalSettings?.defaultJudgeModel
-        const instructionsOverride = activeRun.harness.instructions !== activeTarget.profile.instructions && activeRun.harness.targetKind === 'profile'
-          ? activeRun.harness.instructions
-          : undefined
+        // Frozen snapshot instructions are already applied in bridge.resolveTarget(run.harness) (#201).
+        const instructionsOverride = activeRun.harness.targetKind === 'profile' ? activeRun.harness.instructions : undefined
 
         async function executeItem(item: EvalCaseResult) {
           const exceeded = checkBudgetExceeded(activeRun)
@@ -1107,12 +1125,23 @@ export function createEvalManager(
               }
             }
 
-            if (extraJudgeTokens > 0) item.totalTokens = (item.totalTokens ?? 0) + extraJudgeTokens
-            if (hasJudgeCost) item.costUsd = Number(((item.costUsd ?? 0) + extraJudgeCost).toFixed(6))
+            // Keep judge tokens/cost separate from tested agent tokens/cost (#201).
+            if (extraJudgeTokens > 0) item.judgeTokens = extraJudgeTokens
+            if (hasJudgeCost) item.judgeCostUsd = Number(extraJudgeCost.toFixed(6))
             item.graderResults = graderResults
             const hasError = graderResults.some(result => result.status === 'error')
             const hasFailed = graderResults.some(result => result.status === 'failed')
-            item.status = hasError ? 'error' : hasFailed ? 'failed' : 'passed'
+            const hasSkipped = graderResults.some(result => result.status === 'skipped')
+            // Zero graders or skipped graders must never be treated as passed (#201).
+            item.status = graderResults.length === 0
+              ? 'incomplete'
+              : hasError
+                ? 'error'
+                : hasFailed
+                  ? 'failed'
+                  : hasSkipped
+                    ? 'incomplete'
+                    : 'passed'
             await persist()
           } catch (error) {
             item.status = 'error'
@@ -1208,7 +1237,7 @@ export function createEvalManager(
       datasetVersion: params.dataset.version,
       status: 'running',
       trials,
-      isolation: params.isolation ?? 'none',
+      isolation: params.isolation ?? (datasetRequiresIsolation(params.dataset) ? 'temp_copy' : 'none'),
       matrixId: params.matrixId,
       proposalId: params.proposalId,
       judgeModel: params.judgeModel,
@@ -1336,36 +1365,85 @@ export function createEvalManager(
     if (baseRun.datasetId !== candidateRun.datasetId) {
       incomparableReasons.push('Runs belong to different datasets.')
     }
-    if (baseRun.datasetVersion !== candidateRun.datasetVersion) {
-      incomparableReasons.push(`Dataset version changed (v${baseRun.datasetVersion} → v${candidateRun.datasetVersion}).`)
+    const baseJudgeKey = baseRun.judgeModel ? `${baseRun.judgeModel.provider}/${baseRun.judgeModel.modelId}` : ''
+    const candJudgeKey = candidateRun.judgeModel ? `${candidateRun.judgeModel.provider}/${candidateRun.judgeModel.modelId}` : ''
+    if (baseJudgeKey !== candJudgeKey) {
+      incomparableReasons.push(`Judge model changed (${baseJudgeKey || 'default'} → ${candJudgeKey || 'default'}).`)
     }
 
-    const baseByCase = new Map<string, EvalCaseResult>()
-    for (const r of baseRun.results) {
-      if (r.trialIndex === 0) baseByCase.set(r.caseId, r)
+    const groupTrials = (results: readonly EvalCaseResult[]) => {
+      const map = new Map<string, EvalCaseResult[]>()
+      for (const r of results) {
+        const list = map.get(r.caseId) ?? []
+        list.push(r)
+        map.set(r.caseId, list)
+      }
+      return map
     }
-    const candByCase = new Map<string, EvalCaseResult>()
-    for (const r of candidateRun.results) {
-      if (r.trialIndex === 0) candByCase.set(r.caseId, r)
+    const aggregateTrials = (group: EvalCaseResult[]) => {
+      const sorted = [...group].sort((a, b) => a.trialIndex - b.trialIndex)
+      const first = sorted[0]
+      let p = 0
+      let f = 0
+      let durSum = 0
+      let durCount = 0
+      let tokSum = 0
+      let tokCount = 0
+      for (const r of sorted) {
+        const eff = r.humanReview?.verdict ?? r.status
+        if (eff === 'passed') p++
+        else if (eff === 'failed') f++
+        if (r.durationMs !== undefined) { durSum += r.durationMs; durCount++ }
+        if (r.totalTokens !== undefined) { tokSum += r.totalTokens; tokCount++ }
+      }
+      const evalCount = p + f
+      const passRate = evalCount > 0 ? Number((p / evalCount).toFixed(4)) : 0
+      const aggStatus: EvalCaseResult['status'] = evalCount === 0
+        ? first.status
+        : p === evalCount ? 'passed' : 'failed'
+      return {
+        first,
+        trials: sorted.length,
+        passRate,
+        status: aggStatus,
+        avgDurationMs: durCount > 0 ? Math.round(durSum / durCount) : first.durationMs,
+        avgTokens: tokCount > 0 ? Math.round(tokSum / tokCount) : first.totalTokens,
+      }
     }
 
-    const allCaseIds = [...new Set([...baseByCase.keys(), ...candByCase.keys()])]
+    const baseGroups = groupTrials(baseRun.results)
+    const candGroups = groupTrials(candidateRun.results)
+
+    const allCaseIds = [...new Set([...baseGroups.keys(), ...candGroups.keys()])]
     const cases: EvalCompareCase[] = []
     let improved = 0
     let regressed = 0
     let unchanged = 0
     let incomparable = 0
+    let commonCases = 0
+    let addedCases = 0
+    let removedCases = 0
 
     for (const caseId of allCaseIds) {
-      const b = baseByCase.get(caseId)
-      const c = candByCase.get(caseId)
+      const bGroup = baseGroups.get(caseId)
+      const cGroup = candGroups.get(caseId)
+      const bAgg = bGroup ? aggregateTrials(bGroup) : undefined
+      const cAgg = cGroup ? aggregateTrials(cGroup) : undefined
+      const b = bAgg?.first
+      const c = cAgg?.first
       const caseTitle = c?.caseTitle ?? b?.caseTitle ?? caseId
       let outcome: EvalCompareOutcome = 'unchanged'
       let incomparableReason: string | undefined
 
-      if (!b || !c) {
+      if (!b || !c || !bAgg || !cAgg) {
         outcome = 'incomparable'
-        incomparableReason = !b ? 'Case missing from baseline run.' : 'Case missing from candidate run.'
+        if (!b) {
+          addedCases++
+          incomparableReason = 'Case added after baseline run.'
+        } else {
+          removedCases++
+          incomparableReason = 'Case removed from candidate run.'
+        }
         incomparable++
       } else if (b.caseVersion !== c.caseVersion) {
         outcome = 'incomparable'
@@ -1379,10 +1457,9 @@ export function createEvalManager(
           incomparableReason = 'Grader configuration changed between runs.'
           incomparable++
         } else {
-          const bPass = (b.humanReview?.verdict ?? b.status) === 'passed'
-          const cPass = (c.humanReview?.verdict ?? c.status) === 'passed'
-          if (!bPass && cPass) { outcome = 'improved'; improved++ }
-          else if (bPass && !cPass) { outcome = 'regressed'; regressed++ }
+          commonCases++
+          if (cAgg.passRate > bAgg.passRate) { outcome = 'improved'; improved++ }
+          else if (cAgg.passRate < bAgg.passRate) { outcome = 'regressed'; regressed++ }
           else { outcome = 'unchanged'; unchanged++ }
         }
       }
@@ -1392,33 +1469,37 @@ export function createEvalManager(
         caseTitle,
         outcome,
         ...(incomparableReason ? { incomparableReason } : {}),
-        ...(b ? {
+        ...(b && bAgg ? {
           base: {
-            status: b.status,
+            status: bAgg.status,
             caseVersion: b.caseVersion,
+            passRate: bAgg.passRate,
+            trials: bAgg.trials,
             output: b.output,
-            durationMs: b.durationMs,
-            totalTokens: b.totalTokens,
+            durationMs: bAgg.avgDurationMs,
+            totalTokens: bAgg.avgTokens,
             graderResults: b.graderResults,
           },
         } : {}),
-        ...(c ? {
+        ...(c && cAgg ? {
           candidate: {
-            status: c.status,
+            status: cAgg.status,
             caseVersion: c.caseVersion,
+            passRate: cAgg.passRate,
+            trials: cAgg.trials,
             output: c.output,
-            durationMs: c.durationMs,
-            totalTokens: c.totalTokens,
+            durationMs: cAgg.avgDurationMs,
+            totalTokens: cAgg.avgTokens,
             graderResults: c.graderResults,
           },
         } : {}),
-        ...(b?.durationMs !== undefined && c?.durationMs !== undefined ? { durationDeltaMs: c.durationMs - b.durationMs } : {}),
-        ...(b?.totalTokens !== undefined && c?.totalTokens !== undefined ? { tokensDelta: c.totalTokens - b.totalTokens } : {}),
+        ...(bAgg?.avgDurationMs !== undefined && cAgg?.avgDurationMs !== undefined ? { durationDeltaMs: cAgg.avgDurationMs - bAgg.avgDurationMs } : {}),
+        ...(bAgg?.avgTokens !== undefined && cAgg?.avgTokens !== undefined ? { tokensDelta: cAgg.avgTokens - bAgg.avgTokens } : {}),
       })
     }
 
-    if (incomparable > 0 && !incomparableReasons.length) {
-      incomparableReasons.push(`${incomparable} case(s) have changed versions, graders, or missing results.`)
+    if (commonCases === 0 && incomparable > 0 && !incomparableReasons.length) {
+      incomparableReasons.push('No comparable common cases exist between these two runs.')
     }
 
     const harnessDiff: { field: string; base: string; candidate: string }[] = []
@@ -1427,6 +1508,7 @@ export function createEvalManager(
     }
     compareField('Target', `${baseRun.harness.targetKind}: ${baseRun.harness.targetName}`, `${candidateRun.harness.targetKind}: ${candidateRun.harness.targetName}`)
     compareField('Model', baseRun.harness.modelLabel, candidateRun.harness.modelLabel)
+    compareField('Judge model', baseJudgeKey || 'default', candJudgeKey || 'default')
     compareField('Workspace', baseRun.harness.workspaceLabel, candidateRun.harness.workspaceLabel)
     compareField('Instructions', baseRun.harness.instructions, candidateRun.harness.instructions)
     compareField('Tools', (baseRun.harness.tools ?? []).join(', '), (candidateRun.harness.tools ?? []).join(', '))
@@ -1434,7 +1516,7 @@ export function createEvalManager(
     return {
       baseRun,
       candidateRun,
-      comparable: incomparableReasons.length === 0 && incomparable === 0,
+      comparable: incomparableReasons.length === 0 && commonCases > 0,
       incomparableReasons,
       summary: {
         passRateDelta: Number((candidateRun.summary.passRate - baseRun.summary.passRate).toFixed(4)),
@@ -1442,6 +1524,9 @@ export function createEvalManager(
         regressed,
         unchanged,
         incomparable,
+        commonCases,
+        addedCases,
+        removedCases,
         tokensDelta: candidateRun.summary.totalTokens - baseRun.summary.totalTokens,
         durationDeltaMs: candidateRun.summary.totalDurationMs - baseRun.summary.totalDurationMs,
       },

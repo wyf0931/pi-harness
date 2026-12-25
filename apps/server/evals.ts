@@ -201,7 +201,8 @@ export function registerEvals(
         modelLabel: models.label(chosenModel),
         workspaceId: workspace.id,
         workspaceLabel: workspace.label,
-        instructions: team.workflow,
+        instructions: target.instructionsOverride ?? team.workflow,
+        ...(team.budget ? { budget: { ...team.budget } } : {}),
       }
     }
     const profile = profiles.find(target.profile ?? DEFAULT_PROFILE_ID)

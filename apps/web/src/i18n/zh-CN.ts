@@ -1433,6 +1433,7 @@ export const zhCN: Record<MessageKey, string> = {
   'evals.status.passed': '通过',
   'evals.status.error': '错误',
   'evals.status.skipped': '已跳过',
+  'evals.status.incomplete': '未完成',
   'evals.graderSummaryDet': '确定性 · {mode}',
   'evals.graderSummaryTraj': '轨迹',
   'evals.graderSummaryOut': '结果',

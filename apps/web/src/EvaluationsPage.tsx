@@ -22,7 +22,7 @@ import { Select } from './SelectMenu.tsx'
 type EvalTab = 'inbox' | 'datasets' | 'runs' | 'compare' | 'graders'
 
 function evalStatusKey(status: string): MessageKey {
-  const known = ['queued', 'running', 'completed', 'stopped', 'failed', 'passed', 'error', 'skipped']
+  const known = ['queued', 'running', 'completed', 'stopped', 'failed', 'passed', 'error', 'skipped', 'incomplete']
   return (known.includes(status) ? `evals.status.${status}` : 'common.unknown') as MessageKey
 }
 
@@ -1193,7 +1193,16 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
   const [modelKey, setModelKey] = useState('')
   const [judgeKey, setJudgeKey] = useState('')
   const [trials, setTrials] = useState(1)
-  const [isolation, setIsolation] = useState<EvalIsolationMode>('none')
+  const needsIsolation = useMemo(
+    () => datasets.find(item => item.id === datasetId)?.cases.some(c =>
+      c.graders.some(g => g.kind === 'outcome' || (g.kind === 'deterministic' && g.mode === 'command')),
+    ) ?? false,
+    [datasets, datasetId],
+  )
+  const [isolation, setIsolation] = useState<EvalIsolationMode>(() => (needsIsolation ? 'temp_copy' : 'none'))
+  useEffect(() => {
+    setIsolation(current => (needsIsolation && current === 'none' ? 'temp_copy' : current))
+  }, [needsIsolation])
   const [maxTotalTokens, setMaxTotalTokens] = useState('')
   const [maxConcurrency, setMaxConcurrency] = useState(1)
   const [busy, setBusy] = useState(false)
