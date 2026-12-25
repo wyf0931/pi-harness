@@ -1,3 +1,17 @@
+## 2026-12-25 · Trace 智能体级泳道时间轴与视图切换（`Agents` / `Model & tools`）
+
+任务分支 `wyf0931/agent-team`（提交 `2673625`，先 `ff-only` 同步 `develop` `8d7f311`）已以 `git merge --no-ff` 合入本地 `develop`（`c5dc7b9`）。
+
+- **概览升级**：在 [TraceOverview.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TraceOverview.tsx) 新增视图切换入口（**Agents / 智能体** vs **Model & tools / 模型与工具**）。多智能体运行（`members.length > 1`）默认展示 **Agents** 泳道视图：每个参与智能体独立占据一条水平时间轴泳道（按首次活动时间排序，Leader 优先），展示生命周期区间（`.trace-agent-span`，运行中自动延伸至当前活跃边界以区分等待与执行）、合并后的粗粒度活动块（`.trace-agent-burst`，失败标红且可点击直跳对应步骤）、状态点、耗时/步数与时间轴刻度；点击泳道可联动筛选下方 `Timeline` 表格并高亮该智能体。切换至 **Model & tools** 时，若已筛选某个智能体，则自动缩放聚焦该智能体的三泳道（`Input / Model / Tool`）并提供一键 `Show all`。单智能体运行保持原有三泳道视图。
+- **标签收敛与响应**：抽取 `shortSeatLabel()` 并在 [TracePanel.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TracePanel.tsx) 的筛选芯片、泳道与行内 `seat` 徽标复用（保留 `(#N)` 序号，完整委派角色描述保留在 `title`）；补齐 [styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css)（含 `390px` 窄屏堆叠与主题令牌）及 `en` / `zh-CN` i18n；同步 `CHANGELOG.md`。
+- **测试**：扩展 `tests/team-trace-and-progress.test.mjs` 覆盖默认 `Agents` 泳道、合并活动块、点击泳道筛选、切换 `Model & tools` 单智能体聚焦、`Show all` 重置及 `390px` 双视图无横向溢出。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（9/9）、`tests/trace.test.mjs` 中不依赖 Qwen 的合成 UI 用例（1/1；另外 2 项需 `qwen-token-plan-cn` 凭据）与 `tests/team-trace-and-progress.test.mjs`（1/1）；合入后 `develop`（`c5dc7b9`）复跑 `npm run check`、`npm run lint`、`git diff --check`、`npm run build`、`tests/i18n.test.mjs` 与 `tests/team-trace-and-progress.test.mjs`（10/10）。
+
+未验证条件：
+- 按要求尝试通过 `gh issue create` / `gh api` 创建 GitHub issue 时，经本地代理 `127.0.0.1:7897` 访问 `api.github.com` 均返回 `EOF`，issue 尚未建单，待代理恢复后补提。
+- 尚未在真实运行中的 `Engineering & RAG Squad` 桌面 `Omatelier.app` 窗口中做人工视觉 UAT；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`tests/trace.test.mjs` 中 2 项依赖真实 `qwen-token-plan-cn` 凭据的测试未配置凭据故未通过。
+
 ## 2026-12-25 · #189 Team 与 `delegate_agent` 子会话尊重 `profile.defaultModel`（不可用回退父模型）
 
 任务分支 `wyf0931/agent-team`（提交 `70ba66d`，先 `ff-only` 同步 `develop` `06bcdfc`）已以 `git merge --no-ff` 合入本地 `develop`（`8a54318`）。
