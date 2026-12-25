@@ -3,7 +3,7 @@ import { AgentDoc, defineExtension, defineTool } from '@earendil-works/pi-durabl
 import type { ConversationId, EntryRecord, ModelRef, Tx } from '@earendil-works/pi-durable'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile } from '../protocol/index.ts'
+import type { AgentProfile, StageModelChoice } from '../protocol/index.ts'
 import { appendRuntimeContext, buildRuntimeContextBlock } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 
@@ -20,6 +20,13 @@ export type ChildConversationOptions = {
   teamLeader?: boolean
   /** Optional profile ID allowlist scoping `list_agents` / `delegate_agent` to the team roster. */
   allowedProfiles?: string[]
+  /**
+   * Optional pre-validated `profile.defaultModel` override resolved before entering `tx`.
+   * - `StageModelChoice`: use this model & optional thinkingLevel for the child conversation.
+   * - `null`: `profile.defaultModel` was checked and is unavailable; fall back to the parent model.
+   * - `undefined`: caller did not pre-resolve (configureChild checks catalog availability).
+   */
+  resolvedModel?: StageModelChoice | null
 }
 
 export type ChildConversationSetup = (
@@ -152,6 +159,7 @@ export function delegationExtension(
   prepareProfile?: (profile: AgentProfile) => Promise<void>,
   clock?: RuntimeClock,
   resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
+  resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
 ) {
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
@@ -196,12 +204,13 @@ export function delegationExtension(
           }
           const role = args.role?.trim() || profile.name
           await prepareProfile?.(profile)
+          const resolvedModel = resolveProfileModel ? await resolveProfileModel(profile) : undefined
           const child = await api.commit(async tx => {
             const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0]
             if (existing !== undefined) return existing.id
             const parentAgent = await tx.doc(AgentDoc, api.conversationId)
             const created = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } })
-            await configureChild(tx, api.conversationId, created.id, profile, parentAgent.model, role, 'subagent')
+            await configureChild(tx, api.conversationId, created.id, profile, parentAgent.model, role, 'subagent', { resolvedModel })
             return created.id
           }, context)
 

@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Honor `profile.defaultModel` (and optional `thinkingLevel`) in Team (`sequential` / `parallel` / `orchestrator`) and `delegate_agent` child conversations ([#189](https://github.com/wyf0931/pi-harness/issues/189)): pre-validate `profile.defaultModel` via `modelManager.available()` before entering `tx`, record the resolved model/thinkingLevel on the child `SessionInfo`, and safely fall back to the parent/Team model when unset or unavailable (e.g., after a provider is removed).
 - Fix `TeamProgressTree` silently returning `undefined` in `projectRevision` when Pi Durable's `conversation.watch()` omits custom `app.team` from `value.docs` (now falls back to `harness.snapshot(TeamState, conversation.id, ctx)`). ([#188](https://github.com/wyf0931/pi-harness/issues/188))
 
 ## [0.9.0] - 2026-12-25

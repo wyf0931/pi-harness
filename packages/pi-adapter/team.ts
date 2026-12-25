@@ -1,6 +1,6 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
-import type { AgentProfile, ChatUpload, CommandRun, TeamMember, TeamMode } from '../protocol/index.ts'
+import type { AgentProfile, ChatUpload, CommandRun, StageModelChoice, TeamMember, TeamMode } from '../protocol/index.ts'
 import { runChildConversation } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import type { RuntimeClock } from './runtime-context.ts'
@@ -49,7 +49,11 @@ function buildOrchestratorRoster(members: TeamConfiguration['members']) {
   ].filter(Boolean).join('\n')).join('\n')
 }
 
-export function teamWorkflow(configureChild: ChildConversationSetup, clock?: RuntimeClock) {
+export function teamWorkflow(
+  configureChild: ChildConversationSetup,
+  clock?: RuntimeClock,
+  resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
+) {
   const task = defineTask<TeamTaskInput, TeamCheckpoint, null>({
     name: 'app.team-workflow',
     version: 1,
@@ -58,6 +62,10 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
       start: async (work, runtime, context) => {
         const config = (await runtime.snapshot(TeamState, work.conversationId, context))?.team
         if (!config) throw new Error('Team configuration missing')
+        const leaderResolvedModel = resolveProfileModel ? await resolveProfileModel(config.leader) : undefined
+        const memberResolvedModels = resolveProfileModel
+          ? await Promise.all(config.members.map(member => resolveProfileModel(member.profile)))
+          : config.members.map(() => undefined)
         await runtime.commit(async tx => {
           const owner = { kind: 'task', taskId: runtime.taskId } as const
           const leader = await tx.createConversation({ ownership: owner })
@@ -68,6 +76,7 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
               allowAgentAdmin: false,
               teamLeader: true,
               allowedProfiles: config.members.map(member => member.profile.id),
+              resolvedModel: leaderResolvedModel,
             })
             return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members: [] } }
           }
@@ -75,14 +84,16 @@ export function teamWorkflow(configureChild: ChildConversationSetup, clock?: Run
             allowAskUser: false,
             allowSubagents: false,
             allowAgentAdmin: false,
+            resolvedModel: leaderResolvedModel,
           })
           const members: ConversationId[] = []
-          for (const member of config.members) {
+          for (const [index, member] of config.members.entries()) {
             const child = await tx.createConversation({ ownership: owner })
             await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team', {
               allowAskUser: false,
               allowSubagents: false,
               allowAgentAdmin: false,
+              resolvedModel: memberResolvedModels[index],
             })
             members.push(child.id)
           }
