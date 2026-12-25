@@ -1,3 +1,16 @@
+## 2026-12-25 · #187 多 Agent Trace 视图与 #188 `TeamProgressTree` 实时进展升级（含 `#176` `TeamState` 隐藏缺陷修复）
+
+任务分支 `wyf0931/agent-team`（提交 `fb22d64`，先 `ff-only` 同步 `develop` `3c62214` / `v0.9.0`）已以 `git merge --no-ff` 合入本地 `develop`（`6d4784c`）。
+
+- **多 Agent Trace（[#187](https://github.com/wyf0931/pi-harness/issues/187)）**：`packages/protocol/index.ts` 新增 `TraceMemberSummary` 与 `TracePage.selected.members`；`packages/pi-adapter/trace.ts` 修复 `teamTrace()` 固定传 `undefined` 丢失运行中子会话 `LiveDoc` 的缺陷，提升团队步骤扫描上限至 `500`（并按成员标注 `truncated`），对重复委派角色追加 `(#2)` 去重，同时在 Team Trace 与单 Agent `delegate_agent` Trace 中聚合各成员 `steps / modelSteps / toolSteps / failedSteps / totalTokens / durationMs`。`apps/web/src/TracePanel.tsx` 新增 **Agents** 筛选条（点击筛选单个成员，再点或点 `All` 恢复）与行内 `seat` 标签，支持 390px 响应式与中英文 i18n。
+- **`TeamProgressTree` 实时细节（[#188](https://github.com/wyf0931/pi-harness/issues/188)）**：`projectTeamTelemetry()` 补齐 `traceRunId`、`startedAt`、`lastActivityAt`、脱敏 `taskSummary`、脱敏 `currentActivity`（工具参数预览或最新思考/步骤摘要）与最近 6 条 `recentSteps`；`apps/web/src/TeamProgressTree.tsx` 新增总耗时/单节点耗时、运行中 `updated X ago` 活跃心跳（直观区分活跃推进与休眠/停滞）、点击展开节点最近步骤时间线，以及头部一键 **View trace** 按钮直达对应多 Agent Trace（`apps/web/src/App.tsx` 接入 `chooseTrace`）。
+- **关键根因修复（`#176`）**：`packages/pi-adapter/index.ts` 的 `projectRevision()` 此前只读 `value.docs['app.team']`，但 Pi Durable `conversation.watch()` 并不自动包含自定义 doc，导致 `teamProgress` 静默返回 `undefined`；改为回退 `await harness.snapshot(TeamState, conversation.id, ctx)` 后彻底恢复。
+- **测试与文档**：新增 `tests/team-trace-and-progress.test.mjs`（1/1，覆盖多 Agent `members`、`seat` 筛选、展开最近步骤、`View trace` 跳转与 390px）；同步 `CHANGELOG.md` 与中英文 i18n。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/team-trace-and-progress.test.mjs`、`tests/ux-p0-and-team-progress.test.mjs`、`tests/i18n.test.mjs`、`tests/team-orchestrator.test.mjs`、`tests/agent-delegation.test.mjs`（15/15）；合入后 `develop`（`6d4784c`）通过 `npm run check`、`npm run lint`、`git diff --check`、`npm run build` 及 `tests/team-trace-and-progress.test.mjs`、`tests/ux-p0-and-team-progress.test.mjs`（3/3）。
+
+未验证条件：尚未用真实运行中的 `Engineering & RAG Squad`（含休眠恢复后的实时 `updated X ago` 心跳）在桌面 `Omatelier.app` 窗口中做人工视觉 UAT；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`（注意你当前本地运行的 `/Applications/Omatelier.app` 仍是旧打包版本，需重新打包或在 `develop` 本地 Web 服务中体验）。
+
 ## 2026-12-25 · #175 审查立项 + 修复 P0（#178 / #180 / #177）与 Team 实时进展/遥测/产物（#176）
 
 任务分支 `wyf0931/ux-ui-chat-teams-agents-issue-antigravity-codex`（提交 `90836aa`，同步 `develop` 合并提交 `ffebb74`）已以 `git merge --no-ff` 合入本地 `develop`（`cbcb53e`）。
