@@ -43,6 +43,7 @@ import type {
 } from '../protocol/index.ts'
 import { captureWorkspaceDiff, prepareIsolatedWorkspace, runOutcomeGrader } from './eval-isolation.ts'
 import { proposeHarnessWithModel, runChatModelJudge, runPairwiseChatJudge } from './eval-judge.ts'
+import type { GovernanceLog } from './governance-log.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { submissionOutcome } from './runs.ts'
@@ -828,6 +829,7 @@ export function createEvalManager(
   modelManager: ModelManager,
   store: PreferenceStore,
   bridge: EvalRuntimeBridge,
+  governanceLog?: GovernanceLog,
 ) {
   const controllers = new Map<string, AbortController>()
   const activeRunners = new Map<string, Promise<void>>()
@@ -1339,6 +1341,37 @@ export function createEvalManager(
               proposal.updatedAt = Date.now()
             }
           }, ctx)
+          if (proposalSnapshot) {
+            const verdictStatus = paretoVerdict?.status === 'pareto_improved'
+              ? 'met'
+              : paretoVerdict?.status === 'regressed'
+                ? 'regressed'
+                : 'partial'
+            await governanceLog?.append({
+              kind: 'probe_completed',
+              actor: { kind: 'system', name: 'Evaluations Engine' },
+              target: {
+                kind: proposalSnapshot.targetKind ?? 'profile',
+                id: proposalSnapshot.targetProfileId,
+                name: proposalSnapshot.targetProfileName,
+              },
+              title: `Probe ${paretoVerdict?.status ?? 'completed'} for "${proposalSnapshot.targetProfileName}" on ${run.datasetName}`,
+              background: `A/B Probe run against baseline ${proposalSnapshot.baseRunId.slice(0, 8)} on dataset "${run.datasetName}" (v${run.datasetVersion}).`,
+              change: proposalSnapshot.rationale,
+              verification: {
+                tier: 'tier2_eval_ab',
+                status: verdictStatus,
+                summary: paretoVerdict?.reasons.join(' ') || `Probe finished with ${Math.round(run.summary.passRate * 100)}% pass rate.`,
+                beforeSummary: baseRun
+                  ? `Pass rate ${Math.round(baseRun.summary.passRate * 100)}% (${baseRun.summary.passed}/${baseRun.summary.total}), tokens ${baseRun.summary.totalTokens}`
+                  : undefined,
+                afterSummary: `Pass rate ${Math.round(run.summary.passRate * 100)}% (${run.summary.passed}/${run.summary.total}), tokens ${run.summary.totalTokens}`,
+                paretoStatus: paretoVerdict?.status,
+                runId: run.id,
+                proposalId: proposalSnapshot.id,
+              },
+            }).catch(() => {})
+          }
         }
       } finally {
         controllers.delete(runId)
@@ -1835,6 +1868,27 @@ export function createEvalManager(
       const doc = await tx.doc(EvalProposalsDoc)
       doc.proposals.unshift(proposal)
     }, ctx)
+    await governanceLog?.append({
+      kind: 'proposal_created',
+      actor: { kind: 'system', name: 'GEPA Optimizer' },
+      target: {
+        kind: proposal.targetKind ?? 'profile',
+        id: proposal.targetProfileId,
+        name: proposal.targetProfileName,
+      },
+      title: `Proposed optimization for "${proposal.targetProfileName}"`,
+      background: `Triggered from eval run ${run.id.slice(0, 8)} on dataset "${run.datasetName}" (${failedResults.length} dev failure(s)).`,
+      problem: failedCases.map(c => `${c.title}: ${c.reasons.join('; ')}`).join(' | ').slice(0, 1200),
+      change: rationale,
+      expectedImpact: 'Improve dev pass rate without regressing holdout cases, latency, token cost, or tool errors.',
+      verification: {
+        tier: 'tier2_eval_ab',
+        status: 'pending',
+        summary: 'Awaiting Probe run before Apply.',
+        proposalId: proposal.id,
+        runId: run.id,
+      },
+    }).catch(() => {})
     return structuredClone(proposal)
   }
 

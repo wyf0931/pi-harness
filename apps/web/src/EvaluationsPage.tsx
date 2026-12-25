@@ -12,6 +12,7 @@ import type {
 import { controls } from './control-api.ts'
 import { DeleteDialog, DialogActions, errorText, Overlay, useLoad } from './control-ui.tsx'
 import { EvalCompareTab } from './EvalCompareTab.tsx'
+import { EvalGovernanceTab } from './EvalGovernanceTab.tsx'
 import { EvalGradersTab } from './EvalGradersTab.tsx'
 import { EvalSettingsDialog, FileImportDialog, HuggingFaceImportDialog } from './EvalImportDialogs.tsx'
 import { useI18n } from './i18n/index.ts'
@@ -19,7 +20,7 @@ import type { MessageKey } from './i18n/index.ts'
 import { runDuration } from './RunStatus.tsx'
 import { Select } from './SelectMenu.tsx'
 
-type EvalTab = 'inbox' | 'datasets' | 'runs' | 'compare' | 'graders'
+type EvalTab = 'inbox' | 'datasets' | 'runs' | 'compare' | 'governance' | 'graders'
 
 function evalStatusKey(status: string): MessageKey {
   const known = ['queued', 'running', 'completed', 'stopped', 'failed', 'passed', 'error', 'skipped', 'incomplete']
@@ -198,6 +199,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
     { id: 'inbox', label: t('evals.tabInboxCount', { count: anomalies.length }) },
     { id: 'runs', label: t('evals.tabRunsCount', { count: runs.length }) },
     { id: 'compare', label: t('evals.tabCompare') },
+    { id: 'governance', label: t('evals.tabGovernance') },
     { id: 'graders', label: t('evals.tabGraders') },
   ]
 
@@ -419,6 +421,10 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
         initialCandidateId={compareIds.candidate}
         refreshRuns={refreshRuns}
       />
+    </div>}
+
+    {tab === 'governance' && <div role="tabpanel" id={`${tabId}-governance-panel`} aria-labelledby={`${tabId}-governance-tab`}>
+      <EvalGovernanceTab openSession={openSession} />
     </div>}
 
     {tab === 'graders' && <div role="tabpanel" id={`${tabId}-graders-panel`} aria-labelledby={`${tabId}-graders-tab`}>

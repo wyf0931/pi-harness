@@ -46,6 +46,7 @@ import { projectSessionStats } from './session-stats.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
+import { createGovernanceLog } from './governance-log.ts'
 import {
   USER_QUESTION_TOOL_NAME,
   UserQuestionStateDoc,
@@ -205,6 +206,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   registry.install(memory.directExtension)
   registry.install(memory.deferredExtension)
+  const governanceLog = createGovernanceLog(dirname(file))
   if (coding) {
     registry.install(CodingTools)
     for (const extension of toolExtensions) registry.install(extension)
@@ -394,6 +396,105 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   registry.install(inspectSessionTraceExt)
   registry.install(listAnomalySessionsExt)
+  const listGovernanceEventsExt = defineExtension({
+    name: 'profile-tool-list_governance_events',
+    tools: [defineTool({
+      name: 'list_governance_events',
+      description: 'Read recent events from the public Governance Event Bus (versioned Agent/Team updates, eval proposals, A/B probe Pareto verdicts, rollbacks, issue escalations, and executive briefings).',
+      parameters: obj({
+        targetName: opt(str({ description: 'Optional Agent or Team name to filter by.' })),
+        kind: opt(oneOf(['diagnosis', 'proposal_created', 'probe_completed', 'version_applied', 'version_rolled_back', 'issue_escalated', 'briefing'] as const, { description: 'Optional event kind filter.' })),
+        limit: opt(int({ description: 'Maximum events to return (default 20, max 100).' })),
+      }),
+      replay: 'safe',
+      execute: async args => {
+        const events = await governanceLog.list({
+          ...(args.targetName ? { targetName: args.targetName } : {}),
+          ...(args.kind ? { kind: args.kind } : {}),
+          limit: args.limit ?? 20,
+        })
+        if (!events.length) {
+          return { output: [{ type: 'text', text: 'No governance events recorded yet.' }] }
+        }
+        const summary = events.map(ev => {
+          const ver = ev.target.toVersion !== undefined ? ` v${ev.target.fromVersion ?? '?'}→v${ev.target.toVersion}` : ''
+          const status = ev.verification?.status ? ` [${ev.verification.status}]` : ''
+          return `- (${ev.kind}${ver}${status}) ${ev.target.name}: ${ev.title}${ev.change ? ` — ${ev.change.slice(0, 140)}` : ''}`
+        }).join('\n')
+        return {
+          output: [{ type: 'text', text: `# Governance Log (${events.length})\n\n${summary}\n\n\`\`\`json\n${JSON.stringify(events.map(({ beforeSnapshot: _b, afterSnapshot: _a, ...rest }) => rest), null, 2)}\n\`\`\`` }],
+        }
+      },
+    })],
+  })
+  const publishGovernanceBriefingExt = defineExtension({
+    name: 'profile-tool-publish_governance_briefing',
+    tools: [defineTool({
+      name: 'publish_governance_briefing',
+      description: 'Publish a structured executive governance briefing to the public Governance Feed (Evaluations → Governance Log) so humans can audit background, root cause, changes made, before/after verification results, risks, and next steps.',
+      parameters: obj({
+        kind: opt(oneOf(['briefing', 'diagnosis', 'issue_escalated'] as const, { description: 'Briefing category (default: briefing).' })),
+        targetKind: oneOf(['profile', 'team', 'platform'] as const, { description: 'Whether this briefing concerns an Agent profile, Team, or the Platform.' }),
+        targetName: str({ description: 'Name of the target Agent, Team, or Platform subsystem.' }),
+        title: str({ description: 'Concise executive headline (max 200 chars).' }),
+        background: opt(str({ description: 'Where and under what context the issue or opportunity was discovered.' })),
+        problem: opt(str({ description: 'Root cause and before-state evidence.' })),
+        change: opt(str({ description: 'What was modified or proposed.' })),
+        expectedImpact: opt(str({ description: 'Expected outcome before testing/evaluation.' })),
+        verificationTier: opt(oneOf(['tier0_none', 'tier1_smoke', 'tier2_eval_ab'] as const, { description: 'Verification tier used.' })),
+        verificationStatus: opt(oneOf(['pending', 'met', 'partial', 'missed', 'regressed', 'skipped'] as const, { description: 'Whether actual results met expectations.' })),
+        verificationSummary: opt(str({ description: 'Actual test/eval results and verdict.' })),
+        beforeSummary: opt(str({ description: 'Measured baseline metrics before change.' })),
+        afterSummary: opt(str({ description: 'Measured metrics after change.' })),
+        risksAndSideEffects: opt(str({ description: 'Potential blast radius, tradeoffs, or unverified conditions.' })),
+        nextSteps: opt(str({ description: 'Follow-up plan or watch items.' })),
+        sourceSessionIds: opt(arr(int(), { description: 'Related root session IDs.' })),
+        issueUrl: opt(str({ description: 'Optional GitHub Issue URL for Class B platform escalations.' })),
+      }),
+      execute: async (args, api, context) => {
+        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
+        const targetId = args.targetKind === 'profile'
+          ? (listProfiles().find(p => p.name.toLowerCase() === args.targetName.trim().toLowerCase())?.id ?? args.targetName.trim())
+          : args.targetKind === 'team'
+            ? ((store.read().teams ?? []).find(t => t.name.toLowerCase() === args.targetName.trim().toLowerCase())?.id ?? args.targetName.trim())
+            : args.targetName.trim()
+        const event = await governanceLog.append({
+          kind: args.kind ?? 'briefing',
+          actor: {
+            kind: 'agent',
+            name: info?.profile?.name ?? 'Agent',
+            sessionId: api.conversationId,
+          },
+          target: {
+            kind: args.targetKind,
+            id: targetId,
+            name: args.targetName.trim(),
+          },
+          title: args.title.trim(),
+          background: args.background,
+          problem: args.problem,
+          change: args.change,
+          expectedImpact: args.expectedImpact,
+          verification: args.verificationStatus || args.verificationSummary || args.verificationTier ? {
+            tier: args.verificationTier,
+            status: args.verificationStatus ?? 'pending',
+            summary: args.verificationSummary,
+            beforeSummary: args.beforeSummary,
+            afterSummary: args.afterSummary,
+          } : undefined,
+          risksAndSideEffects: args.risksAndSideEffects,
+          nextSteps: args.nextSteps,
+          sourceSessionIds: args.sourceSessionIds ?? [api.conversationId],
+          issueUrl: args.issueUrl,
+        })
+        return {
+          output: [{ type: 'text', text: JSON.stringify({ status: 'published', eventId: event.id, createdAt: event.createdAt }, null, 2) }],
+        }
+      },
+    })],
+  })
+  registry.install(listGovernanceEventsExt)
+  registry.install(publishGovernanceBriefingExt)
   const publishArtifactExt = defineExtension({
     name: 'profile-tool-publish_artifact',
     tools: artifacts.tools ?? [],
@@ -592,6 +693,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   const agentAdmin = agentManagementExtension({
     store,
+    governanceLog,
     listProfiles,
     listTeams: () => store.read().teams ?? [],
     listSkills: async workspacePath => readSkills(workspacePath),
@@ -635,6 +737,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(selection.has('get_project_cost_report') ? [projectCostExt] : []),
       ...(selection.has('inspect_session_trace') ? [inspectSessionTraceExt] : []),
       ...(selection.has('list_anomaly_sessions') ? [listAnomalySessionsExt] : []),
+      ...(selection.has('list_governance_events') ? [listGovernanceEventsExt] : []),
+      ...(selection.has('publish_governance_briefing') ? [publishGovernanceBriefingExt] : []),
       ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
       ...(allowAskUser && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
       ...(allowSubagents && selection.has('list_agents') ? [listAgentsExt] : []),
@@ -1229,6 +1333,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   return {
     mcp,
     memory,
+    governanceLog,
     osSandbox,
     extensions: piExtensions,
     initEvals(resolveTarget: EvalRuntimeBridge['resolveTarget']): EvalManager {
@@ -1308,7 +1413,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           return () => { evalAllowedCwds.delete(cwd) }
         },
       }
-      evalManager = createEvalManager(harness, storage, modelManager, store, bridge)
+      evalManager = createEvalManager(harness, storage, modelManager, store, bridge, governanceLog)
       return evalManager
     },
     async feedbackCandidates(): Promise<EvalFeedbackCandidate[]> {

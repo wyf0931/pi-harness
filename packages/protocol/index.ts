@@ -759,6 +759,8 @@ export const PROFILE_TOOLS = [
   'get_project_cost_report',
   'inspect_session_trace',
   'list_anomaly_sessions',
+  'list_governance_events',
+  'publish_governance_briefing',
   'generate_image',
   'classify_text',
   ...AGENT_ADMIN_TOOLS,
@@ -1665,6 +1667,82 @@ export type EvalComposeInput = {
   newProfileName?: string
   reflection?: string
   force?: boolean
+}
+
+// #203 Governance Event Bus, Versioned Change Ledger & Executive Briefing Feed
+export type GovernanceEventKind =
+  | 'diagnosis'
+  | 'proposal_created'
+  | 'probe_completed'
+  | 'version_applied'
+  | 'version_rolled_back'
+  | 'issue_escalated'
+  | 'briefing'
+
+export type GovernanceVerificationTier = 'tier0_none' | 'tier1_smoke' | 'tier2_eval_ab'
+export type GovernanceVerificationStatus = 'pending' | 'met' | 'partial' | 'missed' | 'regressed' | 'skipped'
+
+export type GovernanceTargetSnapshot = {
+  kind: 'profile' | 'team'
+  name: string
+  description?: string
+  instructions?: string
+  tools?: ProfileTool[]
+  skillIds?: string[]
+  extensionIds?: string[]
+  mcpServers?: string[]
+  memory?: ProfileMemoryConfig
+  worktreeDefault?: ProfileWorktreeDefault
+  workflow?: string
+  mode?: TeamMode
+  leaderProfileId?: string
+  members?: TeamMember[]
+  budget?: TeamBudget
+}
+
+export type GovernanceEvent = {
+  id: string
+  createdAt: number
+  kind: GovernanceEventKind
+  actor: {
+    kind: 'agent' | 'user' | 'system'
+    name: string
+    sessionId?: number
+  }
+  target: {
+    kind: 'profile' | 'team' | 'platform'
+    id: string
+    name: string
+    fromVersion?: number
+    toVersion?: number
+  }
+  title: string
+  background?: string
+  problem?: string
+  change?: string
+  expectedImpact?: string
+  verification?: {
+    tier?: GovernanceVerificationTier
+    status: GovernanceVerificationStatus
+    summary?: string
+    beforeSummary?: string
+    afterSummary?: string
+    paretoStatus?: EvalParetoStatus
+    runId?: string
+    proposalId?: string
+  }
+  risksAndSideEffects?: string
+  nextSteps?: string
+  sourceSessionIds?: number[]
+  issueUrl?: string
+  beforeSnapshot?: GovernanceTargetSnapshot
+  afterSnapshot?: GovernanceTargetSnapshot
+  rollbackOfEventId?: string
+  rolledBackByEventId?: string
+}
+
+export type GovernanceEventInput = Omit<GovernanceEvent, 'id' | 'createdAt' | 'rolledBackByEventId'> & {
+  createdAt?: number
 }
 
 // #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents / Teams)

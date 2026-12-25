@@ -1,5 +1,5 @@
 import type {
-  AnomalySessionSummary, SessionDiagnosticReport,
+  AnomalySessionSummary, GovernanceEvent, SessionDiagnosticReport,
   AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, FileRevealTarget, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
@@ -156,6 +156,18 @@ export const controls = {
     request<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection }>(`/evals/proposals/${encodeURIComponent(proposalId)}/rollback`, reason ? { reason } : {}),
   evalDismissProposal: (proposalId: string) =>
     request<EvalHarnessProposal>(`/evals/proposals/${encodeURIComponent(proposalId)}/dismiss`, {}),
+  governanceEvents: (params?: { targetKind?: string; targetId?: string; kind?: string; status?: string; limit?: number }) => {
+    const query = new URLSearchParams()
+    if (params?.targetKind) query.set('targetKind', params.targetKind)
+    if (params?.targetId) query.set('targetId', params.targetId)
+    if (params?.kind) query.set('kind', params.kind)
+    if (params?.status) query.set('status', params.status)
+    if (params?.limit) query.set('limit', String(params.limit))
+    const suffix = query.toString()
+    return request<GovernanceEvent[]>(suffix ? `/governance/events?${suffix}` : '/governance/events')
+  },
+  rollbackGovernanceEvent: (eventId: string, reason?: string) =>
+    request<GovernanceEvent>(`/governance/events/${encodeURIComponent(eventId)}/rollback`, reason ? { reason } : {}),
   registrySources: (kind: RegistryResourceKind) =>
     request<{ kind: RegistryResourceKind; sources: RegistrySource[]; installScope: RegistryInstallScope }>(`/registry/${kind}/sources`),
   saveRegistrySources: (kind: RegistryResourceKind, sources: RegistrySource[], installScope?: RegistryInstallScope) =>

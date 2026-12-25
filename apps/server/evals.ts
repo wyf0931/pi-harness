@@ -13,6 +13,8 @@ import {
   previewHfRows,
 } from '../../packages/pi-adapter/eval-datasets.ts'
 import type { EvalManager } from '../../packages/pi-adapter/evals.ts'
+import { snapshotProfile, snapshotTeam } from '../../packages/pi-adapter/governance-log.ts'
+import type { GovernanceLog } from '../../packages/pi-adapter/governance-log.ts'
 import type { ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 import type { manageProfiles } from './profiles.ts'
@@ -167,6 +169,7 @@ export function registerEvals(
   server: FastifyInstance,
   deps: {
     evals: EvalManager
+    governanceLog?: GovernanceLog
     preferences: PreferenceStore
     workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
     profiles: ReturnType<typeof manageProfiles>
@@ -184,7 +187,7 @@ export function registerEvals(
     } | undefined>
   },
 ) {
-  const { evals, preferences, workspaces, profiles, teams, models } = deps
+  const { evals, governanceLog, preferences, workspaces, profiles, teams, models } = deps
 
   function buildHarnessSnapshot(
     workspace: { id: string; label: string },
@@ -770,10 +773,13 @@ export function registerEvals(
     const isTeamTarget = proposal.targetKind === 'team'
     let composedProfileId = proposal.targetProfileId
     let previousSnapshot: { instructions?: string; tools?: string[]; workflow?: string; budget?: import('../../packages/protocol/index.ts').TeamBudget } | undefined
+    let govBefore: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
+    let govAfter: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
 
     if (isTeamTarget) {
       const targetTeam = teams.find(proposal.targetProfileId)
       if (!targetTeam) return reply.code(404).send({ error: 'Target team not found.' })
+      govBefore = snapshotTeam(targetTeam)
       previousSnapshot = {
         workflow: targetTeam.workflow,
         ...(targetTeam.budget ? { budget: { ...targetTeam.budget } } : {}),
@@ -788,6 +794,7 @@ export function registerEvals(
           ...(targetTeam.budget ? { budget: targetTeam.budget } : {}),
         })
         if ('error' in res) return reply.code(400).send({ error: res.error })
+        govAfter = snapshotTeam(res.team)
       } else {
         const name = body.newProfileName?.trim() || `${targetTeam.name} (Optimized ${new Date().toISOString().slice(11, 16)})`
         const created = await teams.add({
@@ -804,6 +811,7 @@ export function registerEvals(
     } else {
       const target = profiles.find(proposal.targetProfileId)
       if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
+      govBefore = snapshotProfile(target)
       previousSnapshot = {
         instructions: target.instructions,
         ...(target.tools ? { tools: [...target.tools] } : {}),
@@ -824,6 +832,8 @@ export function registerEvals(
             tools: target.tools,
             memory: target.memory,
           })
+          const updated = profiles.find(DEFAULT_PROFILE_ID)
+          if (updated) govAfter = snapshotProfile(updated)
         } else {
           const res = await profiles.save(target.id, {
             name: target.name,
@@ -836,6 +846,7 @@ export function registerEvals(
             memory: target.memory,
           })
           if (!res.profile) return reply.code(400).send({ error: 'Could not update target profile.' })
+          govAfter = snapshotProfile(res.profile)
         }
       } else {
         const name = body.newProfileName?.trim() || `${target.name} (Optimized ${new Date().toISOString().slice(11, 16)})`
@@ -869,6 +880,35 @@ export function registerEvals(
         paretoStatus: proposal.paretoVerdict?.status,
       },
     )
+    if (result && body.mode === 'apply') {
+      const pareto = proposal.paretoVerdict
+      await governanceLog?.append({
+        kind: 'version_applied',
+        actor: { kind: 'user', name: 'Evaluations Compose' },
+        target: {
+          kind: isTeamTarget ? 'team' : 'profile',
+          id: proposal.targetProfileId,
+          name: proposal.targetProfileName,
+        },
+        title: `Applied Harness² proposal to "${proposal.targetProfileName}"`,
+        background: `Promoted from dataset "${proposal.datasetName}" (base run ${proposal.baseRunId.slice(0, 8)}).`,
+        change: body.reflection ?? proposal.rationale,
+        verification: {
+          tier: proposal.probeRunId ? 'tier2_eval_ab' : 'tier0_none',
+          status: pareto?.status === 'pareto_improved'
+            ? 'met'
+            : pareto?.status === 'regressed'
+              ? 'regressed'
+              : proposal.probeRunId ? 'partial' : 'skipped',
+          summary: pareto?.reasons.join(' ') || (passRateDelta !== undefined ? `Pass rate delta: ${Math.round(passRateDelta * 100)}%.` : 'Applied directly.'),
+          paretoStatus: pareto?.status,
+          runId: proposal.probeRunId,
+          proposalId: proposal.id,
+        },
+        beforeSnapshot: govBefore,
+        afterSnapshot: govAfter,
+      }).catch(() => {})
+    }
     return result ?? reply.code(404).send({ error: 'Proposal not found.' })
   })
 
@@ -881,9 +921,12 @@ export function registerEvals(
       return reply.code(409).send({ error: 'This proposal cannot be rolled back because no prior snapshot was recorded.' })
     }
 
+    let govBefore: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
+    let govAfter: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
     if (proposal.targetKind === 'team') {
       const targetTeam = teams.find(proposal.targetProfileId)
       if (!targetTeam) return reply.code(404).send({ error: 'Target team not found.' })
+      govBefore = snapshotTeam(targetTeam)
       const res = await teams.save(targetTeam.id, {
         name: targetTeam.name,
         workflow: proposal.previousSnapshot.workflow ?? proposal.baseInstructions,
@@ -893,9 +936,11 @@ export function registerEvals(
         ...(proposal.previousSnapshot.budget ? { budget: proposal.previousSnapshot.budget } : {}),
       })
       if ('error' in res) return reply.code(400).send({ error: res.error })
+      govAfter = snapshotTeam(res.team)
     } else {
       const target = profiles.find(proposal.targetProfileId)
       if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
+      govBefore = snapshotProfile(target)
       const restoredInstructions = proposal.previousSnapshot.instructions ?? proposal.baseInstructions
       if (target.id === DEFAULT_PROFILE_ID) {
         await profiles.saveDefault({
@@ -910,6 +955,8 @@ export function registerEvals(
           tools: target.tools,
           memory: target.memory,
         })
+        const updated = profiles.find(DEFAULT_PROFILE_ID)
+        if (updated) govAfter = snapshotProfile(updated)
       } else {
         const res = await profiles.save(target.id, {
           name: target.name,
@@ -922,10 +969,28 @@ export function registerEvals(
           memory: target.memory,
         })
         if (!res.profile) return reply.code(400).send({ error: 'Could not restore target profile.' })
+        govAfter = snapshotProfile(res.profile)
       }
     }
 
     const result = await evals.markProposalRolledBack(proposal.id, body?.reason)
+    if (result) {
+      await governanceLog?.append({
+        kind: 'version_rolled_back',
+        actor: { kind: 'user', name: 'Evaluations Rollback' },
+        target: {
+          kind: proposal.targetKind ?? 'profile',
+          id: proposal.targetProfileId,
+          name: proposal.targetProfileName,
+        },
+        title: `Rolled back "${proposal.targetProfileName}" to pre-proposal snapshot`,
+        problem: body?.reason?.trim() || 'Proposal reverted by operator.',
+        change: 'Restored prior instructions/workflow snapshot.',
+        verification: { tier: 'tier0_none', status: 'met', summary: 'Prior snapshot restored.', proposalId: proposal.id },
+        beforeSnapshot: govBefore,
+        afterSnapshot: govAfter,
+      }).catch(() => {})
+    }
     return result ?? reply.code(404).send({ error: 'Proposal not found.' })
   })
 
@@ -933,5 +998,149 @@ export function registerEvals(
     const { id } = idParam.parse(request.params)
     const updated = await evals.dismissProposal(id)
     return updated ?? reply.code(404).send({ error: 'Proposal not found.' })
+  })
+
+  // #203 Governance Event Bus & Universal Version Rollback
+  server.get('/api/governance/events', async (request, reply) => {
+    if (!governanceLog) return []
+    const query = z.object({
+      targetKind: z.enum(['profile', 'team', 'platform']).optional(),
+      targetId: z.string().max(128).optional(),
+      kind: z.enum(['diagnosis', 'proposal_created', 'probe_completed', 'version_applied', 'version_rolled_back', 'issue_escalated', 'briefing']).optional(),
+      status: z.enum(['pending', 'met', 'partial', 'missed', 'regressed', 'skipped']).optional(),
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+    }).parse(request.query ?? {})
+    reply.header('Cache-Control', 'no-store')
+    return governanceLog.list(query)
+  })
+
+  server.post('/api/governance/events', async (request, reply) => {
+    if (!governanceLog) return reply.code(503).send({ error: 'Governance log is unavailable.' })
+    const body = z.object({
+      kind: z.enum(['diagnosis', 'proposal_created', 'probe_completed', 'version_applied', 'version_rolled_back', 'issue_escalated', 'briefing']).default('briefing'),
+      targetKind: z.enum(['profile', 'team', 'platform']),
+      targetId: z.string().trim().min(1).max(128),
+      targetName: z.string().trim().min(1).max(120),
+      title: z.string().trim().min(1).max(240),
+      background: z.string().max(4000).optional(),
+      problem: z.string().max(4000).optional(),
+      change: z.string().max(4000).optional(),
+      expectedImpact: z.string().max(4000).optional(),
+      verification: z.object({
+        tier: z.enum(['tier0_none', 'tier1_smoke', 'tier2_eval_ab']).optional(),
+        status: z.enum(['pending', 'met', 'partial', 'missed', 'regressed', 'skipped']),
+        summary: z.string().max(2000).optional(),
+        beforeSummary: z.string().max(1000).optional(),
+        afterSummary: z.string().max(1000).optional(),
+      }).optional(),
+      risksAndSideEffects: z.string().max(2000).optional(),
+      nextSteps: z.string().max(2000).optional(),
+      sourceSessionIds: z.array(z.number().int().positive()).max(20).optional(),
+      issueUrl: z.string().max(500).optional(),
+    }).parse(request.body)
+
+    const saved = await governanceLog.append({
+      kind: body.kind,
+      actor: { kind: 'user', name: 'Operator' },
+      target: { kind: body.targetKind, id: body.targetId, name: body.targetName },
+      title: body.title,
+      background: body.background,
+      problem: body.problem,
+      change: body.change,
+      expectedImpact: body.expectedImpact,
+      verification: body.verification,
+      risksAndSideEffects: body.risksAndSideEffects,
+      nextSteps: body.nextSteps,
+      sourceSessionIds: body.sourceSessionIds,
+      issueUrl: body.issueUrl,
+    })
+    return reply.code(201).send(saved)
+  })
+
+  server.post('/api/governance/events/:id/rollback', async (request, reply) => {
+    if (!governanceLog) return reply.code(503).send({ error: 'Governance log is unavailable.' })
+    const { id } = idParam.parse(request.params)
+    const body = z.object({ reason: z.string().trim().max(1000).optional() }).optional().parse(request.body ?? {})
+    const event = await governanceLog.get(id)
+    if (!event) return reply.code(404).send({ error: 'Governance event not found.' })
+    if (event.kind !== 'version_applied' || !event.beforeSnapshot) {
+      return reply.code(409).send({ error: 'This event does not have a restorable pre-change snapshot.' })
+    }
+    if (event.rolledBackByEventId) {
+      return reply.code(409).send({ error: 'This version change has already been rolled back.' })
+    }
+
+    const snap = event.beforeSnapshot
+    let currentBefore: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
+    let restoredAfter: import('../../packages/protocol/index.ts').GovernanceTargetSnapshot | undefined
+
+    if (snap.kind === 'team') {
+      const targetTeam = teams.find(event.target.id)
+      if (!targetTeam) return reply.code(404).send({ error: 'Target team not found.' })
+      currentBefore = snapshotTeam(targetTeam)
+      const res = await teams.save(targetTeam.id, {
+        name: snap.name || targetTeam.name,
+        workflow: snap.workflow ?? targetTeam.workflow,
+        mode: snap.mode ?? targetTeam.mode,
+        leaderProfileId: snap.leaderProfileId ?? targetTeam.leaderProfileId,
+        members: snap.members ?? targetTeam.members,
+        ...(snap.budget ? { budget: snap.budget } : {}),
+      })
+      if ('error' in res) return reply.code(400).send({ error: res.error })
+      restoredAfter = snapshotTeam(res.team)
+    } else {
+      const target = profiles.find(event.target.id)
+      if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
+      currentBefore = snapshotProfile(target)
+      if (target.id === DEFAULT_PROFILE_ID) {
+        await profiles.saveDefault({
+          description: snap.description ?? target.description,
+          instructions: snap.instructions ?? target.instructions,
+          skillIds: snap.skillIds ?? target.skillIds,
+          extensionIds: snap.extensionIds ?? target.extensionIds ?? [],
+          mcpServers: snap.mcpServers ?? target.mcpServers,
+          inheritSkills: target.inheritSkills ?? true,
+          inheritExtensions: target.inheritExtensions ?? true,
+          inheritMcp: target.inheritMcp ?? true,
+          tools: snap.tools ?? target.tools,
+          memory: snap.memory ?? target.memory,
+        })
+        const updated = profiles.find(DEFAULT_PROFILE_ID)
+        if (updated) restoredAfter = snapshotProfile(updated)
+      } else {
+        const res = await profiles.save(target.id, {
+          name: snap.name || target.name,
+          description: snap.description ?? target.description,
+          instructions: snap.instructions ?? target.instructions,
+          skillIds: snap.skillIds ?? target.skillIds,
+          extensionIds: snap.extensionIds ?? target.extensionIds ?? [],
+          mcpServers: snap.mcpServers ?? target.mcpServers,
+          tools: snap.tools ?? target.tools,
+          memory: snap.memory ?? target.memory,
+          worktreeDefault: snap.worktreeDefault ?? target.worktreeDefault,
+        })
+        if (!res.profile) return reply.code(400).send({ error: 'Could not restore target profile.' })
+        restoredAfter = snapshotProfile(res.profile)
+      }
+    }
+
+    const rolledEvent = await governanceLog.append({
+      kind: 'version_rolled_back',
+      actor: { kind: 'user', name: 'Governance Rollback' },
+      target: {
+        kind: event.target.kind,
+        id: event.target.id,
+        name: event.target.name,
+      },
+      title: `Rolled back "${event.target.name}" to v${event.target.fromVersion ?? 1} (reverted "${event.title.slice(0, 80)}")`,
+      background: `Triggered from Governance Log event ${event.id.slice(0, 8)}.`,
+      problem: body?.reason?.trim() || 'Change reverted by human operator.',
+      change: `Restored full snapshot from before v${event.target.toVersion ?? '?'}.`,
+      verification: { tier: 'tier0_none', status: 'met', summary: 'Configuration rolled back and persisted immediately.' },
+      beforeSnapshot: currentBefore,
+      afterSnapshot: restoredAfter,
+      rollbackOfEventId: event.id,
+    })
+    return rolledEvent
   })
 }

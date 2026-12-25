@@ -17,8 +17,8 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
   assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models', 'system'])
   assert.deepEqual(groups.map(group => group.tools), [
-    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions'],
-    ['write', 'edit', 'publish_artifact'],
+    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events'],
+    ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'],
     ['bash', 'codemode'],
     ['delegate_agent', 'list_agents', 'ask_user'],
     ['search_tools'],
@@ -264,8 +264,8 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const panel = dialog.getByRole('tabpanel', { name: 'Tools' })
     const expectedGroups = [
-      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions'] },
-      { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact'] },
+      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events'] },
+      { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'] },
       { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
       { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
