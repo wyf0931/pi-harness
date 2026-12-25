@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { normalizeShellCommand } from '../packages/pi-adapter/guardrails.ts'
 import { eventUntil, fixture, json } from './host.mjs'
 
 function sseReply(response, model, delta, finishReason) {
@@ -334,6 +335,125 @@ test('OpenTelemetry OTLP/HTTP exporter is disabled by default, streams spans whe
     otlpCollector.close()
     modelEndpoint.closeAllConnections()
     modelEndpoint.close()
+    await working.close()
+  }
+})
+
+test('Doom-loop detects normalized repetitive shell commands without file edits and resets after write/edit (#193)', { timeout: 60_000 }, async () => {
+  // 1. Unit check: real repetitive pytest invocations collapse to one canonical key
+  const variants = [
+    'cd /tmp/proj && .venv/bin/python -m pytest -q 2>&1 | tail -8',
+    'cd /tmp/proj; .venv/bin/python -m pytest -q 2>&1 | grep -E "passed|failed" | tail -3',
+    'cd /tmp/proj; mkdir -p .probe; .venv/bin/python -m pytest -q > .probe/pt.txt 2>&1; echo "exit=$?"; tail -3 .probe/pt.txt',
+  ]
+  const canonical = variants.map(normalizeShellCommand)
+  assert.deepEqual(canonical, [
+    '.venv/bin/python -m pytest -q',
+    '.venv/bin/python -m pytest -q',
+    '.venv/bin/python -m pytest -q',
+  ])
+
+  // 2. End-to-end check: 3 repetitive shell runs trigger steer; intervening write resets counter
+  const working = await fixture()
+  let sawShellSteer = false
+  let repeatStep = 0
+  let editResetStep = 0
+
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { messages, model } = JSON.parse(Buffer.concat(chunks))
+    const allUser = messages.filter(m => m.role === 'user').map(m => String(m.content)).join('\n')
+    const lastUser = String(messages.findLast(m => m.role === 'user')?.content ?? '')
+
+    if (allUser.includes('SCENARIO_REPEAT_SHELL')) {
+      if (lastUser.includes('same shell command') && lastUser.includes('[Guardrail]')) {
+        sawShellSteer = true
+        return sseReply(response, model, { content: 'Stopped repeating shell command after guardrail steer.' }, 'stop')
+      }
+      repeatStep += 1
+      const cmds = [
+        'cd . && node -e "console.log(123)" 2>&1 | tail -1',
+        'cd .; node -e "console.log(123)" 2>&1 | grep 123',
+        'cd . && node -e "console.log(123)" > /tmp/o.txt 2>&1; tail -1 /tmp/o.txt',
+      ]
+      return sseReply(response, model, {
+        tool_calls: [{
+          index: 0,
+          id: 'call_rep_' + repeatStep,
+          type: 'function',
+          function: { name: 'bash', arguments: JSON.stringify({ command: cmds[(repeatStep - 1) % cmds.length] }) },
+        }],
+      }, 'tool_calls')
+    }
+
+    if (allUser.includes('SCENARIO_EDIT_RESET')) {
+      if (lastUser.includes('same shell command')) {
+        return sseReply(response, model, { content: 'UNEXPECTED_STEER' }, 'stop')
+      }
+      editResetStep += 1
+      // Pattern: bash, bash, write, bash, bash -> should NEVER trigger threshold 3
+      if (editResetStep === 3) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_write_reset',
+            type: 'function',
+            function: { name: 'write', arguments: JSON.stringify({ path: 'touched.txt', content: 'updated\n' }) },
+          }],
+        }, 'tool_calls')
+      }
+      if (editResetStep <= 5) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_ok_' + editResetStep,
+            type: 'function',
+            function: { name: 'bash', arguments: JSON.stringify({ command: 'node -e "console.log(456)" | tail -1' }) },
+          }],
+        }, 'tool_calls')
+      }
+      return sseReply(response, model, { content: 'EDIT_RESET_CLEAN' }, 'stop')
+    }
+
+    return sseReply(response, model, { content: 'OK' }, 'stop')
+  })
+
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Shell Loop Fixture',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Shell Loop Fixture').id
+    const model = { provider, modelId: 'fixture' }
+
+    const chat1 = await json(host, '/sessions', { status: 201, body: { model } })
+    await json(host, `/sessions/${chat1.id}/messages`, {
+      status: 202,
+      body: { text: 'SCENARIO_REPEAT_SHELL', requestId: randomUUID() },
+    })
+    const done1 = await eventUntil(host, chat1.id, frame => !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.final), 'repeat shell steered')
+    assert.equal(sawShellSteer, true, 'repetitive normalized shell command should trigger steer guardrail')
+    assert.equal(repeatStep, 3)
+    assert.ok(done1.messages.some(m => m.kind === 'assistant' && m.text.includes('Stopped repeating')))
+
+    const chat2 = await json(host, '/sessions', { status: 201, body: { model } })
+    await json(host, `/sessions/${chat2.id}/messages`, {
+      status: 202,
+      body: { text: 'SCENARIO_EDIT_RESET', requestId: randomUUID() },
+    })
+    const done2 = await eventUntil(host, chat2.id, frame => !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.final), 'edit reset finished')
+    assert.ok(done2.messages.some(m => m.kind === 'assistant' && m.text.includes('EDIT_RESET_CLEAN')), 'write between shell runs must reset counter')
+  } finally {
+    endpoint.closeAllConnections()
+    endpoint.close()
     await working.close()
   }
 })

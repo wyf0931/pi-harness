@@ -25,6 +25,9 @@ const GuardrailState = defineDoc<{
   loopKey?: string
   loopCount: number
   steeredLoopKey?: string
+  shellLoopKey?: string
+  shellLoopCount?: number
+  steeredShellLoopKey?: string
   selfHealCount: number
   lastRunAnchor?: number
 }>({
@@ -36,6 +39,57 @@ const GuardrailState = defineDoc<{
   checkpointWhen: () => false,
   initial: () => ({ loopCount: 0, selfHealCount: 0 }),
 })
+
+const FILE_MUTATING_TOOLS = new Set(['write', 'edit'])
+const TRIVIAL_SHELL_PREFIXES = /^(?:pwd|ls|ll|date|whoami|uname|echo|printf|true|false|git\s+status|git\s+branch|git\s+log)\b/i
+
+/**
+ * Canonicalize a shell command by stripping directory prefixes, temporary mkdir
+ * prefixes, output redirections, and trailing output-inspection pipes/segments
+ * (e.g. `| grep`, `| tail`, `> log; tail -3 log`) so repetitive executions of the
+ * same expensive command (like `pytest -q`) share one signature.
+ */
+export function normalizeShellCommand(command: string): string {
+  let text = command.replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  // Strip leading `cd <dir> &&` / `;` and `mkdir -p <dir> &&` / `;` wrappers.
+  for (let i = 0; i < 4; i += 1) {
+    const stripped = text
+      .replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*)/i, '')
+      .replace(/^(?:mkdir\s+-p\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*)/i, '')
+      .trim()
+    if (stripped === text) break
+    text = stripped
+  }
+  // Drop trailing inspection commands chained with `;` or `&&` (echo exit code, tail/head/cat/wc log).
+  const segments = text.split(/\s*(?:;|&&)\s*/).filter(Boolean)
+  const kept: string[] = []
+  for (const seg of segments) {
+    if (kept.length > 0 && /^(?:echo|printf|tail|head|cat|wc|grep|rg|sed|awk)\b/i.test(seg)) {
+      continue
+    }
+    kept.push(seg)
+  }
+  text = (kept[0] ?? text).trim()
+  // Strip trailing filter pipes (`| tail ...`, `| grep ...`, `| head ...`, `| wc ...`, `| tr ...`, `| tee ...`).
+  const pipeParts = text.split(/\s*\|\s*/)
+  const primaryParts = [pipeParts[0] ?? '']
+  for (let i = 1; i < pipeParts.length; i += 1) {
+    const part = pipeParts[i].trim()
+    if (/^(?:tail|head|grep|egrep|fgrep|rg|wc|tr|sed|awk|tee|cut|sort|uniq)\b/i.test(part)) {
+      break
+    }
+    primaryParts.push(part)
+  }
+  text = primaryParts.join(' | ')
+  // Strip redirections (`2>&1`, `1>&2`, `>/tmp/out`, `>> out.log`, `2>/dev/null`).
+  text = text
+    .replace(/\b[012]?>&[012]\b/g, ' ')
+    .replace(/(?:^|\s)[012]?>>?\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.slice(0, 180)
+}
 
 // High-confidence secret token patterns (low false-positive rate for autonomous operation).
 const HIGH_CONFIDENCE_SECRET_PATTERNS: readonly RegExp[] = [
@@ -162,7 +216,7 @@ async function recordGuardrailEvent(
   }, context)
 }
 
-type LoopCheckInput = { results: EntryId[] }
+type LoopCheckInput = { assistant?: EntryId; results: EntryId[] }
 type LoopCheckCheckpoint = { phase: 'start' }
 
 export function createGuardrailsExtension(readPolicy: () => GuardrailPolicy, commit: CommitFn) {
@@ -185,17 +239,95 @@ export function createGuardrailsExtension(readPolicy: () => GuardrailPolicy, com
 
         const analysis = await commit(async tx => {
           const state = await tx.doc(GuardrailState, work.conversationId)
-          const roundEntries = await Promise.all(work.input.results.map(entryId => tx.entry(entryId)))
+          const [assistantEntry, ...roundEntries] = await Promise.all([
+            work.input.assistant !== undefined ? tx.entry(work.input.assistant) : Promise.resolve(undefined),
+            ...work.input.results.map(entryId => tx.entry(entryId)),
+          ])
           const toolResults = roundEntries.flatMap(entry =>
             (entry?.model ?? []).filter((message): message is Extract<typeof message, { role: 'toolResult' }> => message.role === 'toolResult'),
           )
           if (!toolResults.length) return { decision: 'none' as const }
+
+          const toolCalls = (assistantEntry?.model ?? []).flatMap(message =>
+            message.role === 'assistant'
+              ? message.content.filter((part): part is Extract<typeof part, { type: 'toolCall' }> => part.type === 'toolCall')
+              : [],
+          )
+
+          // Any file mutation resets the repetitive-shell-command counter (edit -> test -> edit -> test is legitimate).
+          if (toolCalls.some(call => FILE_MUTATING_TOOLS.has(call.name))) {
+            state.shellLoopKey = undefined
+            state.shellLoopCount = 0
+            state.steeredShellLoopKey = undefined
+          }
 
           const allFailed = toolResults.every(result => result.isError)
           if (!allFailed) {
             state.loopKey = undefined
             state.loopCount = 0
             state.steeredLoopKey = undefined
+
+            // Check normalized repetitive shell commands (e.g. re-running `pytest` with different `| tail` / `| grep` / `> log`).
+            const normalizedShells = toolCalls
+              .filter(call => call.name === 'bash')
+              .map(call => {
+                const cmd = commandOf((call.arguments ?? {}) as Record<string, unknown>)
+                return cmd ? normalizeShellCommand(cmd) : ''
+              })
+              .filter(cmd => cmd.length >= 6 && !TRIVIAL_SHELL_PREFIXES.test(cmd))
+
+            if (normalizedShells.length > 0 && toolCalls.every(call => call.name === 'bash')) {
+              const shellKey = [...new Set(normalizedShells)].sort().join(' || ')
+              if (state.shellLoopKey === shellKey) {
+                state.shellLoopCount = (state.shellLoopCount ?? 0) + 1
+              } else {
+                state.shellLoopKey = shellKey
+                state.shellLoopCount = 1
+                state.steeredShellLoopKey = undefined
+              }
+              const count = state.shellLoopCount ?? 1
+              if (count >= policy.doomLoopTerminateThreshold) {
+                const action: GuardrailAction = policy.mode === 'audit' ? 'audit' : 'tripwire'
+                await tx.appendEntry(GuardrailEventEntry, work.conversationId, {
+                  data: {
+                    ruleId: 'doom-loop-protection',
+                    stage: 'loop',
+                    action,
+                    severity: 'high',
+                    toolName: 'bash',
+                    summary: action === 'tripwire'
+                      ? `Tripwire triggered: repeated shell command "${shellKey.slice(0, 100)}" ${count} times without modifying files.`
+                      : `Audit: repeated shell command "${shellKey.slice(0, 100)}" ${count} times without modifying files (tripwire suppressed in audit mode).`,
+                    at: Date.now(),
+                  },
+                })
+                if (action === 'tripwire') {
+                  state.shellLoopKey = undefined
+                  state.shellLoopCount = 0
+                  state.steeredShellLoopKey = undefined
+                  return { decision: 'terminate' as const }
+                }
+              } else if (count >= policy.doomLoopSteerThreshold && state.steeredShellLoopKey !== shellKey) {
+                state.steeredShellLoopKey = shellKey
+                const action: GuardrailAction = policy.mode === 'audit' ? 'audit' : 'steer'
+                await tx.appendEntry(GuardrailEventEntry, work.conversationId, {
+                  data: {
+                    ruleId: 'doom-loop-protection',
+                    stage: 'loop',
+                    action,
+                    severity: 'warn',
+                    toolName: 'bash',
+                    summary: action === 'steer'
+                      ? `Doom-loop steer injected after ${count} repetitive shell runs of "${shellKey.slice(0, 100)}" without file edits.`
+                      : `Audit: repetitive shell command "${shellKey.slice(0, 100)}" ran ${count} times without file edits.`,
+                    at: Date.now(),
+                  },
+                })
+                if (action === 'steer') {
+                  return { decision: 'steer-shell' as const, shellKey, count }
+                }
+              }
+            }
             return { decision: 'none' as const }
           }
 
@@ -270,14 +402,17 @@ export function createGuardrailsExtension(readPolicy: () => GuardrailPolicy, com
           return { decision: 'none' as const }
         }, context)
 
-        if (analysis.decision === 'steer') {
+        if (analysis.decision === 'steer' || analysis.decision === 'steer-shell') {
           const handle = await runtime.conversation(work.conversationId, context)
+          const steerContent = analysis.decision === 'steer-shell'
+            ? `[Guardrail] You have run the same shell command ("${analysis.shellKey.slice(0, 120)}") ${analysis.count} times in a row without modifying any files. Stop re-running it with different filters or redirections; save the output once to a temporary log file and inspect it, or move on to the next step.`
+            : `[Guardrail] Tool "${analysis.toolName}" has failed ${analysis.count} times in a row with the same error. Stop repeating the same call; change your approach or explain the blocker concisely.`
           await runtime.commit(async tx => {
             if (handle) {
               await handle.admit(tx, {
                 type: 'input',
                 whenBusy: 'steer',
-                content: `[Guardrail] Tool "${analysis.toolName}" has failed ${analysis.count} times in a row with the same error. Stop repeating the same call; change your approach or explain the blocker concisely.`,
+                content: steerContent,
               })
             }
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
@@ -464,10 +599,10 @@ export function createGuardrailsExtension(readPolicy: () => GuardrailPolicy, com
       }),
 
       hook(GenerationTask, {
-        afterTools: async (_assistant, results) => {
+        afterTools: async (assistant, results) => {
           const policy = effectivePolicy()
           if (!isRuleEnabled(policy, 'doom-loop-protection') || !results.length) return undefined
-          return { tasks: [hookTask(doomLoopTask, { results: [...results] })] }
+          return { tasks: [hookTask(doomLoopTask, { assistant, results: [...results] })] }
         },
 
         onYield: async (answer, api, context) => {
