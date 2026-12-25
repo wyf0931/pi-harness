@@ -178,6 +178,35 @@ test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges,
 
     // One-click jump into Trace
     await tree.getByRole('button', { name: 'View trace' }).click()
+    const overview = page.getByRole('region', { name: 'Timing overview' })
+    await overview.waitFor()
+
+    // Multi-agent Trace defaults to coarse-grained Agents swimlane timeline
+    const switchGroup = overview.getByRole('group', { name: 'Overview display mode' })
+    await switchGroup.waitFor()
+    assert.equal(await switchGroup.getByRole('button', { name: 'Agents' }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await overview.locator('.trace-agent-row').count(), traceRes.selected.members.length)
+    assert.ok(await overview.locator('.trace-agent-burst').count() >= 2, 'expected merged activity bursts on agent lanes')
+
+    // Clicking an agent lane filters the Timeline rows below
+    const specLane = overview.locator('.trace-agent-row').getByRole('button', { name: /Trace Specialist timeline/ })
+    await specLane.click()
+    assert.equal(await specLane.getAttribute('aria-pressed'), 'true')
+    const laneFilteredRows = await page.locator('tr.trace-step').count()
+    assert.ok(laneFilteredRows >= 1 && laneFilteredRows < traceRes.selected.steps.length, 'expected agent lane click to narrow rows')
+
+    // Toggle to Model & tools detail view (scoped to selected agent)
+    await switchGroup.getByRole('button', { name: 'Model & tools' }).click()
+    assert.equal(await switchGroup.getByRole('button', { name: 'Model & tools' }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await overview.locator('.trace-overview-row').count(), 3, 'expected Input/Model/Tool lanes in details mode')
+    await overview.getByText('Showing Trace Specialist').waitFor()
+    await overview.getByRole('button', { name: 'Show all' }).click()
+
+    // Toggle back to Agents view
+    await switchGroup.getByRole('button', { name: 'Agents' }).click()
+    assert.equal(await overview.locator('.trace-agent-row').count(), traceRes.selected.members.length)
+
+    // Existing member filter bar works in sync
     const membersBar = page.getByRole('group', { name: 'Filter trace by agent' })
     await membersBar.waitFor()
     const specChip = membersBar.getByRole('button', { name: /Trace Specialist/ })
@@ -190,8 +219,10 @@ test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges,
     await membersBar.getByRole('button', { name: /^All \(/ }).click()
     assert.ok(await page.locator('.trace-seat-badge').count() >= 1, 'expected seat badges on multi-agent trace rows')
 
-    // 390px mobile overflow safety
+    // 390px mobile overflow safety in both Agents and Model & tools views
     await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+    await switchGroup.getByRole('button', { name: 'Model & tools' }).click()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   } finally {
     await browser?.close()
