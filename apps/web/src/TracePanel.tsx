@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, History, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, History, Stethoscope, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 import { TraceOverview, shortSeatLabel, traceBounds } from './TraceOverview.tsx'
@@ -100,8 +100,8 @@ function modelPreview(step: TraceStep) {
   return rest
 }
 
-export function TracePanel({ sessionId, target, choose }: {
-  sessionId: number; target?: string; choose: (id: string) => void
+export function TracePanel({ sessionId, target, choose, onDiagnose }: {
+  sessionId: number; target?: string; choose: (id: string) => void; onDiagnose?: (sessionId: number, runId?: string) => void
 }) {
   const { t, formatDateTime } = useI18n()
   const [pages, setPages] = useState<string[]>([])
@@ -155,6 +155,10 @@ export function TracePanel({ sessionId, target, choose }: {
             download title={t('trace.downloadJsonl')}>
             <Download size={12} aria-hidden="true" /> {t('common.export')}
           </a>
+          {onDiagnose && <button type="button" className="btn btn-ghost btn-xs" title={t('trace.diagnoseTitle')}
+            onClick={() => onDiagnose(sessionId, selected.run.id)}>
+            <Stethoscope size={12} aria-hidden="true" /> {t('trace.diagnoseShort')}
+          </button>}
           <button type="button" className="btn btn-ghost btn-xs" title={t('trace.saveToEvalTitle')}
             onClick={() => setSavingEval(true)}>
             <FlaskConical size={12} aria-hidden="true" /> {t('trace.saveToEvalShort')}

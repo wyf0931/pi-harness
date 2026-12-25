@@ -25,6 +25,7 @@ export type ControlProps = {
   close: () => void
   changed: () => void
   openSession: (id: number, trace?: string) => void
+  diagnoseSession?: (sessionId: number, runId?: string) => void
   useSkill: (content: string) => void
   useProfile: (selection: string) => void
 }
@@ -62,7 +63,7 @@ type Slots = {
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': { sessionId: number; message: AssistantMessage; forkDisabledReason?: string; onForked?: (session: Session) => void }
   'composer.stats': { usage?: ReplyUsage; contextUsage?: ContextUsage; stats?: SessionStats; choice?: ModelChoice; catalogRevision?: object }
-  'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void }
+  'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void; onDiagnose?: (sessionId: number, runId?: string) => void }
   'workspace.worktree-picker': WorktreePickerProps
   'conversation.git-badge': TopbarGitBadgeProps
   'conversation.git-panel': GitPanelProps
