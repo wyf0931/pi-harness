@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, History, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
-import { TraceOverview, traceBounds } from './TraceOverview.tsx'
+import { TraceOverview, shortSeatLabel, traceBounds } from './TraceOverview.tsx'
+import type { TraceOverviewMode } from './TraceOverview.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
 import { ArtifactDialog } from './ArtifactsPage.tsx'
@@ -182,11 +183,13 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const [stepId, setStepId] = useState<string>()
   const [filter, setFilter] = useState<StepFilter>('all')
   const [selectedSeat, setSelectedSeat] = useState<string>()
+  const [overviewModeChoice, setOverviewModeChoice] = useState<TraceOverviewMode>()
   const [jumpTarget, setJumpTarget] = useState<{ id: string }>()
   const [drawerTop, setDrawerTop] = useState<number>()
   const detailRef = useRef<HTMLElement>(null)
   const timeline = useRef<HTMLTableElement>(null)
   const hasMultipleSeats = Boolean(members && members.length > 1)
+  const overviewMode: TraceOverviewMode = hasMultipleSeats ? (overviewModeChoice ?? 'agents') : 'details'
 
   function stepPreview(item: TraceStep) {
     if (item.kind === 'tool') return toolPreview(item)
@@ -262,9 +265,14 @@ function TraceTimeline({ selected, turn, openArtifact }: {
 
   function jump(id: string) {
     setFilter('all')
-    setSelectedSeat(undefined)
+    const targetStep = steps.find(item => item.id === id)
+    if (selectedSeat && targetStep?.seat !== selectedSeat) setSelectedSeat(undefined)
     setStepId(id)
     setJumpTarget({ id })
+  }
+
+  function toggleSeat(seat: string) {
+    setSelectedSeat(current => current === seat ? undefined : seat)
   }
 
   const indexedSteps = steps.map((item, index) => ({ item, number: index + 1 }))
@@ -341,9 +349,9 @@ function TraceTimeline({ selected, turn, openArtifact }: {
             data-active={active} data-status={member.status} data-kind={member.kind}
             aria-pressed={active}
             title={member.truncated ? t('trace.memberTruncatedHint', { seat: member.seat }) : member.seat}
-            onClick={() => setSelectedSeat(current => current === member.seat ? undefined : member.seat)}>
+            onClick={() => toggleSeat(member.seat)}>
             <span className="trace-member-dot" data-status={member.status} aria-hidden="true" />
-            <span className="trace-member-name">{member.seat}</span>
+            <span className="trace-member-name">{shortSeatLabel(member.seat)}</span>
             <span className="trace-member-meta">
               {member.steps}
               {member.totalTokens !== undefined ? ` · ${formatCompactTokens(member.totalTokens)}` : ''}
@@ -363,7 +371,15 @@ function TraceTimeline({ selected, turn, openArtifact }: {
           })}
         </span>)}
       </div> : null}
-      <TraceOverview selected={selected} active={stepId} jump={jump} />
+      <TraceOverview
+        selected={selected}
+        active={stepId}
+        jump={jump}
+        mode={overviewMode}
+        onModeChange={setOverviewModeChoice}
+        selectedSeat={selectedSeat}
+        onSelectSeat={toggleSeat}
+      />
     </div>
 
     <div className="trace-table-bar">
@@ -443,7 +459,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
                       <span>{item.kind === 'stage' && item.stageAction ? t(stageActionLabelKey(item.stageAction)) : stepLabel(item.name, item.kind)}</span>
                     </button>
                     {hasMultipleSeats && item.seat && item.kind !== 'member' && (
-                      <span className="trace-seat-badge" title={item.seat}>{item.seat}</span>
+                      <span className="trace-seat-badge" title={item.seat}>{shortSeatLabel(item.seat)}</span>
                     )}
                     {preview && <span className="trace-step-preview" data-mono={item.kind === 'tool'} title={preview}>
                       {preview}
