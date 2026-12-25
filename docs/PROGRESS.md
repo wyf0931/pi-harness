@@ -1,3 +1,16 @@
+## 2026-12-25 · #198 科学指标治理、产品价值优先与反官僚升级 + `sessionIds` 单项目成本分账
+
+任务分支 `feat-198-metric-governance-finops`（`a1ef255`）已以 `git merge --no-ff` 合入本地 `develop`。
+
+- **单项目精准 FinOps 分账**：[packages/protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts)、[packages/pi-adapter/project-cost.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project-cost.ts)、[packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 与 [apps/server/host.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/host.ts) 为 `get_project_cost_report` 工具与 `GET /api/workspaces/:id/cost-report` 新增可选 `sessionIds`（`scope: 'sessions'`），彻底解决同一工作区内多项目/杂项会话混账问题；在 [tests/project-cost-report.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/project-cost-report.test.mjs) 补齐回归测试。
+- **Agent / Skill / Team 全面沉淀**：升级 [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json)（`Chief of Staff@1.2.0`、`QA & Eval Engineer@1.2.0`、`Project Manager@1.3.0`、`Product Manager@1.3.0`、`coder@1.4.0`）、[registry/skills.json](file:///Users/scott/orca/projects/pi-harness/registry/skills.json)（`qa-eval-verification@1.1.0`、`agent-project-delivery@1.1.0`、`shared-context-protocol@1.1.0`）、[registry/teams.json](file:///Users/scott/orca/projects/pi-harness/registry/teams.json)（`Engineering & RAG Squad@1.2.0`、`Agent & RAG Delivery Studio@1.2.0`）以及 [packages/pi-adapter/team.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/team.ts) `orchestratorBrief`：
+  - **指标身份证（Metric Spec）**：禁止拍脑袋设整数门禁；所有阈值须明示端到端产品价值映射、推导来源（误差预算倒推 / 基线+Headroom / 核实后的同口径行业参考 / 相对回归）、样本量与统计功效（`n < 30` 严禁硬门禁，附 Wilson 95% CI）、Metric SSOT（全仓唯一计算源）；无实测数据标 `[Hypothesis / 待校准]`，未联网核实的行业量级不得当硬依据。
+  - **产品价值高于局部代理指标 & 天花板前置探测**：L2 端到端结果 + 安全护栏为主判据，L1 单步指标降级为诊断/宽召回指标；立门禁前先测架构天花板（k-sweep），超上限立即标记 `ARCHITECTURE_CEILING` 升级。
+  - **反官僚 & 委派瘦身 & Fail-Fast**：用户拍板 > 内部流程条款（禁止形式主义签字/改一行版本号委派）；单次委派聚焦 ≤3 文件/1 产出；沙箱/环境限制首次即 `UNVERIFIED` 停试。
+- **本机配置同步**：已备份并同步升级 `~/Library/Application Support/ohmyagent/preferences.json` 中 5 个核心 Agent 与 2 个 Team。
+
+验证：任务分支通过 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`tests/project-cost-report.test.mjs`、`tests/team-registry.test.mjs`、`tests/team-budget.test.mjs`（5/5）与 `git diff --check`；合入 `develop` 后复跑 `npm run validate:registry`、`npm run check`、`npm run lint`、`tests/project-cost-report.test.mjs`（1/1）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，待用户在重启后的 `develop` 服务或新构建中实跑 UAT。
+
 ## 2026-12-25 · #197 修复多轮 Trace `Runs` 下拉框仅显示最新一轮（横向溢出隐藏早期轮次）
 
 任务分支 `fix-trace-runs-dropdown`（`431359c`）已以 `git merge --no-ff` 合入本地 `develop`。
