@@ -232,12 +232,15 @@ export function App() {
     setDrawer(false)
   }
 
-  function diagnoseSession(sessionId: number, runId?: string) {
+  function diagnoseSession(sessionId: number, runId?: string, targetWorkspaceId?: string) {
     const analyst = profiles.find(item => item.name.trim().toLowerCase() === 'harness analyst')
       ?? profiles.find(item => item.name.trim().toLowerCase() === 'chief of staff')
     const runPart = runId ? ` (run ${runId})` : ''
-    const prompt = `Diagnose session #${sessionId}${runPart} using inspect_session_trace and get_project_cost_report. Classify findings into A-class (in-product agent/skill/budget fixes with Tier 0/1/2 verification) vs B-class (platform code issues with GitHub issue drafts).`
-    startDraft(prompt, workspace, analyst?.id)
+    const targetWorkspace = targetWorkspaceId
+      ?? sessions.find(item => item.id === sessionId)?.workspace
+      ?? workspace
+    const prompt = `Diagnose ONLY session #${sessionId}${runPart}: call inspect_session_trace({ sessionId: ${sessionId} }) and get_project_cost_report({ scope: "sessions", sessionIds: [${sessionId}] }). Stay strictly scoped to session #${sessionId} (do NOT call list_anomaly_sessions or scan other workspace sessions unless explicitly asked). Check the session timestamp against current agent config before flagging historical issues, then classify findings into A-class (in-product agent/skill/budget fixes with Tier 0/1/2 verification) vs B-class (platform code issues with GitHub issue drafts).`
+    startDraft(prompt, targetWorkspace, analyst?.id)
   }
 
   function chooseTrace(run?: string) {
@@ -466,7 +469,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   workspace: string
   session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; prefill: { text: string; id: string; profileId?: string }; openModelSettings: () => void; modelChanged: (session: Session) => void
-  trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; diagnoseSession: (sessionId: number, runId?: string) => void; visible: boolean
+  trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; diagnoseSession: (sessionId: number, runId?: string, workspaceId?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
   const key = draftKey(session?.id)

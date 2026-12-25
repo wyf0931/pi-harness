@@ -25,7 +25,7 @@ export type ControlProps = {
   close: () => void
   changed: () => void
   openSession: (id: number, trace?: string) => void
-  diagnoseSession?: (sessionId: number, runId?: string) => void
+  diagnoseSession?: (sessionId: number, runId?: string, workspaceId?: string) => void
   useSkill: (content: string) => void
   useProfile: (selection: string) => void
 }
