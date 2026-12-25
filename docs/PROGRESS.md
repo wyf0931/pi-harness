@@ -1,3 +1,25 @@
+## 2026-12-25 · #192–#196 Team 极致提速与可控性升级（委派/轮次硬护栏、默认超时、重复命令防空转、运行期实时插话、项目级成本账本与 Agent/Team 升级）
+
+按本地民法典 Agentic RAG Team 复盘结果，逐项立项并在独立分支/worktree 开发与自测后，已全部以 `git merge --no-ff` 合入本地 `develop`：
+
+- **[#192](https://github.com/wyf0931/pi-harness/issues/192) Team 委派/轮次硬约束与默认 LLM 超时**（分支 `feat-192-team-budget-caps` `304263c`，合入 `22199f1`）：
+  - `DEFAULT_RETRY_POLICY.requestTimeoutMs` 默认改为 `180_000`（3 分钟，消除单次生成 7–15 分钟无限挂起，Settings 仍可修改或清空）。
+  - `TeamBudget` 新增可编辑 `maxDelegations`（1–100，新建 Team 默认 `12`）与 `maxChildTurns`（1–200，新建 Team 默认 `40`），同步导出 `DEFAULT_TEAM_BUDGET`、透传至官方 Team Registry 与 `TeamsPage` 弹窗（中英文 i18n + 390px 安全）；`orchestrator` 通过 `TeamState.active.delegationTaskIds` 原子幂等计数并在触顶时软着陆，子代理通过 `app-run-limits` 强制执行 `maxChildTurns`。
+- **[#193](https://github.com/wyf0931/pi-harness/issues/193) Doom-loop 识别归一化重复 Shell 命令**（分支 `feat-193-shell-doom-loop` `e9f7324`，合入 `754c152`）：
+  - [packages/pi-adapter/guardrails.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/guardrails.ts) 新增 `normalizeShellCommand()`，剥离前置 `cd`/`mkdir -p` 与尾部 `| grep`/`| tail`/重定向等过滤片段；无 `write`/`edit` 介入而重复执行同一重型命令达阈值时自动注入 `steer` / 触发 `tripwire`，一旦发生文件修改立即重置计数（零误报）。
+- **[#194](https://github.com/wyf0931/pi-harness/issues/194) Team 运行期支持用户实时插话（Live Steer）**（分支 `feat-194-team-live-steer` `b8b48a6`，合入 `50eec21`）：
+  - `TeamState.active` 记录 `leaderConversationId` 与 `pendingSteers`；运行中发送消息不再返回 `409`，`orchestrator` 模式在遵守 Pi Durable `ReadAfterWrite` 约束的前提下直接向运行中的 Leader 会话 `admit(..., { whenBusy: 'steer' })` 实时纠偏，`sequential`/`parallel` 模式则把最新指示注入后续成员与 Leader 汇总；前端 [App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx) 放开 Team 运行期实时 steer 并保留独立 Stop 按钮。
+- **[#195](https://github.com/wyf0931/pi-harness/issues/195) 项目/工作区级成本账本与 `get_project_cost_report` 工具**（分支 `feat-195-project-cost-ledger` `c56b554`，合入 `99ed005`）：
+  - 新增 [packages/pi-adapter/project-cost.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project-cost.ts)，精确聚合工作区或单会话下全部顶层与递归子会话（跳过 Team 根会话重复镜像摘要，避免双计）的 Turns / Steps / Delegations / Model & Tool 耗时 / Total·Input·Output·CacheRead·CacheWrite / 缓存命中率，按 **Agent 角色**与 **Model** 分组输出，并原子落盘脱敏账本 `.omatelier/project-usage.json`（Team 运行结束亦自动刷新）。
+  - 注册内置工具 `get_project_cost_report`（`PROFILE_TOOLS` → Read 分组，opt-in）与 `GET /api/workspaces/:id/cost-report`。
+- **[#196](https://github.com/wyf0931/pi-harness/issues/196) 官方与本机 Team/Agent 全面升级**（分支 `feat-196-agent-team-upgrades` `138c503`，合入 `762d915`）：
+  - 升级 `registry/agents.json` 与 `registry/teams.json`（`Chief of Staff@1.1.0`、`Project Manager@1.2.0`、`QA & Eval Engineer@1.1.0`、`coder@1.3.0`、`Engineering & RAG Squad@1.1.0`、`Agent & RAG Delivery Studio@1.1.0`）：加入 S/M/L 任务分级快路径、QA Smoke（<30s）与 Full 分档、架构上限 `ESCALATE_TO_HUB` 升级规则、PM 去除 `bash` 并授予 `get_project_cost_report` 承担 FinOps 成本汇报与效率复盘、coder 快慢测试分离与输出落盘复用、官方 Team 补齐默认 `budget` 并在 `scripts/validate-registry.mjs` 增加校验。
+  - 同步优化本机 `~/Library/Application Support/ohmyagent/preferences.json`（已备份原文件）：升级 4 个核心 Agent 提示词/工具/合理 `thinkingLevel`（PM 移除 `bash`/`codemode` 并赋予 `get_project_cost_report`）、将两个本地 Team 预算从 `100M tokens / 60m` 收敛为合理上限（`20m / 2M tok / 10 del / 35 turns` 与 `30m / 4M tok / 16 del / 40 turns`），并开启 `retryPolicy.requestTimeoutMs = 180000`。
+
+验证：`develop`（`762d915`）全套通过 `npm run validate:registry`（skills 35 / commands 2 / mcp 3 / extensions 3 / agents 11 / teams 2）、`npm run check`、`npm run lint`（0 warnings / 0 errors，222 files）、`npm run build`、`git diff --check`，以及 `tests/team-budget.test.mjs`、`tests/retry-policy.test.mjs`、`tests/guardrails-and-trace-export.test.mjs`、`tests/team-live-steer.test.mjs`、`tests/project-cost-report.test.mjs`、`tests/profile-tools-groups.test.mjs`、`tests/team-registry.test.mjs`、`tests/i18n.test.mjs`（**25/25 全部通过**）。
+
+未验证条件：尚未在真实模型下于本地运行重启后的 `develop` 服务或重新打包的桌面 `Omatelier.app` 中对 #192–#196 做人工 UAT（按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；注意本机正在运行的旧桌面 App 需重启并切换到新代码构建后才能加载新增的 `get_project_cost_report` 工具与实时 steer 能力）。
+
 ## 2026-12-25 · #191 Team 预算护栏（仅 `maxDurationMs` / `maxTotalTokens`）与敏捷收敛规则
 
 任务分支 `wyf0931/agent-team`（提交 `5c55c52`，先 `ff-only` 同步 `develop` `edb8d4f`）已以 `git merge --no-ff` 合入本地 `develop`（`effc89d`）。
