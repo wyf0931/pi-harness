@@ -1,3 +1,13 @@
+## 2026-12-26 · #204 隔离单会话 Diagnose 复盘、补齐诊断时间与失败工具明细并拦截自委派
+
+任务分支 `fix-204-diagnose-isolation`（`81809da`）已以 `git merge --no-ff` 合入本地 `develop`。
+
+- **单会话严格隔离与跨工作区修复**：[App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx)、[EvaluationsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvaluationsPage.tsx)、[plugins.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/plugins.tsx) 为 `diagnoseSession` 增加 `targetWorkspaceId` 并生成严格单会话指令（明确要求 `get_project_cost_report({ scope: "sessions", sessionIds: [<id>] })`、禁止擅自调用 `list_anomaly_sessions` 扫全工作区、核对会话时间戳）；同步更新 [agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json) 与本机 `preferences.json` 的 `Harness Analyst` 指令。
+- **`inspect_session_trace` 补齐时间与失败明细**：[protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts) 与 [session-diagnostics.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/session-diagnostics.ts) 新增脱敏 `failedTools` 列表，并在 Markdown 报告头部打印 `Session Time`（避免把历史旧会话当当前活 Bug）与 `## Failed Tool Calls` 明细。
+- **防自委派护栏**：[delegation.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/delegation.ts) 与 [pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 拦截非 Team 场景下 Agent 通过 `delegate_agent` 委派给自身 Profile。
+
+验证：`develop` 复跑 `npm run validate:registry`、`npm run check`、`npm run lint`、`npm run build`、`tests/session-diagnostics.test.mjs`（2/2）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，待用户在重启后的 `develop` 服务或新构建中实测单会话 Diagnose。
+
 ## 2026-12-26 · #200–#203 Evaluations 2.0：自动化会话复盘、评测诚实度修复、GEPA 帕累托进化与治理事件总线
 
 四个阶段按独立分支与 worktree 依次完成开发与全量自测，均以 `git merge --no-ff` 合入本地 `develop`：
