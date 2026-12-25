@@ -239,7 +239,10 @@ test('#94 HF Hub + JSONL/CSV + #96 Independent Judge & Budget Guardrails', async
   })
   const run = await waitForRunTerminal(env.host, started.id)
   assert.equal(run.status, 'completed')
-  assert.equal(run.summary.passed, 3)
+  // 2 HF cases have llm_judge graders (passed); 1 JSONL case has 0 graders (honestly marked incomplete, #201)
+  assert.equal(run.summary.passed, 2)
+  assert.equal(run.summary.incomplete, 1)
+  assert.ok((run.summary.judgeTokens ?? 0) > 0, 'judge tokens tracked separately from agent tokens')
   assert.equal(run.results[0].graderResults[0].status, 'passed')
   assert.equal(run.results[0].graderResults[0].usage.model, 'judge-model')
 

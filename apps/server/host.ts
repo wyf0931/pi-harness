@@ -75,17 +75,33 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
       const team = teams.find(snapshot.targetId)
       const resolved = team && teams.resolve(team)
       if (!team || !resolved) return undefined
+      const effectiveBudget = snapshot.budget ?? team.budget
       return {
         profile: resolved.leader,
         team: {
-          id: team.id, name: team.name, mode: team.mode, workflow: team.workflow,
+          id: team.id, name: team.name, mode: team.mode,
+          workflow: snapshot.instructions ?? team.workflow,
           leader: resolved.leader, members: resolved.members,
-          ...(team.budget ? { budget: team.budget } : {}),
+          ...(effectiveBudget ? { budget: effectiveBudget } : {}),
         },
       }
     }
     const profile = profiles.find(snapshot.targetId)
-    return profile ? { profile } : undefined
+    if (!profile) return undefined
+    // Execute against frozen Harness Snapshot fields instead of drifting with live edits (#201).
+    const frozenTools = snapshot.tools
+      ? snapshot.tools.filter((tool): tool is NonNullable<typeof profile.tools>[number] => typeof tool === 'string')
+      : undefined
+    return {
+      profile: {
+        ...profile,
+        ...(snapshot.instructions !== undefined ? { instructions: snapshot.instructions } : {}),
+        ...(frozenTools !== undefined ? { tools: frozenTools } : {}),
+        ...(snapshot.skillIds !== undefined ? { skillIds: [...snapshot.skillIds] } : {}),
+        ...(snapshot.extensionIds !== undefined ? { extensionIds: [...snapshot.extensionIds] } : {}),
+        ...(snapshot.mcpServers !== undefined ? { mcpServers: [...snapshot.mcpServers] } : {}),
+      },
+    }
   })
   await evals.resumePendingRuns()
   const server = fastify({ logger: options.logger ?? true })

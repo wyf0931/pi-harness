@@ -1312,6 +1312,7 @@ export type EvalHarnessSnapshot = {
   skillIds?: string[]
   extensionIds?: string[]
   mcpServers?: string[]
+  budget?: TeamBudget
 }
 
 export type EvalGraderResult = {
@@ -1331,7 +1332,7 @@ export type EvalHumanReview = {
   note?: string
   reviewedAt: number
 }
-export type EvalCaseResultStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped' | 'error'
+export type EvalCaseResultStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped' | 'error' | 'incomplete'
 export type EvalCaseResult = {
   caseId: string
   caseTitle: string
@@ -1346,6 +1347,8 @@ export type EvalCaseResult = {
   inputTokens?: number
   outputTokens?: number
   costUsd?: number
+  judgeTokens?: number
+  judgeCostUsd?: number
   toolCalls?: number
   toolErrors?: number
   turns?: number
@@ -1372,6 +1375,7 @@ export type EvalRunSummary = {
   failed: number
   errored: number
   stopped: number
+  incomplete?: number
   passRate: number
   passAtK?: number
   passPowK?: number
@@ -1379,6 +1383,8 @@ export type EvalRunSummary = {
   p95DurationMs?: number
   totalTokens: number
   totalCostUsd?: number
+  judgeTokens?: number
+  judgeCostUsd?: number
   totalDurationMs: number
   humanReviewed?: number
   humanJudgeAgreement?: number
@@ -1448,6 +1454,8 @@ export type EvalCompareCase = {
   base?: {
     status: EvalCaseResultStatus
     caseVersion: number
+    passRate?: number
+    trials?: number
     output?: string
     durationMs?: number
     totalTokens?: number
@@ -1456,6 +1464,8 @@ export type EvalCompareCase = {
   candidate?: {
     status: EvalCaseResultStatus
     caseVersion: number
+    passRate?: number
+    trials?: number
     output?: string
     durationMs?: number
     totalTokens?: number
@@ -1475,6 +1485,9 @@ export type EvalCompareResult = {
     regressed: number
     unchanged: number
     incomparable: number
+    commonCases?: number
+    addedCases?: number
+    removedCases?: number
     tokensDelta: number
     durationDeltaMs: number
   }
