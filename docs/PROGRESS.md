@@ -1,3 +1,26 @@
+## 2026-12-26 · #200–#203 Evaluations 2.0：自动化会话复盘、评测诚实度修复、GEPA 帕累托进化与治理事件总线
+
+四个阶段按独立分支与 worktree 依次完成开发与全量自测，均以 `git merge --no-ff` 合入本地 `develop`：
+
+- **[#200](https://github.com/wyf0931/pi-harness/issues/200) Phase 1 — 会话诊断引擎、Failure Inbox 与 `Harness Analyst`**（提交 `fc9e6ab`，合入 `4fe71ae`）：
+  - 新增 [session-diagnostics.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/session-diagnostics.ts) 与内置工具 `inspect_session_trace`、`list_anomaly_sessions`（Read 分组，opt-in），暴露 `GET /api/sessions/:id/diagnostics` 与 `GET /api/evals/anomalies`。
+  - 在 [EvaluationsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvaluationsPage.tsx) 增加 **Inbox** 异常收件箱标签页（跨工作区扫描异常会话、一键跳 Trace 或一键唤起复盘），在 [TracePanel.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TracePanel.tsx) 增加 **Diagnose** 入口。
+  - 在 [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json) 与 [registry/skills.json](file:///Users/scott/orca/projects/pi-harness/registry/skills.json) 新增官方 **`Harness Analyst`** 与 **`session-retro-diagnosis`**（强制 A/B 二元分流与 Tier 0/1/2 分级验证），并同步安装至本机配置。
+- **[#201](https://github.com/wyf0931/pi-harness/issues/201) Phase 2 — 评测内核 P0 诚实度修复**（提交 `5156899`，合入 `912e793`）：
+  - 新增 `'incomplete'` 状态：0 评分器或含 `skipped` 评分器且无失败的用例不再误报 `'passed'`；`computeSummary` 分母仅计 `passed + failed`；裁判 Token/费用独立落入 `judgeTokens`/`judgeCostUsd` 不污染被测 Agent 消耗。
+  - [host.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/host.ts) `initEvals` 执行时严格套用冻结 `EvalHarnessSnapshot`；含 `outcome` 或 `command` 评分器的数据集默认隔离为 `temp_copy`；`compareRuns` 聚合多 trial 全量通过率并按公共用例交集对比（新增用例不再破坏历史基线对比）。
+- **[#202](https://github.com/wyf0931/pi-harness/issues/202) Phase 3 — GEPA 风格多目标 Pareto 进化、Dev/Holdout 分离、回滚与 `update_team`**（提交 `124a0f8`，合入 `89f9a17`）：
+  - 用例新增 `split`（`dev`/`holdout`）与 `severity`（`core`/`normal`），运行汇总输出 `devPassRate`/`holdoutPassRate`；`proposeHarnessOptimization` 支持 Agent 与 Team 双目标、排除 holdout 防过拟合、自动注入 `formatSessionDiagnosticMarkdown` 富文本诊断与历史反思记忆。
+  - 新增 4 维 `evaluateParetoVerdict`（质量 × holdout × p50 延迟 × Token × 工具错误），Probe 完成自动落盘判词；`compose` 强门禁拦截未 Probe 或 `regressed` 提案（409，除非显式 `force: true`）；新增 `POST /api/evals/proposals/:id/rollback` 一键回滚与顶层 opt-in `update_team` System 工具。
+- **[#203](https://github.com/wyf0931/pi-harness/issues/203) Phase 4 — Governance Event Bus、版本快照账本与高管简报信息板**（提交 `c7d43f4`，合入 `ef71a77`）：
+  - 新增 [governance-log.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/governance-log.ts)（`<dataDir>/governance/events.jsonl`，内置密钥脱敏、按目标单调递增版本 `v1 → v2 → v3` 与完整 `beforeSnapshot`/`afterSnapshot`），自动监听 `create_agent` / `update_agent` / `update_team` / Proposal / Probe / Compose / Rollback 并写入公共事件总线。
+  - 新增 `list_governance_events` 与 `publish_governance_briefing` 内置工具（授予 `Harness Analyst`、`Chief of Staff`、`Project Manager`，并同步本机 `preferences.json`）、`/api/governance/events` 与通用版本回滚端点 `POST /api/governance/events/:id/rollback`。
+  - 新增 [EvalGovernanceTab.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvalGovernanceTab.tsx)（**Evaluations → Governance Log / 治理日志**）：展示结构化高管简报卡片（背景、问题、改进、改前/预期/实测、风险与后续计划）、可展开前后版本快照与任意版本一键回滚。
+
+验证：`develop`（`ef71a77`）复跑 `npm run validate:registry`（36 skills / 2 commands / 3 mcp / 3 extensions / 12 agents / 2 teams）、`npm run check`、`npm run lint`（0 warnings / 0 errors，229 files）、`npm run build`、`git diff --check`，以及 `tests/governance-event-bus.test.mjs`、`tests/evals-gepa-pareto.test.mjs`、`tests/evals-p0-integrity.test.mjs`、`tests/evaluations-lifecycle.test.mjs`、`tests/evaluations.test.mjs`、`tests/session-diagnostics.test.mjs`、`tests/profile-tools-groups.test.mjs`、`tests/profile-system-tools.test.mjs`、`tests/i18n.test.mjs`（**28/28 全部通过**，含 Chrome 端到端 Inbox、Diagnose、Compare、Governance Log 回滚交互验证）。
+
+未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；尚未用真实云端模型对真实长会话实跑 `Harness Analyst` 完整闭环与自动发布简报（所有自动化端到端测试均基于可控本地 mock / 真实 SQLite + Pi Durable + Chrome 运行）。请重启本地服务或构建新包后在 `develop` 做人工 UAT。
+
 ## 2026-12-25 · #199 修复运行中输入草稿时 Composer 模型选择器左移偏移
 
 任务分支 `fix-199-composer-toolbar-align`（`39ff133`）已以 `git merge --no-ff` 合入本地 `develop`。
