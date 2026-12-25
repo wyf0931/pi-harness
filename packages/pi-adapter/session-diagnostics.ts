@@ -4,6 +4,7 @@ import type {
   AnomalySessionSummary,
   SessionAnomaly,
   SessionDiagnosticAgentSummary,
+  SessionDiagnosticFailedTool,
   SessionDiagnosticReport,
   SessionDiagnosticSlowStep,
 } from '../protocol/index.ts'
@@ -87,6 +88,7 @@ export function analyzeSessionDiagnostics(options: {
   let sandboxErrorCount = 0
 
   const slowSteps: SessionDiagnosticSlowStep[] = []
+  const failedTools: SessionDiagnosticFailedTool[] = []
   const repetitiveShellMap = new Map<string, { command: string; count: number; totalDurationMs: number }>()
   const agentMap = new Map<string, SessionDiagnosticAgentSummary>()
   const budgetReasons: string[] = []
@@ -284,6 +286,16 @@ export function analyzeSessionDiagnostics(options: {
             const errText = textOf(message.content)
             if (/Operation not permitted|EPERM|EACCES|ProcessSingleton/i.test(errText)) {
               sandboxErrorCount += 1
+            }
+            if (failedTools.length < 15) {
+              const redactedErr = redactOutput(errText.replace(/\s+/g, ' ').trim()).slice(0, 220) || 'Tool returned an error.'
+              failedTools.push({
+                agent: seat,
+                name: message.toolName,
+                ...(info?.preview ? { preview: info.preview } : {}),
+                error: redactedErr,
+                ...(dur > 0 ? { durationMs: dur } : {}),
+              })
             }
           }
           if (dur > 0) {
@@ -485,6 +497,7 @@ export function analyzeSessionDiagnostics(options: {
     },
     anomalies,
     topSlowSteps,
+    ...(failedTools.length ? { failedTools } : {}),
     repetitiveShells,
     byAgent,
   }
@@ -524,10 +537,14 @@ function fmtDur(ms: number): string {
 
 export function formatSessionDiagnosticMarkdown(report: SessionDiagnosticReport): string {
   const t = report.totals
+  const timeRange = report.startedAt !== undefined
+    ? `${new Date(report.startedAt).toISOString()}${report.endedAt !== undefined && report.endedAt !== report.startedAt ? ` → ${new Date(report.endedAt).toISOString()}` : ''}`
+    : undefined
   const lines: string[] = [
     `# Session Diagnostic Report — #${report.sessionId} (${report.title})`,
     '',
     `- **Type**: ${report.kind}${report.teamName ? ` (${report.teamName})` : report.profileName ? ` (${report.profileName})` : ''} · **Workspace**: ${report.workspaceLabel}`,
+    ...(timeRange ? [`- **Session Time**: ${timeRange}`] : []),
     `- **Totals**: ${t.turns} turns · ${t.steps} steps (${t.modelSteps} model / ${t.toolSteps} tool, ${t.failedToolSteps} tool errors) · ${t.delegations} delegations · ${t.liveSteers} live steers`,
     `- **Tokens**: ${t.totalTokens.toLocaleString('en-US')} (in ${t.input.toLocaleString('en-US')} / out ${t.output.toLocaleString('en-US')} / cacheRead ${t.cacheRead.toLocaleString('en-US')}, cache hit ${t.cacheHitRate !== undefined ? `${(t.cacheHitRate * 100).toFixed(1)}%` : '—'})`,
     `- **Duration**: model ${fmtDur(t.modelDurationMs)} · tool ${fmtDur(t.toolDurationMs)}`,
@@ -563,6 +580,16 @@ export function formatSessionDiagnosticMarkdown(report: SessionDiagnosticReport)
       '## Slowest Steps',
       ...report.topSlowSteps.slice(0, 6).map(s =>
         `- **${fmtDur(s.durationMs)}** [${s.kind} · ${s.agent}] \`${s.name}\`${s.preview ? ` — ${s.preview}` : ''}${s.failed ? ' *(failed)*' : ''}`,
+      ),
+    )
+  }
+
+  if (report.failedTools?.length) {
+    lines.push(
+      '',
+      `## Failed Tool Calls (${report.failedTools.length} shown of ${t.failedToolSteps})`,
+      ...report.failedTools.map(f =>
+        `- [${f.agent}] \`${f.name}\`${f.preview ? ` (${f.preview})` : ''}${f.durationMs ? ` · ${fmtDur(f.durationMs)}` : ''}: ${f.error}`,
       ),
     )
   }

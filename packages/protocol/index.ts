@@ -801,6 +801,13 @@ export type SessionDiagnosticAgentSummary = {
   cacheWrite: number
   cacheHitRate?: number
 }
+export type SessionDiagnosticFailedTool = {
+  agent: string
+  name: string
+  preview?: string
+  error: string
+  durationMs?: number
+}
 export type SessionDiagnosticReport = {
   schemaVersion: 1
   generatedAt: string
@@ -836,6 +843,7 @@ export type SessionDiagnosticReport = {
   }
   anomalies: SessionAnomaly[]
   topSlowSteps: SessionDiagnosticSlowStep[]
+  failedTools?: SessionDiagnosticFailedTool[]
   repetitiveShells: { command: string; count: number; totalDurationMs: number }[]
   byAgent: SessionDiagnosticAgentSummary[]
 }

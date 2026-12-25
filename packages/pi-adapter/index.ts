@@ -667,6 +667,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }, context)
       return notice
     },
+    async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      return info ? { profileId: info.profile?.id, teamLeader: info.teamLeader } : undefined
+    },
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',

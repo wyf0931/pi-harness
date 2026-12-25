@@ -163,6 +163,7 @@ export function delegationExtension(
   resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
   checkBudget?: (conversationId: ConversationId, taskId: number, context: Context) => Promise<string | undefined>,
+  resolveCaller?: (conversationId: ConversationId, context: Context) => Promise<{ profileId?: string; teamLeader?: boolean } | undefined>,
 ) {
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
@@ -210,6 +211,16 @@ export function delegationExtension(
             return {
               isError: true,
               output: [{ type: 'text', text: `Unknown agent profile "${args.agent}". Available profiles: ${available || 'none'}.` }],
+            }
+          }
+          const caller = await resolveCaller?.(api.conversationId, context)
+          if (caller?.profileId && caller.profileId === profile.id && !caller.teamLeader) {
+            return {
+              isError: true,
+              output: [{
+                type: 'text',
+                text: `Self-delegation blocked: agent "${profile.name}" cannot delegate to itself. Complete the task directly or delegate to a different specialized agent profile.`,
+              }],
             }
           }
           const role = args.role?.trim() || profile.name

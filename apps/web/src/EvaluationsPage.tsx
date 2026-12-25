@@ -71,7 +71,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
   profiles: AgentProfile[]
   teams: AgentTeam[]
   openSession?: (id: number, trace?: string) => void
-  diagnoseSession?: (sessionId: number, runId?: string) => void
+  diagnoseSession?: (sessionId: number, runId?: string, workspaceId?: string) => void
 }) {
   const { t, formatDateTime, formatNumber } = useI18n()
   const tabId = useId()
@@ -254,7 +254,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
             {openSession && <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => openSession(item.sessionId, 'latest')}>
               <Activity size={12} aria-hidden="true" /> {t('teams.viewTrace')}
             </button>}
-            {diagnoseSession && <button type="button" className="btn btn-primary btn-xs" onClick={() => diagnoseSession(item.sessionId)}>
+            {diagnoseSession && <button type="button" className="btn btn-primary btn-xs" onClick={() => diagnoseSession(item.sessionId, undefined, item.workspaceId)}>
               <Stethoscope size={12} aria-hidden="true" /> {t('evals.diagnoseBtn')}
             </button>}
           </div>

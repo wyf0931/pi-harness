@@ -4,7 +4,16 @@ import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { chromium } from 'playwright-core'
+import { analyzeSessionDiagnostics, formatSessionDiagnosticMarkdown } from '../packages/pi-adapter/session-diagnostics.ts'
+import { openPi } from '../packages/pi-adapter/index.ts'
+import { configureModels } from '../packages/pi-adapter/models.ts'
+import { openPreferences } from '../packages/pi-adapter/preferences.ts'
+import { manageProfiles } from '../apps/server/profiles.ts'
 import { eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -196,6 +205,7 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     assert.ok(analystDone.messages.some(m => m.kind === 'assistant' && m.text.includes('ANALYST_RETRO_COMPLETE')))
     assert.ok(analystInboxOutput.includes('Anomaly Sessions Inbox'))
     assert.ok(analystInspectOutput.includes('REPETITIVE_SHELL_COMMANDS'))
+    assert.ok(analystInspectOutput.includes('**Session Time**:'))
 
     // 4. Chrome UI: Evaluations -> Inbox tab & Trace -> Diagnose button
     browser = await chromium.launch({ executablePath })
@@ -207,17 +217,124 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     await page.getByRole('button', { name: 'Diagnose' }).first().click()
     const composer = page.getByRole('textbox', { name: 'Message' })
     await composer.waitFor()
-    assert.ok((await composer.inputValue()).includes(`Diagnose session #${teamSession.id}`))
+    const inboxPrompt = await composer.inputValue()
+    assert.ok(inboxPrompt.includes(`Diagnose ONLY session #${teamSession.id}`))
+    assert.ok(inboxPrompt.includes(`sessionIds: [${teamSession.id}]`))
+    assert.ok(inboxPrompt.includes('do NOT call list_anomaly_sessions'))
 
     // TracePanel Diagnose button
     await page.goto(`${host.url}/?session=${teamSession.id}&trace=latest`)
     await page.getByRole('button', { name: 'Diagnose' }).click()
     await composer.waitFor()
-    assert.ok((await composer.inputValue()).includes(`Diagnose session #${teamSession.id}`))
+    const tracePrompt = await composer.inputValue()
+    assert.ok(tracePrompt.includes(`Diagnose ONLY session #${teamSession.id}`))
+    assert.ok(tracePrompt.includes(`sessionIds: [${teamSession.id}]`))
   } finally {
     await browser?.close()
     endpoint.closeAllConnections()
     endpoint.close()
     await temporary.close()
+  }
+})
+
+test('#204: inspect_session_trace reports Session Time & failed tool details, and delegate_agent blocks self-delegation', async () => {
+  // 1. Unit check: failedTools + Session Time in markdown
+  const diag = analyzeSessionDiagnostics({
+    sessionId: 99,
+    title: 'Tool Error Session',
+    workspaceId: 'ws1',
+    workspaceLabel: 'WS1',
+    kind: 'chat',
+    profileName: 'Chat',
+    conversations: [{
+      conversationId: 99,
+      isRoot: true,
+      profileName: 'Chat',
+      entries: [
+        {
+          id: 1,
+          conversationId: 99,
+          kind: 'pi.user',
+          model: [{ role: 'user', content: 'Inspect config', timestamp: Date.parse('2026-12-24T09:19:22Z') }],
+        },
+        {
+          id: 2,
+          conversationId: 99,
+          kind: 'pi.assistant',
+          model: [{
+            role: 'assistant',
+            provider: 'mock',
+            model: 'mock-model',
+            usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
+            content: [{ type: 'toolCall', id: 'tc1', name: 'bash', arguments: { command: 'grep foo ~/.pi/agent' } }],
+            durationMs: 1200,
+            timestamp: Date.parse('2026-12-24T09:19:24Z'),
+          }],
+        },
+        {
+          id: 3,
+          conversationId: 99,
+          kind: 'pi.tool-result',
+          model: [{
+            role: 'toolResult',
+            toolCallId: 'tc1',
+            toolName: 'bash',
+            isError: true,
+            durationMs: 320,
+            content: [{ type: 'text', text: 'grep: ~/.pi/agent: No such file or directory' }],
+            timestamp: Date.parse('2026-12-24T09:19:25Z'),
+          }],
+        },
+      ],
+    }],
+  })
+  assert.equal(diag.failedTools?.length, 1)
+  assert.equal(diag.failedTools?.[0].name, 'bash')
+  assert.match(diag.failedTools?.[0].error ?? '', /No such file or directory/)
+  const md = formatSessionDiagnosticMarkdown(diag)
+  assert.match(md, /\*\*Session Time\*\*: 2026-12-24T09:19:22\.000Z/)
+  assert.match(md, /## Failed Tool Calls \(1 shown of 1\)/)
+  assert.match(md, /grep foo ~\/\.pi\/agent/)
+
+  // 2. Runtime check: delegate_agent blocks non-team self-delegation
+  const dir = await mkdtemp(join(tmpdir(), 'oma-self-del-'))
+  const wsPath = join(dir, 'ws')
+  await mkdir(wsPath, { recursive: true })
+  await writeFile(join(wsPath, 'a.txt'), 'ok\n')
+  const store = await openPreferences(join(dir, 'preferences.json'))
+  const workspace = { id: 'ws1', label: 'WS1', path: wsPath }
+  await store.update(draft => {
+    draft.workspaces = [workspace]
+    draft.defaultWorkspace = workspace.id
+  })
+  const profiles = manageProfiles(store)
+  const modelManager = await configureModels(store)
+  const pi = await openPi(join(dir, 'state.sqlite'), () => [workspace], true, modelManager, store, async () => [], () => workspace.id)
+  try {
+    const selfProfile = await profiles.add({
+      name: 'Solo Agent',
+      description: 'Tries to self-delegate',
+      instructions: 'Solo',
+      skillIds: [],
+      extensionIds: [],
+      mcpServers: [],
+      tools: ['read', 'list_agents', 'delegate_agent'],
+    })
+    assert.ok(selfProfile)
+    const session = await pi.create(workspace, selfProfile)
+    const conv = await pi.find(session.id)
+    const agent = await conv.agent(BACKGROUND_CONTEXT)
+    const delegateTool = agent.callable.find(tool => tool.name === 'delegate_agent')
+    assert.ok(delegateTool)
+    const res = await delegateTool.execute(
+      { agent: 'Solo Agent', task: 'Recurse onto myself' },
+      { conversationId: session.id, taskId: 1 },
+      BACKGROUND_CONTEXT,
+    )
+    assert.equal(res.isError, true)
+    assert.match(res.output[0].text, /Self-delegation blocked/i)
+  } finally {
+    await pi.close()
+    await rm(dir, { recursive: true, force: true })
   }
 })
