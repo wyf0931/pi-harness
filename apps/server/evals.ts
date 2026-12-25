@@ -123,6 +123,8 @@ const caseInput = z.object({
   expectedOutput: z.string().trim().max(32_000).optional(),
   graders: z.array(evalGrader).max(20).default([]),
   source: caseSource.optional(),
+  split: z.enum(['dev', 'holdout']).optional(),
+  severity: z.enum(['core', 'normal']).optional(),
 })
 
 const importFromSessionInput = z.object({
@@ -719,7 +721,9 @@ export function registerEvals(
     if (!workspace) return reply.code(404).send({ error: 'Workspace is unavailable.' })
 
     const snapshot = buildHarnessSnapshot(workspace, baseRun.harness.modelChoice, {
-      profile: proposal.targetProfileId,
+      ...(proposal.targetKind === 'team'
+        ? { team: proposal.targetProfileId }
+        : { profile: proposal.targetProfileId }),
       instructionsOverride: proposal.proposedInstructions,
     })
     if ('error' in snapshot) return reply.code(400).send(snapshot)
@@ -743,19 +747,160 @@ export function registerEvals(
       mode: z.enum(['apply', 'save_new']),
       newProfileName: z.string().trim().min(1).max(96).optional(),
       reflection: z.string().trim().max(2000).optional(),
+      force: z.boolean().optional(),
     }).parse(request.body)
 
     const proposal = await evals.getProposal(id)
     if (!proposal) return reply.code(404).send({ error: 'Proposal not found.' })
-    const target = profiles.find(proposal.targetProfileId)
-    if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
 
-    let composedProfileId = target.id
-    if (body.mode === 'apply') {
+    // Probe-before-Compose safety gate (#202): block applying unprobed or Pareto-regressed proposals unless force=true.
+    if (body.mode === 'apply' && !body.force) {
+      if (!proposal.probeRunId || proposal.status === 'proposed' || proposal.status === 'probing') {
+        return reply.code(409).send({
+          error: 'Run a Probe evaluation first to verify this proposal before applying (or pass force: true to override).',
+        })
+      }
+      if (proposal.paretoVerdict?.status === 'regressed') {
+        return reply.code(409).send({
+          error: 'Probe detected a regression (Pareto verdict: regressed). Pass force: true only if you intentionally want to override.',
+        })
+      }
+    }
+
+    const isTeamTarget = proposal.targetKind === 'team'
+    let composedProfileId = proposal.targetProfileId
+    let previousSnapshot: { instructions?: string; tools?: string[]; workflow?: string; budget?: import('../../packages/protocol/index.ts').TeamBudget } | undefined
+
+    if (isTeamTarget) {
+      const targetTeam = teams.find(proposal.targetProfileId)
+      if (!targetTeam) return reply.code(404).send({ error: 'Target team not found.' })
+      previousSnapshot = {
+        workflow: targetTeam.workflow,
+        ...(targetTeam.budget ? { budget: { ...targetTeam.budget } } : {}),
+      }
+      if (body.mode === 'apply') {
+        const res = await teams.save(targetTeam.id, {
+          name: targetTeam.name,
+          workflow: proposal.proposedInstructions,
+          mode: targetTeam.mode,
+          leaderProfileId: targetTeam.leaderProfileId,
+          members: targetTeam.members,
+          ...(targetTeam.budget ? { budget: targetTeam.budget } : {}),
+        })
+        if ('error' in res) return reply.code(400).send({ error: res.error })
+      } else {
+        const name = body.newProfileName?.trim() || `${targetTeam.name} (Optimized ${new Date().toISOString().slice(11, 16)})`
+        const created = await teams.add({
+          name,
+          workflow: proposal.proposedInstructions,
+          mode: targetTeam.mode,
+          leaderProfileId: targetTeam.leaderProfileId,
+          members: targetTeam.members,
+          ...(targetTeam.budget ? { budget: targetTeam.budget } : {}),
+        })
+        if ('error' in created) return reply.code(409).send({ error: created.error })
+        composedProfileId = created.team.id
+      }
+    } else {
+      const target = profiles.find(proposal.targetProfileId)
+      if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
+      previousSnapshot = {
+        instructions: target.instructions,
+        ...(target.tools ? { tools: [...target.tools] } : {}),
+      }
+
+      composedProfileId = target.id
+      if (body.mode === 'apply') {
+        if (target.id === DEFAULT_PROFILE_ID) {
+          await profiles.saveDefault({
+            description: target.description,
+            instructions: proposal.proposedInstructions,
+            skillIds: target.skillIds,
+            extensionIds: target.extensionIds ?? [],
+            mcpServers: target.mcpServers,
+            inheritSkills: target.inheritSkills ?? true,
+            inheritExtensions: target.inheritExtensions ?? true,
+            inheritMcp: target.inheritMcp ?? true,
+            tools: target.tools,
+            memory: target.memory,
+          })
+        } else {
+          const res = await profiles.save(target.id, {
+            name: target.name,
+            description: target.description,
+            instructions: proposal.proposedInstructions,
+            skillIds: target.skillIds,
+            extensionIds: target.extensionIds ?? [],
+            mcpServers: target.mcpServers,
+            tools: target.tools,
+            memory: target.memory,
+          })
+          if (!res.profile) return reply.code(400).send({ error: 'Could not update target profile.' })
+        }
+      } else {
+        const name = body.newProfileName?.trim() || `${target.name} (Optimized ${new Date().toISOString().slice(11, 16)})`
+        const created = await profiles.add({
+          name,
+          description: target.description || `Optimized from ${target.name} via Harness²`,
+          instructions: proposal.proposedInstructions,
+          skillIds: target.skillIds,
+          extensionIds: target.extensionIds ?? [],
+          mcpServers: target.mcpServers,
+          tools: target.tools,
+          memory: target.memory,
+        })
+        if (!created) return reply.code(409).send({ error: 'A profile with this name already exists.' })
+        composedProfileId = created.id
+      }
+    }
+
+    let passRateDelta: number | undefined
+    if (proposal.probeRunId) {
+      const cmp = await evals.compareRuns(proposal.baseRunId, proposal.probeRunId)
+      if (cmp) passRateDelta = cmp.summary.passRateDelta
+    }
+    const result = await evals.markProposalComposed(
+      proposal.id,
+      composedProfileId,
+      body.reflection ?? proposal.rationale,
+      passRateDelta,
+      {
+        previousSnapshot: body.mode === 'apply' ? previousSnapshot : undefined,
+        paretoStatus: proposal.paretoVerdict?.status,
+      },
+    )
+    return result ?? reply.code(404).send({ error: 'Proposal not found.' })
+  })
+
+  server.post('/api/evals/proposals/:id/rollback', async (request, reply) => {
+    const { id } = idParam.parse(request.params)
+    const body = z.object({ reason: z.string().trim().max(1000).optional() }).optional().parse(request.body ?? {})
+    const proposal = await evals.getProposal(id)
+    if (!proposal) return reply.code(404).send({ error: 'Proposal not found.' })
+    if (proposal.status !== 'composed' || !proposal.previousSnapshot) {
+      return reply.code(409).send({ error: 'This proposal cannot be rolled back because no prior snapshot was recorded.' })
+    }
+
+    if (proposal.targetKind === 'team') {
+      const targetTeam = teams.find(proposal.targetProfileId)
+      if (!targetTeam) return reply.code(404).send({ error: 'Target team not found.' })
+      const res = await teams.save(targetTeam.id, {
+        name: targetTeam.name,
+        workflow: proposal.previousSnapshot.workflow ?? proposal.baseInstructions,
+        mode: targetTeam.mode,
+        leaderProfileId: targetTeam.leaderProfileId,
+        members: targetTeam.members,
+        ...(proposal.previousSnapshot.budget ? { budget: proposal.previousSnapshot.budget } : {}),
+      })
+      if ('error' in res) return reply.code(400).send({ error: res.error })
+    } else {
+      const target = profiles.find(proposal.targetProfileId)
+      if (!target) return reply.code(404).send({ error: 'Target profile not found.' })
+      const restoredInstructions = proposal.previousSnapshot.instructions ?? proposal.baseInstructions
       if (target.id === DEFAULT_PROFILE_ID) {
         await profiles.saveDefault({
           description: target.description,
-          instructions: proposal.proposedInstructions,
+          instructions: restoredInstructions,
           skillIds: target.skillIds,
           extensionIds: target.extensionIds ?? [],
           mcpServers: target.mcpServers,
@@ -769,42 +914,18 @@ export function registerEvals(
         const res = await profiles.save(target.id, {
           name: target.name,
           description: target.description,
-          instructions: proposal.proposedInstructions,
+          instructions: restoredInstructions,
           skillIds: target.skillIds,
           extensionIds: target.extensionIds ?? [],
           mcpServers: target.mcpServers,
           tools: target.tools,
           memory: target.memory,
         })
-        if (!res.profile) return reply.code(400).send({ error: 'Could not update target profile.' })
+        if (!res.profile) return reply.code(400).send({ error: 'Could not restore target profile.' })
       }
-    } else {
-      const name = body.newProfileName?.trim() || `${target.name} (Optimized ${new Date().toISOString().slice(11, 16)})`
-      const created = await profiles.add({
-        name,
-        description: target.description || `Optimized from ${target.name} via Harness²`,
-        instructions: proposal.proposedInstructions,
-        skillIds: target.skillIds,
-        extensionIds: target.extensionIds ?? [],
-        mcpServers: target.mcpServers,
-        tools: target.tools,
-        memory: target.memory,
-      })
-      if (!created) return reply.code(409).send({ error: 'A profile with this name already exists.' })
-      composedProfileId = created.id
     }
 
-    let passRateDelta: number | undefined
-    if (proposal.probeRunId) {
-      const cmp = await evals.compareRuns(proposal.baseRunId, proposal.probeRunId)
-      if (cmp) passRateDelta = cmp.summary.passRateDelta
-    }
-    const result = await evals.markProposalComposed(
-      proposal.id,
-      composedProfileId,
-      body.reflection ?? proposal.rationale,
-      passRateDelta,
-    )
+    const result = await evals.markProposalRolledBack(proposal.id, body?.reason)
     return result ?? reply.code(404).send({ error: 'Proposal not found.' })
   })
 

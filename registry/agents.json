@@ -503,7 +503,8 @@
           "search_tools",
           "get_agent",
           "create_agent",
-          "update_agent"
+          "update_agent",
+          "update_team"
         ],
         "memory": {
           "enabled": false,
@@ -599,6 +600,7 @@
           "list_agents",
           "get_agent",
           "update_agent",
+          "update_team",
           "publish_artifact",
           "ask_user",
           "search_tools"

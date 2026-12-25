@@ -16,10 +16,12 @@ import {
 import type {
   AgentAuditRecord,
   AgentProfile,
+  AgentTeam,
   ProfileMemoryConfig,
   ProfileTool,
   ProfileWorktreeDefault,
   Skill,
+  TeamBudget,
 } from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
 
@@ -41,6 +43,7 @@ export type AgentManagementSessionMeta = {
 export type AgentManagementDeps = {
   store: PreferenceStore
   listProfiles: () => AgentProfile[]
+  listTeams?: () => AgentTeam[]
   listSkills: (workspacePath?: string) => Promise<Skill[]>
   listExtensions: (workspacePath?: string) => Promise<{ id: string; name: string }[]>
   getSessionMeta: (conversationId: ConversationId, context: Context) => Promise<AgentManagementSessionMeta | undefined>
@@ -549,9 +552,149 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
     },
   })
 
+  const updateTeamTool = defineTool({
+    name: 'update_team',
+    description: 'Update an existing Team workflow, budget guardrails (maxDurationMs, maxTotalTokens, maxDelegations, maxChildTurns), or member handoff prompts by team name or ID. Blocked in subagent, team, automation, and evaluation runs.',
+    parameters: obj({
+      team: str({ description: 'Target team name or ID.' }),
+      workflow: opt(str({ description: 'Replacement team workflow guidance (max 8,000 chars).' })),
+      budget: opt(obj({
+        maxTotalTokens: opt(int({ description: 'Max total tokens across a team run (1–100,000,000).' })),
+        maxDurationMs: opt(int({ description: 'Max wall-clock duration in milliseconds (1–86,400,000).' })),
+        maxDelegations: opt(int({ description: 'Max leader delegations per run (1–100).' })),
+        maxChildTurns: opt(int({ description: 'Max turns per delegated member (1–200).' })),
+      })),
+      memberHandoffs: opt(arr(obj({
+        role: str({ description: 'Existing member role name.' }),
+        handoff: str({ description: 'Updated handoff instructions for this role (max 2,000 chars).' }),
+      }), { description: 'Partial updates to member handoff instructions matched by role.' })),
+    }),
+    execute: async (args, api, context) => {
+      const meta = await deps.getSessionMeta(api.conversationId, context)
+      const blocked = isNonInteractive(meta)
+      if (blocked) return { isError: true, output: [{ type: 'text', text: blocked }] }
+
+      const allTeams = deps.listTeams ? deps.listTeams() : (deps.store.read().teams ?? [])
+      const trimmed = args.team.trim()
+      const target = allTeams.find(item => item.id === trimmed)
+        ?? allTeams.find(item => item.name.trim().toLowerCase() === trimmed.toLowerCase())
+      if (!target) {
+        const available = allTeams.map(item => item.name).join(', ')
+        return {
+          isError: true,
+          output: [{ type: 'text', text: `Unknown team "${args.team}". Available teams: ${available || 'none'}.` }],
+        }
+      }
+      if (args.workflow !== undefined && args.workflow.trim().length > 8_000) {
+        return { isError: true, output: [{ type: 'text', text: 'Team workflow must be at most 8,000 characters.' }] }
+      }
+      if (args.budget) {
+        const b = args.budget
+        if (b.maxTotalTokens !== undefined && (b.maxTotalTokens < 1 || b.maxTotalTokens > 100_000_000)) {
+          return { isError: true, output: [{ type: 'text', text: 'budget.maxTotalTokens must be between 1 and 100,000,000.' }] }
+        }
+        if (b.maxDurationMs !== undefined && (b.maxDurationMs < 1 || b.maxDurationMs > 86_400_000)) {
+          return { isError: true, output: [{ type: 'text', text: 'budget.maxDurationMs must be between 1 and 86,400,000.' }] }
+        }
+        if (b.maxDelegations !== undefined && (b.maxDelegations < 1 || b.maxDelegations > 100)) {
+          return { isError: true, output: [{ type: 'text', text: 'budget.maxDelegations must be between 1 and 100.' }] }
+        }
+        if (b.maxChildTurns !== undefined && (b.maxChildTurns < 1 || b.maxChildTurns > 200)) {
+          return { isError: true, output: [{ type: 'text', text: 'budget.maxChildTurns must be between 1 and 200.' }] }
+        }
+      }
+      for (const item of args.memberHandoffs ?? []) {
+        if (item.handoff.trim().length > 2_000) {
+          return { isError: true, output: [{ type: 'text', text: `Handoff for role "${item.role}" exceeds 2,000 characters.` }] }
+        }
+      }
+
+      const profiles = deps.listProfiles()
+      const caller = profiles.find(profile => profile.id === meta?.profileId)
+      const now = Date.now()
+      const warnings: string[] = []
+      const changedFields: string[] = []
+
+      const result = await deps.store.update(draft => {
+        const list = [...(draft.teams ?? [])]
+        const index = list.findIndex(item => item.id === target.id)
+        if (index < 0) return { error: `Team "${target.name}" no longer exists.` }
+        const current = structuredClone(list[index])
+        const before = {
+          workflowLength: current.workflow.length,
+          budget: current.budget ? { ...current.budget } : undefined,
+        }
+        if (args.workflow !== undefined && args.workflow.trim() !== current.workflow) {
+          current.workflow = args.workflow.trim()
+          changedFields.push('workflow')
+        }
+        if (args.budget) {
+          const nextBudget: TeamBudget = { ...current.budget }
+          if (args.budget.maxTotalTokens !== undefined) nextBudget.maxTotalTokens = args.budget.maxTotalTokens
+          if (args.budget.maxDurationMs !== undefined) nextBudget.maxDurationMs = args.budget.maxDurationMs
+          if (args.budget.maxDelegations !== undefined) nextBudget.maxDelegations = args.budget.maxDelegations
+          if (args.budget.maxChildTurns !== undefined) nextBudget.maxChildTurns = args.budget.maxChildTurns
+          current.budget = nextBudget
+          changedFields.push('budget')
+        }
+        if (args.memberHandoffs?.length) {
+          for (const patch of args.memberHandoffs) {
+            const member = current.members.find(m => m.role.trim().toLowerCase() === patch.role.trim().toLowerCase())
+            if (!member) {
+              warnings.push(`Member role "${patch.role}" not found in team "${current.name}".`)
+              continue
+            }
+            if (member.handoff !== patch.handoff.trim()) {
+              member.handoff = patch.handoff.trim()
+              if (!changedFields.includes('members')) changedFields.push('members')
+            }
+          }
+        }
+        list[index] = current
+        draft.teams = list
+        pushAudit(draft, {
+          at: now,
+          action: 'update',
+          actorSessionId: api.conversationId,
+          actorProfileId: caller?.id ?? meta?.profileId ?? DEFAULT_PROFILE_ID,
+          actorProfileName: caller?.name ?? meta?.profileName ?? 'Unknown',
+          targetProfileId: `team:${current.id}`,
+          targetProfileName: current.name,
+          changedFields,
+          revision: 1,
+          ...(warnings.length ? { warnings } : {}),
+        })
+        const after = {
+          workflowLength: current.workflow.length,
+          budget: current.budget ? { ...current.budget } : undefined,
+        }
+        return { team: current, before, after }
+      })
+
+      if ('error' in result && result.error) {
+        return { isError: true, output: [{ type: 'text', text: result.error }] }
+      }
+      return {
+        output: [{
+          type: 'text',
+          text: JSON.stringify({
+            status: 'updated',
+            target: { kind: 'team', id: target.id, name: target.name },
+            updatedAt: now,
+            changedFields,
+            diff: { before: result.before, after: result.after },
+            note: 'Persisted immediately. New Team runs use the updated workflow, handoffs, and budget guardrails.',
+            warnings,
+          }, null, 2),
+        }],
+      }
+    },
+  })
+
   return {
     getAgentExt: defineExtension({ name: 'profile-tool-get_agent', tools: [getAgentTool] }),
     createAgentExt: defineExtension({ name: 'profile-tool-create_agent', tools: [createAgentTool] }),
     updateAgentExt: defineExtension({ name: 'profile-tool-update_agent', tools: [updateAgentTool] }),
+    updateTeamExt: defineExtension({ name: 'profile-tool-update_team', tools: [updateTeamTool] }),
   }
 }

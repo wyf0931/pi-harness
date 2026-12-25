@@ -30,11 +30,15 @@ import type {
   EvalMatrixRun,
   EvalPairwiseInput,
   EvalPairwiseResult,
+  EvalParetoStatus,
+  EvalParetoVerdict,
+  EvalProposalPreviousSnapshot,
   EvalRun,
   EvalRunBudget,
   EvalRunSummary,
   EvalTrajectoryGrader,
   ModelChoice,
+  SessionDiagnosticReport,
   TracePage,
 } from '../protocol/index.ts'
 import { captureWorkspaceDiff, prepareIsolatedWorkspace, runOutcomeGrader } from './eval-isolation.ts'
@@ -42,6 +46,7 @@ import { proposeHarnessWithModel, runChatModelJudge, runPairwiseChatJudge } from
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { submissionOutcome } from './runs.ts'
+import { formatSessionDiagnosticMarkdown } from './session-diagnostics.ts'
 import { TeamState } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 
@@ -131,6 +136,7 @@ export type EvalRuntimeBridge = {
   stopInternal(sessionId: number): Promise<void>
   readInternalTrace(sessionId: number, requestId?: string): Promise<TracePage | undefined>
   readInternalOutput(sessionId: number): Promise<string>
+  diagnoseInternalSession?(sessionId: number): Promise<SessionDiagnosticReport | undefined>
   resolveWorkspace(id: string): EvalWorkspace | undefined
   resolveTarget(harness: EvalHarnessSnapshot): { profile: AgentProfile; team?: TeamConfiguration } | undefined
   registerEvalCwd(cwd: string): () => void
@@ -647,6 +653,28 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
   // Exclude errored, stopped, and incomplete cases from the passRate denominator (#201).
   const evaluated = passed + failed
   const passRate = evaluated > 0 ? Number((passed / evaluated).toFixed(4)) : 0
+  const hasExplicitSplit = results.some(item => item.split === 'dev' || item.split === 'holdout')
+  let devPassRate: number | undefined
+  let holdoutPassRate: number | undefined
+  if (hasExplicitSplit) {
+    let devPassed = 0
+    let devFailed = 0
+    let holdoutPassed = 0
+    let holdoutFailed = 0
+    for (const item of results) {
+      const effectiveStatus = item.humanReview ? item.humanReview.verdict : item.status
+      if (effectiveStatus !== 'passed' && effectiveStatus !== 'failed') continue
+      if (item.split === 'holdout') {
+        if (effectiveStatus === 'passed') holdoutPassed++
+        else holdoutFailed++
+      } else {
+        if (effectiveStatus === 'passed') devPassed++
+        else devFailed++
+      }
+    }
+    if (devPassed + devFailed > 0) devPassRate = Number((devPassed / (devPassed + devFailed)).toFixed(4))
+    if (holdoutPassed + holdoutFailed > 0) holdoutPassRate = Number((holdoutPassed / (holdoutPassed + holdoutFailed)).toFixed(4))
+  }
   let passAtK: number | undefined
   let passPowK: number | undefined
   if (trials > 1 && byCase.size > 0) {
@@ -676,6 +704,8 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
     stopped,
     ...(incomplete > 0 ? { incomplete } : {}),
     passRate,
+    ...(devPassRate !== undefined ? { devPassRate } : {}),
+    ...(holdoutPassRate !== undefined ? { holdoutPassRate } : {}),
     ...(passAtK !== undefined ? { passAtK, passPowK } : {}),
     ...(durations.length ? { p50DurationMs: percentile(durations, 0.5), p95DurationMs: percentile(durations, 0.95) } : {}),
     totalTokens,
@@ -687,6 +717,108 @@ export function computeSummary(results: readonly EvalCaseResult[], trials = 1): 
       humanReviewed,
       humanJudgeAgreement: Number((humanAgreed / humanReviewed).toFixed(4)),
     } : {}),
+  }
+}
+
+function splitPassRate(run: EvalRun, split: 'dev' | 'holdout', caseSplits: Map<string, 'dev' | 'holdout'>): number | undefined {
+  let passed = 0
+  let failed = 0
+  for (const item of run.results) {
+    const effective = item.humanReview ? item.humanReview.verdict : item.status
+    if (effective !== 'passed' && effective !== 'failed') continue
+    const itemSplit = item.split ?? caseSplits.get(item.caseId)
+    const matches = split === 'holdout' ? itemSplit === 'holdout' : itemSplit !== 'holdout'
+    if (!matches) continue
+    if (effective === 'passed') passed++
+    else failed++
+  }
+  return passed + failed > 0 ? Number((passed / (passed + failed)).toFixed(4)) : undefined
+}
+
+export function evaluateParetoVerdict(baseRun: EvalRun, probeRun: EvalRun, dataset?: EvalDataset): EvalParetoVerdict {
+  const caseSplits = new Map<string, 'dev' | 'holdout'>()
+  for (const c of dataset?.cases ?? []) {
+    if (c.split) caseSplits.set(c.id, c.split)
+  }
+  const hasHoldout = [...caseSplits.values()].includes('holdout')
+    || baseRun.results.some(r => r.split === 'holdout')
+    || probeRun.results.some(r => r.split === 'holdout')
+
+  const baseDev = baseRun.summary.devPassRate ?? (hasHoldout ? splitPassRate(baseRun, 'dev', caseSplits) : undefined) ?? baseRun.summary.passRate
+  const probeDev = probeRun.summary.devPassRate ?? (hasHoldout ? splitPassRate(probeRun, 'dev', caseSplits) : undefined) ?? probeRun.summary.passRate
+  const devPassRateDelta = Number((probeDev - baseDev).toFixed(4))
+
+  const baseHoldout = hasHoldout ? (baseRun.summary.holdoutPassRate ?? splitPassRate(baseRun, 'holdout', caseSplits)) : undefined
+  const probeHoldout = hasHoldout ? (probeRun.summary.holdoutPassRate ?? splitPassRate(probeRun, 'holdout', caseSplits)) : undefined
+  const holdoutPassRateDelta = baseHoldout !== undefined && probeHoldout !== undefined
+    ? Number((probeHoldout - baseHoldout).toFixed(4))
+    : undefined
+
+  const p50DurationDeltaMs = baseRun.summary.p50DurationMs !== undefined && probeRun.summary.p50DurationMs !== undefined
+    ? Math.round(probeRun.summary.p50DurationMs - baseRun.summary.p50DurationMs)
+    : undefined
+
+  const baseCompleted = Math.max(1, baseRun.summary.completed)
+  const probeCompleted = Math.max(1, probeRun.summary.completed)
+  const baseAvgTokens = baseRun.summary.totalTokens / baseCompleted
+  const probeAvgTokens = probeRun.summary.totalTokens / probeCompleted
+  const avgTokensDelta = baseRun.summary.totalTokens > 0 || probeRun.summary.totalTokens > 0
+    ? Math.round(probeAvgTokens - baseAvgTokens)
+    : undefined
+
+  const baseToolErrors = baseRun.results.reduce((acc, r) => acc + (r.toolErrors ?? 0), 0)
+  const probeToolErrors = probeRun.results.reduce((acc, r) => acc + (r.toolErrors ?? 0), 0)
+  const toolErrorsDelta = probeToolErrors - baseToolErrors
+
+  const reasons: string[] = []
+  if (devPassRateDelta > 0) reasons.push(`Dev pass rate improved by +${Math.round(devPassRateDelta * 100)}%.`)
+  else if (devPassRateDelta < 0) reasons.push(`Dev pass rate regressed by ${Math.round(devPassRateDelta * 100)}%.`)
+
+  if (holdoutPassRateDelta !== undefined) {
+    if (holdoutPassRateDelta > 0) reasons.push(`Holdout pass rate improved by +${Math.round(holdoutPassRateDelta * 100)}%.`)
+    else if (holdoutPassRateDelta < 0) reasons.push(`Holdout pass rate regressed by ${Math.round(holdoutPassRateDelta * 100)}% (possible overfitting).`)
+    else reasons.push('Holdout pass rate held steady.')
+  }
+
+  const latencyImproved = p50DurationDeltaMs !== undefined && baseRun.summary.p50DurationMs !== undefined
+    && baseRun.summary.p50DurationMs > 0 && p50DurationDeltaMs <= -baseRun.summary.p50DurationMs * 0.1
+  const latencyExploded = p50DurationDeltaMs !== undefined && baseRun.summary.p50DurationMs !== undefined
+    && baseRun.summary.p50DurationMs > 0 && p50DurationDeltaMs > baseRun.summary.p50DurationMs * 0.5
+  if (latencyImproved) reasons.push(`p50 latency improved by ${p50DurationDeltaMs}ms.`)
+  else if (latencyExploded) reasons.push(`p50 latency increased significantly (+${p50DurationDeltaMs}ms).`)
+
+  const tokensImproved = avgTokensDelta !== undefined && baseAvgTokens > 0 && avgTokensDelta <= -baseAvgTokens * 0.1
+  const tokensExploded = avgTokensDelta !== undefined && baseAvgTokens > 0 && avgTokensDelta > baseAvgTokens * 0.5
+  if (tokensImproved) reasons.push(`Average tokens decreased by ${Math.abs(avgTokensDelta!)}/case.`)
+  else if (tokensExploded) reasons.push(`Average tokens increased significantly (+${avgTokensDelta}/case).`)
+
+  if (toolErrorsDelta < 0) reasons.push(`Tool errors reduced by ${Math.abs(toolErrorsDelta)}.`)
+  else if (toolErrorsDelta > 0) reasons.push(`Tool errors increased by +${toolErrorsDelta}.`)
+
+  let status: EvalParetoStatus
+  const qualityImproved = devPassRateDelta > 0 || (holdoutPassRateDelta !== undefined && holdoutPassRateDelta > 0)
+  const efficiencyOrSafetyImproved = latencyImproved || tokensImproved || toolErrorsDelta < 0
+  const hasSecondaryRegression = latencyExploded || tokensExploded || toolErrorsDelta > 0
+
+  if ((holdoutPassRateDelta !== undefined && holdoutPassRateDelta < 0) || devPassRateDelta < 0) {
+    status = 'regressed'
+  } else if (!qualityImproved && !efficiencyOrSafetyImproved && hasSecondaryRegression) {
+    status = 'regressed'
+  } else if ((qualityImproved || efficiencyOrSafetyImproved) && !hasSecondaryRegression) {
+    status = 'pareto_improved'
+  } else {
+    status = 'tradeoff'
+    if (!reasons.length) reasons.push('No measurable delta across quality, latency, tokens, or tool errors.')
+  }
+
+  return {
+    status,
+    devPassRateDelta,
+    ...(holdoutPassRateDelta !== undefined ? { holdoutPassRateDelta } : {}),
+    ...(p50DurationDeltaMs !== undefined ? { p50DurationDeltaMs } : {}),
+    ...(avgTokensDelta !== undefined ? { avgTokensDelta } : {}),
+    ...(toolErrorsDelta !== 0 ? { toolErrorsDelta } : {}),
+    reasons,
   }
 }
 
@@ -771,6 +903,8 @@ export function createEvalManager(
         expectedOutput: input.expectedOutput?.trim() || undefined,
         graders: normalizeGraders(input.graders),
         source: input.source ?? { kind: 'manual' },
+        ...(input.split ? { split: input.split } : {}),
+        ...(input.severity ? { severity: input.severity } : {}),
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -797,6 +931,8 @@ export function createEvalManager(
         expectedOutput: input.expectedOutput?.trim() || undefined,
         graders: normalizeGraders(input.graders),
         source: input.source ?? { kind: 'manual' },
+        ...(input.split ? { split: input.split } : {}),
+        ...(input.severity ? { severity: input.severity } : {}),
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -824,6 +960,8 @@ export function createEvalManager(
         expectedOutput: input.expectedOutput?.trim() || undefined,
         graders: normalizeGraders(input.graders),
         source: input.source ?? target.source,
+        ...(input.split ? { split: input.split } : {}),
+        ...(input.severity ? { severity: input.severity } : {}),
         version: target.version + 1,
         createdAt: target.createdAt,
         updatedAt: now,
@@ -1186,13 +1324,18 @@ export function createEvalManager(
         run.endedAt = Date.now()
         await saveRun(run)
 
-        // If this run is a Harness² probe run, mark the proposal as probed
+        // If this run is a Harness² probe run, mark the proposal as probed and compute 4D Pareto verdict (#202)
         if (run.proposalId) {
+          const proposalSnapshot = await getProposal(run.proposalId)
+          const baseRun = proposalSnapshot ? await getRun(proposalSnapshot.baseRunId) : undefined
+          const dataset = await getDataset(run.datasetId)
+          const paretoVerdict = baseRun ? evaluateParetoVerdict(baseRun, run, dataset) : undefined
           await harness.commit(async tx => {
             const doc = await tx.doc(EvalProposalsDoc)
             const proposal = doc.proposals.find(p => p.id === run.proposalId)
             if (proposal && proposal.status === 'probing') {
               proposal.status = 'probed'
+              if (paretoVerdict) proposal.paretoVerdict = toStrictJson(paretoVerdict)
               proposal.updatedAt = Date.now()
             }
           }, ctx)
@@ -1225,6 +1368,7 @@ export function createEvalManager(
           caseTitle: evalCase.title,
           caseVersion: evalCase.version,
           trialIndex,
+          ...(evalCase.split ? { split: evalCase.split } : {}),
           status: 'pending',
           graderResults: [],
         })
@@ -1614,33 +1758,60 @@ export function createEvalManager(
   async function proposeHarnessOptimization(runId: string, judgeModel?: ModelChoice): Promise<EvalHarnessProposal> {
     const run = await getRun(runId)
     if (!run) throw new Error('Evaluation run not found.')
-    if (run.harness.targetKind !== 'profile') {
-      throw new Error('Harness² optimization currently targets Agent Profiles.')
-    }
     const dataset = await getDataset(run.datasetId)
-    const failedResults = run.results.filter(r => (r.humanReview?.verdict ?? r.status) !== 'passed')
-    const failedCases = failedResults.map(r => {
-      const def = dataset?.cases.find(c => c.id === r.caseId)
+    const caseById = new Map((dataset?.cases ?? []).map(c => [c.id, c]))
+    const hasHoldoutSplit = (dataset?.cases ?? []).some(c => c.split === 'holdout')
+      || run.results.some(r => r.split === 'holdout')
+    const allFailed = run.results.filter(r => (r.humanReview?.verdict ?? r.status) !== 'passed')
+    // Exclude holdout cases from reflection input to prevent overfitting (#202).
+    const devFailed = hasHoldoutSplit
+      ? allFailed.filter(r => (r.split ?? caseById.get(r.caseId)?.split) !== 'holdout')
+      : allFailed
+    if (!allFailed.length) {
+      throw new Error('All cases passed in this run; no failure trajectories to optimize.')
+    }
+    if (hasHoldoutSplit && !devFailed.length) {
+      throw new Error('Only holdout cases failed in this run; holdout cases are excluded from optimization to prevent overfitting. Add representative dev cases first.')
+    }
+    const failedResults = devFailed
+    const failedCases = await Promise.all(failedResults.slice(0, 8).map(async r => {
+      const def = caseById.get(r.caseId)
       const reasons = [
         ...(r.error ? [r.error] : []),
         ...r.graderResults.filter(g => g.status === 'failed' || g.status === 'error').map(g => `${g.graderName}: ${g.reason}`),
         ...(r.humanReview?.verdict === 'failed' && r.humanReview.note ? [`Human review: ${r.humanReview.note}`] : []),
       ]
+      let diagnosticSummary: string | undefined
+      if (r.sessionId && bridge.diagnoseInternalSession) {
+        const diag = await bridge.diagnoseInternalSession(r.sessionId).catch(() => undefined)
+        if (diag) diagnosticSummary = formatSessionDiagnosticMarkdown(diag)
+      }
       return {
         title: r.caseTitle,
         prompt: def?.prompt ?? r.caseTitle,
         output: r.output ?? '',
         reasons,
+        ...(diagnosticSummary ? { diagnosticSummary } : {}),
       }
-    })
-    if (!failedCases.length) {
-      throw new Error('All cases passed in this run; no failure trajectories to optimize.')
-    }
+    }))
+
+    const priorReflections = (await listReflections())
+      .filter(ref => ref.profileName === run.harness.targetName)
+      .slice(0, 6)
+      .map(ref => ({
+        summary: ref.summary,
+        passRateDelta: ref.passRateDelta,
+        paretoStatus: ref.paretoStatus,
+        rolledBack: ref.rolledBack,
+      }))
+
     const modelChoice = judgeModel ?? store.read().evalSettings?.defaultJudgeModel ?? run.harness.modelChoice
     const { proposedInstructions, rationale } = await proposeHarnessWithModel(modelManager, modelChoice, {
+      targetKind: run.harness.targetKind,
       profileName: run.harness.targetName,
       baseInstructions: run.harness.instructions ?? '',
       failedCases,
+      ...(priorReflections.length ? { priorReflections } : {}),
     })
 
     const now = Date.now()
@@ -1649,6 +1820,7 @@ export function createEvalManager(
       baseRunId: run.id,
       datasetId: run.datasetId,
       datasetName: run.datasetName,
+      targetKind: run.harness.targetKind,
       targetProfileId: run.harness.targetId,
       targetProfileName: run.harness.targetName,
       status: 'proposed',
@@ -1683,6 +1855,7 @@ export function createEvalManager(
     composedProfileId: string,
     summary: string,
     passRateDelta?: number,
+    options?: { previousSnapshot?: EvalProposalPreviousSnapshot; paretoStatus?: EvalParetoStatus },
   ): Promise<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection } | undefined> {
     return harness.commit(async tx => {
       const doc = await tx.doc(EvalProposalsDoc)
@@ -1691,7 +1864,9 @@ export function createEvalManager(
       const now = Date.now()
       proposal.status = 'composed'
       proposal.composedProfileId = composedProfileId
+      if (options?.previousSnapshot) proposal.previousSnapshot = toStrictJson(options.previousSnapshot)
       proposal.updatedAt = now
+      const paretoStatus = options?.paretoStatus ?? proposal.paretoVerdict?.status
       const reflection: EvalHarnessReflection = toStrictJson({
         id: randomUUID(),
         proposalId: proposal.id,
@@ -1699,6 +1874,35 @@ export function createEvalManager(
         profileName: proposal.targetProfileName,
         summary: summary.trim() || proposal.rationale,
         passRateDelta,
+        ...(paretoStatus ? { paretoStatus } : {}),
+        createdAt: now,
+      })
+      const refDoc = await tx.doc(EvalReflectionsDoc)
+      refDoc.reflections.unshift(reflection)
+      return { proposal: toStrictJson(proposal), reflection: toStrictJson(reflection) }
+    }, ctx)
+  }
+
+  async function markProposalRolledBack(
+    proposalId: string,
+    reason?: string,
+  ): Promise<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection } | undefined> {
+    return harness.commit(async tx => {
+      const doc = await tx.doc(EvalProposalsDoc)
+      const proposal = doc.proposals.find(item => item.id === proposalId)
+      if (!proposal) return undefined
+      const now = Date.now()
+      proposal.status = 'rolled_back'
+      proposal.rolledBackAt = now
+      proposal.updatedAt = now
+      const reflection: EvalHarnessReflection = toStrictJson({
+        id: randomUUID(),
+        proposalId: proposal.id,
+        datasetName: proposal.datasetName,
+        profileName: proposal.targetProfileName,
+        summary: reason?.trim() ? `Rolled back: ${reason.trim()}` : `Rolled back optimization: ${proposal.rationale}`,
+        paretoStatus: proposal.paretoVerdict?.status,
+        rolledBack: true,
         createdAt: now,
       })
       const refDoc = await tx.doc(EvalReflectionsDoc)
@@ -1763,6 +1967,7 @@ export function createEvalManager(
     proposeHarnessOptimization,
     recordProbeRun,
     markProposalComposed,
+    markProposalRolledBack,
     dismissProposal,
     listReflections,
     resumePendingRuns,

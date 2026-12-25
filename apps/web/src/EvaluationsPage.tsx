@@ -385,6 +385,8 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
               </p>
               <div className="eval-run-metrics">
                 <span>{t('evals.passRateLabel')} <strong>{formatPercent(run.summary.passRate)}</strong> ({run.summary.passed}/{run.summary.total})</span>
+                {run.summary.devPassRate !== undefined && <span>Dev: <strong>{formatPercent(run.summary.devPassRate)}</strong></span>}
+                {run.summary.holdoutPassRate !== undefined && <span>Holdout: <strong>{formatPercent(run.summary.holdoutPassRate)}</strong></span>}
                 {run.summary.passAtK !== undefined && <span>pass@{run.trials}: <strong>{formatPercent(run.summary.passAtK)}</strong> · pass^{run.trials}: <strong>{formatPercent(run.summary.passPowK ?? 0)}</strong></span>}
                 <span>{t('evals.durationLabel')} {formatDuration(run.summary.totalDurationMs)}</span>
                 {run.summary.totalTokens > 0 && <span>{t('evals.tokensLabel')} {formatNumber(run.summary.totalTokens)}</span>}
@@ -606,6 +608,8 @@ function DatasetDetailView({ dataset, back, addCase, editCase, deleteCase, impor
           </div>
         </div>
         <div className="eval-chip-row">
+          {item.split && <span className="plugin-meta-tag">{item.split === 'holdout' ? t('evals.splitHoldout') : t('evals.splitDev')}</span>}
+          {item.severity === 'core' && <span className="plugin-meta-tag">{t('evals.severityCore')}</span>}
           {item.source?.kind === 'trace' && <span className="plugin-meta-tag">
             {item.source.vote === 'down' ? <ThumbsDown size={11} aria-hidden="true" />
               : item.source.vote === 'up' ? <ThumbsUp size={11} aria-hidden="true" /> : null}
@@ -828,6 +832,8 @@ function CaseDialog({ datasetId, initial, close, saved }: {
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
   const [context, setContext] = useState(initial?.context ?? '')
   const [expectedOutput, setExpectedOutput] = useState(initial?.expectedOutput ?? '')
+  const [split, setSplit] = useState<'dev' | 'holdout'>(initial?.split ?? 'dev')
+  const [severity, setSeverity] = useState<'core' | 'normal'>(initial?.severity ?? 'normal')
   const [graders, setGraders] = useState<EvalGrader[]>(initial?.graders ? structuredClone(initial.graders) : [])
   const [presets, setPresets] = useState<EvalGraderPreset[]>([])
   const [presetChoice, setPresetChoice] = useState('')
@@ -856,6 +862,8 @@ function CaseDialog({ datasetId, initial, close, saved }: {
         prompt,
         context: context.trim() || undefined,
         expectedOutput: expectedOutput.trim() || undefined,
+        split,
+        severity,
         graders,
       }
       if (initial) await controls.updateEvalCase(datasetId, initial.id, payload)
@@ -888,6 +896,24 @@ function CaseDialog({ datasetId, initial, close, saved }: {
           placeholder={t('evals.caseExpectedPlaceholder')}
           onChange={event => setExpectedOutput(event.target.value)} />
       </label>
+      <div className="eval-inline-fields">
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.caseSplitLabel')}</span>
+          <Select size="sm" ariaLabel={t('evals.caseSplitLabel')} value={split}
+            onChange={value => setSplit(value === 'holdout' ? 'holdout' : 'dev')}>
+            <option value="dev">{t('evals.splitDev')}</option>
+            <option value="holdout">{t('evals.splitHoldout')}</option>
+          </Select>
+        </div>
+        <div className="control-form-field">
+          <span className="control-form-label">{t('evals.caseSeverityLabel')}</span>
+          <Select size="sm" ariaLabel={t('evals.caseSeverityLabel')} value={severity}
+            onChange={value => setSeverity(value === 'core' ? 'core' : 'normal')}>
+            <option value="normal">{t('evals.severityNormal')}</option>
+            <option value="core">{t('evals.severityCore')}</option>
+          </Select>
+        </div>
+      </div>
 
       <div className="eval-graders-section">
         <div className="eval-graders-head">

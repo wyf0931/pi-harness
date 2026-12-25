@@ -593,6 +593,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const agentAdmin = agentManagementExtension({
     store,
     listProfiles,
+    listTeams: () => store.read().teams ?? [],
     listSkills: async workspacePath => readSkills(workspacePath),
     listExtensions: async workspacePath => (await piExtensions.list(workspacePath)).map(item => ({ id: item.id, name: item.name })),
     getSessionMeta: async (conversationId, context) => {
@@ -612,6 +613,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(agentAdmin.getAgentExt)
   registry.install(agentAdmin.createAgentExt)
   registry.install(agentAdmin.updateAgentExt)
+  registry.install(agentAdmin.updateTeamExt)
   registry.install(userQuestionsExt)
   const extensionsFor = (
     profile: AgentProfile,
@@ -640,6 +642,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(allowAgentAdmin && selection.has('get_agent') ? [agentAdmin.getAgentExt] : []),
       ...(allowAgentAdmin && selection.has('create_agent') ? [agentAdmin.createAgentExt] : []),
       ...(allowAgentAdmin && selection.has('update_agent') ? [agentAdmin.updateAgentExt] : []),
+      ...(allowAgentAdmin && selection.has('update_team') ? [agentAdmin.updateTeamExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -671,9 +674,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const askUserGuidance = selection.has(USER_QUESTION_TOOL_NAME)
       ? 'When requirements are ambiguous, multiple valid approaches exist, or you need explicit user confirmation before proceeding, use ask_user to present concise structured choices instead of guessing. Do not overuse it for trivial facts you can inspect directly or information the user already gave.'
       : ''
-    const hasAgentAdmin = selection.has('get_agent') || selection.has('create_agent') || selection.has('update_agent')
+    const hasAgentAdmin = selection.has('get_agent') || selection.has('create_agent') || selection.has('update_agent') || selection.has('update_team')
     const agentAdminGuidance = hasAgentAdmin
-      ? 'You have explicit agent management permissions (get_agent / create_agent / update_agent). Inspect with get_agent before proposing changes, enforce least privilege, never silently overwrite concurrent edits (pass expectedRevision), confirm with the user via ask_user before high-impact updates, and verify new/updated agents via delegate_agent when appropriate.'
+      ? 'You have explicit agent/team management permissions (get_agent / create_agent / update_agent / update_team). Inspect with get_agent before proposing changes, enforce least privilege, never silently overwrite concurrent edits (pass expectedRevision), confirm with the user via ask_user before high-impact updates, and verify new/updated agents via delegate_agent when appropriate.'
       : ''
     return [
       profile.instructions,
@@ -1103,10 +1106,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return report
   }
 
-  async function diagnoseSessionById(sessionId: number): Promise<SessionDiagnosticReport | undefined> {
+  async function diagnoseSessionById(
+    sessionId: number,
+    options?: { allowInternal?: boolean },
+  ): Promise<SessionDiagnosticReport | undefined> {
     const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
     const rootInfo = await readInfo(sessionId as ConversationId)
-    if (!rootInfo || rootInfo.deleted || rootInfo.internal || rootInfo.evalRunId) return undefined
+    if (!rootInfo || rootInfo.deleted) return undefined
+    if (!options?.allowInternal && (rootInfo.internal || rootInfo.evalRunId)) return undefined
     const workspace = sessionWorkspaces().find(item => item.id === rootInfo.workspace)
     const workspaceLabel = workspace?.label ?? rootInfo.workspace
 
@@ -1118,7 +1125,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       for (const record of page.items) {
         if (record.id === sessionId) continue
         const info = await readInfo(record.id)
-        if (!info || info.deleted || info.evalRunId || info.workspace !== rootInfo.workspace) continue
+        if (!info || info.deleted || info.workspace !== rootInfo.workspace) continue
+        if (!options?.allowInternal && info.evalRunId) continue
         if (info.internal) allMeta.set(record.id, { id: record.id, info })
       }
       cursor = page.next
@@ -1289,6 +1297,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             if (msg.kind === 'assistant' && msg.text.trim()) return msg.text
           }
           return ''
+        },
+        async diagnoseInternalSession(sessionId) {
+          return diagnoseSessionById(sessionId, { allowInternal: true })
         },
         resolveWorkspace: id => sessionWorkspaces().find(item => item.id === id),
         resolveTarget: (snapshot: EvalHarnessSnapshot) => resolveTarget(snapshot),

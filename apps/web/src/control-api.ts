@@ -152,6 +152,8 @@ export const controls = {
     request<{ proposal: EvalHarnessProposal; probeRun: EvalRun }>(`/evals/proposals/${encodeURIComponent(proposalId)}/probe`, {}),
   evalComposeProposal: (proposalId: string, body: EvalComposeInput) =>
     request<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection }>(`/evals/proposals/${encodeURIComponent(proposalId)}/compose`, body),
+  evalRollbackProposal: (proposalId: string, reason?: string) =>
+    request<{ proposal: EvalHarnessProposal; reflection: EvalHarnessReflection }>(`/evals/proposals/${encodeURIComponent(proposalId)}/rollback`, reason ? { reason } : {}),
   evalDismissProposal: (proposalId: string) =>
     request<EvalHarnessProposal>(`/evals/proposals/${encodeURIComponent(proposalId)}/dismiss`, {}),
   registrySources: (kind: RegistryResourceKind) =>
