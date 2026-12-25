@@ -793,8 +793,9 @@ export type ProjectCostReport = {
   generatedAt: string
   workspaceId: string
   workspaceLabel: string
-  scope: 'workspace' | 'session'
+  scope: 'workspace' | 'session' | 'sessions'
   sessionId?: number
+  sessionIds?: number[]
   ledgerPath?: string
   totals: ProjectCostBucket & {
     sessions: number

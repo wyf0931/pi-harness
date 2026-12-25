@@ -303,16 +303,21 @@ server.get('/api/workspaces/:id/git', async (request, reply) => {
 server.get('/api/workspaces/:id/cost-report', async (request, reply) => {
   const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
   const query = z.object({
-    scope: z.enum(['workspace', 'session']).optional(),
+    scope: z.enum(['workspace', 'session', 'sessions']).optional(),
     sessionId: z.coerce.number().int().positive().optional(),
+    sessionIds: z.string().max(1_000).optional(),
     persist: z.enum(['true', 'false']).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
   }).parse(request.query ?? {})
   const workspace = workspaces.list().find(item => item.id === workspaceId)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  const parsedSessionIds = query.sessionIds
+    ? query.sessionIds.split(',').map(part => Number(part.trim())).filter(n => Number.isInteger(n) && n > 0)
+    : undefined
   const report = await pi.projectCostReport(workspace.id, {
-    scope: query.scope ?? (query.sessionId !== undefined ? 'session' : 'workspace'),
+    scope: parsedSessionIds?.length ? 'sessions' : (query.scope ?? (query.sessionId !== undefined ? 'session' : 'workspace')),
     sessionId: query.sessionId,
+    sessionIds: parsedSessionIds?.length ? parsedSessionIds : undefined,
     persist: query.persist !== 'false',
     limitSessions: query.limit,
   })

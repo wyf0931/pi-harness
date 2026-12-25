@@ -12,7 +12,7 @@ import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
-import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
+import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
 import type { AgentProfile, ContextUsage, ProjectCostReport, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
@@ -280,9 +280,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     name: 'profile-tool-get_project_cost_report',
     tools: [defineTool({
       name: 'get_project_cost_report',
-      description: 'Aggregate real token usage (total, input, output, cacheRead, cacheWrite, cache hit rate), turns, steps, delegations, and model/tool durations across sessions in the current workspace (or current session), broken down by Agent role and Model. Also persists a redacted JSON ledger to .omatelier/project-usage.json.',
+      description: 'Aggregate real token usage (total, input, output, cacheRead, cacheWrite, cache hit rate), turns, steps, delegations, and model/tool durations across sessions in the current workspace, a single session, or an explicit list of project sessionIds, broken down by Agent role and Model. Persists a redacted workspace JSON ledger to .omatelier/project-usage.json when scope is workspace.',
       parameters: obj({
-        scope: opt(oneOf(['workspace', 'session'] as const, { description: 'Aggregate across the whole workspace (default) or only the current session.' })),
+        scope: opt(oneOf(['workspace', 'session', 'sessions'] as const, { description: 'Aggregate across the whole workspace (default), only the current session, or a project whitelist via sessionIds.' })),
+        sessionIds: opt(arr(int(), { description: 'Optional list of root session IDs for exact per-project accounting without mixing unrelated workspace sessions.' })),
         persist: opt(bool({ description: 'When true (default) and scope is workspace, write/update .omatelier/project-usage.json on disk.' })),
         limitSessions: opt(int({ description: 'Max recent sessions to include in the per-session table (default 20, max 100).' })),
       }),
@@ -298,10 +299,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           rootId = cursorInfo.parent
           cursorInfo = await harness.snapshot(SessionInfo, rootId, context)
         }
-        const scope = args.scope === 'session' ? 'session' : 'workspace'
+        const filteredIds = Array.isArray(args.sessionIds)
+          ? [...new Set(args.sessionIds.filter(n => Number.isInteger(n) && n > 0))]
+          : undefined
+        const scope = filteredIds?.length
+          ? 'sessions' as const
+          : args.scope === 'session' ? 'session' as const : 'workspace' as const
         const report = await computeProjectCostReport(info.workspace, {
           scope,
           sessionId: scope === 'session' ? rootId : undefined,
+          sessionIds: filteredIds?.length ? filteredIds : undefined,
           persist: args.persist !== false,
           limitSessions: args.limitSessions,
         })
@@ -938,11 +945,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
 
   async function computeProjectCostReport(
     workspaceId: string,
-    options?: { scope?: 'workspace' | 'session'; sessionId?: number; persist?: boolean; limitSessions?: number },
+    options?: { scope?: 'workspace' | 'session' | 'sessions'; sessionId?: number; sessionIds?: number[]; persist?: boolean; limitSessions?: number },
   ): Promise<ProjectCostReport | undefined> {
     const workspace = sessionWorkspaces().find(item => item.id === workspaceId)
     if (!workspace) return undefined
-    const scope = options?.scope === 'session' && options.sessionId !== undefined ? 'session' : 'workspace'
+    const sessionIds = options?.sessionIds?.length
+      ? [...new Set(options.sessionIds.filter(n => Number.isInteger(n) && n > 0))]
+      : undefined
+    const sessionIdSet = sessionIds?.length ? new Set(sessionIds) : undefined
+    const scope: 'workspace' | 'session' | 'sessions' = sessionIdSet
+      ? 'sessions'
+      : options?.scope === 'session' && options.sessionId !== undefined ? 'session' : 'workspace'
     const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
     type RawMeta = {
       id: ConversationId
@@ -979,6 +992,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const rootSessionId = resolveRoot(meta.id)
       if (rootSessionId === undefined) continue
       if (scope === 'session' && rootSessionId !== options?.sessionId) continue
+      if (scope === 'sessions' && sessionIdSet && !sessionIdSet.has(rootSessionId)) continue
       const conv = await harness.conversation(meta.id, ctx)
       if (!conv) continue
       const entries = await collectConversationEntriesAscending(conv)
@@ -1001,6 +1015,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       workspaceLabel: workspace.label,
       scope,
       sessionId: scope === 'session' ? options?.sessionId : undefined,
+      sessionIds: scope === 'sessions' ? sessionIds : undefined,
       conversations: inputs,
       limitSessions: options?.limitSessions,
     })
