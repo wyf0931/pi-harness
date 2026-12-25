@@ -317,11 +317,23 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ? 'Persistent memory is enabled and isolated to this agent profile. Use search_memory and read_memory to recall past context, and save_memory or delete_memory to maintain durable preferences, facts, or decisions across chats.'
       : 'Persistent memory is enabled and isolated to this agent profile. Use search_tools with query "memory" to load memory tools (search_memory, read_memory, save_memory, delete_memory) on demand when recalling past context or saving durable preferences, facts, or decisions across chats.'
   }
+  const resolveProfileModel = async (profile: AgentProfile): Promise<StageModelChoice | null> => {
+    const choice = profile.defaultModel
+    if (!choice) return null
+    return await modelManager.available(choice) ? choice : null
+  }
   const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode, options) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
     const parentAgent = await tx.doc(AgentDoc, parent)
-    const thinkingLevel = model ? modelManager.thinkingLevel(model, parentInfo.thinkingLevel ?? parentAgent.thinkingLevel) : 'off'
+    const selectedOverride = options?.resolvedModel === undefined
+      ? (profile.defaultModel && models.getModel(profile.defaultModel.provider, profile.defaultModel.modelId) ? profile.defaultModel : undefined)
+      : (options.resolvedModel ?? undefined)
+    const effectiveModel = selectedOverride
+      ? { provider: selectedOverride.provider, modelId: selectedOverride.modelId }
+      : model
+    const preferredThinking = selectedOverride?.thinkingLevel ?? parentInfo.thinkingLevel ?? parentAgent.thinkingLevel
+    const thinkingLevel = effectiveModel ? modelManager.thinkingLevel(effectiveModel, preferredThinking) : 'off'
     const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     const isTeamLeader = Boolean(mode === 'team' && options?.teamLeader)
     const allowAskUser = Boolean(isTeamLeader && options?.allowAskUser)
@@ -332,6 +344,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       internal: true,
       parent,
       profile: { id: profile.id, name: profile.name },
+      ...(effectiveModel ? { model: modelManager.label(effectiveModel), modelChoice: effectiveModel, thinkingLevel } : {}),
       ...(isTeamLeader ? { teamLeader: true } : {}),
       ...(options?.allowedProfiles ? { teamRoster: [...options.allowedProfiles] } : {}),
     })
@@ -347,7 +360,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
         : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
     await configure(tx, child, {
-      model, thinkingLevel,
+      model: effectiveModel, thinkingLevel,
       extensions: extensionsFor(profile, workspacePath, {
         allowAskUser,
         allowSubagents,
@@ -370,6 +383,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     runtime?.clock,
     async (conversationId, context) => (await harness.snapshot(SessionInfo, conversationId, context))?.teamRoster,
+    resolveProfileModel,
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
@@ -485,7 +499,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
-  const teamRunner = teamWorkflow(configureChild, runtime?.clock)
+  const teamRunner = teamWorkflow(configureChild, runtime?.clock, resolveProfileModel)
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
