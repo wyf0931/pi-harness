@@ -1,3 +1,15 @@
+## 2026-12-25 · #197 修复多轮 Trace `Runs` 下拉框仅显示最新一轮（横向溢出隐藏早期轮次）
+
+任务分支 `fix-trace-runs-dropdown`（`431359c`）已以 `git merge --no-ff` 合入本地 `develop`。
+
+- **根因**：[styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css#L1657) 中 `.trace-run-picker` 设置了 `white-space: nowrap`，向下继承进 `SelectMenu` 弹层；daisyUI 的 `.btn` 默认为 `display: inline-flex` 且 `.select-menu-groups section` 无纵向布局，导致 `#1`、`#2` 等选项被横向排在同一行，打开菜单自动 `focus()` 最新选中项 `#2` 时触发 `.select-menu-groups` 横向滚动，把 `#1` 完全挤出左侧可视区。
+- **修复**：
+  - [styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css#L235-L240)：为 `.select-menu-popover` 重置 `white-space: normal`，为 `.select-menu-groups` 增加 `overflow-x: hidden`，为 `.select-menu-groups section` 增加 `display: flex; flex-direction: column;`，并将 `.select-menu-option.btn` 改为 `display: flex`。
+  - [TracePanel.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TracePanel.tsx#L110-L112)：切换 `sessionId` 时重置分页游标 `pages`，避免跨会话残留 `before`。
+  - [tests/team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs#L229-L269)：新增多轮 Team Trace Chrome 几何坐标回归测试，验证 `#1`/`#2` 纵向堆叠、同列对齐、零横向滚动且点击 `#1` 可正常切回 Turn 1。
+
+验证：`develop` 复跑 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`tests/team-trace-and-progress.test.mjs`（1/1）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，待用户在 `develop` / 新构建中做视觉 UAT。
+
 ## 2026-12-25 · #192–#196 Team 极致提速与可控性升级（委派/轮次硬护栏、默认超时、重复命令防空转、运行期实时插话、项目级成本账本与 Agent/Team 升级）
 
 按本地民法典 Agentic RAG Team 复盘结果，逐项立项并在独立分支/worktree 开发与自测后，已全部以 `git merge --no-ff` 合入本地 `develop`：

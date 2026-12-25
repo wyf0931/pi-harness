@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Fix Trace **Runs** dropdown clipping earlier runs horizontally when a Team/Chat session has multiple turns ([#197](https://github.com/wyf0931/pi-harness/issues/197)): `.trace-run-picker` set `white-space: nowrap`, which inherited into `.select-menu-popover` and laid out daisyUI `inline-flex` `.select-menu-option.btn` items side-by-side horizontally (so focusing the selected latest run scrolled earlier runs off the left edge). Reset `white-space: normal` on `.select-menu-popover`, enforced vertical column stacking on `.select-menu-groups section` and `display: flex` on `.select-menu-option.btn`, and reset `TracePanel` pagination `pages` when switching `sessionId`.
 - Honor `profile.defaultModel` (and optional `thinkingLevel`) in Team (`sequential` / `parallel` / `orchestrator`) and `delegate_agent` child conversations ([#189](https://github.com/wyf0931/pi-harness/issues/189)): pre-validate `profile.defaultModel` via `modelManager.available()` before entering `tx`, record the resolved model/thinkingLevel on the child `SessionInfo`, and safely fall back to the parent/Team model when unset or unavailable (e.g., after a provider is removed).
 - Fix `TeamProgressTree` silently returning `undefined` in `projectRevision` when Pi Durable's `conversation.watch()` omits custom `app.team` from `value.docs` (now falls back to `harness.snapshot(TeamState, conversation.id, ctx)`). ([#188](https://github.com/wyf0931/pi-harness/issues/188))
 
