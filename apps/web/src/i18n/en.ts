@@ -740,6 +740,9 @@ export const en = {
   'teams.modeSequentialShort': 'Sequential',
   'teams.modeParallelShort': 'Parallel',
   'teams.progressTreeAria': '{name} execution progress',
+  'teams.lastActiveAgo': 'updated {duration} ago',
+  'teams.viewTrace': 'View trace',
+  'teams.toggleMemberDetails': 'Toggle recent activity for {name}',
   'teams.stepsShort': 'steps',
 
   // Extensions, Skills, MCP, Commands
@@ -1139,6 +1142,10 @@ export const en = {
   'trace.laneGuardrail': 'Guardrail',
   'trace.laneStage': 'Stage',
   'trace.stageUsage': 'Usage by stage',
+  'trace.membersAria': 'Filter trace by agent',
+  'trace.membersLabel': 'Agents',
+  'trace.membersAll': 'All ({count})',
+  'trace.memberTruncatedHint': '{seat} reached the step display limit',
   'trace.stageUsageItem': '{stage} · {model} · {tokens} tok',
   'stage.plan': 'Plan',
   'stage.execute': 'Execute',

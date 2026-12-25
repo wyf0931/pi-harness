@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Upgrade **Trace** for multi-agent / Team runs ([#187](https://github.com/wyf0931/pi-harness/issues/187)): `teamTrace()` now reads live `LiveDoc` state for running leader/worker conversations (instead of passing `undefined`), raises the team step scan limit to 500 with per-member truncation hints, deduplicates repeated delegated seats (`(#2)`), and emits `TraceMemberSummary[]` (`seat`, `status`, `steps`, `modelSteps`, `toolSteps`, `failedSteps`, tokens, `durationMs`) for both Team traces and single-agent `delegate_agent` traces. `TracePanel` adds a compact **Agents** filter chip strip (click to isolate a single agent, click again or `All` to reset) and inline `seat` badges on multi-agent step rows (390px responsive, en/zh-CN i18n).
+- Upgrade **`TeamProgressTree`** live progress visibility ([#188](https://github.com/wyf0931/pi-harness/issues/188)): `projectTeamTelemetry()` now reports `traceRunId`, `startedAt`, `lastActivityAt`, redacted `taskSummary`, redacted `currentActivity` (live tool argument preview or latest thinking/step snippet), and `recentSteps` (last 6 steps). `TeamProgressTree` adds total/node elapsed duration, live `updated X ago` heartbeat (distinguishing active work from sleep/stalls), expandable inline recent-step timelines, and a one-click **View trace** button jumping directly into the multi-agent Trace view.
+
+### Fixed
+
+- Fix `TeamProgressTree` silently returning `undefined` in `projectRevision` when Pi Durable's `conversation.watch()` omits custom `app.team` from `value.docs` (now falls back to `harness.snapshot(TeamState, conversation.id, ctx)`). ([#188](https://github.com/wyf0931/pi-harness/issues/188))
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

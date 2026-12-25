@@ -436,6 +436,15 @@ export type TeamProgressArtifact = {
   kind: ArtifactKind
   path?: string
 }
+export type TeamProgressStep = {
+  id: string
+  kind: 'model' | 'tool'
+  label: string
+  preview?: string
+  status: 'running' | 'done' | 'failed'
+  at?: number
+  durationMs?: number
+}
 export type TeamProgressNode = {
   id: string
   kind: 'member' | 'leader'
@@ -444,17 +453,24 @@ export type TeamProgressNode = {
   status: 'waiting' | 'running' | 'done' | 'failed'
   deliverable?: string
   currentTool?: string
+  currentActivity?: string
+  taskSummary?: string
   steps?: number
   startedAt?: number
   finishedAt?: number
+  lastActivityAt?: number
   usage?: ReplyUsage
   contextUsage?: ContextUsage
   artifacts?: TeamProgressArtifact[]
+  recentSteps?: TeamProgressStep[]
 }
 export type TeamProgress = {
   teamName: string
   mode: AgentTeam['mode']
   status: 'working' | 'finished' | 'failed' | 'aborted'
+  traceRunId?: string
+  startedAt?: number
+  lastActivityAt?: number
   nodes: TeamProgressNode[]
 }
 export type Snapshot = {
@@ -692,12 +708,29 @@ export type TraceStageUsage = {
   inputTokens?: number
   outputTokens?: number
 }
+export type TraceMemberSummary = {
+  seat: string
+  kind: 'leader' | 'member'
+  status: TraceStep['status']
+  steps: number
+  modelSteps: number
+  toolSteps: number
+  failedSteps: number
+  totalTokens?: number
+  inputTokens?: number
+  outputTokens?: number
+  durationMs?: number
+  startedAt?: number
+  endedAt?: number
+  truncated?: boolean
+}
 export type TracePage = {
   runs: TraceRun[]
   next?: string
   selected?: {
     run: TraceRun
     steps: TraceStep[]
+    members?: TraceMemberSummary[]
     totalTokens?: number
     inputTokens?: number
     outputTokens?: number

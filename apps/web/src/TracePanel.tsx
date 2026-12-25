@@ -178,13 +178,15 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   selected: NonNullable<TracePage['selected']>; turn?: number; openArtifact: (id: number) => void
 }) {
   const { t, formatNumber } = useI18n()
-  const { run, steps, truncated, totalTokens, inputTokens, outputTokens } = selected
+  const { run, steps, truncated, totalTokens, inputTokens, outputTokens, members } = selected
   const [stepId, setStepId] = useState<string>()
   const [filter, setFilter] = useState<StepFilter>('all')
+  const [selectedSeat, setSelectedSeat] = useState<string>()
   const [jumpTarget, setJumpTarget] = useState<{ id: string }>()
   const [drawerTop, setDrawerTop] = useState<number>()
   const detailRef = useRef<HTMLElement>(null)
   const timeline = useRef<HTMLTableElement>(null)
+  const hasMultipleSeats = Boolean(members && members.length > 1)
 
   function stepPreview(item: TraceStep) {
     if (item.kind === 'tool') return toolPreview(item)
@@ -260,6 +262,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
 
   function jump(id: string) {
     setFilter('all')
+    setSelectedSeat(undefined)
     setStepId(id)
     setJumpTarget({ id })
   }
@@ -271,6 +274,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const failedSteps = indexedSteps.filter(({ item }) => item.status === 'failed')
 
   const visibleSteps = indexedSteps.filter(({ item }) => {
+    if (selectedSeat && item.seat !== selectedSeat) return false
     if (filter === 'model') return item.kind === 'model'
     if (filter === 'tool') return item.kind === 'tool'
     if (filter === 'guardrail') return item.kind === 'guardrail'
@@ -324,6 +328,31 @@ function TraceTimeline({ selected, turn, openArtifact }: {
         </div>
       </header>
       {note && <p className="control-muted trace-note">{note}</p>}
+      {members?.length ? <div className="trace-members-bar" role="group" aria-label={t('trace.membersAria')}>
+        <span className="trace-stage-usage-label">{t('trace.membersLabel')}</span>
+        <button type="button" className="trace-member-chip" data-active={!selectedSeat}
+          aria-pressed={!selectedSeat} onClick={() => setSelectedSeat(undefined)}>
+          <span>{t('trace.membersAll', { count: members.length })}</span>
+        </button>
+        {members.map(member => {
+          const active = selectedSeat === member.seat
+          const dur = runDuration(0, member.durationMs)
+          return <button key={member.seat} type="button" className="trace-member-chip"
+            data-active={active} data-status={member.status} data-kind={member.kind}
+            aria-pressed={active}
+            title={member.truncated ? t('trace.memberTruncatedHint', { seat: member.seat }) : member.seat}
+            onClick={() => setSelectedSeat(current => current === member.seat ? undefined : member.seat)}>
+            <span className="trace-member-dot" data-status={member.status} aria-hidden="true" />
+            <span className="trace-member-name">{member.seat}</span>
+            <span className="trace-member-meta">
+              {member.steps}
+              {member.totalTokens !== undefined ? ` · ${formatCompactTokens(member.totalTokens)}` : ''}
+              {dur ? ` · ${dur}` : ''}
+              {member.failedSteps > 0 ? ` · ${member.failedSteps}!` : ''}
+            </span>
+          </button>
+        })}
+      </div> : null}
       {selected.stageUsage?.length ? <div className="trace-stage-usage" role="group" aria-label={t('trace.stageUsage')}>
         <span className="trace-stage-usage-label">{t('trace.stageUsage')}</span>
         {selected.stageUsage.map(item => <span key={item.stage} className="trace-stage-chip" data-stage={item.stage}>
@@ -413,6 +442,9 @@ function TraceTimeline({ selected, turn, openArtifact }: {
                       }}>
                       <span>{item.kind === 'stage' && item.stageAction ? t(stageActionLabelKey(item.stageAction)) : stepLabel(item.name, item.kind)}</span>
                     </button>
+                    {hasMultipleSeats && item.seat && item.kind !== 'member' && (
+                      <span className="trace-seat-badge" title={item.seat}>{item.seat}</span>
+                    )}
                     {preview && <span className="trace-step-preview" data-mono={item.kind === 'tool'} title={preview}>
                       {preview}
                     </span>}

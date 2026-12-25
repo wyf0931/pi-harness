@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, LiveState, Storage, SubmissionRecord, Tx } from '@earendil-works/pi-durable'
 import { STAGE_ROLES } from '../protocol/index.ts'
-import type { ReplyUsage, RunOutcome, StageRole, TracePage, TraceRun, TraceStageUsage, TraceStep } from '../protocol/index.ts'
+import type { ReplyUsage, RunOutcome, StageRole, TraceMemberSummary, TracePage, TraceRun, TraceStageUsage, TraceStep } from '../protocol/index.ts'
 import { redactOutput, redactStructured, redactToolInput } from './redaction.ts'
 import { hasAuxiliaryModels } from './auxiliary-models.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -16,6 +16,7 @@ import { TeamArtifactEntry, TeamRunEntry, TeamState } from './team.ts'
 
 const pageSize = 25
 const stepLimit = 250
+const teamStepLimit = 500
 const isoRunId = /^[0-9a-f-]{36}$/i
 
 type Input = Extract<SubmissionRecord, { type: 'input' }>
@@ -117,7 +118,7 @@ async function entrySteps(
       ? `${details.profileName} · ${details.role}`
       : details.profileName)
     const childTask = (await tx.scanTasks({ conversationId: childId, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
-    const childEntries = await tx.scanEntries({ conversationId: childId, order: 'ascending' }, stepLimit)
+    const childEntries = await tx.scanEntries({ conversationId: childId, order: 'ascending' }, teamStepLimit)
     const childLive = childTask && childTask.state.status !== 'terminal' ? await tx.doc(LiveDoc, childId) : undefined
     const response = childEntries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
     const startedAt = timestamp(childEntries.items.find(entry => entry.model?.some(message => message.role === 'user'))) ?? childTask?.startedAt
@@ -126,8 +127,10 @@ async function entrySteps(
     const status: TraceStep['status'] = childTask?.state.status === 'terminal'
       ? (childTask.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
       : childTask?.startedAt !== undefined ? 'running' : fallbackStatus
-    steps.push({ id: `subagent-${childId}`, kind: 'member', name: childSeat, seat: childSeat, status, at: startedAt, durationMs })
-    steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, childSeat, seen))
+    const priorSameSeat = steps.filter(step => step.kind === 'member' && (step.seat === childSeat || step.seat?.startsWith(`${childSeat} (#`))).length
+    const uniqueSeat = priorSameSeat > 0 ? publicLabel(`${childSeat} (#${priorSameSeat + 1})`) : childSeat
+    steps.push({ id: `subagent-${childId}`, kind: 'member', name: uniqueSeat, seat: uniqueSeat, status, at: startedAt, durationMs })
+    steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, uniqueSeat, seen))
   }
   for (const entry of entries) {
     if (StageEntry.is(entry) && entry.data) {
@@ -255,7 +258,46 @@ async function entrySteps(
   return steps
 }
 
-function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean): NonNullable<TracePage['selected']> {
+function summarizeMembers(steps: TraceStep[], truncatedSeats?: ReadonlySet<string>): TraceMemberSummary[] {
+  const headers = steps.filter(step => step.kind === 'member' && step.seat)
+  if (!headers.length) return []
+  const bySeat = new Map<string, TraceMemberSummary>()
+  for (const header of headers) {
+    const seat = header.seat!
+    if (bySeat.has(seat)) continue
+    const scoped = steps.filter(step => step.seat === seat && step.kind !== 'member')
+    const modelSteps = scoped.filter(step => step.kind === 'model')
+    const toolSteps = scoped.filter(step => step.kind === 'tool')
+    const failedSteps = scoped.filter(step => step.status === 'failed').length
+    const totalTokens = scoped.reduce((sum, step) => sum + (step.totalTokens ?? 0), 0)
+    const inputTokens = scoped.reduce((sum, step) => sum + (step.inputTokens ?? 0), 0)
+    const outputTokens = scoped.reduce((sum, step) => sum + (step.outputTokens ?? 0), 0)
+    const timed = scoped.map(step => step.at).filter((at): at is number => at !== undefined)
+    const startedAt = header.at ?? (timed.length ? Math.min(...timed) : undefined)
+    const endedAt = header.durationMs !== undefined && startedAt !== undefined
+      ? startedAt + header.durationMs
+      : undefined
+    bySeat.set(seat, {
+      seat,
+      kind: seat === 'Team leader' ? 'leader' : 'member',
+      status: header.status,
+      steps: scoped.length,
+      modelSteps: modelSteps.length,
+      toolSteps: toolSteps.length,
+      failedSteps,
+      totalTokens: availableTokens(totalTokens),
+      inputTokens: availableTokens(inputTokens),
+      outputTokens: availableTokens(outputTokens),
+      durationMs: header.durationMs,
+      startedAt,
+      endedAt,
+      ...(truncatedSeats?.has(seat) ? { truncated: true } : {}),
+    })
+  }
+  return [...bySeat.values()]
+}
+
+function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean, truncatedSeats?: ReadonlySet<string>): NonNullable<TracePage['selected']> {
   const tokens = steps.reduce((total, step) => total + (step.totalTokens ?? 0), 0)
   const inputTokens = steps.reduce((total, step) => total + (step.inputTokens ?? 0), 0)
   const outputTokens = steps.reduce((total, step) => total + (step.outputTokens ?? 0), 0)
@@ -279,14 +321,17 @@ function summarize(run: TraceRun, steps: TraceStep[], truncated: boolean): NonNu
     const item = grouped.get(role)
     return item ? [item] : []
   })
+  const members = summarizeMembers(steps, truncatedSeats)
+  const limit = members.length || run.source === 'team' ? teamStepLimit : stepLimit
   return {
     run,
-    steps: steps.slice(0, stepLimit),
+    steps: steps.slice(0, limit),
+    ...(members.length ? { members } : {}),
     totalTokens: availableTokens(tokens),
     inputTokens: availableTokens(inputTokens),
     outputTokens: availableTokens(outputTokens),
     ...(stageUsage.length ? { stageUsage } : {}),
-    truncated: truncated || steps.length > stepLimit || undefined,
+    truncated: truncated || steps.length > limit || undefined,
   }
 }
 
@@ -417,27 +462,32 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
 
     const children = taskId === undefined ? [] : (await tx.scanConversations({ ownerTaskId: taskId, order: 'ascending' }, 20)).items
     const steps: TraceStep[] = []
+    const truncatedSeats = new Set<string>()
     let truncated = Boolean(parent.next)
     for (const [index, child] of children.entries()) {
       const role = index === 0 ? 'Team leader' : config?.members[index - 1]?.role
       if (!role) continue
       const seat = publicLabel(role)
       const task = (await tx.scanTasks({ conversationId: child.id, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
-      const entries = await tx.scanEntries({ conversationId: child.id, order: 'ascending' }, stepLimit)
+      const entries = await tx.scanEntries({ conversationId: child.id, order: 'ascending' }, teamStepLimit)
+      const childLive = task && task.state.status !== 'terminal' ? await tx.doc(LiveDoc, child.id) : undefined
       const handoff = handoffs.find(item => item.seat === seat)
       const response = entries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
-      const startedAt = timestamp(entries.items.find(entry => entry.model?.some(message => message.role === 'user')))
+      const startedAt = timestamp(entries.items.find(entry => entry.model?.some(message => message.role === 'user'))) ?? task?.startedAt
       const endedAt = task?.endedAt
       const durationMs = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined
       const status = handoff?.status ?? (index === 0 && run.status === 'succeeded' ? 'succeeded'
         : task?.state.status === 'terminal' ? (task.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
           : task?.startedAt !== undefined ? 'running' : run.status === 'running' ? 'starting' : 'unknown')
       steps.push({ id: `member-${child.id}`, kind: 'member', name: seat, seat, status, at: startedAt, durationMs })
-      steps.push(...await entrySteps(tx, child.id, entries.items, undefined, seat))
-      truncated ||= Boolean(entries.next)
+      steps.push(...await entrySteps(tx, child.id, entries.items, childLive, seat))
+      if (entries.next) {
+        truncated = true
+        truncatedSeats.add(seat)
+      }
     }
     const ordered = [...steps, ...handoffs].sort((left, right) => (left.at ?? Infinity) - (right.at ?? Infinity))
-    return { runs: summaries, next: page.next, selected: summarize(run, ordered, truncated) }
+    return { runs: summaries, next: page.next, selected: summarize(run, ordered, truncated, truncatedSeats) }
   }, ctx)
 }
 
