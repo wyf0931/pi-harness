@@ -305,7 +305,7 @@ const resourceRegistry = manageResourceRegistry({
 })
 registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery, resourceRegistry })
 registerEvals(server, {
-  evals, preferences, workspaces, profiles, teams, models,
+  evals, governanceLog: pi.governanceLog, preferences, workspaces, profiles, teams, models,
   feedbackCandidates: pi.feedbackCandidates,
   extractCaseFromSession: pi.extractCaseFromSession,
 })

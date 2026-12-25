@@ -24,6 +24,8 @@ import type {
   TeamBudget,
 } from '../protocol/index.ts'
 import type { PreferenceStore } from './preferences.ts'
+import { snapshotProfile, snapshotTeam } from './governance-log.ts'
+import type { GovernanceLog } from './governance-log.ts'
 
 const RESERVED_PROFILE_NAMES = new Set([DEFAULT_AGENT_PROFILE.name.toLowerCase(), 'default'])
 const HEX_ID_RE = /^[0-9a-f]{24}$/
@@ -42,6 +44,7 @@ export type AgentManagementSessionMeta = {
 
 export type AgentManagementDeps = {
   store: PreferenceStore
+  governanceLog?: GovernanceLog
   listProfiles: () => AgentProfile[]
   listTeams?: () => AgentTeam[]
   listSkills: (workspacePath?: string) => Promise<Skill[]>
@@ -331,6 +334,21 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
         })
       })
 
+      await deps.governanceLog?.append({
+        kind: 'version_applied',
+        actor: {
+          kind: 'agent',
+          name: caller?.name ?? meta?.profileName ?? 'Agent',
+          sessionId: api.conversationId,
+        },
+        target: { kind: 'profile', id: created.id, name: created.name, fromVersion: 0, toVersion: 1 },
+        title: `Created agent "${created.name}"`,
+        change: `Created specialized agent with ${created.tools?.length ?? 0} tool(s) and ${created.skillIds.length} skill(s).`,
+        verification: { tier: 'tier0_none', status: 'pending', summary: 'Newly created via create_agent; run smoke test if needed.' },
+        sourceSessionIds: [api.conversationId],
+        afterSnapshot: snapshotProfile(created),
+      }).catch(() => {})
+
       return {
         output: [{
           type: 'text',
@@ -443,6 +461,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
 
       const now = Date.now()
       const nextRevision = currentRevision + 1
+      const beforeProfileSnapshot = snapshotProfile(target)
 
       const result = await deps.store.update(draft => {
         const record = isDefault
@@ -534,6 +553,21 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       if ('error' in result && result.error) {
         return { isError: true, output: [{ type: 'text', text: result.error }] }
       }
+      await deps.governanceLog?.append({
+        kind: 'version_applied',
+        actor: {
+          kind: 'agent',
+          name: caller?.name ?? meta?.profileName ?? 'Agent',
+          sessionId: api.conversationId,
+        },
+        target: { kind: 'profile', id: target.id, name: target.name, fromVersion: currentRevision, toVersion: nextRevision },
+        title: `Updated agent "${target.name}" (${changedFields.join(', ') || 'revision bump'})`,
+        change: changedFields.length ? `Modified fields: ${changedFields.join(', ')}.` : 'Configuration saved.',
+        verification: { tier: 'tier0_none', status: 'pending', summary: 'Applied via update_agent; publish a briefing or run eval verification to record outcome.' },
+        sourceSessionIds: [api.conversationId],
+        beforeSnapshot: beforeProfileSnapshot,
+        ...(result.record ? { afterSnapshot: snapshotProfile(result.record) } : {}),
+      }).catch(() => {})
       return {
         output: [{
           type: 'text',
@@ -614,6 +648,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       const now = Date.now()
       const warnings: string[] = []
       const changedFields: string[] = []
+      const beforeTeamSnapshot = snapshotTeam(target)
 
       const result = await deps.store.update(draft => {
         const list = [...(draft.teams ?? [])]
@@ -674,6 +709,21 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       if ('error' in result && result.error) {
         return { isError: true, output: [{ type: 'text', text: result.error }] }
       }
+      await deps.governanceLog?.append({
+        kind: 'version_applied',
+        actor: {
+          kind: 'agent',
+          name: caller?.name ?? meta?.profileName ?? 'Agent',
+          sessionId: api.conversationId,
+        },
+        target: { kind: 'team', id: target.id, name: target.name },
+        title: `Updated team "${target.name}" (${changedFields.join(', ') || 'config'})`,
+        change: changedFields.length ? `Modified team fields: ${changedFields.join(', ')}.` : 'Team configuration saved.',
+        verification: { tier: 'tier0_none', status: 'pending', summary: 'Applied via update_team.' },
+        sourceSessionIds: [api.conversationId],
+        beforeSnapshot: beforeTeamSnapshot,
+        ...(result.team ? { afterSnapshot: snapshotTeam(result.team) } : {}),
+      }).catch(() => {})
       return {
         output: [{
           type: 'text',
