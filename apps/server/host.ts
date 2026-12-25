@@ -300,6 +300,26 @@ server.get('/api/workspaces/:id/git', async (request, reply) => {
   reply.header('Cache-Control', 'no-store')
   return pi.workspaceGit(workspace)
 })
+server.get('/api/workspaces/:id/cost-report', async (request, reply) => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const query = z.object({
+    scope: z.enum(['workspace', 'session']).optional(),
+    sessionId: z.coerce.number().int().positive().optional(),
+    persist: z.enum(['true', 'false']).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+  }).parse(request.query ?? {})
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  const report = await pi.projectCostReport(workspace.id, {
+    scope: query.scope ?? (query.sessionId !== undefined ? 'session' : 'workspace'),
+    sessionId: query.sessionId,
+    persist: query.persist !== 'false',
+    limitSessions: query.limit,
+  })
+  if (!report) return reply.code(404).send({ error: 'Workspace not found' })
+  reply.header('Cache-Control', 'no-store')
+  return report
+})
 server.get('/api/desktop/activity', async (_request, reply): Promise<DesktopActivity> => {
   reply.header('Cache-Control', 'no-store')
   const runtime = await pi.desktopActivity()

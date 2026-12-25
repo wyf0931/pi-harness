@@ -17,7 +17,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
   assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models', 'system'])
   assert.deepEqual(groups.map(group => group.tools), [
-    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'],
+    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report'],
     ['write', 'edit', 'publish_artifact'],
     ['bash', 'codemode'],
     ['delegate_agent', 'list_agents', 'ask_user'],
@@ -59,6 +59,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.equal(profileToolLabel('list_workspace_files'), 'List workspace files')
   assert.equal(profileToolLabel('list_skills'), 'List skills')
   assert.equal(profileToolLabel('load_skill'), 'Load skill')
+  assert.equal(profileToolLabel('get_project_cost_report'), 'Project cost report')
   assert.equal(profileToolLabel('list_agents'), 'List agents')
   assert.equal(profileToolLabel('publish_artifact'), 'Publish artifact')
   assert.equal(profileToolLabel('ask_user'), 'Ask user')
@@ -260,7 +261,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const panel = dialog.getByRole('tabpanel', { name: 'Tools' })
     const expectedGroups = [
-      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'] },
+      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report'] },
       { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact'] },
       { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
