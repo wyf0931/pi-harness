@@ -224,6 +224,49 @@ test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges,
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
     await switchGroup.getByRole('button', { name: 'Model & tools' }).click()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+
+    // Multi-turn Team Trace: Runs SelectMenu must stack #1 and #2 vertically with zero horizontal clipping (#197)
+    await page.setViewportSize({ width: 1280, height: 840 })
+    const secondRunId = randomUUID()
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Second turn for multi-run trace picker check.', requestId: secondRunId },
+    })
+    await eventUntil(host, session.id, frame =>
+      !frame.busy && frame.messages.filter(m => m.kind === 'assistant' && m.final).length >= 2,
+    'second team turn finished')
+
+    await page.goto(`${host.url}/?session=${session.id}&trace=latest`)
+    const runPicker = page.getByRole('combobox', { name: 'Select run' })
+    await runPicker.getByText(/^#2 · /).waitFor()
+    await runPicker.click()
+    const listbox = page.getByRole('listbox', { name: 'Select run' })
+    await listbox.waitFor()
+    const opt1 = listbox.getByRole('option', { name: /^#1 · / })
+    const opt2 = listbox.getByRole('option', { name: /^#2 · / })
+    await opt1.waitFor()
+    await opt2.waitFor()
+    const [box1, box2, groupsBox, groupsOverflow] = await Promise.all([
+      opt1.boundingBox(),
+      opt2.boundingBox(),
+      listbox.locator('.select-menu-groups').boundingBox(),
+      listbox.locator('.select-menu-groups').evaluate(el => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollLeft: el.scrollLeft,
+      })),
+    ])
+    assert.ok(box1 && box2 && groupsBox, 'both run options and menu container must have bounding boxes')
+    assert.ok(Math.abs(box1.x - box2.x) <= 1, `run options must share one column (x1=${box1.x}, x2=${box2.x})`)
+    assert.ok(box2.y >= box1.y + box1.height - 1, `run #2 must stack below run #1 (y1=${box1.y}, h1=${box1.height}, y2=${box2.y})`)
+    assert.ok(box1.x >= groupsBox.x - 1 && box1.x + box1.width <= groupsBox.x + groupsBox.width + 1, 'run #1 must be inside listbox viewport')
+    assert.ok(groupsOverflow.scrollWidth <= groupsOverflow.clientWidth + 1, `listbox must not overflow horizontally (${JSON.stringify(groupsOverflow)})`)
+    assert.equal(groupsOverflow.scrollLeft, 0, 'listbox must not scroll horizontally when focusing selected run')
+
+    // Clicking #1 switches Trace to Turn 1
+    await opt1.click()
+    await page.waitForURL(url => url.searchParams.get('trace') === requestId)
+    await runPicker.getByText(/^#1 · /).waitFor()
   } finally {
     await browser?.close()
     endpoint.closeAllConnections()
