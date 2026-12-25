@@ -720,6 +720,21 @@ server.get('/api/sessions/:id/history', async (request, reply) => {
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   return pi.history(conversation, before)
 })
+server.get('/api/sessions/:id/diagnostics', async (request, reply) => {
+  const sessionId = params.parse(request.params).id
+  const report = await pi.diagnoseSession(sessionId)
+  if (!report) return reply.code(404).send({ error: 'Session not found' })
+  reply.header('Cache-Control', 'no-store')
+  return report
+})
+server.get('/api/evals/anomalies', async (request, reply) => {
+  const query = z.object({
+    workspace: z.string().min(1).max(128).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  }).parse(request.query ?? {})
+  reply.header('Cache-Control', 'no-store')
+  return pi.listAnomalySessions(query.workspace, query.limit ?? 20)
+})
 server.get('/api/sessions/:id/trace', async (request, reply) => {
   const runRef = z.string().regex(/^(?:[0-9a-f-]{36}|input-[0-9]+|team-[0-9]+)$/i)
   const { run, before } = z.object({ run: runRef.optional(), before: runRef.optional() }).parse(request.query)

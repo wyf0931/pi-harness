@@ -1,4 +1,5 @@
 import type {
+  AnomalySessionSummary, SessionDiagnosticReport,
   AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, FileRevealTarget, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
@@ -105,6 +106,13 @@ export const controls = {
   importEvalCaseFromSession: (datasetId: string, input: EvalImportFromSessionInput) =>
     request<EvalCase>(`/evals/datasets/${encodeURIComponent(datasetId)}/cases/from-session`, input),
   evalFeedbackCandidates: () => request<EvalFeedbackCandidate[]>('/evals/feedback-candidates'),
+  evalAnomalies: (workspace?: string, limit = 20) => {
+    const query = new URLSearchParams()
+    if (workspace) query.set('workspace', workspace)
+    query.set('limit', String(limit))
+    return request<AnomalySessionSummary[]>(`/evals/anomalies?${query}`)
+  },
+  sessionDiagnostics: (sessionId: number) => request<SessionDiagnosticReport>(`/sessions/${sessionId}/diagnostics`),
   evalRuns: (datasetId?: string) => request<EvalRun[]>(datasetId ? `/evals/runs?datasetId=${encodeURIComponent(datasetId)}` : '/evals/runs'),
   evalRun: (id: string) => request<EvalRun>(`/evals/runs/${encodeURIComponent(id)}`),
   startEvalRun: (input: EvalRunInput) => request<EvalRun>('/evals/runs', input),

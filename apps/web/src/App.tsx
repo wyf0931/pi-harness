@@ -232,6 +232,14 @@ export function App() {
     setDrawer(false)
   }
 
+  function diagnoseSession(sessionId: number, runId?: string) {
+    const analyst = profiles.find(item => item.name.trim().toLowerCase() === 'harness analyst')
+      ?? profiles.find(item => item.name.trim().toLowerCase() === 'chief of staff')
+    const runPart = runId ? ` (run ${runId})` : ''
+    const prompt = `Diagnose session #${sessionId}${runPart} using inspect_session_trace and get_project_cost_report. Classify findings into A-class (in-product agent/skill/budget fixes with Tier 0/1/2 verification) vs B-class (platform code issues with GitHub issue drafts).`
+    startDraft(prompt, workspace, analyst?.id)
+  }
+
   function chooseTrace(run?: string) {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
@@ -403,10 +411,11 @@ export function App() {
         },
         useSkill: content => startDraft(content, workspace),
         useProfile: selection => startDraft('', workspace, selection),
+        diagnoseSession,
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? 'draft'}
         session={session} sessions={sessions} workspaceName={session?.originalWorkspace?.label ?? currentWorkspace?.label ?? t('sidebar.unavailableWorkspace')} settings={settings} prefill={prefill} enabled={Boolean(currentWorkspace)}
-        trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} visible={!page}
+        trace={developerTools ? trace : undefined} developerTools={developerTools} chooseTrace={chooseTrace} diagnoseSession={diagnoseSession} visible={!page}
         profiles={profiles}
         teams={teams}
         openModelSettings={() => openSettingsSection('models')}
@@ -453,11 +462,11 @@ function messageEntryId(messageId: string): number | undefined {
 }
 
 function Conversation({ session, sessions, settings, enabled, profiles, teams, create, select, renameSession, onForked, refresh, workspacePicker, workspaceName, prefill, openModelSettings, modelChanged,
-  trace, developerTools, chooseTrace, visible, workspace }: {
+  trace, developerTools, chooseTrace, diagnoseSession, visible, workspace }: {
   workspace: string
   session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
   create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; prefill: { text: string; id: string; profileId?: string }; openModelSettings: () => void; modelChanged: (session: Session) => void
-  trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; visible: boolean
+  trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; diagnoseSession: (sessionId: number, runId?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
   const key = draftKey(session?.id)
@@ -1116,7 +1125,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}
       aria-labelledby={tabsId + '-trace'} hidden={!tracing}>
       {tracing && visible && <Slot name="conversation.trace" props={{
-        sessionId: session.id, target: trace === 'latest' ? undefined : trace, choose: chooseTrace,
+        sessionId: session.id, target: trace === 'latest' ? undefined : trace, choose: chooseTrace, onDiagnose: diagnoseSession,
       }} />}
     </div>}
   </section>

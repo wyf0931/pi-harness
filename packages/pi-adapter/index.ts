@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, ContextUsage, ProjectCostReport, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, ContextUsage, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -38,6 +38,8 @@ import {
 import { projectEntries, projectInbox, projectSessionUsage, projectView } from './project.ts'
 import { buildProjectCostReport, formatProjectCostReportMarkdown, persistProjectCostLedger } from './project-cost.ts'
 import type { ConversationCostInput } from './project-cost.ts'
+import { analyzeSessionDiagnostics, formatSessionDiagnosticMarkdown, summarizeAnomalySession } from './session-diagnostics.ts'
+import type { DiagnosticConversationInput } from './session-diagnostics.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { projectSessionStats } from './session-stats.ts'
@@ -323,6 +325,75 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     })],
   })
   registry.install(projectCostExt)
+  const inspectSessionTraceExt = defineExtension({
+    name: 'profile-tool-inspect_session_trace',
+    tools: [defineTool({
+      name: 'inspect_session_trace',
+      description: 'Inspect a session (including recursive Team Leader and delegated worker sub-conversations) and return a redacted diagnostic report: slowest steps, repetitive shell commands, tool error rate, delegations, guardrail events, budget/abort status, token/cache breakdown by Agent, and A/B anomaly triage hints.',
+      parameters: obj({
+        sessionId: opt(int({ description: 'Root session ID to diagnose (defaults to the current session).' })),
+      }),
+      replay: 'safe',
+      execute: async (args, api, context) => {
+        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
+        if (!info?.workspace || info.deleted) {
+          return { isError: true, output: [{ type: 'text', text: 'Current workspace is unavailable.' }] }
+        }
+        let targetId = args.sessionId
+        if (targetId === undefined) {
+          let rootId: ConversationId = api.conversationId
+          let cursorInfo: typeof info | undefined = info
+          for (let depth = 0; depth < 8 && cursorInfo?.internal && cursorInfo.parent !== undefined; depth += 1) {
+            rootId = cursorInfo.parent
+            cursorInfo = await harness.snapshot(SessionInfo, rootId, context)
+          }
+          targetId = rootId
+        }
+        const report = await diagnoseSessionById(targetId)
+        if (!report) {
+          return { isError: true, output: [{ type: 'text', text: `Session #${targetId} was not found.` }] }
+        }
+        const markdown = formatSessionDiagnosticMarkdown(report)
+        return {
+          output: [{ type: 'text', text: `${markdown}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\`` }],
+        }
+      },
+    })],
+  })
+  const listAnomalySessionsExt = defineExtension({
+    name: 'profile-tool-list_anomaly_sessions',
+    tools: [defineTool({
+      name: 'list_anomaly_sessions',
+      description: 'Scan recent sessions (Failure Inbox) and return those exhibiting anomalies such as aborted runs, budget exhaustion, long-tail model hangs, repetitive shell commands, high tool error rates, guardrail events, over-delegation, or negative user feedback.',
+      parameters: obj({
+        workspaceOnly: opt(bool({ description: 'When true (default), only scan sessions in the current workspace; when false, scan all workspaces.' })),
+        limit: opt(int({ description: 'Maximum anomalous sessions to return (default 20, max 50).' })),
+      }),
+      replay: 'safe',
+      execute: async (args, api, context) => {
+        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
+        const workspaceFilter = args.workspaceOnly === false ? undefined : info?.workspace
+        const items = await listAnomalySessions(workspaceFilter, args.limit ?? 20)
+        if (!items.length) {
+          return { output: [{ type: 'text', text: 'No anomalous sessions detected in the scanned window.' }] }
+        }
+        const lines = [
+          `# Anomaly Sessions Inbox (${items.length})`,
+          '',
+          '| Session | Severity | Type | Anomalies | Tokens | Steps | Headline |',
+          '| --- | --- | --- | --- | ---: | ---: | --- |',
+          ...items.map(item =>
+            `| #${item.sessionId} ${item.title.replace(/\|/g, '/').slice(0, 36)} | ${item.severity.toUpperCase()} | ${item.kind} | ${item.anomalyCodes.join(', ')} | ${item.totalTokens.toLocaleString('en-US')} | ${item.steps} | ${item.headline.replace(/\|/g, '/').slice(0, 80)} |`,
+          ),
+        ]
+        return {
+          output: [{ type: 'text', text: `${lines.join('\n')}\n\n\`\`\`json\n${JSON.stringify(items, null, 2)}\n\`\`\`` }],
+        }
+      },
+    })],
+  })
+  registry.install(inspectSessionTraceExt)
+  registry.install(listAnomalySessionsExt)
   const publishArtifactExt = defineExtension({
     name: 'profile-tool-publish_artifact',
     tools: artifacts.tools ?? [],
@@ -560,6 +631,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(selection.has('list_skills') ? [listSkillsExt] : []),
       ...(selection.has('load_skill') ? [loadSkillExt] : []),
       ...(selection.has('get_project_cost_report') ? [projectCostExt] : []),
+      ...(selection.has('inspect_session_trace') ? [inspectSessionTraceExt] : []),
+      ...(selection.has('list_anomaly_sessions') ? [listAnomalySessionsExt] : []),
       ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
       ...(allowAskUser && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
       ...(allowSubagents && selection.has('list_agents') ? [listAgentsExt] : []),
@@ -1030,6 +1103,110 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return report
   }
 
+  async function diagnoseSessionById(sessionId: number): Promise<SessionDiagnosticReport | undefined> {
+    const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
+    const rootInfo = await readInfo(sessionId as ConversationId)
+    if (!rootInfo || rootInfo.deleted || rootInfo.internal || rootInfo.evalRunId) return undefined
+    const workspace = sessionWorkspaces().find(item => item.id === rootInfo.workspace)
+    const workspaceLabel = workspace?.label ?? rootInfo.workspace
+
+    type RawMeta = { id: ConversationId; info: NonNullable<Awaited<ReturnType<typeof readInfo>>> }
+    const allMeta = new Map<number, RawMeta>([[sessionId, { id: sessionId as ConversationId, info: rootInfo }]])
+    let cursor: Cursor | undefined
+    do {
+      const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+      for (const record of page.items) {
+        if (record.id === sessionId) continue
+        const info = await readInfo(record.id)
+        if (!info || info.deleted || info.evalRunId || info.workspace !== rootInfo.workspace) continue
+        if (info.internal) allMeta.set(record.id, { id: record.id, info })
+      }
+      cursor = page.next
+    } while (cursor)
+
+    const belongsToRoot = (id: number): boolean => {
+      let current = id
+      const visited = new Set<number>()
+      while (!visited.has(current)) {
+        if (current === sessionId) return true
+        visited.add(current)
+        const meta = allMeta.get(current)
+        if (!meta?.info.internal || meta.info.parent === undefined) return false
+        current = meta.info.parent
+      }
+      return false
+    }
+
+    const conversations: DiagnosticConversationInput[] = []
+    let thumbsDownCount = 0
+    for (const meta of allMeta.values()) {
+      if (!belongsToRoot(meta.id)) continue
+      const conv = await harness.conversation(meta.id, ctx)
+      if (!conv) continue
+      const entries = await collectConversationEntriesAscending(conv)
+      if (meta.id === sessionId) {
+        const messages = projectEntries(entries)
+        for (const msg of messages) {
+          if (msg.kind !== 'assistant') continue
+          const fb = await harness.snapshot(MessageFeedback, meta.id, msg.id, ctx)
+          if (fb?.record?.vote === 'down') thumbsDownCount += 1
+        }
+      }
+      conversations.push({
+        conversationId: meta.id,
+        isRoot: meta.id === sessionId,
+        isTeamLeader: Boolean(meta.info.teamLeader),
+        isTeam: Boolean(rootInfo.team),
+        profileName: meta.info.profile?.name,
+        teamName: rootInfo.team?.name,
+        entries,
+      })
+    }
+
+    return analyzeSessionDiagnostics({
+      sessionId,
+      title: rootInfo.title,
+      workspaceId: rootInfo.workspace,
+      workspaceLabel,
+      kind: rootInfo.team ? 'team' : 'chat',
+      teamName: rootInfo.team?.name,
+      profileName: rootInfo.profile?.name,
+      thumbsDownCount,
+      conversations,
+    })
+  }
+
+  async function listAnomalySessions(workspaceId?: string, limit = 20): Promise<AnomalySessionSummary[]> {
+    const safeLimit = Math.max(1, Math.min(50, limit))
+    const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
+    const rootIds: number[] = []
+    let cursor: Cursor | undefined
+    do {
+      const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+      for (const record of page.items) {
+        const info = await readInfo(record.id)
+        if (!info || info.deleted || info.internal || info.evalRunId) continue
+        if (workspaceId && info.workspace !== workspaceId) continue
+        rootIds.push(record.id)
+        if (rootIds.length >= 40) break
+      }
+      cursor = rootIds.length >= 40 ? undefined : page.next
+    } while (cursor)
+
+    const summaries: AnomalySessionSummary[] = []
+    for (const id of rootIds) {
+      const report = await diagnoseSessionById(id)
+      if (!report) continue
+      const summary = summarizeAnomalySession(report)
+      if (summary) summaries.push(summary)
+    }
+
+    const severityRank = { high: 0, medium: 1, low: 2 } as const
+    return summaries
+      .sort((a, b) => severityRank[a.severity] - severityRank[b.severity] || b.updatedAt - a.updatedAt)
+      .slice(0, safeLimit)
+  }
+
   async function collectConversationEntriesAscending(conversation: NonNullable<Awaited<ReturnType<typeof harness.conversation>>>): Promise<EntryRecord[]> {
     const items: EntryRecord[] = []
     let cursor: Cursor | undefined
@@ -1223,6 +1400,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return { configured: await modelManager.available(choice), modelChoice: choice, thinkingLevel: modelManager.thinkingLevel(choice), model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
     },
     projectCostReport: computeProjectCostReport,
+    diagnoseSession: diagnoseSessionById,
+    listAnomalySessions,
     async list() {
       const result: Session[] = []
       let cursor: Cursor | undefined

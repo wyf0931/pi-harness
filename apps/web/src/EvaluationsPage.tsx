@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import {
   Activity, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CloudDownload, Download, FlaskConical,
-  Grid2x2, Pencil, Play, Plus, Settings2, SkipForward, Sparkles, Square, Star, ThumbsDown, ThumbsUp, Trash2, Upload, XCircle,
+  Grid2x2, Inbox, Pencil, Play, Plus, RefreshCw, Settings2, SkipForward, Sparkles, Square, Star, Stethoscope, ThumbsDown, ThumbsUp, Trash2, Upload, XCircle,
 } from 'lucide-react'
 import type {
-  AgentProfile, AgentTeam, EvalBaseline, EvalCase, EvalCaseInput, EvalDataset,
+  AgentProfile, AgentTeam, AnomalySessionSummary, EvalBaseline, EvalCase, EvalCaseInput, EvalDataset,
   EvalDeterministicGrader, EvalDeterministicMode, EvalFeedbackCandidate, EvalGrader,
   EvalGraderPreset, EvalGraderResult, EvalIsolationMode, EvalLlmJudgeGrader, EvalOutcomeGrader,
   EvalRun, EvalTrajectoryGrader, ModelChoice, ModelSettings, TracePage, Workspace,
@@ -19,7 +19,7 @@ import type { MessageKey } from './i18n/index.ts'
 import { runDuration } from './RunStatus.tsx'
 import { Select } from './SelectMenu.tsx'
 
-type EvalTab = 'datasets' | 'runs' | 'compare' | 'graders'
+type EvalTab = 'inbox' | 'datasets' | 'runs' | 'compare' | 'graders'
 
 function evalStatusKey(status: string): MessageKey {
   const known = ['queued', 'running', 'completed', 'stopped', 'failed', 'passed', 'error', 'skipped']
@@ -64,11 +64,13 @@ function newGrader(kind: EvalGrader['kind']): EvalGrader {
   }
 }
 
-export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
+export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSession, diagnoseSession }: {
   workspace: string
   workspaces: Workspace[]
   profiles: AgentProfile[]
   teams: AgentTeam[]
+  openSession?: (id: number, trace?: string) => void
+  diagnoseSession?: (sessionId: number, runId?: string) => void
 }) {
   const { t, formatDateTime, formatNumber } = useI18n()
   const tabId = useId()
@@ -94,6 +96,22 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
 
   const loadDatasets = useCallback(() => controls.evalDatasets(), [])
   const datasetsState = useLoad(loadDatasets)
+
+  const [anomalies, setAnomalies] = useState<AnomalySessionSummary[]>([])
+  const [anomaliesLoading, setAnomaliesLoading] = useState(true)
+  const [anomaliesError, setAnomaliesError] = useState('')
+  const refreshAnomalies = useCallback(async () => {
+    setAnomaliesLoading(true)
+    try {
+      setAnomalies(await controls.evalAnomalies(undefined, 25))
+      setAnomaliesError('')
+    } catch (cause) {
+      setAnomaliesError(errorText(cause))
+    } finally {
+      setAnomaliesLoading(false)
+    }
+  }, [])
+  useEffect(() => { void refreshAnomalies() }, [refreshAnomalies])
 
   const [runs, setRuns] = useState<EvalRun[]>([])
   const [runsLoading, setRunsLoading] = useState(true)
@@ -177,6 +195,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
 
   const tabs: { id: EvalTab; label: string }[] = [
     { id: 'datasets', label: t('evals.tabDatasetsCount', { count: datasets.length }) },
+    { id: 'inbox', label: t('evals.tabInboxCount', { count: anomalies.length }) },
     { id: 'runs', label: t('evals.tabRunsCount', { count: runs.length }) },
     { id: 'compare', label: t('evals.tabCompare') },
     { id: 'graders', label: t('evals.tabGraders') },
@@ -204,6 +223,46 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams }: {
     </div>
 
     {actionError && <p role="alert">{actionError}</p>}
+
+    {tab === 'inbox' && <div className="eval-tabpanel" role="tabpanel" id={`${tabId}-inbox-panel`} aria-labelledby={`${tabId}-inbox-tab`}>
+      <div className="eval-toolbar">
+        <p className="control-muted">{t('evals.inboxIntro')}</p>
+        <div className="eval-card-actions">
+          <button type="button" className="btn btn-sm eval-soft-btn" onClick={() => void refreshAnomalies()} disabled={anomaliesLoading}>
+            <RefreshCw size={14} aria-hidden="true" /> {t('common.refresh')}
+          </button>
+        </div>
+      </div>
+      {anomaliesError && <p role="alert">{anomaliesError}</p>}
+      {anomaliesLoading && !anomalies.length && <p className="control-muted">{t('evals.loadingInbox')}</p>}
+      {!anomaliesLoading && !anomalies.length && !anomaliesError && <div className="eval-empty">
+        <Inbox size={26} aria-hidden="true" />
+        <h3>{t('evals.emptyInboxTitle')}</h3>
+        <p className="control-muted">{t('evals.emptyInboxDesc')}</p>
+      </div>}
+      {anomalies.length > 0 && <div className="eval-case-list">
+        {anomalies.map(item => <article className="control-card eval-case-card" key={item.sessionId}>
+          <div className="control-row">
+            <strong className="grow">#{item.sessionId} · {item.title}</strong>
+            <span className="eval-status-badge" data-status={item.severity === 'high' ? 'failed' : item.severity === 'medium' ? 'stopped' : 'completed'}>
+              {item.severity.toUpperCase()}
+            </span>
+            <span className="plugin-meta-tag">{item.kind === 'team' ? (item.teamName ?? 'Team') : (item.profileName ?? 'Chat')}</span>
+            <span className="plugin-meta-tag">{item.workspaceLabel}</span>
+            {openSession && <button type="button" className="btn btn-xs eval-soft-btn" onClick={() => openSession(item.sessionId, 'latest')}>
+              <Activity size={12} aria-hidden="true" /> {t('teams.viewTrace')}
+            </button>}
+            {diagnoseSession && <button type="button" className="btn btn-primary btn-xs" onClick={() => diagnoseSession(item.sessionId)}>
+              <Stethoscope size={12} aria-hidden="true" /> {t('evals.diagnoseBtn')}
+            </button>}
+          </div>
+          <p>{item.headline}</p>
+          <p className="control-muted">
+            {item.anomalyCodes.join(' · ')} · {formatNumber(item.totalTokens)} tok · {item.steps} {t('teams.stepsShort')} · {formatDuration(item.durationMs)} · {formatDateTime(item.updatedAt, { dateStyle: 'medium', timeStyle: 'short' })}
+          </p>
+        </article>)}
+      </div>}
+    </div>}
 
     {tab === 'datasets' && <div className="eval-tabpanel" role="tabpanel" id={`${tabId}-datasets-panel`} aria-labelledby={`${tabId}-datasets-tab`}>
       {selectedDataset ? <DatasetDetailView

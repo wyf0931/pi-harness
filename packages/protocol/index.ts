@@ -753,8 +753,107 @@ export const DEFAULT_PROFILE_TOOLS = [
 export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
 export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent'] as const
 export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
-export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'get_project_cost_report', 'generate_image', 'classify_text', ...AGENT_ADMIN_TOOLS] as const
+export const PROFILE_TOOLS = [
+  ...NEW_AGENT_DEFAULT_TOOLS,
+  'search_tools',
+  'get_project_cost_report',
+  'inspect_session_trace',
+  'list_anomaly_sessions',
+  'generate_image',
+  'classify_text',
+  ...AGENT_ADMIN_TOOLS,
+] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
+
+export type SessionAnomalyCategory = 'in_product' | 'platform'
+export type SessionAnomalySeverity = 'high' | 'medium' | 'low'
+export type SessionAnomaly = {
+  code: string
+  severity: SessionAnomalySeverity
+  category: SessionAnomalyCategory
+  summary: string
+  evidence?: string
+}
+export type SessionDiagnosticSlowStep = {
+  kind: 'model' | 'tool'
+  agent: string
+  name: string
+  preview?: string
+  durationMs: number
+  tokens?: number
+  failed?: boolean
+}
+export type SessionDiagnosticAgentSummary = {
+  agent: string
+  invocations: number
+  steps: number
+  modelSteps: number
+  toolSteps: number
+  failedToolSteps: number
+  modelDurationMs: number
+  toolDurationMs: number
+  totalTokens: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  cacheHitRate?: number
+}
+export type SessionDiagnosticReport = {
+  schemaVersion: 1
+  generatedAt: string
+  sessionId: number
+  title: string
+  workspaceId: string
+  workspaceLabel: string
+  kind: 'chat' | 'team'
+  teamName?: string
+  profileName?: string
+  startedAt?: number
+  endedAt?: number
+  durationMs: number
+  totals: {
+    turns: number
+    steps: number
+    modelSteps: number
+    toolSteps: number
+    failedToolSteps: number
+    delegations: number
+    guardrailEvents: number
+    abortedRuns: number
+    budgetExceededRuns: number
+    liveSteers: number
+    modelDurationMs: number
+    toolDurationMs: number
+    totalTokens: number
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    cacheHitRate?: number
+  }
+  anomalies: SessionAnomaly[]
+  topSlowSteps: SessionDiagnosticSlowStep[]
+  repetitiveShells: { command: string; count: number; totalDurationMs: number }[]
+  byAgent: SessionDiagnosticAgentSummary[]
+}
+export type AnomalySessionSummary = {
+  sessionId: number
+  title: string
+  workspaceId: string
+  workspaceLabel: string
+  kind: 'chat' | 'team'
+  teamName?: string
+  profileName?: string
+  severity: SessionAnomalySeverity
+  anomalyCodes: string[]
+  headline: string
+  totalTokens: number
+  steps: number
+  delegations: number
+  durationMs: number
+  updatedAt: number
+}
 
 export type ProjectCostBucket = {
   turns: number

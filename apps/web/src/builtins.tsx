@@ -134,7 +134,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'
-      ? <EvaluationsPage workspace={props.workspace} workspaces={props.workspaces} profiles={props.profiles} teams={props.teams} /> : null))
+      ? <EvaluationsPage workspace={props.workspace} workspaces={props.workspaces} profiles={props.profiles} teams={props.teams} openSession={props.openSession} diagnoseSession={props.diagnoseSession} /> : null))
   } },
   { id: 'library', name: 'Library', description: 'Browse deliverables from all chats.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'library', props => props.page === 'library'
