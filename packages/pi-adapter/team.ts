@@ -5,7 +5,7 @@ import { projectSessionUsage } from './project.ts'
 import { runChildConversation } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import type { RuntimeClock } from './runtime-context.ts'
-import { ChatUploadEntry } from './runs.ts'
+import { BusyInputEntry, ChatUploadEntry } from './runs.ts'
 
 export type TeamConfiguration = {
   id: string
@@ -35,6 +35,8 @@ export const TeamState = defineDoc<{
     startedAt?: number
     budgetExceededReason?: string
     delegationTaskIds?: number[]
+    leaderConversationId?: ConversationId
+    pendingSteers?: string[]
   }
 }>({
   kind: 'app.team', scope: 'conversation', version: 1, history: 'latest',
@@ -146,6 +148,10 @@ export function teamWorkflow(
           const normalizedBudget = normalizeTeamBudget(config.budget)
           const maxChildTurns = normalizedBudget?.maxChildTurns
           const leader = await tx.createConversation({ ownership: owner })
+          const activeState = await tx.doc(TeamState, work.conversationId)
+          if (activeState.active?.requestId === work.input.requestId) {
+            activeState.active.leaderConversationId = leader.id
+          }
           if (config.mode === 'orchestrator') {
             await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team', {
               allowAskUser: true,
@@ -209,10 +215,33 @@ export function teamWorkflow(
           return result.answer
         }
 
+        async function readPendingSteers(consume = false): Promise<string[]> {
+          if (!consume) {
+            const snapshot = await runtime.snapshot(TeamState, work.conversationId, context)
+            return snapshot?.active?.requestId === work.input.requestId ? [...(snapshot.active.pendingSteers ?? [])] : []
+          }
+          let drained: string[] = []
+          await runtime.commit(async tx => {
+            const state = await tx.doc(TeamState, work.conversationId)
+            if (state.active?.requestId !== work.input.requestId) return
+            drained = [...(state.active.pendingSteers ?? [])]
+            if (drained.length) state.active.pendingSteers = []
+          }, context)
+          return drained
+        }
+
+        function formatLiveUpdates(updates: string[]): string {
+          if (!updates.length) return ''
+          return `Live user updates received while the team was running (prioritize these over earlier assumptions):\n${updates.map((u, i) => `${i + 1}. ${u}`).join('\n')}`
+        }
+
         async function memberResult(member: TeamConfiguration['members'][number], index: number, previous: Artifact[]) {
           const handoffs = previous.map(handoffText).join('\n\n')
+          const liveUpdates = formatLiveUpdates(await readPendingSteers(false))
           const answer = await delegate(children.members[index], String(index), [
-            brief, `Your role: ${member.role}`, `Deliverable: ${member.artifact}`,
+            brief,
+            liveUpdates,
+            `Your role: ${member.role}`, `Deliverable: ${member.artifact}`,
             member.handoff && `Handoff requirements: ${member.handoff}`,
             handoffs && `Upstream handoffs:\n${handoffs}`,
             'Prefer saving large deliverables to workspace files and returning a concise summary (key decisions, file paths, open risks, and verification status).',
@@ -268,8 +297,10 @@ export function teamWorkflow(
 
         let result: Awaited<ReturnType<typeof delegate>>
         if (config.mode === 'orchestrator') {
+          const earlySteers = formatLiveUpdates(await readPendingSteers(true))
           const orchestratorBrief = [
             brief,
+            earlySteers,
             budgetSummary && `Configured team budget (soft-landing guardrail): ${budgetSummary}.`,
             `Authorized team roster (you may only delegate to these profiles via delegate_agent):\n${buildOrchestratorRoster(config.members)}`,
             [
@@ -281,6 +312,7 @@ export function teamWorkflow(
               '- When real business ambiguity remains after research and workspace inspection, use `ask_user` (at most 6 structured questions with options and recommended defaults) before downstream design or build.',
               '- Agile convergence: distinguish implementation bugs from capability/external-dependency gaps (missing API key, semantic/embedding model, authorized data, or conflicting gate). Escalate immediately via `ask_user` (ship MVP / grant capability / adjust gate) instead of spinning.',
               '- Stop iterating and escalate to the user if the same core metric fails to meaningfully improve for 2 consecutive rounds (e.g. delta < 0.02).',
+              '- If you receive a `[User live update while team is running]` steering message mid-run, immediately reprioritize according to the user\'s latest instruction and drop obsolete remaining steps.',
               '- If `delegate_agent` returns a team budget exhausted notice, immediately stop delegating and synthesize the best current deliverable with unmet items and next-step options.',
               '- Keep `HANDBOOK.md` (stable facts, architecture, artifact index) and `PROGRESS.md` (single-writer status, verified deliverables, assumptions, UAT feedback, next steps) accurate as the team progresses.',
               '- Synthesize the final answer with deliverable paths, verified evidence, and honest unverified conditions.',
@@ -322,8 +354,14 @@ export function teamWorkflow(
           }
 
           const handoffs = artifacts.map(handoffText).join('\n\n')
+          const liveUpdates = formatLiveUpdates(await readPendingSteers(true))
           const budgetNote = budgetExceededReason ? `\n\n${teamBudgetSoftLandingMessage(budgetExceededReason)}` : ''
-          result = await delegate(children.leader, 'leader', `${brief}\n\nMember deliverables:\n${handoffs}${budgetNote}\n\nSynthesize the final answer for the user. Acknowledge any failed or skipped handoffs and reference workspace artifact paths when present.`)
+          result = await delegate(children.leader, 'leader', [
+            brief,
+            liveUpdates,
+            `Member deliverables:\n${handoffs}${budgetNote}`,
+            'Synthesize the final answer for the user. Acknowledge any failed or skipped handoffs and reference workspace artifact paths when present.',
+          ].filter(Boolean).join('\n\n'))
         }
         await runtime.commit(async tx => {
           const state = await tx.doc(TeamState, work.conversationId)
@@ -370,6 +408,38 @@ export function teamWorkflow(
       const taskId = await tx.createTask(task, input, { ownership: { kind: 'conversation' }, conversationId: id })
       await tx.appendEntry(TeamRunEntry, id, { data: { status: 'working', taskId, requestId: input.requestId, at: startedAt } })
       return 'accepted'
+    },
+    async steer(
+      tx: Tx,
+      id: ConversationId,
+      state: Awaited<ReturnType<typeof teamState>>,
+      requestId: string,
+      prompt: string,
+      text: string,
+      files: ChatUpload[] = [],
+      command?: CommandRun,
+      deliverToLeader?: (tx: Tx, leaderId: ConversationId, steerContent: string) => Promise<boolean>,
+    ) {
+      if (state.requests.includes(requestId)) return 'accepted' as const
+      if (!state.active) return 'idle' as const
+      const now = Date.now()
+      const steerContent = `[User live update while team is running]\n${prompt}`
+      let delivered = false
+      // Call admit() before any table write (appendEntry) in this transaction (Pi Durable ReadAfterWrite invariant).
+      if (state.team?.mode === 'orchestrator' && state.active.leaderConversationId !== undefined && deliverToLeader) {
+        delivered = await deliverToLeader(tx, state.active.leaderConversationId, steerContent)
+      }
+      state.requests.push(requestId)
+      if (!delivered) {
+        state.active.pendingSteers = [...(state.active.pendingSteers ?? []), prompt]
+      }
+      const model = [{ role: 'user' as const, content: text, timestamp: now }]
+      if (files.length) {
+        await tx.appendEntry(ChatUploadEntry, id, { data: { files, mode: 'steer', ...(command ? { command } : {}) }, model })
+      } else {
+        await tx.appendEntry(BusyInputEntry, id, { data: { mode: 'steer' }, model })
+      }
+      return 'accepted' as const
     },
   }
 }

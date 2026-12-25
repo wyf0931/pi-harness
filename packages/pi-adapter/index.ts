@@ -766,6 +766,10 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const agent = await conversation.agent(ctx)
     const fallbackModel = agent.model?.provider === 'faux' ? await modelManager.current() : undefined
     const savedUploads = files.length > 0 ? await materializeUploads(uploadsRoot, conversation.id, files) : undefined
+    const activeTeam = existingInfo?.team ? await harness.snapshot(TeamState, conversation.id, ctx) : undefined
+    const activeTeamLeader = activeTeam?.active?.leaderConversationId !== undefined
+      ? await harness.conversation(activeTeam.active.leaderConversationId, ctx)
+      : undefined
     return conversation.commit(async tx => {
       const info = await tx.doc(SessionInfo, conversation.id)
       if (info.deleted) return 'missing' as const
@@ -785,7 +789,33 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const stageState = await tx.doc(StageRoutingDoc, conversation.id)
       const stageReset = !team && Boolean(stageState.enabled && stageState.plan && stageState.execute && !live.run)
       if (team ? team.requests.includes(requestId) : await tx.submissionByRequest(conversation.id, requestId)) return 'accepted' as const
-      if (team?.active) return 'busy' as const
+      if (team?.active) {
+        const prompt = [content, ...uploadContext(files, savedUploads)].join('\n\n')
+        const steered = await teamRunner.steer(
+          tx,
+          conversation.id,
+          team,
+          requestId,
+          prompt,
+          content,
+          files,
+          command,
+          async (innerTx, leaderId, steerContent) => {
+            if (!activeTeamLeader || activeTeamLeader.id !== leaderId) return false
+            const leaderLive = await innerTx.doc(LiveDoc, leaderId)
+            if (!leaderLive.run) return false
+            await activeTeamLeader.admit(innerTx, {
+              type: 'input',
+              whenBusy: 'steer',
+              requestId: `team-steer:${requestId}`,
+              content: steerContent,
+            })
+            return true
+          },
+        )
+        if (steered === 'accepted') await record()
+        return steered === 'accepted' ? 'accepted' as const : 'busy' as const
+      }
       if (!live.run && currentModel && !stageReset) {
         const thinkingLevel = modelManager.thinkingLevel(currentModel, info.thinkingLevel ?? agentConfig.thinkingLevel)
         if (thinkingLevel !== agentConfig.thinkingLevel) await configure(tx, conversation.id, { thinkingLevel })
