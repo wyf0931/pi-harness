@@ -1,3 +1,12 @@
+## 2026-12-25 · #199 修复运行中输入草稿时 Composer 模型选择器左移偏移
+
+任务分支 `fix-199-composer-toolbar-align`（`39ff133`）已以 `git merge --no-ff` 合入本地 `develop`。
+
+- **根因**：[styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css#L254-L260) 此前仅用相邻兄弟选择器 `.composer-toolbar > .model-picker + .send { margin-left: 0; }`；在运行态输入草稿时 `.stop-secondary` 插入到 `.model-picker` 与 `.send` 之间，导致 `+` 规则失效、两个 `margin-left: auto` 平分剩余空间，把模型选择器与停止按钮推到工具栏中间。
+- **修复**：改用通用兄弟选择器（`~`）统一对齐 `.model-picker`、`.stop-secondary` 与 `.send`，并在 [tests/team-live-steer.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-live-steer.test.mjs#L166-L176) 增加三控件紧邻右对齐的 Chrome 几何间距断言。
+
+验证：`develop` 复跑 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`tests/team-live-steer.test.mjs`（1/1）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，待用户在 `develop` / 新构建中做视觉 UAT。
+
 ## 2026-12-25 · #198 科学指标治理、产品价值优先与反官僚升级 + `sessionIds` 单项目成本分账
 
 任务分支 `feat-198-metric-governance-finops`（`a1ef255`）已以 `git merge --no-ff` 合入本地 `develop`。
