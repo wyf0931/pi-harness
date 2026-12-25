@@ -23,12 +23,13 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['delegate_agent', 'list_agents', 'ask_user'],
     ['search_tools'],
     ['generate_image', 'classify_text'],
-    ['get_agent', 'create_agent', 'update_agent'],
+    ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   ])
   assert.equal(groups.find(group => group.id === 'discovery').description, 'Find MCP and memory tools')
   assert.equal(DEFAULT_PROFILE_TOOLS.includes('get_agent'), false)
   assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('create_agent'), false)
   assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('update_agent'), false)
+  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('update_team'), false)
 
   // New-agent defaults include every Read tool, publish_artifact, and codemode without widening DEFAULT_PROFILE_TOOLS.
   assert.deepEqual([...NEW_AGENT_DEFAULT_TOOLS], [...DEFAULT_PROFILE_TOOLS, 'codemode'])
@@ -269,7 +270,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
       { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
-      { name: 'System', description: 'Manage agent profiles (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent'] },
+      { name: 'System', description: 'Manage agent profiles (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()

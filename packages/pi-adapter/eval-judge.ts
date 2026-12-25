@@ -206,9 +206,22 @@ export async function proposeHarnessWithModel(
   modelManager: ModelManager,
   choice: ModelChoice | undefined,
   input: {
+    targetKind?: 'profile' | 'team'
     profileName: string
     baseInstructions: string
-    failedCases: { title: string; prompt: string; output: string; reasons: string[] }[]
+    failedCases: {
+      title: string
+      prompt: string
+      output: string
+      reasons: string[]
+      diagnosticSummary?: string
+    }[]
+    priorReflections?: {
+      summary: string
+      passRateDelta?: number
+      paretoStatus?: string
+      rolledBack?: boolean
+    }[]
   },
 ): Promise<{ proposedInstructions: string; rationale: string }> {
   const fallbackBlock = input.failedCases
@@ -225,16 +238,30 @@ export async function proposeHarnessWithModel(
   const authorized = await modelManager.models.checkAuth(choice.provider).catch(() => undefined)
   if (!authorized) return fallback
 
-  const failuresText = input.failedCases.slice(0, 8).map((item, idx) =>
-    `${idx + 1}. Case "${item.title}"\nPrompt: ${item.prompt.slice(0, 800)}\nOutput: ${item.output.slice(0, 800)}\nFailure reasons: ${item.reasons.join(' | ')}`,
-  ).join('\n\n')
+  const targetLabel = input.targetKind === 'team' ? 'Team workflow' : 'Agent profile instructions'
+  const failuresText = input.failedCases.slice(0, 8).map((item, idx) => [
+    `${idx + 1}. Case "${item.title}"`,
+    `Prompt: ${item.prompt.slice(0, 800)}`,
+    `Output: ${item.output.slice(0, 800)}`,
+    `Failure reasons: ${item.reasons.join(' | ')}`,
+    ...(item.diagnosticSummary ? [`Execution trace diagnostics:\n${item.diagnosticSummary.slice(0, 1200)}`] : []),
+  ].join('\n')).join('\n\n')
+
+  const reflectionBlock = input.priorReflections?.length
+    ? `\n\nPrior optimization reflections for "${input.profileName}" (avoid repeating regressed or rolled-back approaches):\n`
+      + input.priorReflections.slice(0, 6).map((ref, idx) => {
+        const delta = ref.passRateDelta !== undefined ? ` (ΔpassRate=${Math.round(ref.passRateDelta * 100)}%)` : ''
+        const status = ref.rolledBack ? ' [ROLLED BACK]' : ref.paretoStatus ? ` [${ref.paretoStatus}]` : ''
+        return `${idx + 1}.${status}${delta} ${ref.summary.slice(0, 300)}`
+      }).join('\n')
+    : ''
 
   try {
     const msg = await modelManager.models.completeSimple(model, {
-      systemPrompt: 'You are a Harness² Agent Harness Optimizer. Propose minimal, generalizable improvements to the agent profile instructions to fix observed evaluation failures without overfitting. Return ONLY valid JSON: {"proposedInstructions": "full revised instructions", "rationale": "concise explanation of changes"}.',
+      systemPrompt: 'You are a GEPA-inspired Harness² Optimizer. Analyze execution trace diagnostics, grader failures, and prior reflection memory to propose minimal, generalizable improvements to the target instructions/workflow. Fix root causes (tool misuse, repetitive loops, missing verification, weak delegation) without overfitting to specific test prompts or inflating token/latency cost. Return ONLY valid JSON: {"proposedInstructions": "full revised instructions", "rationale": "concise explanation of root causes and changes"}.',
       messages: [{
         role: 'user',
-        content: `Profile: ${input.profileName}\n\nCurrent instructions:\n${input.baseInstructions}\n\nObserved evaluation failures:\n${failuresText}`,
+        content: `Target (${targetLabel}): ${input.profileName}\n\nCurrent instructions:\n${input.baseInstructions}\n\nObserved dev-set evaluation failures & trace diagnostics:\n${failuresText}${reflectionBlock}`,
         timestamp: Date.now(),
       }],
     }, { signal: AbortSignal.timeout(CHAT_JUDGE_TIMEOUT_MS), maxRetries: 0 })

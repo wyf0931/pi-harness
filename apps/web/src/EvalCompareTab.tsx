@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Check, GitCompare, Play, Scale, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, GitCompare, Play, RotateCcw, Scale, Sparkles, X } from 'lucide-react'
 import type {
   EvalBaseline,
   EvalCompareResult,
@@ -108,11 +108,24 @@ export function EvalCompareTab({
     }
   }
 
-  async function composeProposal(proposalId: string, mode: 'apply' | 'save_new') {
+  async function composeProposal(proposalId: string, mode: 'apply' | 'save_new', force?: boolean) {
     setProposalBusy(proposalId)
     setProposalError('')
     try {
-      await controls.evalComposeProposal(proposalId, { mode })
+      await controls.evalComposeProposal(proposalId, { mode, ...(force ? { force } : {}) })
+      await loadProposals()
+    } catch (cause) {
+      setProposalError(errorText(cause))
+    } finally {
+      setProposalBusy('')
+    }
+  }
+
+  async function rollbackProposal(proposalId: string) {
+    setProposalBusy(proposalId)
+    setProposalError('')
+    try {
+      await controls.evalRollbackProposal(proposalId)
       await loadProposals()
     } catch (cause) {
       setProposalError(errorText(cause))
@@ -260,8 +273,12 @@ export function EvalCompareTab({
               <span className="eval-status-pill" data-status={
                 proposal.status === 'composed' ? 'passed'
                   : proposal.status === 'probing' ? 'running'
-                    : proposal.status === 'dismissed' ? 'stopped' : 'completed'
+                    : proposal.status === 'rolled_back' || proposal.status === 'dismissed' ? 'stopped' : 'completed'
               }>{t(`evals.compare.proposalStatus.${proposal.status}` as MessageKey)}</span>
+              {proposal.paretoVerdict && <span className="eval-status-pill" data-status={
+                proposal.paretoVerdict.status === 'pareto_improved' ? 'passed'
+                  : proposal.paretoVerdict.status === 'regressed' ? 'failed' : 'skipped'
+              }>{t(`evals.compare.pareto.${proposal.paretoVerdict.status}` as MessageKey)}</span>}
               <span className="plugin-meta-tag">{proposal.datasetName}</span>
             </div>
             <div className="eval-card-actions">
@@ -269,10 +286,11 @@ export function EvalCompareTab({
                 disabled={proposalBusy === proposal.id} onClick={() => void probeProposal(proposal.id)}>
                 <Play size={12} aria-hidden="true" /> {t('evals.compare.runProbe')}
               </button>}
-              {(proposal.status === 'proposed' || proposal.status === 'probed') && <>
+              {proposal.status === 'probed' && <>
                 <button type="button" className="btn btn-primary btn-xs"
-                  disabled={proposalBusy === proposal.id} onClick={() => void composeProposal(proposal.id, 'apply')}>
-                  <Check size={12} aria-hidden="true" /> {t('evals.compare.applyProfile')}
+                  disabled={proposalBusy === proposal.id}
+                  onClick={() => void composeProposal(proposal.id, 'apply', proposal.paretoVerdict?.status === 'regressed')}>
+                  <Check size={12} aria-hidden="true" /> {proposal.paretoVerdict?.status === 'regressed' ? t('evals.compare.forceApply') : t('evals.compare.applyProfile')}
                 </button>
                 <button type="button" className="btn btn-xs eval-soft-btn"
                   disabled={proposalBusy === proposal.id} onClick={() => void composeProposal(proposal.id, 'save_new')}>
@@ -283,9 +301,36 @@ export function EvalCompareTab({
                   <X size={12} aria-hidden="true" /> {t('evals.compare.dismiss')}
                 </button>
               </>}
+              {proposal.status === 'proposed' && <>
+                <button type="button" className="btn btn-xs eval-soft-btn"
+                  disabled={proposalBusy === proposal.id} onClick={() => void composeProposal(proposal.id, 'save_new')}>
+                  {t('evals.compare.saveNewProfile')}
+                </button>
+                <button type="button" className="btn btn-ghost btn-xs"
+                  disabled={proposalBusy === proposal.id} onClick={() => void dismissProposal(proposal.id)}>
+                  <X size={12} aria-hidden="true" /> {t('evals.compare.dismiss')}
+                </button>
+              </>}
+              {proposal.status === 'composed' && proposal.previousSnapshot && <button type="button" className="btn btn-xs eval-soft-btn"
+                disabled={proposalBusy === proposal.id} onClick={() => void rollbackProposal(proposal.id)}>
+                <RotateCcw size={12} aria-hidden="true" /> {t('evals.compare.rollback')}
+              </button>}
             </div>
           </div>
           <p className="control-muted">{proposal.rationale}</p>
+          {proposal.paretoVerdict && <div className="eval-chip-row">
+            <span className="plugin-meta-tag">Dev Δ {formatSignedPercent(proposal.paretoVerdict.devPassRateDelta)}</span>
+            {proposal.paretoVerdict.holdoutPassRateDelta !== undefined && <span className="plugin-meta-tag">
+              Holdout Δ {formatSignedPercent(proposal.paretoVerdict.holdoutPassRateDelta)}
+            </span>}
+            {proposal.paretoVerdict.p50DurationDeltaMs !== undefined && <span className="plugin-meta-tag">
+              p50 Δ {proposal.paretoVerdict.p50DurationDeltaMs >= 0 ? `+${proposal.paretoVerdict.p50DurationDeltaMs}ms` : `${proposal.paretoVerdict.p50DurationDeltaMs}ms`}
+            </span>}
+            {proposal.paretoVerdict.avgTokensDelta !== undefined && <span className="plugin-meta-tag">
+              Tok Δ {proposal.paretoVerdict.avgTokensDelta >= 0 ? `+${formatNumber(proposal.paretoVerdict.avgTokensDelta)}` : formatNumber(proposal.paretoVerdict.avgTokensDelta)}
+            </span>}
+            {proposal.paretoVerdict.reasons.length > 0 && <span className="control-muted">{proposal.paretoVerdict.reasons.join(' ')}</span>}
+          </div>}
           <div className="eval-compare-columns">
             <div>
               <span className="eval-section-label">{t('evals.compare.baseInstructions')}</span>

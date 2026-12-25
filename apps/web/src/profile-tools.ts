@@ -70,7 +70,7 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     id: 'system',
     label: 'System',
     description: 'High-privilege agent management (opt-in only)',
-    tools: ['get_agent', 'create_agent', 'update_agent'],
+    tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   },
 ]
 
@@ -95,6 +95,7 @@ const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
   get_agent: 'Get agent',
   create_agent: 'Create agent',
   update_agent: 'Update agent',
+  update_team: 'Update team',
 }
 
 export function profileToolLabel(tool: string): string {

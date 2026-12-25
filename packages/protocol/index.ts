@@ -751,7 +751,7 @@ export const DEFAULT_PROFILE_TOOLS = [
 // stays unchanged so the Default profile and profiles without explicit tools do not gain
 // permissions, and saved profiles / official Registry agents keep their explicit tool lists.
 export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
-export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent'] as const
+export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent', 'update_team'] as const
 export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
 export const PROFILE_TOOLS = [
   ...NEW_AGENT_DEFAULT_TOOLS,
@@ -1273,6 +1273,9 @@ export type EvalCaseSource =
   | { kind: 'trace'; sessionId: number; runId?: string; messageId?: string; vote?: ReplyVote }
   | { kind: 'import'; origin: string }
 
+export type EvalCaseSplit = 'dev' | 'holdout'
+export type EvalCaseSeverity = 'core' | 'normal'
+
 export type EvalCaseInput = {
   title: string
   prompt: string
@@ -1280,6 +1283,8 @@ export type EvalCaseInput = {
   expectedOutput?: string
   graders: EvalGrader[]
   source?: EvalCaseSource
+  split?: EvalCaseSplit
+  severity?: EvalCaseSeverity
 }
 export type EvalCase = EvalCaseInput & {
   id: string
@@ -1338,6 +1343,7 @@ export type EvalCaseResult = {
   caseTitle: string
   caseVersion: number
   trialIndex: number
+  split?: EvalCaseSplit
   status: EvalCaseResultStatus
   sessionId?: number
   requestId?: string
@@ -1377,6 +1383,8 @@ export type EvalRunSummary = {
   stopped: number
   incomplete?: number
   passRate: number
+  devPassRate?: number
+  holdoutPassRate?: number
   passAtK?: number
   passPowK?: number
   p50DurationMs?: number
@@ -1603,21 +1611,41 @@ export type EvalSettingsInput = {
   hfToken?: string | null
 }
 
-// #98 Harness² Propose-Probe-Compose Recursive Optimization
+// #98 Harness² Propose-Probe-Compose Recursive Optimization & #202 GEPA Pareto Evolution
+export type EvalParetoStatus = 'pareto_improved' | 'tradeoff' | 'regressed'
+export type EvalParetoVerdict = {
+  status: EvalParetoStatus
+  devPassRateDelta: number
+  holdoutPassRateDelta?: number
+  p50DurationDeltaMs?: number
+  avgTokensDelta?: number
+  toolErrorsDelta?: number
+  reasons: string[]
+}
+export type EvalProposalPreviousSnapshot = {
+  instructions?: string
+  tools?: string[]
+  workflow?: string
+  budget?: TeamBudget
+}
 export type EvalHarnessProposal = {
   id: string
   baseRunId: string
   datasetId: string
   datasetName: string
+  targetKind?: 'profile' | 'team'
   targetProfileId: string
   targetProfileName: string
-  status: 'proposed' | 'probing' | 'probed' | 'composed' | 'dismissed'
+  status: 'proposed' | 'probing' | 'probed' | 'composed' | 'rolled_back' | 'dismissed'
   baseInstructions: string
   proposedInstructions: string
   rationale: string
   failedCaseIds: string[]
   probeRunId?: string
+  paretoVerdict?: EvalParetoVerdict
+  previousSnapshot?: EvalProposalPreviousSnapshot
   composedProfileId?: string
+  rolledBackAt?: number
   createdAt: number
   updatedAt: number
 }
@@ -1628,12 +1656,15 @@ export type EvalHarnessReflection = {
   profileName: string
   summary: string
   passRateDelta?: number
+  paretoStatus?: EvalParetoStatus
+  rolledBack?: boolean
   createdAt: number
 }
 export type EvalComposeInput = {
   mode: 'apply' | 'save_new'
   newProfileName?: string
   reflection?: string
+  force?: boolean
 }
 
 // #108 Unified Extension Registry (Skills / Commands / MCP servers / Extensions / Agents / Teams)
