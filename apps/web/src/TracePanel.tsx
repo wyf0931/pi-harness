@@ -108,6 +108,7 @@ export function TracePanel({ sessionId, target, choose }: {
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [artifactError, setArtifactError] = useState('')
   const [savingEval, setSavingEval] = useState(false)
+  useEffect(() => { setPages([]) }, [sessionId])
   const before = pages.at(-1)
   const load = useCallback(() => api.trace(sessionId, target, before), [sessionId, target, before])
   const { data, error } = useLoad(load, 2500, true)
