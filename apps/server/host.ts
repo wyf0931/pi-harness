@@ -80,6 +80,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
         team: {
           id: team.id, name: team.name, mode: team.mode, workflow: team.workflow,
           leader: resolved.leader, members: resolved.members,
+          ...(team.budget ? { budget: team.budget } : {}),
         },
       }
     }
@@ -367,6 +368,7 @@ server.post('/api/sessions', async (request, reply) => {
     }
     return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
       id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
+      ...(team.budget ? { budget: team.budget } : {}),
     }, undefined, body.worktree))
   }
   const profile = profiles.find(body.profile)

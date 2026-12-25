@@ -29,7 +29,7 @@ import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, ma
 import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
-import { TeamArtifactEntry, TeamRunEntry, TeamState, teamState, teamWorkflow } from './team.ts'
+import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import {
   ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
@@ -384,6 +384,45 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     runtime?.clock,
     async (conversationId, context) => (await harness.snapshot(SessionInfo, conversationId, context))?.teamRoster,
     resolveProfileModel,
+    async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      if (!info?.teamLeader || info.parent === undefined) return undefined
+      const state = await harness.snapshot(TeamState, info.parent, context)
+      const budget = normalizeTeamBudget(state?.team?.budget)
+      if (!budget || !state?.active) return undefined
+      if (state.active.budgetExceededReason) {
+        return teamBudgetSoftLandingMessage(state.active.budgetExceededReason)
+      }
+      const elapsedMs = state.active.startedAt !== undefined ? Math.max(0, Date.now() - state.active.startedAt) : 0
+      let totalTokens = 0
+      if (budget.maxTotalTokens !== undefined) {
+        const leaderConv = await harness.conversation(conversationId, context)
+        if (leaderConv) {
+          const leaderEntries = await collectConversationEntriesAscending(leaderConv)
+          totalTokens += projectSessionUsage(leaderEntries, undefined)?.totalTokens ?? 0
+          const seen = new Set<number>([conversationId])
+          for (const entry of leaderEntries) {
+            for (const details of delegationDetailsFrom(entry)) {
+              if (seen.has(details.conversationId)) continue
+              seen.add(details.conversationId)
+              const childConv = await harness.conversation(details.conversationId as ConversationId, context)
+              if (!childConv) continue
+              const childEntries = await collectConversationEntriesAscending(childConv)
+              totalTokens += projectSessionUsage(childEntries, undefined)?.totalTokens ?? 0
+            }
+          }
+        }
+      }
+      const reason = evaluateTeamBudget(budget, elapsedMs, totalTokens)
+      if (!reason) return undefined
+      await harness.commit(async tx => {
+        const doc = await tx.doc(TeamState, info.parent!)
+        if (doc.active && doc.active.requestId === state.active?.requestId && !doc.active.budgetExceededReason) {
+          doc.active.budgetExceededReason = reason
+        }
+      }, context)
+      return teamBudgetSoftLandingMessage(reason)
+    },
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
@@ -1968,6 +2007,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           const nodeActivity = nodes.map(node => node.lastActivityAt).filter((t): t is number => t !== undefined)
           const teamStartedAt = latestStartEntry.data?.at ?? (nodeStarts.length ? Math.min(...nodeStarts) : undefined)
           const teamLastActivityAt = nodeActivity.length ? Math.max(...nodeActivity) : teamStartedAt
+          const budgetExceededReason = latestRunEntry?.data?.budgetExceededReason
+            ?? (state.active?.requestId === latestStartEntry.data?.requestId ? state.active?.budgetExceededReason : undefined)
+          const normalizedBudget = normalizeTeamBudget(config.budget)
           teamProgress = {
             teamName: config.name,
             mode: config.mode,
@@ -1975,6 +2017,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             ...(latestStartEntry.data?.requestId ? { traceRunId: latestStartEntry.data.requestId } : {}),
             ...(teamStartedAt !== undefined ? { startedAt: teamStartedAt } : {}),
             ...(teamLastActivityAt !== undefined ? { lastActivityAt: teamLastActivityAt } : {}),
+            ...(totalUsage.totalTokens > 0 ? { totalTokens: totalUsage.totalTokens } : {}),
+            ...(normalizedBudget ? { budget: normalizedBudget } : {}),
+            ...(budgetExceededReason ? { budgetExceededReason } : {}),
             nodes,
           }
 

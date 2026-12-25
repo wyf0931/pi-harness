@@ -529,6 +529,18 @@ pre { line-height: var(--markdown-code-line); }
 .team-progress-trace-btn { gap: 4px; font-size: 12px; color: var(--muted); }
 .team-progress-trace-btn:hover { color: var(--fg); }
 .team-progress-summary { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.team-progress-budget-alert {
+  margin: 0; padding: 6px 10px; border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--error) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border));
+  color: var(--ink); font-size: 12px;
+}
+.team-budget-fields { display: grid; gap: 6px; }
+.team-budget-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.team-budget-grid > label { min-width: 0; }
+@media (max-width: 520px) {
+  .team-budget-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .team-progress-list {
   list-style: none; margin: 0; padding: 0 0 0 14px;
   border-left: 1px solid var(--border); display: grid; gap: 6px;

@@ -98,6 +98,11 @@ export function TeamProgressTree({
           )}
         </div>
       </header>
+      {progress.budgetExceededReason && (
+        <p className="team-progress-budget-alert" role="status">
+          {t('teams.budgetExceededNotice', { reason: progress.budgetExceededReason })}
+        </p>
+      )}
       <ul className="team-progress-list" role="list">
         {progress.nodes.map(node => {
           const tokens = formatTokens(node.usage?.totalTokens)
