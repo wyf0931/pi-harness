@@ -130,6 +130,7 @@ export function teamWorkflow(
   configureChild: ChildConversationSetup,
   clock?: RuntimeClock,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
+  onRunSettled?: (conversationId: ConversationId) => void,
 ) {
   const task = defineTask<TeamTaskInput, TeamCheckpoint, null>({
     name: 'app.team-workflow',
@@ -379,18 +380,22 @@ export function teamWorkflow(
           })
           return { status: 'terminal', outcome: { status: 'completed', result: null } }
         }, context)
+        onRunSettled?.(work.conversationId)
       },
     },
-    abort: (work, runtime, context) => runtime.commit(async tx => {
-      const state = await tx.doc(TeamState, work.conversationId)
-      if (state.active?.requestId === work.input.requestId) {
-        delete state.active
-        await tx.appendEntry(TeamRunEntry, work.conversationId, {
-          data: { status: 'aborted', requestId: work.input.requestId, at: Date.now() },
-        })
-      }
-      return { status: 'terminal', outcome: { status: 'aborted' } }
-    }, context),
+    abort: async (work, runtime, context) => {
+      await runtime.commit(async tx => {
+        const state = await tx.doc(TeamState, work.conversationId)
+        if (state.active?.requestId === work.input.requestId) {
+          delete state.active
+          await tx.appendEntry(TeamRunEntry, work.conversationId, {
+            data: { status: 'aborted', requestId: work.input.requestId, at: Date.now() },
+          })
+        }
+        return { status: 'terminal', outcome: { status: 'aborted' } }
+      }, context)
+      onRunSettled?.(work.conversationId)
+    },
   })
 
   return {

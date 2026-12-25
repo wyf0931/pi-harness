@@ -12,9 +12,9 @@ import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
-import { obj, str } from '@earendil-works/pi-schema'
+import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, ContextUsage, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, ContextUsage, ProjectCostReport, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -36,6 +36,8 @@ import {
   ensureOrchestratorExtension, sessionStageRouting,
 } from './orchestrator.ts'
 import { projectEntries, projectInbox, projectSessionUsage, projectView } from './project.ts'
+import { buildProjectCostReport, formatProjectCostReportMarkdown, persistProjectCostLedger } from './project-cost.ts'
+import type { ConversationCostInput } from './project-cost.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { projectSessionStats } from './session-stats.ts'
@@ -274,6 +276,46 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (info?.worktree) return info.worktree.path
     return sessionWorkspaces().find(item => item.id === info?.workspace)?.path
   })
+  const projectCostExt = defineExtension({
+    name: 'profile-tool-get_project_cost_report',
+    tools: [defineTool({
+      name: 'get_project_cost_report',
+      description: 'Aggregate real token usage (total, input, output, cacheRead, cacheWrite, cache hit rate), turns, steps, delegations, and model/tool durations across sessions in the current workspace (or current session), broken down by Agent role and Model. Also persists a redacted JSON ledger to .omatelier/project-usage.json.',
+      parameters: obj({
+        scope: opt(oneOf(['workspace', 'session'] as const, { description: 'Aggregate across the whole workspace (default) or only the current session.' })),
+        persist: opt(bool({ description: 'When true (default) and scope is workspace, write/update .omatelier/project-usage.json on disk.' })),
+        limitSessions: opt(int({ description: 'Max recent sessions to include in the per-session table (default 20, max 100).' })),
+      }),
+      replay: 'safe',
+      execute: async (args, api, context) => {
+        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
+        if (!info?.workspace || info.deleted) {
+          return { isError: true, output: [{ type: 'text', text: 'Current workspace is unavailable.' }] }
+        }
+        let rootId: ConversationId = api.conversationId
+        let cursorInfo: typeof info | undefined = info
+        for (let depth = 0; depth < 8 && cursorInfo?.internal && cursorInfo.parent !== undefined; depth += 1) {
+          rootId = cursorInfo.parent
+          cursorInfo = await harness.snapshot(SessionInfo, rootId, context)
+        }
+        const scope = args.scope === 'session' ? 'session' : 'workspace'
+        const report = await computeProjectCostReport(info.workspace, {
+          scope,
+          sessionId: scope === 'session' ? rootId : undefined,
+          persist: args.persist !== false,
+          limitSessions: args.limitSessions,
+        })
+        if (!report) {
+          return { isError: true, output: [{ type: 'text', text: 'Workspace not found for cost aggregation.' }] }
+        }
+        const markdown = formatProjectCostReportMarkdown(report)
+        return {
+          output: [{ type: 'text', text: `${markdown}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\`` }],
+        }
+      },
+    })],
+  })
+  registry.install(projectCostExt)
   const publishArtifactExt = defineExtension({
     name: 'profile-tool-publish_artifact',
     tools: artifacts.tools ?? [],
@@ -510,6 +552,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(selection.has('list_workspace_files') ? [inspect] : []),
       ...(selection.has('list_skills') ? [listSkillsExt] : []),
       ...(selection.has('load_skill') ? [loadSkillExt] : []),
+      ...(selection.has('get_project_cost_report') ? [projectCostExt] : []),
       ...(selection.has('publish_artifact') ? [publishArtifactExt] : []),
       ...(allowAskUser && selection.has(USER_QUESTION_TOOL_NAME) ? [userQuestionsExt] : []),
       ...(allowSubagents && selection.has('list_agents') ? [listAgentsExt] : []),
@@ -561,7 +604,18 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
-  const teamRunner = teamWorkflow(configureChild, runtime?.clock, resolveProfileModel)
+  const teamRunner = teamWorkflow(
+    configureChild,
+    runtime?.clock,
+    resolveProfileModel,
+    conversationId => {
+      void (async () => {
+        const info = await harness.snapshot(SessionInfo, conversationId, ctx)
+        if (!info?.workspace || info.deleted || info.evalRunId) return
+        await computeProjectCostReport(info.workspace, { scope: 'workspace', persist: true })
+      })().catch(() => {})
+    },
+  )
   registry.install(teamRunner.extension)
 
   const retryPolicy = (): RetryPolicy => ({ ...DEFAULT_RETRY_POLICY, ...store.read().retryPolicy })
@@ -882,6 +936,85 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return items
   }
 
+  async function computeProjectCostReport(
+    workspaceId: string,
+    options?: { scope?: 'workspace' | 'session'; sessionId?: number; persist?: boolean; limitSessions?: number },
+  ): Promise<ProjectCostReport | undefined> {
+    const workspace = sessionWorkspaces().find(item => item.id === workspaceId)
+    if (!workspace) return undefined
+    const scope = options?.scope === 'session' && options.sessionId !== undefined ? 'session' : 'workspace'
+    const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
+    type RawMeta = {
+      id: ConversationId
+      info: NonNullable<Awaited<ReturnType<typeof readInfo>>>
+    }
+    const allMeta = new Map<number, RawMeta>()
+    let cursor: Cursor | undefined
+    do {
+      const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+      for (const record of page.items) {
+        const info = await readInfo(record.id)
+        if (!info || info.deleted || info.evalRunId || info.workspace !== workspaceId) continue
+        allMeta.set(record.id, { id: record.id, info })
+      }
+      cursor = page.next
+    } while (cursor)
+
+    const resolveRoot = (id: number): number | undefined => {
+      let current = id
+      const visited = new Set<number>()
+      while (!visited.has(current)) {
+        visited.add(current)
+        const meta = allMeta.get(current)
+        if (!meta) return undefined
+        if (!meta.info.internal) return meta.id
+        if (meta.info.parent === undefined) return undefined
+        current = meta.info.parent
+      }
+      return undefined
+    }
+
+    const inputs: ConversationCostInput[] = []
+    for (const meta of allMeta.values()) {
+      const rootSessionId = resolveRoot(meta.id)
+      if (rootSessionId === undefined) continue
+      if (scope === 'session' && rootSessionId !== options?.sessionId) continue
+      const conv = await harness.conversation(meta.id, ctx)
+      if (!conv) continue
+      const entries = await collectConversationEntriesAscending(conv)
+      const rootMeta = allMeta.get(rootSessionId)
+      inputs.push({
+        conversationId: meta.id,
+        rootSessionId,
+        isRoot: !meta.info.internal,
+        isTeamLeader: Boolean(meta.info.teamLeader),
+        isTeam: Boolean(rootMeta?.info.team),
+        title: rootMeta?.info.title ?? meta.info.title,
+        teamName: rootMeta?.info.team?.name,
+        profileName: meta.info.profile?.name,
+        entries,
+      })
+    }
+
+    const report = buildProjectCostReport({
+      workspaceId: workspace.id,
+      workspaceLabel: workspace.label,
+      scope,
+      sessionId: scope === 'session' ? options?.sessionId : undefined,
+      conversations: inputs,
+      limitSessions: options?.limitSessions,
+    })
+
+    if (scope === 'workspace' && options?.persist !== false && workspace.path) {
+      try {
+        report.ledgerPath = await persistProjectCostLedger(workspace.path, report)
+      } catch {
+        // Non-fatal: return live report even if workspace path is temporarily read-only.
+      }
+    }
+    return report
+  }
+
   async function collectConversationEntriesAscending(conversation: NonNullable<Awaited<ReturnType<typeof harness.conversation>>>): Promise<EntryRecord[]> {
     const items: EntryRecord[] = []
     let cursor: Cursor | undefined
@@ -1074,6 +1207,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const choice = await modelManager.current()
       return { configured: await modelManager.available(choice), modelChoice: choice, thinkingLevel: modelManager.thinkingLevel(choice), model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
     },
+    projectCostReport: computeProjectCostReport,
     async list() {
       const result: Session[] = []
       let cursor: Cursor | undefined

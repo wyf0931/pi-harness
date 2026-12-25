@@ -753,8 +753,57 @@ export const DEFAULT_PROFILE_TOOLS = [
 export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
 export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent'] as const
 export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
-export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'generate_image', 'classify_text', ...AGENT_ADMIN_TOOLS] as const
+export const PROFILE_TOOLS = [...NEW_AGENT_DEFAULT_TOOLS, 'search_tools', 'get_project_cost_report', 'generate_image', 'classify_text', ...AGENT_ADMIN_TOOLS] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]
+
+export type ProjectCostBucket = {
+  turns: number
+  steps: number
+  modelSteps: number
+  toolSteps: number
+  modelDurationMs: number
+  toolDurationMs: number
+  totalTokens: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  cacheHitRate?: number
+}
+export type ProjectCostAgentBreakdown = ProjectCostBucket & {
+  agent: string
+  invocations: number
+}
+export type ProjectCostModelBreakdown = ProjectCostBucket & {
+  provider: string
+  model: string
+  calls: number
+}
+export type ProjectCostSessionBreakdown = ProjectCostBucket & {
+  sessionId: number
+  title: string
+  kind: 'chat' | 'team'
+  teamName?: string
+  profileName?: string
+  delegations: number
+  updatedAt?: number
+}
+export type ProjectCostReport = {
+  schemaVersion: 1
+  generatedAt: string
+  workspaceId: string
+  workspaceLabel: string
+  scope: 'workspace' | 'session'
+  sessionId?: number
+  ledgerPath?: string
+  totals: ProjectCostBucket & {
+    sessions: number
+    delegations: number
+  }
+  byAgent: ProjectCostAgentBreakdown[]
+  byModel: ProjectCostModelBreakdown[]
+  sessions: ProjectCostSessionBreakdown[]
+}
 
 export type AgentAuditRecord = {
   id: string

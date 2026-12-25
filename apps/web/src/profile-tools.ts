@@ -34,7 +34,7 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     id: 'read',
     label: 'Read',
     description: 'Read files, search, and load skills',
-    tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill'],
+    tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report'],
   },
   {
     id: 'write',
@@ -86,6 +86,7 @@ const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
   list_workspace_files: 'List workspace files',
   list_skills: 'List skills',
   load_skill: 'Load skill',
+  get_project_cost_report: 'Project cost report',
   list_agents: 'List agents',
   publish_artifact: 'Publish artifact',
   ask_user: 'Ask user',
