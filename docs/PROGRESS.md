@@ -1,3 +1,14 @@
+## 2026-12-25 · #189 Team 与 `delegate_agent` 子会话尊重 `profile.defaultModel`（不可用回退父模型）
+
+任务分支 `wyf0931/agent-team`（提交 `70ba66d`，先 `ff-only` 同步 `develop` `06bcdfc`）已以 `git merge --no-ff` 合入本地 `develop`（`8a54318`）。
+
+- **根因与修复**：此前 `configureChild`（`packages/pi-adapter/index.ts`）一律透传 `work.input.model` / `parentAgent.model`，忽略目标 Agent Profile 上配置的 `defaultModel`（仅顶层新建单 Agent 对话生效）。本次在 `packages/pi-adapter/delegation.ts`、`team.ts` 与 `index.ts` 中于进入 `tx` 前通过 `modelManager.available()` 预校验 `profile.defaultModel`，可用时优先使用（含可选 `thinkingLevel`）并写入子 `SessionInfo`；未配置、已移除或缺少凭据时安全回退父对话/Team 当前模型。按用户要求**未修改** `TeamProgressTree` UI。
+- **测试**：新增 `tests/child-default-model.test.mjs`（1/1，覆盖 `orchestrator` Leader 与 Worker 各自模型、移除 Provider 后安全回退父模型、`sequential` 成员自定义模型与未配置回退）；同步 `CHANGELOG.md`。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/child-default-model.test.mjs`、`tests/team-orchestrator.test.mjs`、`tests/agent-delegation.test.mjs` 与 `tests/team-trace-and-progress.test.mjs`（5/5）；合入后 `develop`（`8a54318`）通过 `npm run check`、`npm run lint`、`git diff --check` 及 `tests/child-default-model.test.mjs`、`tests/team-orchestrator.test.mjs`、`tests/agent-delegation.test.mjs`（4/4）。
+
+未验证条件：尚未用真实多 Provider 凭据在桌面 `Omatelier.app` 中做不同角色分流到不同 Provider 的人工 UAT；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`。
+
 ## 2026-12-25 · #187 多 Agent Trace 视图与 #188 `TeamProgressTree` 实时进展升级（含 `#176` `TeamState` 隐藏缺陷修复）
 
 任务分支 `wyf0931/agent-team`（提交 `fb22d64`，先 `ff-only` 同步 `develop` `3c62214` / `v0.9.0`）已以 `git merge --no-ff` 合入本地 `develop`（`6d4784c`）。
