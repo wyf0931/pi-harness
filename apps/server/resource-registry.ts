@@ -402,12 +402,23 @@ function validateAndNormalizePayload(kind: RegistryResourceKind, raw: unknown): 
     const recommendedAgents = Array.isArray(obj.recommendedAgents)
       ? obj.recommendedAgents.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map(v => v.trim())
       : undefined
+    const rawBudget = obj.budget && typeof obj.budget === 'object' ? obj.budget as Record<string, unknown> : undefined
+    const budget = rawBudget
+      ? {
+          ...(typeof rawBudget.maxTotalTokens === 'number' && Number.isFinite(rawBudget.maxTotalTokens) && rawBudget.maxTotalTokens > 0 ? { maxTotalTokens: Math.floor(rawBudget.maxTotalTokens) } : {}),
+          ...(typeof rawBudget.maxDurationMs === 'number' && Number.isFinite(rawBudget.maxDurationMs) && rawBudget.maxDurationMs > 0 ? { maxDurationMs: Math.floor(rawBudget.maxDurationMs) } : {}),
+          ...(typeof rawBudget.maxDelegations === 'number' && Number.isFinite(rawBudget.maxDelegations) && rawBudget.maxDelegations >= 1 ? { maxDelegations: Math.floor(rawBudget.maxDelegations) } : {}),
+          ...(typeof rawBudget.maxChildTurns === 'number' && Number.isFinite(rawBudget.maxChildTurns) && rawBudget.maxChildTurns >= 1 ? { maxChildTurns: Math.floor(rawBudget.maxChildTurns) } : {}),
+        }
+      : undefined
+    const hasBudget = budget && Object.keys(budget).length > 0
     return {
       mode,
       leader: obj.leader.trim(),
       ...(typeof obj.leaderRef === 'string' && obj.leaderRef.trim() ? { leaderRef: obj.leaderRef.trim() } : {}),
       workflow: typeof obj.workflow === 'string' ? obj.workflow.trim() : '',
       members,
+      ...(hasBudget ? { budget } : {}),
       ...(recommendedAgents ? { recommendedAgents } : {}),
     }
   }
@@ -1888,6 +1899,7 @@ export function manageResourceRegistry(deps: {
         mode: p.mode,
         leaderProfileId,
         members: resolvedMembers,
+        ...(p.budget ? { budget: p.budget } : {}),
       }
       const saved = existing
         ? await teams.save(existing.id, teamPayload)

@@ -29,7 +29,13 @@ export const TeamRunEntry = defineEntry<{
 export const TeamState = defineDoc<{
   team?: TeamConfiguration
   requests: string[]
-  active?: { requestId: string; recorded: number[]; startedAt?: number; budgetExceededReason?: string }
+  active?: {
+    requestId: string
+    recorded: number[]
+    startedAt?: number
+    budgetExceededReason?: string
+    delegationTaskIds?: number[]
+  }
 }>({
   kind: 'app.team', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 20, initial: () => ({ requests: [] }),
@@ -43,10 +49,18 @@ export function normalizeTeamBudget(budget?: TeamBudget): TeamBudget | undefined
   const maxDurationMs = typeof budget.maxDurationMs === 'number' && Number.isFinite(budget.maxDurationMs) && budget.maxDurationMs > 0
     ? Math.floor(budget.maxDurationMs)
     : undefined
-  if (maxTotalTokens === undefined && maxDurationMs === undefined) return undefined
+  const maxDelegations = typeof budget.maxDelegations === 'number' && Number.isFinite(budget.maxDelegations) && budget.maxDelegations > 0
+    ? Math.floor(budget.maxDelegations)
+    : undefined
+  const maxChildTurns = typeof budget.maxChildTurns === 'number' && Number.isFinite(budget.maxChildTurns) && budget.maxChildTurns > 0
+    ? Math.floor(budget.maxChildTurns)
+    : undefined
+  if (maxTotalTokens === undefined && maxDurationMs === undefined && maxDelegations === undefined && maxChildTurns === undefined) return undefined
   return {
     ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
     ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
+    ...(maxDelegations !== undefined ? { maxDelegations } : {}),
+    ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
   }
 }
 
@@ -60,7 +74,7 @@ export function formatTeamBudgetDuration(ms: number): string {
   return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`
 }
 
-export function evaluateTeamBudget(budget: TeamBudget | undefined, elapsedMs: number, totalTokens: number): string | undefined {
+export function evaluateTeamBudget(budget: TeamBudget | undefined, elapsedMs: number, totalTokens: number, delegations = 0): string | undefined {
   const normalized = normalizeTeamBudget(budget)
   if (!normalized) return undefined
   if (normalized.maxDurationMs !== undefined && elapsedMs >= normalized.maxDurationMs) {
@@ -68,6 +82,9 @@ export function evaluateTeamBudget(budget: TeamBudget | undefined, elapsedMs: nu
   }
   if (normalized.maxTotalTokens !== undefined && totalTokens >= normalized.maxTotalTokens) {
     return `Total token budget reached (${totalTokens.toLocaleString('en-US')} / ${normalized.maxTotalTokens.toLocaleString('en-US')} tokens)`
+  }
+  if (normalized.maxDelegations !== undefined && delegations >= normalized.maxDelegations) {
+    return `Delegation budget reached (${delegations} / ${normalized.maxDelegations} delegations)`
   }
   return undefined
 }
@@ -78,6 +95,8 @@ export function summarizeTeamBudget(budget?: TeamBudget): string | undefined {
   const parts: string[] = []
   if (normalized.maxDurationMs !== undefined) parts.push(`max duration ${formatTeamBudgetDuration(normalized.maxDurationMs)}`)
   if (normalized.maxTotalTokens !== undefined) parts.push(`max total tokens ${normalized.maxTotalTokens.toLocaleString('en-US')}`)
+  if (normalized.maxDelegations !== undefined) parts.push(`max ${normalized.maxDelegations} delegations`)
+  if (normalized.maxChildTurns !== undefined) parts.push(`max ${normalized.maxChildTurns} turns/worker`)
   return parts.join(', ')
 }
 
@@ -124,6 +143,8 @@ export function teamWorkflow(
           : config.members.map(() => undefined)
         await runtime.commit(async tx => {
           const owner = { kind: 'task', taskId: runtime.taskId } as const
+          const normalizedBudget = normalizeTeamBudget(config.budget)
+          const maxChildTurns = normalizedBudget?.maxChildTurns
           const leader = await tx.createConversation({ ownership: owner })
           if (config.mode === 'orchestrator') {
             await configureChild(tx, work.conversationId, leader.id, config.leader, work.input.model, 'Team leader', 'team', {
@@ -132,6 +153,7 @@ export function teamWorkflow(
               allowAgentAdmin: false,
               teamLeader: true,
               allowedProfiles: config.members.map(member => member.profile.id),
+              ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
               resolvedModel: leaderResolvedModel,
             })
             return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members: [] } }
@@ -149,6 +171,7 @@ export function teamWorkflow(
               allowAskUser: false,
               allowSubagents: false,
               allowAgentAdmin: false,
+              ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
               resolvedModel: memberResolvedModels[index],
             })
             members.push(child.id)

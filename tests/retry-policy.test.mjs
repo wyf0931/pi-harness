@@ -24,7 +24,7 @@ test('Retry policy defaults to 10 retries, handles transient errors/timeouts, fa
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const { messages, model } = JSON.parse(Buffer.concat(chunks))
-    const prompt = String(messages.findLast(message => message.role === 'user')?.content ?? '')
+    const prompt = String(messages.findLast(message => message.role === 'user')?.content ?? '').split('\n')[0]
     const count = (calls.get(prompt) ?? 0) + 1
     calls.set(prompt, count)
     times.set(prompt, [...(times.get(prompt) ?? []), Date.now()])
@@ -81,13 +81,13 @@ test('Retry policy defaults to 10 retries, handles transient errors/timeouts, fa
     const settings = () => json(host, '/settings')
     const save = (body, status = 200) => json(host, '/settings/retry-policy', { body, status })
 
-    // Default policy uses 10 max retries with 2s->60s exponential backoff
+    // Default policy uses 10 max retries with 2s->60s exponential backoff and 3m request timeout
     assert.deepEqual((await settings()).retryPolicy, {
       enabled: true,
       maxRetries: 10,
       baseDelayMs: 2_000,
       maxDelayMs: 60_000,
-      requestTimeoutMs: null,
+      requestTimeoutMs: 180_000,
     })
 
     // Validation rejects invalid configurations without mutating stored defaults
@@ -208,7 +208,7 @@ test('Chrome Settings → Conversation edits retry policy and Chat displays live
     assert.equal(await maxRetriesInput.inputValue(), '10')
     assert.equal(await baseInput.inputValue(), '2')
     assert.equal(await maxInput.inputValue(), '60')
-    assert.equal(await timeoutInput.inputValue(), '')
+    assert.equal(await timeoutInput.inputValue(), '180')
     await dialog.getByText('Exponential backoff: 2s → 4s → 8s → 16s → 32s → 60s → … (10 retries max)').waitFor()
 
     // Check narrow mobile viewport stacks fields cleanly

@@ -206,17 +206,21 @@ test('Team maxTotalTokens budget soft-lands orchestrator and sequential runs wit
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Max duration (minutes)').fill('30')
     await dialog.getByLabel('Max total tokens').fill('500000')
+    await dialog.getByLabel('Max delegations').fill('8')
+    await dialog.getByLabel('Max turns per worker').fill('25')
     await dialog.getByRole('button', { name: 'Save' }).click()
-    await card.getByText('Budget · 30m · 500k tok').waitFor()
+    await card.getByText('Budget · 30m · 500k tok · 8 del · 25 turns').waitFor()
 
     const updatedTeams = await json(host, '/teams')
     const saved = updatedTeams.find(item => item.id === orchTeam.id)
-    assert.deepEqual(saved.budget, { maxDurationMs: 1_800_000, maxTotalTokens: 500_000 })
+    assert.deepEqual(saved.budget, { maxDurationMs: 1_800_000, maxTotalTokens: 500_000, maxDelegations: 8, maxChildTurns: 25 })
 
-    // Clearing both fields removes budget
+    // Clearing all budget fields removes budget
     await card.getByRole('button', { name: 'Edit team: Budget Orch Squad' }).click()
     await dialog.getByLabel('Max duration (minutes)').fill('')
     await dialog.getByLabel('Max total tokens').fill('')
+    await dialog.getByLabel('Max delegations').fill('')
+    await dialog.getByLabel('Max turns per worker').fill('')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await page.waitForTimeout(200)
     const cleared = (await json(host, '/teams')).find(item => item.id === orchTeam.id)
@@ -227,6 +231,125 @@ test('Team maxTotalTokens budget soft-lands orchestrator and sequential runs wit
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   } finally {
     await browser?.close()
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await temporary.close()
+  }
+})
+
+test('Team maxDelegations and maxChildTurns caps enforce hard bounds (#192)', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let workerInvocations = 0
+  let workerLlmCalls = 0
+  let leaderSawDelegationLimit = false
+
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks))
+    const { messages, model } = body
+    const sys = systemText(messages)
+    const tr = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 }
+
+    if (sys.includes('CAP_WORKER')) {
+      workerLlmCalls += 1
+      if (tr.length === 0) workerInvocations += 1
+      // Keep requesting ls tool forever so maxChildTurns must stop it at turn 2
+      return sseReply(response, model, {
+        tool_calls: [{
+          index: 0,
+          id: 'call_loop_' + workerLlmCalls,
+          type: 'function',
+          function: { name: 'ls', arguments: '{}' },
+        }],
+      }, 'tool_calls', usage)
+    }
+
+    if (sys.includes('CAP_LEADER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_cap_1',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Cap Worker', task: 'Run bounded work 1.' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      if (tr.length === 1) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_cap_2',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Cap Worker', task: 'Run bounded work 2.' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      if (JSON.stringify(tr[1]).includes('Delegation budget reached')) leaderSawDelegationLimit = true
+      return sseReply(response, model, { content: 'CAP_SOFT_LANDED: stopped at maxDelegations=1.' }, 'stop', usage)
+    }
+
+    return sseReply(response, model, { content: 'Unexpected.' }, 'stop', usage)
+  })
+  endpoint.listen(0, '127.0.0.1')
+  await once(endpoint, 'listening')
+
+  try {
+    const host = await temporary.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Cap Mock',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'mock-cap', name: 'Mock Cap', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Cap Mock').id
+    const model = { provider, modelId: 'mock-cap' }
+    const { workspaces } = await json(host, '/settings')
+
+    const leader = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Cap Chief', description: 'Leader', instructions: 'CAP_LEADER', tools: ['list_agents', 'delegate_agent'], skillIds: [], mcpServers: [] },
+    })
+    const worker = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Cap Worker', description: 'Worker', instructions: 'CAP_WORKER', tools: ['ls'], skillIds: [], mcpServers: [] },
+    })
+    const team = await json(host, '/teams', {
+      status: 201,
+      body: {
+        name: 'Bounded Squad',
+        workflow: 'Enforce delegation and worker turn caps.',
+        mode: 'orchestrator',
+        leaderProfileId: leader.id,
+        members: [{ profileId: worker.id, role: 'Worker', artifact: 'out.md', handoff: '' }],
+        budget: { maxDelegations: 1, maxChildTurns: 2 },
+      },
+    })
+    assert.deepEqual(team.budget, { maxDelegations: 1, maxChildTurns: 2 })
+
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, team: team.id, model },
+    })
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Test caps.', requestId: randomUUID() },
+    })
+
+    const done = await eventUntil(host, session.id, frame =>
+      !frame.busy && frame.messages.some(message => message.kind === 'assistant' && message.final),
+    'bounded team soft landing finished')
+
+    assert.equal(workerInvocations, 1, 'maxDelegations=1 should block second delegation')
+    assert.equal(workerLlmCalls, 2, 'maxChildTurns=2 should stop looping worker after 2 LLM turns')
+    assert.equal(leaderSawDelegationLimit, true, 'leader should see delegation budget reached notice')
+    assert.ok(done.teamProgress?.budgetExceededReason?.includes('Delegation budget reached'))
+    assert.ok(done.messages.some(m => m.kind === 'assistant' && m.text.includes('CAP_SOFT_LANDED')))
+  } finally {
     endpoint.closeAllConnections()
     endpoint.close()
     await temporary.close()

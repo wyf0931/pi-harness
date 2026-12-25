@@ -119,6 +119,8 @@ const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & {
   evalRunId?: string
   teamLeader?: boolean
   teamRoster?: string[]
+  teamMaxChildTurns?: number
+  maxChildTurns?: number
 }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
@@ -249,7 +251,11 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const id = api.conversationId
         const info = await api.snapshot(SessionInfo, id, context)
         const limits = store.read().turnLimits
-        const desired = (info?.internal && info.parent ? limits?.team : limits?.chat) ?? null
+        const globalCap = (info?.internal && info.parent ? limits?.team : limits?.chat) ?? null
+        const childCap = info?.maxChildTurns
+        const desired = childCap !== undefined && globalCap !== null
+          ? Math.min(childCap, globalCap)
+          : (childCap ?? globalCap)
         // The first request attempt chooses the limit for this run, including retries.
         const maxTurns = await api.memo('app.run-limit', desired, context)
         await harness.commit(async tx => {
@@ -338,6 +344,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const isTeamLeader = Boolean(mode === 'team' && options?.teamLeader)
     const allowAskUser = Boolean(isTeamLeader && options?.allowAskUser)
     const allowSubagents = Boolean(isTeamLeader && options?.allowSubagents)
+    const inheritedChildTurns = options?.maxChildTurns ?? (mode === 'subagent' ? parentInfo.teamMaxChildTurns : undefined)
     Object.assign(childInfo, {
       workspace: parentInfo.workspace,
       ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
@@ -347,6 +354,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(effectiveModel ? { model: modelManager.label(effectiveModel), modelChoice: effectiveModel, thinkingLevel } : {}),
       ...(isTeamLeader ? { teamLeader: true } : {}),
       ...(options?.allowedProfiles ? { teamRoster: [...options.allowedProfiles] } : {}),
+      ...(isTeamLeader && options?.maxChildTurns !== undefined ? { teamMaxChildTurns: options.maxChildTurns } : {}),
+      ...(!isTeamLeader && inheritedChildTurns !== undefined ? { maxChildTurns: inheritedChildTurns } : {}),
     })
     const scope = await tx.doc(ProfileScope, child)
     scope.profileId = profile.id
@@ -384,44 +393,58 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     runtime?.clock,
     async (conversationId, context) => (await harness.snapshot(SessionInfo, conversationId, context))?.teamRoster,
     resolveProfileModel,
-    async (conversationId, context) => {
+    async (conversationId, taskId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
       if (!info?.teamLeader || info.parent === undefined) return undefined
       const state = await harness.snapshot(TeamState, info.parent, context)
       const budget = normalizeTeamBudget(state?.team?.budget)
       if (!budget || !state?.active) return undefined
+      if (state.active.delegationTaskIds?.includes(taskId)) return undefined
       if (state.active.budgetExceededReason) {
         return teamBudgetSoftLandingMessage(state.active.budgetExceededReason)
       }
       const elapsedMs = state.active.startedAt !== undefined ? Math.max(0, Date.now() - state.active.startedAt) : 0
       let totalTokens = 0
-      if (budget.maxTotalTokens !== undefined) {
+      let completedDelegations = 0
+      if (budget.maxTotalTokens !== undefined || budget.maxDelegations !== undefined) {
         const leaderConv = await harness.conversation(conversationId, context)
         if (leaderConv) {
           const leaderEntries = await collectConversationEntriesAscending(leaderConv)
-          totalTokens += projectSessionUsage(leaderEntries, undefined)?.totalTokens ?? 0
+          if (budget.maxTotalTokens !== undefined) {
+            totalTokens += projectSessionUsage(leaderEntries, undefined)?.totalTokens ?? 0
+          }
           const seen = new Set<number>([conversationId])
           for (const entry of leaderEntries) {
             for (const details of delegationDetailsFrom(entry)) {
               if (seen.has(details.conversationId)) continue
               seen.add(details.conversationId)
-              const childConv = await harness.conversation(details.conversationId as ConversationId, context)
-              if (!childConv) continue
-              const childEntries = await collectConversationEntriesAscending(childConv)
-              totalTokens += projectSessionUsage(childEntries, undefined)?.totalTokens ?? 0
+              completedDelegations += 1
+              if (budget.maxTotalTokens !== undefined) {
+                const childConv = await harness.conversation(details.conversationId as ConversationId, context)
+                if (!childConv) continue
+                const childEntries = await collectConversationEntriesAscending(childConv)
+                totalTokens += projectSessionUsage(childEntries, undefined)?.totalTokens ?? 0
+              }
             }
           }
         }
       }
-      const reason = evaluateTeamBudget(budget, elapsedMs, totalTokens)
-      if (!reason) return undefined
-      await harness.commit(async tx => {
+      const notice = await harness.commit(async tx => {
         const doc = await tx.doc(TeamState, info.parent!)
-        if (doc.active && doc.active.requestId === state.active?.requestId && !doc.active.budgetExceededReason) {
+        if (!doc.active || doc.active.requestId !== state.active?.requestId) return undefined
+        const tracked = doc.active.delegationTaskIds ?? []
+        if (tracked.includes(taskId)) return undefined
+        if (doc.active.budgetExceededReason) return teamBudgetSoftLandingMessage(doc.active.budgetExceededReason)
+        const delegations = Math.max(completedDelegations, tracked.length)
+        const reason = evaluateTeamBudget(budget, elapsedMs, totalTokens, delegations)
+        if (reason) {
           doc.active.budgetExceededReason = reason
+          return teamBudgetSoftLandingMessage(reason)
         }
+        doc.active.delegationTaskIds = [...tracked, taskId]
+        return undefined
       }, context)
-      return teamBudgetSoftLandingMessage(reason)
+      return notice
     },
   )
   const listAgentsExt = defineExtension({

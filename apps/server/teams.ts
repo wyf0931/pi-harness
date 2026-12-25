@@ -7,6 +7,8 @@ import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 export const teamBudgetInput = z.object({
   maxTotalTokens: z.number().int().positive().max(100_000_000).optional(),
   maxDurationMs: z.number().int().positive().max(86_400_000).optional(),
+  maxDelegations: z.number().int().min(1).max(100).optional(),
+  maxChildTurns: z.number().int().min(1).max(200).optional(),
 })
 
 export const teamInput = z.object({
@@ -26,7 +28,9 @@ export const teamInput = z.object({
 function normalizeInputBudget(input: TeamInput): TeamInput {
   const maxTotalTokens = input.budget?.maxTotalTokens
   const maxDurationMs = input.budget?.maxDurationMs
-  if (maxTotalTokens === undefined && maxDurationMs === undefined) {
+  const maxDelegations = input.budget?.maxDelegations
+  const maxChildTurns = input.budget?.maxChildTurns
+  if (maxTotalTokens === undefined && maxDurationMs === undefined && maxDelegations === undefined && maxChildTurns === undefined) {
     const { budget: _unused, ...rest } = input
     return rest
   }
@@ -35,6 +39,8 @@ function normalizeInputBudget(input: TeamInput): TeamInput {
     budget: {
       ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
       ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
+      ...(maxDelegations !== undefined ? { maxDelegations } : {}),
+      ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
     },
   }
 }
