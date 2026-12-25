@@ -163,6 +163,17 @@ test('Running Team accepts live user steering in orchestrator and sequential mod
     await composer.waitFor()
     await composer.fill('SHOW_DEMO_NOW: skip extra optimization')
     await page.locator('.stop-secondary').waitFor()
+    // Regression #199: model picker, secondary stop, and send button must stay tightly right-aligned (no centered gap)
+    const [modelBox, stopBox, sendBox] = await Promise.all([
+      page.locator('.composer-toolbar > .model-picker').boundingBox(),
+      page.locator('.composer-toolbar > .stop-secondary').boundingBox(),
+      page.locator('.composer-toolbar > .send').boundingBox(),
+    ])
+    assert.ok(modelBox && stopBox && sendBox, 'composer toolbar right-side controls must render')
+    const gapModelToStop = stopBox.x - (modelBox.x + modelBox.width)
+    const gapStopToSend = sendBox.x - (stopBox.x + stopBox.width)
+    assert.ok(gapModelToStop >= 0 && gapModelToStop <= 20, `model picker should stay next to stop button (gap=${gapModelToStop})`)
+    assert.ok(gapStopToSend >= 0 && gapStopToSend <= 20, `stop button should stay next to send button (gap=${gapStopToSend})`)
     const steerPost = page.waitForResponse(response =>
       response.url().includes(`/sessions/${orchSession.id}/messages`) && response.status() === 202)
     await composer.press('Enter')
