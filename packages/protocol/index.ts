@@ -16,7 +16,7 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   maxRetries: 10,
   baseDelayMs: 2_000,
   maxDelayMs: 60_000,
-  requestTimeoutMs: null,
+  requestTimeoutMs: 180_000,
 }
 export type LiveRetry = {
   attempt: number
@@ -886,6 +886,14 @@ export const MAX_TEAM_MEMBERS = 8
 export type TeamBudget = {
   maxTotalTokens?: number
   maxDurationMs?: number
+  maxDelegations?: number
+  maxChildTurns?: number
+}
+export const DEFAULT_TEAM_BUDGET: TeamBudget = {
+  maxDurationMs: 20 * 60_000,
+  maxTotalTokens: 2_000_000,
+  maxDelegations: 12,
+  maxChildTurns: 40,
 }
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {
@@ -1525,6 +1533,7 @@ export type TeamRegistryPayload = {
   leader: string
   leaderRef?: string
   members: TeamRegistryMember[]
+  budget?: TeamBudget
   recommendedAgents?: string[]
 }
 

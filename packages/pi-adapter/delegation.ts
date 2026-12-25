@@ -20,6 +20,8 @@ export type ChildConversationOptions = {
   teamLeader?: boolean
   /** Optional profile ID allowlist scoping `list_agents` / `delegate_agent` to the team roster. */
   allowedProfiles?: string[]
+  /** Optional per-worker max LLM turns cap inherited from team budget. */
+  maxChildTurns?: number
   /**
    * Optional pre-validated `profile.defaultModel` override resolved before entering `tx`.
    * - `StageModelChoice`: use this model & optional thinkingLevel for the child conversation.
@@ -160,7 +162,7 @@ export function delegationExtension(
   clock?: RuntimeClock,
   resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
-  checkBudget?: (conversationId: ConversationId, context: Context) => Promise<string | undefined>,
+  checkBudget?: (conversationId: ConversationId, taskId: number, context: Context) => Promise<string | undefined>,
 ) {
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
@@ -194,7 +196,7 @@ export function delegationExtension(
         }),
         replay: 'safe',
         execute: async (args, api, context) => {
-          const budgetNotice = await checkBudget?.(api.conversationId, context)
+          const budgetNotice = await checkBudget?.(api.conversationId, api.taskId, context)
           if (budgetNotice) {
             return {
               isError: true,

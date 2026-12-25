@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { ChevronDown, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
-import { DEFAULT_PROFILE_ID, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_TEAM_BUDGET, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, TeamBudget } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay } from './control-ui.tsx'
@@ -19,6 +19,8 @@ function formatBudgetSummary(budget?: TeamBudget) {
     const tok = budget.maxTotalTokens
     parts.push(tok >= 1_000_000 ? `${(tok / 1_000_000).toFixed(1)}M tok` : tok >= 1000 ? `${Math.round(tok / 1000)}k tok` : `${tok} tok`)
   }
+  if (budget.maxDelegations !== undefined) parts.push(`${budget.maxDelegations} del`)
+  if (budget.maxChildTurns !== undefined) parts.push(`${budget.maxChildTurns} turns`)
   return parts.length ? parts.join(' · ') : undefined
 }
 
@@ -164,8 +166,12 @@ function TeamDialog({ initial, profiles, close, saved }: {
       try {
         const rawDurationMin = fieldValue(form, 'maxDurationMinutes').trim()
         const rawMaxTokens = fieldValue(form, 'maxTotalTokens').trim()
+        const rawMaxDelegations = fieldValue(form, 'maxDelegations').trim()
+        const rawMaxChildTurns = fieldValue(form, 'maxChildTurns').trim()
         const maxDurationMs = rawDurationMin ? Math.round(Number(rawDurationMin) * 60_000) : undefined
         const maxTotalTokens = rawMaxTokens ? Math.round(Number(rawMaxTokens)) : undefined
+        const maxDelegations = rawMaxDelegations ? Math.round(Number(rawMaxDelegations)) : undefined
+        const maxChildTurns = rawMaxChildTurns ? Math.round(Number(rawMaxChildTurns)) : undefined
         if (maxDurationMs !== undefined && (!Number.isFinite(maxDurationMs) || maxDurationMs <= 0)) {
           setError(t('teams.budgetDurationInvalid'))
           return
@@ -174,10 +180,20 @@ function TeamDialog({ initial, profiles, close, saved }: {
           setError(t('teams.budgetTokensInvalid'))
           return
         }
-        const budget: TeamBudget | undefined = maxDurationMs !== undefined || maxTotalTokens !== undefined
+        if (maxDelegations !== undefined && (!Number.isFinite(maxDelegations) || maxDelegations < 1 || maxDelegations > 100)) {
+          setError(t('teams.budgetDelegationsInvalid'))
+          return
+        }
+        if (maxChildTurns !== undefined && (!Number.isFinite(maxChildTurns) || maxChildTurns < 1 || maxChildTurns > 200)) {
+          setError(t('teams.budgetChildTurnsInvalid'))
+          return
+        }
+        const budget: TeamBudget | undefined = maxDurationMs !== undefined || maxTotalTokens !== undefined || maxDelegations !== undefined || maxChildTurns !== undefined
           ? {
               ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
               ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
+              ...(maxDelegations !== undefined ? { maxDelegations } : {}),
+              ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
             }
           : undefined
         const payload = {
@@ -216,13 +232,27 @@ function TeamDialog({ initial, profiles, close, saved }: {
               <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
                 placeholder={t('teams.budgetOptionalPlaceholder')}
                 aria-describedby="team-budget-hint"
-                defaultValue={initial?.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : ''} />
+                defaultValue={initial
+                  ? (initial.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : '')
+                  : Math.round((DEFAULT_TEAM_BUDGET.maxDurationMs ?? 0) / 60_000)} />
             </label>
             <label>{t('teams.budgetMaxTokens')}
               <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
                 placeholder={t('teams.budgetOptionalPlaceholder')}
                 aria-describedby="team-budget-hint"
-                defaultValue={initial?.budget?.maxTotalTokens ?? ''} />
+                defaultValue={initial ? (initial.budget?.maxTotalTokens ?? '') : (DEFAULT_TEAM_BUDGET.maxTotalTokens ?? '')} />
+            </label>
+            <label>{t('teams.budgetMaxDelegations')}
+              <input className="input" type="number" name="maxDelegations" min={1} max={100} step={1}
+                placeholder={t('teams.budgetOptionalPlaceholder')}
+                aria-describedby="team-budget-hint"
+                defaultValue={initial ? (initial.budget?.maxDelegations ?? '') : (DEFAULT_TEAM_BUDGET.maxDelegations ?? '')} />
+            </label>
+            <label>{t('teams.budgetMaxChildTurns')}
+              <input className="input" type="number" name="maxChildTurns" min={1} max={200} step={1}
+                placeholder={t('teams.budgetOptionalPlaceholder')}
+                aria-describedby="team-budget-hint"
+                defaultValue={initial ? (initial.budget?.maxChildTurns ?? '') : (DEFAULT_TEAM_BUDGET.maxChildTurns ?? '')} />
             </label>
           </div>
           <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
