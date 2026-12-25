@@ -220,6 +220,29 @@ test('Workspace cost ledger aggregates multi-session/multi-agent/multi-model usa
     assert.equal(teamOnly.scope, 'session')
     assert.equal(teamOnly.totals.sessions, 1)
     assert.equal(teamOnly.totals.totalTokens, 590)
+
+    // 5. Per-project sessionIds whitelist excludes unrelated workspace sessions (#198)
+    const miscChat = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaceId, model: modelA },
+    })
+    await json(host, `/sessions/${miscChat.id}/messages`, {
+      status: 202,
+      body: { text: 'Unrelated personal question.', requestId: randomUUID() },
+    })
+    await eventUntil(host, miscChat.id, frame =>
+      !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.final),
+    'misc chat finished')
+
+    const fullWorkspace = await json(host, `/workspaces/${workspaceId}/cost-report`)
+    assert.equal(fullWorkspace.totals.sessions, 3)
+    assert.equal(fullWorkspace.totals.totalTokens, 925)
+
+    const projectOnly = await json(host, `/workspaces/${workspaceId}/cost-report?sessionIds=${teamSession.id},${pmSession.id}`)
+    assert.equal(projectOnly.scope, 'sessions')
+    assert.deepEqual(projectOnly.sessionIds, [teamSession.id, pmSession.id])
+    assert.equal(projectOnly.totals.sessions, 2)
+    assert.equal(projectOnly.totals.totalTokens, 850)
   } finally {
     endpoint.closeAllConnections()
     endpoint.close()

@@ -73,8 +73,9 @@ function finalizeBucket<T extends ProjectCostBucket>(bucket: T): T {
 export function buildProjectCostReport(options: {
   workspaceId: string
   workspaceLabel: string
-  scope: 'workspace' | 'session'
+  scope: 'workspace' | 'session' | 'sessions'
   sessionId?: number
+  sessionIds?: number[]
   conversations: readonly ConversationCostInput[]
   limitSessions?: number
   ledgerPath?: string
@@ -260,6 +261,7 @@ export function buildProjectCostReport(options: {
     workspaceLabel: options.workspaceLabel,
     scope: options.scope,
     ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
+    ...(options.sessionIds?.length ? { sessionIds: options.sessionIds } : {}),
     ...(options.ledgerPath ? { ledgerPath: options.ledgerPath } : {}),
     totals,
     byAgent,
@@ -297,10 +299,15 @@ function fmtMs(ms: number): string {
 
 export function formatProjectCostReportMarkdown(report: ProjectCostReport): string {
   const t = report.totals
+  const scopeDetail = report.scope === 'session' && report.sessionId !== undefined
+    ? ` (session #${report.sessionId})`
+    : report.scope === 'sessions' && report.sessionIds?.length
+      ? ` (${report.sessionIds.map(id => `#${id}`).join(', ')})`
+      : ''
   const lines: string[] = [
     `# Project Cost & Usage Report (${report.workspaceLabel})`,
     '',
-    `- **Scope**: ${report.scope}${report.sessionId !== undefined ? ` (session #${report.sessionId})` : ''}`,
+    `- **Scope**: ${report.scope}${scopeDetail}`,
     `- **Generated**: ${report.generatedAt}`,
     ...(report.ledgerPath ? [`- **Ledger file**: \`${report.ledgerPath}\``] : []),
     '',
