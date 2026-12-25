@@ -1,6 +1,7 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
-import type { AgentProfile, ChatUpload, CommandRun, StageModelChoice, TeamMember, TeamMode } from '../protocol/index.ts'
+import type { AgentProfile, ChatUpload, CommandRun, StageModelChoice, TeamBudget, TeamMember, TeamMode } from '../protocol/index.ts'
+import { projectSessionUsage } from './project.ts'
 import { runChildConversation } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import type { RuntimeClock } from './runtime-context.ts'
@@ -13,21 +14,76 @@ export type TeamConfiguration = {
   mode: TeamMode
   leader: AgentProfile
   members: (TeamMember & { profile: AgentProfile })[]
+  budget?: TeamBudget
 }
 type Artifact = { label: string; role: string; text: string; failed: boolean; upstream?: string[]; at?: number }
 export const TeamArtifactEntry = defineEntry<Artifact>('app.team-artifact')
 export const TeamRunEntry = defineEntry<{
-  status: 'working' | 'finished' | 'failed' | 'aborted'; requestId?: string; taskId?: TaskId; at?: number
+  status: 'working' | 'finished' | 'failed' | 'aborted'
+  requestId?: string
+  taskId?: TaskId
+  at?: number
+  budgetExceededReason?: string
 }>('app.team-run')
 
 export const TeamState = defineDoc<{
   team?: TeamConfiguration
   requests: string[]
-  active?: { requestId: string; recorded: number[] }
+  active?: { requestId: string; recorded: number[]; startedAt?: number; budgetExceededReason?: string }
 }>({
   kind: 'app.team', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 20, initial: () => ({ requests: [] }),
 })
+
+export function normalizeTeamBudget(budget?: TeamBudget): TeamBudget | undefined {
+  if (!budget) return undefined
+  const maxTotalTokens = typeof budget.maxTotalTokens === 'number' && Number.isFinite(budget.maxTotalTokens) && budget.maxTotalTokens > 0
+    ? Math.floor(budget.maxTotalTokens)
+    : undefined
+  const maxDurationMs = typeof budget.maxDurationMs === 'number' && Number.isFinite(budget.maxDurationMs) && budget.maxDurationMs > 0
+    ? Math.floor(budget.maxDurationMs)
+    : undefined
+  if (maxTotalTokens === undefined && maxDurationMs === undefined) return undefined
+  return {
+    ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
+    ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
+  }
+}
+
+export function formatTeamBudgetDuration(ms: number): string {
+  const safe = Math.max(0, Math.round(ms))
+  if (safe < 60_000) return `${Math.max(1, Math.round(safe / 1000))}s`
+  const minutes = Math.floor(safe / 60_000)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const rem = minutes % 60
+  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`
+}
+
+export function evaluateTeamBudget(budget: TeamBudget | undefined, elapsedMs: number, totalTokens: number): string | undefined {
+  const normalized = normalizeTeamBudget(budget)
+  if (!normalized) return undefined
+  if (normalized.maxDurationMs !== undefined && elapsedMs >= normalized.maxDurationMs) {
+    return `Duration budget reached (${formatTeamBudgetDuration(elapsedMs)} / ${formatTeamBudgetDuration(normalized.maxDurationMs)})`
+  }
+  if (normalized.maxTotalTokens !== undefined && totalTokens >= normalized.maxTotalTokens) {
+    return `Total token budget reached (${totalTokens.toLocaleString('en-US')} / ${normalized.maxTotalTokens.toLocaleString('en-US')} tokens)`
+  }
+  return undefined
+}
+
+export function summarizeTeamBudget(budget?: TeamBudget): string | undefined {
+  const normalized = normalizeTeamBudget(budget)
+  if (!normalized) return undefined
+  const parts: string[] = []
+  if (normalized.maxDurationMs !== undefined) parts.push(`max duration ${formatTeamBudgetDuration(normalized.maxDurationMs)}`)
+  if (normalized.maxTotalTokens !== undefined) parts.push(`max total tokens ${normalized.maxTotalTokens.toLocaleString('en-US')}`)
+  return parts.join(', ')
+}
+
+export function teamBudgetSoftLandingMessage(reason: string): string {
+  return `Team budget exhausted: ${reason}. Stop starting new delegations or iterations. Based on the evidence and artifacts already produced, synthesize the final answer immediately with: (1) completed deliverables and file paths, (2) unmet items and known gaps, (3) honest unverified conditions, and (4) concrete next-step options for the user.`
+}
 
 type TeamTaskInput = { requestId: string; prompt: string; recent: string; model?: ModelRef }
 type TeamCheckpoint = { phase: 'start' } | { phase: 'run'; leader: ConversationId; members: ConversationId[] }
@@ -150,10 +206,48 @@ export function teamWorkflow(
           return artifact
         }
 
+        async function measureBudgetExceeded(conversationIds: ConversationId[], startedAt: number): Promise<string | undefined> {
+          const budget = normalizeTeamBudget(config!.budget)
+          if (!budget) return undefined
+          const snapshot = await runtime.snapshot(TeamState, work.conversationId, context)
+          if (snapshot?.active?.requestId === work.input.requestId && snapshot.active.budgetExceededReason) {
+            return snapshot.active.budgetExceededReason
+          }
+          let totalTokens = 0
+          if (budget.maxTotalTokens !== undefined) {
+            await runtime.commit(async tx => {
+              let sum = 0
+              for (const id of conversationIds) {
+                const entries = (await tx.scanEntries({ conversationId: id, order: 'ascending' }, 500)).items
+                sum += projectSessionUsage(entries, undefined)?.totalTokens ?? 0
+              }
+              totalTokens = sum
+              return undefined
+            }, context)
+          }
+          const elapsedMs = Math.max(0, Date.now() - startedAt)
+          const reason = evaluateTeamBudget(budget, elapsedMs, totalTokens)
+          if (reason) {
+            await runtime.commit(async tx => {
+              const state = await tx.doc(TeamState, work.conversationId)
+              if (state.active?.requestId === work.input.requestId && !state.active.budgetExceededReason) {
+                state.active.budgetExceededReason = reason
+              }
+            }, context)
+          }
+          return reason
+        }
+
+        const runSnapshot = await runtime.snapshot(TeamState, work.conversationId, context)
+        const runStartedAt = runSnapshot?.active?.startedAt ?? Date.now()
+        const budgetSummary = summarizeTeamBudget(config.budget)
+        let budgetExceededReason: string | undefined
+
         let result: Awaited<ReturnType<typeof delegate>>
         if (config.mode === 'orchestrator') {
           const orchestratorBrief = [
             brief,
+            budgetSummary && `Configured team budget (soft-landing guardrail): ${budgetSummary}.`,
             `Authorized team roster (you may only delegate to these profiles via delegate_agent):\n${buildOrchestratorRoster(config.members)}`,
             [
               'Hub-and-Spoke Orchestration Rules:',
@@ -162,32 +256,65 @@ export function teamWorkflow(
               '- Pass concise Context Packs to `delegate_agent` (goal, constraints, acceptance criteria, exact file path pointers, and expected output contract) — do not paste full upstream documents.',
               '- Call independent workers in parallel when safe; run dependent stages sequentially and verify key outputs with an independent QA/review worker before claiming done.',
               '- When real business ambiguity remains after research and workspace inspection, use `ask_user` (at most 6 structured questions with options and recommended defaults) before downstream design or build.',
+              '- Agile convergence: distinguish implementation bugs from capability/external-dependency gaps (missing API key, semantic/embedding model, authorized data, or conflicting gate). Escalate immediately via `ask_user` (ship MVP / grant capability / adjust gate) instead of spinning.',
+              '- Stop iterating and escalate to the user if the same core metric fails to meaningfully improve for 2 consecutive rounds (e.g. delta < 0.02).',
+              '- If `delegate_agent` returns a team budget exhausted notice, immediately stop delegating and synthesize the best current deliverable with unmet items and next-step options.',
               '- Keep `HANDBOOK.md` (stable facts, architecture, artifact index) and `PROGRESS.md` (single-writer status, verified deliverables, assumptions, UAT feedback, next steps) accurate as the team progresses.',
               '- Synthesize the final answer with deliverable paths, verified evidence, and honest unverified conditions.',
             ].join('\n'),
-          ].join('\n\n')
+          ].filter(Boolean).join('\n\n')
           result = await delegate(children.leader, 'leader', orchestratorBrief)
+          budgetExceededReason = (await runtime.snapshot(TeamState, work.conversationId, context))?.active?.budgetExceededReason
         } else {
           let artifacts: Artifact[]
           if (config.mode === 'parallel') {
             artifacts = await Promise.all(config.members.map((member, index) => memberResult(member, index, [])))
+            budgetExceededReason = await measureBudgetExceeded([children.leader, ...children.members], runStartedAt)
           } else {
             artifacts = []
             for (const [index, member] of config.members.entries()) {
+              budgetExceededReason = await measureBudgetExceeded([children.leader, ...children.members.slice(0, index)], runStartedAt)
+              if (budgetExceededReason) {
+                for (let rest = index; rest < config.members.length; rest++) {
+                  const skipped = config.members[rest]
+                  const artifact: Artifact = {
+                    label: skipped.artifact,
+                    role: skipped.role,
+                    upstream: artifacts.map(item => item.label),
+                    text: `Skipped because team budget was reached: ${budgetExceededReason}`,
+                    failed: true,
+                  }
+                  artifacts.push(artifact)
+                  await runtime.commit(async tx => {
+                    const state = await tx.doc(TeamState, work.conversationId)
+                    if (state.active?.requestId !== work.input.requestId || state.active.recorded.includes(rest)) return
+                    state.active.recorded.push(rest)
+                    await tx.appendEntry(TeamArtifactEntry, work.conversationId, { data: { ...artifact, at: Date.now() } })
+                  }, context)
+                }
+                break
+              }
               artifacts.push(await memberResult(member, index, artifacts))
             }
           }
 
           const handoffs = artifacts.map(handoffText).join('\n\n')
-          result = await delegate(children.leader, 'leader', `${brief}\n\nMember deliverables:\n${handoffs}\n\nSynthesize the final answer for the user. Acknowledge any failed handoffs and reference workspace artifact paths when present.`)
+          const budgetNote = budgetExceededReason ? `\n\n${teamBudgetSoftLandingMessage(budgetExceededReason)}` : ''
+          result = await delegate(children.leader, 'leader', `${brief}\n\nMember deliverables:\n${handoffs}${budgetNote}\n\nSynthesize the final answer for the user. Acknowledge any failed or skipped handoffs and reference workspace artifact paths when present.`)
         }
         await runtime.commit(async tx => {
           const state = await tx.doc(TeamState, work.conversationId)
+          const recordedBudgetReason = budgetExceededReason ?? state.active?.budgetExceededReason
           delete state.active
           const final = result?.content.filter(block => block.type === 'text')
           if (result && final?.length) await tx.appendEntry(AssistantEntry, work.conversationId, { model: [{ ...result, content: final }] })
           await tx.appendEntry(TeamRunEntry, work.conversationId, {
-            data: { status: final?.length ? 'finished' : 'failed', requestId: work.input.requestId, at: Date.now() },
+            data: {
+              status: final?.length ? 'finished' : 'failed',
+              requestId: work.input.requestId,
+              at: Date.now(),
+              ...(recordedBudgetReason ? { budgetExceededReason: recordedBudgetReason } : {}),
+            },
           })
           return { status: 'terminal', outcome: { status: 'completed', result: null } }
         }, context)
@@ -211,13 +338,14 @@ export function teamWorkflow(
       text = input.prompt, files: ChatUpload[] = [], command?: CommandRun) {
       if (state.requests.includes(input.requestId)) return 'accepted'
       if (state.active) return 'busy'
+      const startedAt = Date.now()
       state.requests.push(input.requestId)
-      state.active = { requestId: input.requestId, recorded: [] }
-      const model = [{ role: 'user' as const, content: text, timestamp: Date.now() }]
+      state.active = { requestId: input.requestId, recorded: [], startedAt }
+      const model = [{ role: 'user' as const, content: text, timestamp: startedAt }]
       if (files.length) await tx.appendEntry(ChatUploadEntry, id, { data: { files, ...(command ? { command } : {}) }, model })
       else await tx.appendEntry(UserEntry, id, { model })
       const taskId = await tx.createTask(task, input, { ownership: { kind: 'conversation' }, conversationId: id })
-      await tx.appendEntry(TeamRunEntry, id, { data: { status: 'working', taskId, requestId: input.requestId, at: Date.now() } })
+      await tx.appendEntry(TeamRunEntry, id, { data: { status: 'working', taskId, requestId: input.requestId, at: startedAt } })
       return 'accepted'
     },
   }

@@ -1,12 +1,26 @@
 import { Fragment, useState } from 'react'
 import { ChevronDown, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, TeamBudget } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+
+function formatBudgetSummary(budget?: TeamBudget) {
+  if (!budget) return undefined
+  const parts: string[] = []
+  if (budget.maxDurationMs !== undefined) {
+    const mins = Math.round(budget.maxDurationMs / 60_000)
+    parts.push(mins >= 1 ? `${mins}m` : `${Math.max(1, Math.round(budget.maxDurationMs / 1000))}s`)
+  }
+  if (budget.maxTotalTokens !== undefined) {
+    const tok = budget.maxTotalTokens
+    parts.push(tok >= 1_000_000 ? `${(tok / 1_000_000).toFixed(1)}M tok` : tok >= 1000 ? `${Math.round(tok / 1000)}k tok` : `${tok} tok`)
+  }
+  return parts.length ? parts.join(' · ') : undefined
+}
 
 export function TeamsPage({ teams, profiles, added, removed, changed, startChat }: {
   teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
@@ -62,6 +76,9 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
             {' · '}{t('teams.membersCount', { count: team.members.length })}
           </p>
           <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
+          {formatBudgetSummary(team.budget) && (
+            <p className="control-muted">{t('teams.budgetSummary', { summary: formatBudgetSummary(team.budget)! })}</p>
+          )}
           <details className="profile-details">
             <summary>{t('teams.workflow')} <ChevronDown size={14} aria-hidden="true" /></summary>
             {team.workflow && <p>{team.workflow}</p>}
@@ -145,9 +162,28 @@ function TeamDialog({ initial, profiles, close, saved }: {
       setBusy(true)
       setError('')
       try {
+        const rawDurationMin = fieldValue(form, 'maxDurationMinutes').trim()
+        const rawMaxTokens = fieldValue(form, 'maxTotalTokens').trim()
+        const maxDurationMs = rawDurationMin ? Math.round(Number(rawDurationMin) * 60_000) : undefined
+        const maxTotalTokens = rawMaxTokens ? Math.round(Number(rawMaxTokens)) : undefined
+        if (maxDurationMs !== undefined && (!Number.isFinite(maxDurationMs) || maxDurationMs <= 0)) {
+          setError(t('teams.budgetDurationInvalid'))
+          return
+        }
+        if (maxTotalTokens !== undefined && (!Number.isFinite(maxTotalTokens) || maxTotalTokens <= 0)) {
+          setError(t('teams.budgetTokensInvalid'))
+          return
+        }
+        const budget: TeamBudget | undefined = maxDurationMs !== undefined || maxTotalTokens !== undefined
+          ? {
+              ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
+              ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
+            }
+          : undefined
         const payload = {
           name: fieldValue(form, 'name'), workflow: fieldValue(form, 'workflow'), mode, leaderProfileId: fieldValue(form, 'leader'),
           members: members.map(({ profileId, role, artifact, handoff }) => ({ profileId, role, artifact, handoff })),
+          ...(budget ? { budget } : {}),
         }
         saved(initial ? await controls.saveTeam(initial.id, payload) : await controls.addTeam(payload))
       } catch (cause) { setError(errorText(cause)) }
@@ -174,6 +210,23 @@ function TeamDialog({ initial, profiles, close, saved }: {
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
           <textarea className="textarea" name="workflow" rows={2} maxLength={8000} defaultValue={initial?.workflow ?? ''} />
         </label>
+        <div className="team-budget-fields profile-basic-wide">
+          <div className="team-budget-grid">
+            <label>{t('teams.budgetMaxDuration')}
+              <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
+                placeholder={t('teams.budgetOptionalPlaceholder')}
+                aria-describedby="team-budget-hint"
+                defaultValue={initial?.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : ''} />
+            </label>
+            <label>{t('teams.budgetMaxTokens')}
+              <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
+                placeholder={t('teams.budgetOptionalPlaceholder')}
+                aria-describedby="team-budget-hint"
+                defaultValue={initial?.budget?.maxTotalTokens ?? ''} />
+            </label>
+          </div>
+          <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
+        </div>
       </div>
       <section className="team-members" aria-labelledby="team-members-title">
         <h3 id="team-members-title">{t('teams.members')}</h3>

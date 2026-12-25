@@ -471,6 +471,9 @@ export type TeamProgress = {
   traceRunId?: string
   startedAt?: number
   lastActivityAt?: number
+  totalTokens?: number
+  budget?: TeamBudget
+  budgetExceededReason?: string
   nodes: TeamProgressNode[]
 }
 export type Snapshot = {
@@ -880,6 +883,10 @@ export const DEFAULT_AGENT_PROFILE: AgentProfile = {
 export const TEAM_MODES = ['sequential', 'parallel', 'orchestrator'] as const
 export type TeamMode = typeof TEAM_MODES[number]
 export const MAX_TEAM_MEMBERS = 8
+export type TeamBudget = {
+  maxTotalTokens?: number
+  maxDurationMs?: number
+}
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {
   name: string
@@ -887,6 +894,7 @@ export type TeamInput = {
   mode: TeamMode
   leaderProfileId: string
   members: TeamMember[]
+  budget?: TeamBudget
 }
 export type AgentTeam = TeamInput & { id: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }

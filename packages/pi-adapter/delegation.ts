@@ -160,6 +160,7 @@ export function delegationExtension(
   clock?: RuntimeClock,
   resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
+  checkBudget?: (conversationId: ConversationId, context: Context) => Promise<string | undefined>,
 ) {
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
@@ -193,6 +194,13 @@ export function delegationExtension(
         }),
         replay: 'safe',
         execute: async (args, api, context) => {
+          const budgetNotice = await checkBudget?.(api.conversationId, context)
+          if (budgetNotice) {
+            return {
+              isError: true,
+              output: [{ type: 'text', text: budgetNotice }],
+            }
+          }
           const profiles = await scopedProfiles(api.conversationId, context)
           const profile = resolveProfile(profiles, args.agent)
           if (!profile) {

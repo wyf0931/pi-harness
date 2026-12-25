@@ -4,6 +4,11 @@ import { MAX_TEAM_MEMBERS, TEAM_MODES } from '../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, TeamInput } from '../../packages/protocol/index.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
+export const teamBudgetInput = z.object({
+  maxTotalTokens: z.number().int().positive().max(100_000_000).optional(),
+  maxDurationMs: z.number().int().positive().max(86_400_000).optional(),
+})
+
 export const teamInput = z.object({
   name: z.string().trim().min(1).max(80),
   workflow: z.string().trim().max(8_000),
@@ -15,7 +20,24 @@ export const teamInput = z.object({
     artifact: z.string().trim().min(1).max(100),
     handoff: z.string().trim().max(2_000),
   })).min(1).max(MAX_TEAM_MEMBERS),
+  budget: teamBudgetInput.optional(),
 })
+
+function normalizeInputBudget(input: TeamInput): TeamInput {
+  const maxTotalTokens = input.budget?.maxTotalTokens
+  const maxDurationMs = input.budget?.maxDurationMs
+  if (maxTotalTokens === undefined && maxDurationMs === undefined) {
+    const { budget: _unused, ...rest } = input
+    return rest
+  }
+  return {
+    ...input,
+    budget: {
+      ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
+      ...(maxDurationMs !== undefined ? { maxDurationMs } : {}),
+    },
+  }
+}
 
 export function manageTeams(store: PreferenceStore, findProfile: (id: string) => AgentProfile | undefined) {
   const list = () => store.read().teams ?? []
@@ -40,7 +62,7 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
         const resolved = resolve(input)
         if (!resolved) return { error: 'Choose available profiles.' }
         if (draft.teams?.some(team => team.name.toLowerCase() === input.name.toLowerCase())) return { error: 'A team with this name already exists.' }
-        const team: AgentTeam = { ...input, id: randomUUID() }
+        const team: AgentTeam = { ...normalizeInputBudget(input), id: randomUUID() }
         draft.teams = [...(draft.teams ?? []), team]
         return { team }
       })
@@ -55,7 +77,7 @@ export function manageTeams(store: PreferenceStore, findProfile: (id: string) =>
         if (draft.teams?.some(team => team.id !== id && team.name.toLowerCase() === input.name.toLowerCase())) {
           return { error: 'A team with this name already exists.' }
         }
-        const team: AgentTeam = { ...input, id }
+        const team: AgentTeam = { ...normalizeInputBudget(input), id }
         draft.teams = [...(draft.teams ?? [])]
         draft.teams[index] = team
         return { team }
