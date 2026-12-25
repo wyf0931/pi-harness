@@ -1,3 +1,22 @@
+## 2026-12-25 · #191 Team 预算护栏（仅 `maxDurationMs` / `maxTotalTokens`）与敏捷收敛规则
+
+任务分支 `wyf0931/agent-team`（提交 `5c55c52`，先 `ff-only` 同步 `develop` `edb8d4f`）已以 `git merge --no-ff` 合入本地 `develop`（`effc89d`）。
+
+- **范围收敛（按用户拍板）**：仅保留用户可直接判断合理性的 **`maxDurationMs`**（UI 以分钟输入）与 **`maxTotalTokens`**（含缓存读取，与 Trace/Usage 口径一致）；**不添加** `maxChildSteps` 与 `maxDelegations`。
+- **协议与软着陆执行**：
+  - [packages/protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts)：新增 `TeamBudget`，挂载到 `TeamInput` / `AgentTeam`，并在 `TeamProgress` 补充可选 `totalTokens`、`budget` 与 `budgetExceededReason`。
+  - [packages/pi-adapter/team.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/team.ts)：`TeamConfiguration` 透传 `budget`，`TeamState.active` 记录 `startedAt` 与 `budgetExceededReason`，`TeamRunEntry` 记录终止原因；提供 `normalizeTeamBudget` / `evaluateTeamBudget` / `summarizeTeamBudget` / `teamBudgetSoftLandingMessage`；`sequential` 模式在下一成员启动前校验预算，超限跳过剩余未启动成员并交由 Leader 软着陆汇总；`parallel` 模式在成员结束后评估并写入汇总提示。
+  - [packages/pi-adapter/delegation.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/delegation.ts) 与 [packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts)：`orchestrator` Leader 调用新的 `delegate_agent` 前统计 Leader 与所有已委派子会话累计 Token 及运行耗时，触达上限后拦截新委派并返回软着陆收尾指令（不粗暴 kill 运行中工作），并持久化 `budgetExceededReason`。
+- **UI、校验与收敛规则**：
+  - [apps/server/teams.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/teams.ts) 与 [apps/server/host.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/host.ts)：校验并清理空 `budget`，建会话与评测解析均透传 `budget`。
+  - [apps/web/src/TeamsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamsPage.tsx) 与 [apps/web/src/TeamProgressTree.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamProgressTree.tsx)：Team 表单新增可选「最长耗时（分钟）」与「最大总 Token」字段（含清空移除），卡片显示预算摘要，超限后在进度树显示简洁提醒；补齐 `en` / `zh-CN` i18n 与 `390px` 响应式布局。
+  - [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json)：更新 `Chief of Staff` 指令（与 `orchestratorBrief` 对齐），加入「能力/外部依赖缺口立即 `ask_user`」「连续 2 轮无明显提升（`Δ < 0.02`）强制收敛」「收到预算耗尽立即收尾交付」规则。
+- **测试**：新增 `tests/team-budget.test.mjs`（1/1，覆盖 `orchestrator` 拦截第 2 次委派、`sequential` 跳过未启动成员、软着陆汇总与 `budgetExceededReason`、`TeamProgressTree` 提示、`Teams` UI 保存/清空及 `390px` 无溢出）；同步 `CHANGELOG.md`。
+
+验证：任务分支通过 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/team-budget.test.mjs`、`tests/team-orchestrator.test.mjs`、`tests/team-trace-and-progress.test.mjs` 与 `tests/i18n.test.mjs`（12/12）；合入后 `develop`（`effc89d`）复跑 `npm run validate:registry`、`npm run check`、`npm run lint`、`git diff --check`、`npm run build`、`tests/team-budget.test.mjs` 与 `tests/team-orchestrator.test.mjs`（2/2）。
+
+未验证条件：尚未用真实长跑 Team（如 `Engineering & RAG Squad`）在桌面 `Omatelier.app` 中对 `maxDurationMs` / `maxTotalTokens` 软着陆与 `Chief of Staff` 主动 `ask_user` 收敛做人工 UAT；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`。注意已创建的旧会话使用创建时的 `TeamState.team` 快照，新预算配置需新建 Team 会话后生效。
+
 ## 2026-12-25 · #190 Trace 智能体级泳道时间轴与视图切换（`Agents` / `Model & tools`）
 
 任务分支 `wyf0931/agent-team`（提交 `2673625`，先 `ff-only` 同步 `develop` `8d7f311`）已以 `git merge --no-ff` 合入本地 `develop`（`c5dc7b9`）。
