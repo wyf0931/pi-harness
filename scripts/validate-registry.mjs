@@ -93,6 +93,15 @@ for (const { file, kind } of FILES) {
         assert(typeof member.artifact === 'string' && member.artifact.trim().length > 0, `${prefix}.members[${mIdx}]: artifact is required`)
         assert(typeof member.handoff === 'string', `${prefix}.members[${mIdx}]: handoff must be a string`)
       }
+      if (entry.payload.budget !== undefined) {
+        const b = entry.payload.budget
+        assert(b && typeof b === 'object' && !Array.isArray(b), `${prefix}.budget: must be an object`)
+        for (const [k, max] of [['maxDurationMs', 86_400_000], ['maxTotalTokens', 100_000_000], ['maxDelegations', 100], ['maxChildTurns', 200]]) {
+          if (b[k] !== undefined) {
+            assert(Number.isInteger(b[k]) && b[k] >= 1 && b[k] <= max, `${prefix}.budget.${k}: must be integer 1..${max}`)
+          }
+        }
+      }
     }
   }
   console.log(`OK ${file} (${raw.entries.length} entries)`)
