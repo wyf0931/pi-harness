@@ -1,4 +1,4 @@
-## 2026-12-25 · Trace 智能体级泳道时间轴与视图切换（`Agents` / `Model & tools`）
+## 2026-12-25 · #190 Trace 智能体级泳道时间轴与视图切换（`Agents` / `Model & tools`）
 
 任务分支 `wyf0931/agent-team`（提交 `2673625`，先 `ff-only` 同步 `develop` `8d7f311`）已以 `git merge --no-ff` 合入本地 `develop`（`c5dc7b9`）。
 
@@ -9,7 +9,7 @@
 验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（9/9）、`tests/trace.test.mjs` 中不依赖 Qwen 的合成 UI 用例（1/1；另外 2 项需 `qwen-token-plan-cn` 凭据）与 `tests/team-trace-and-progress.test.mjs`（1/1）；合入后 `develop`（`c5dc7b9`）复跑 `npm run check`、`npm run lint`、`git diff --check`、`npm run build`、`tests/i18n.test.mjs` 与 `tests/team-trace-and-progress.test.mjs`（10/10）。
 
 未验证条件：
-- 按要求尝试通过 `gh issue create` / `gh api` 创建 GitHub issue 时，经本地代理 `127.0.0.1:7897` 访问 `api.github.com` 均返回 `EOF`，issue 尚未建单，待代理恢复后补提。
+- GitHub issue 已补提：[#190](https://github.com/wyf0931/pi-harness/issues/190)。
 - 尚未在真实运行中的 `Engineering & RAG Squad` 桌面 `Omatelier.app` 窗口中做人工视觉 UAT；按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`tests/trace.test.mjs` 中 2 项依赖真实 `qwen-token-plan-cn` 凭据的测试未配置凭据故未通过。
 
 ## 2026-12-25 · #189 Team 与 `delegate_agent` 子会话尊重 `profile.defaultModel`（不可用回退父模型）
