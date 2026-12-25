@@ -592,7 +592,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       ? t('chat.forkReplyUnavailable')
       : undefined
   const busy = Boolean(snapshot?.busy)
-  const busyPreference = session?.team ? undefined : settings.busyEnter
+  const busyPreference: BusyInputMode = session?.team ? 'steer' : settings.busyEnter
   const whenBusy = busy ? busyPreference : undefined
   const deliveryLabel = whenBusy === 'steer' ? t('chat.steer') : t('chat.queue')
   const deliveryHint = whenBusy === 'steer' ? t('chat.composerSteerHint') : t('chat.composerQueueHint')
@@ -749,7 +749,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       }
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
-      const mode = target.team ? undefined : (deliveryOverride ?? busyPreference)
+      const mode = target.team ? 'steer' : (deliveryOverride ?? busyPreference)
       const files = attachments.length
         ? await Promise.all(attachments.map(async file => ({ name: file.name, data: await readAttachment(file) })))
         : undefined
@@ -1041,7 +1041,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             if (isImeComposing(event)) return
             if (slash.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey) {
-              const complementary = busy && busyPreference
+              const complementary = busy && busyPreference && !session?.team
                 ? (busyPreference === 'steer' ? 'followUp' : 'steer')
                 : undefined
               event.preventDefault()
