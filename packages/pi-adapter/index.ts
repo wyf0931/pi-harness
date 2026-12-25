@@ -14,7 +14,8 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { obj, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, ContextUsage, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, ContextUsage, ReplyUsage, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -1762,8 +1763,32 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             const handoffEntry = kind === 'member'
               ? runArtifacts.find(entry => entry.data.role === role)
               : undefined
-            const activeTool = childLive?.generation?.message?.content.findLast(part => part.type === 'toolCall')?.name
-              ?? (childLive?.tools ? Object.values(childLive.tools).find(item => item.status === 'running')?.name : undefined)
+            const activeToolSlot = childLive?.tools ? Object.values(childLive.tools).find(item => item.status === 'running' || item.status === 'pending') : undefined
+            const liveToolCall = childLive?.generation?.message?.content.findLast(part => part.type === 'toolCall')
+            const activeTool = liveToolCall?.name ?? activeToolSlot?.name
+            const toolArgPreview = (args: unknown): string | undefined => {
+              if (!args || typeof args !== 'object') return undefined
+              const record = args as Record<string, unknown>
+              for (const key of ['command', 'cmd', 'path', 'file_path', 'filePath', 'agent', 'pattern', 'query', 'url', 'title']) {
+                const value = record[key]
+                if (typeof value === 'string' && value.trim()) {
+                  return redactTextFields(value).replace(/\s+/g, ' ').trim().slice(0, 100)
+                }
+              }
+              return undefined
+            }
+            const firstUserMsg = childEntries.find(entry => entry.model?.some(msg => msg.role === 'user'))?.model?.find(msg => msg.role === 'user')
+            const rawTaskText = firstUserMsg && typeof firstUserMsg.content === 'string'
+              ? firstUserMsg.content
+              : ''
+            const taskLine = rawTaskText
+              .split('\n')
+              .map(line => line.trim())
+              .find(line => line.length > 0 && !/^(Context from parent|User request|Assigned task|Recent conversation)/i.test(line))
+            const taskSummary = taskLine ? redactTextFields(taskLine).slice(0, 120) : undefined
+            const timestamps = childEntries.flatMap(entry => (entry.model ?? []).map(msg => msg.timestamp).filter((t): t is number => typeof t === 'number' && Number.isFinite(t)))
+            const startedAt = timestamps.length ? Math.min(...timestamps) : undefined
+            const lastActivityAt = timestamps.length ? Math.max(...timestamps) : startedAt
             const assistantSteps = childEntries.filter(entry => entry.model?.some(msg => msg.role === 'assistant')).length
             const hasStarted = childEntries.some(entry => entry.model?.some(msg => msg.role === 'user'))
             const hasFinished = childEntries.some(entry => entry.model?.some(msg => msg.role === 'assistant' && msg.stopReason === 'stop'))
@@ -1780,6 +1805,59 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
               else if (childLive?.run || hasStarted) status = 'running'
               else status = 'waiting'
             }
+            const finishedAt = status === 'done' || status === 'failed' ? lastActivityAt : undefined
+            const recentSteps: TeamProgressStep[] = []
+            const stepByCallId = new Map<string, TeamProgressStep>()
+            for (const entry of childEntries) {
+              for (const msg of entry.model ?? []) {
+                if (msg.role === 'assistant') {
+                  const calls = msg.content.filter((part): part is Extract<typeof part, { type: 'toolCall' }> => part.type === 'toolCall')
+                  if (calls.length > 0) {
+                    for (const part of calls) {
+                      const step: TeamProgressStep = {
+                        id: `${entry.id}-${part.id}`,
+                        kind: 'tool',
+                        label: part.name.replace(/^mcp__.+?__(?=.+)/, ''),
+                        preview: toolArgPreview(part.arguments),
+                        status: status === 'running' ? 'running' : 'done',
+                        at: msg.timestamp,
+                      }
+                      stepByCallId.set(part.id, step)
+                      recentSteps.push(step)
+                    }
+                  } else {
+                    const txt = msg.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join(' ').replace(/\s+/g, ' ').trim()
+                    if (txt) {
+                      recentSteps.push({
+                        id: `${entry.id}-msg`,
+                        kind: 'model',
+                        label: msg.model || 'Response',
+                        preview: redactTextFields(txt).slice(0, 100),
+                        status: msg.stopReason === 'error' ? 'failed' : 'done',
+                        at: msg.timestamp,
+                        durationMs: msg.durationMs,
+                      })
+                    }
+                  }
+                } else if (msg.role === 'toolResult') {
+                  const matched = stepByCallId.get(msg.toolCallId)
+                  if (matched) {
+                    matched.status = msg.isError ? 'failed' : 'done'
+                    if (msg.durationMs !== undefined) matched.durationMs = msg.durationMs
+                  }
+                }
+              }
+            }
+            const liveThinking = childLive?.generation?.message?.content.findLast(part => part.type === 'thinking')
+            const liveArgPreview = liveToolCall ? toolArgPreview(liveToolCall.arguments) : undefined
+            const currentActivity = activeTool
+              ? `${activeTool.replace(/^mcp__.+?__(?=.+)/, '')}${liveArgPreview ? ` · ${liveArgPreview}` : ''}`
+              : liveThinking && 'thinking' in liveThinking && liveThinking.thinking.trim()
+                ? redactTextFields(liveThinking.thinking).replace(/\s+/g, ' ').trim().slice(0, 100)
+                : recentSteps.at(-1)?.preview
+                  ? `${recentSteps.at(-1)!.label} · ${recentSteps.at(-1)!.preview}`
+                  : recentSteps.at(-1)?.label
+            const trimmedSteps = recentSteps.slice(-6)
             const artifacts: TeamProgressArtifact[] = []
             for (const entry of childEntries) {
               const content = artifactFrom(entry)
@@ -1808,10 +1886,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
               status,
               ...(deliverable ? { deliverable } : {}),
               ...(activeTool ? { currentTool: activeTool } : {}),
+              ...(currentActivity ? { currentActivity } : {}),
+              ...(taskSummary ? { taskSummary } : {}),
               ...(assistantSteps > 0 ? { steps: assistantSteps } : {}),
+              ...(startedAt !== undefined ? { startedAt } : {}),
+              ...(finishedAt !== undefined ? { finishedAt } : {}),
+              ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
               ...(childUsage ? { usage: childUsage } : {}),
               ...(childContext ? { contextUsage: childContext } : {}),
               ...(artifacts.length > 0 ? { artifacts } : {}),
+              ...(trimmedSteps.length > 0 ? { recentSteps: trimmedSteps } : {}),
             }
           }
 
@@ -1866,7 +1950,19 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             const leaderNode = await inspectChild(latestChildren[0], 'leader', 'leader', 'Leader', config.leader.name)
             nodes = [...memberNodes, leaderNode]
           }
-          teamProgress = { teamName: config.name, mode: config.mode, status: latestStatus, nodes }
+          const nodeStarts = nodes.map(node => node.startedAt).filter((t): t is number => t !== undefined)
+          const nodeActivity = nodes.map(node => node.lastActivityAt).filter((t): t is number => t !== undefined)
+          const teamStartedAt = latestStartEntry.data?.at ?? (nodeStarts.length ? Math.min(...nodeStarts) : undefined)
+          const teamLastActivityAt = nodeActivity.length ? Math.max(...nodeActivity) : teamStartedAt
+          teamProgress = {
+            teamName: config.name,
+            mode: config.mode,
+            status: latestStatus,
+            ...(latestStartEntry.data?.requestId ? { traceRunId: latestStartEntry.data.requestId } : {}),
+            ...(teamStartedAt !== undefined ? { startedAt: teamStartedAt } : {}),
+            ...(teamLastActivityAt !== undefined ? { lastActivityAt: teamLastActivityAt } : {}),
+            nodes,
+          }
 
           const contextRatio = (ctxUsage?: ContextUsage) =>
             ctxUsage?.contextWindow ? ctxUsage.totalTokens / ctxUsage.contextWindow : 0
@@ -1921,7 +2017,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           const tail = value.entries.at(-1)?.id
           let stats: SessionStats | undefined
           let parentEntries: EntryRecord[] | undefined
-          const teamDoc = value.docs['app.team'] as { team?: TeamConfiguration; active?: unknown } | undefined
+          const teamDoc = (value.docs['app.team'] as { team?: TeamConfiguration; active?: unknown } | undefined)
+            ?? await harness.snapshot(TeamState, conversation.id, ctx)
           if (teamDoc?.team) {
             parentEntries = await collectConversationEntriesAscending(conversation)
           } else if (statsCache && statsCache.tail === tail) {

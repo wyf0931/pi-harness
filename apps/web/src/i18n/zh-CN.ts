@@ -742,6 +742,9 @@ export const zhCN: Record<MessageKey, string> = {
   'teams.modeSequentialShort': '串行',
   'teams.modeParallelShort': '并行',
   'teams.progressTreeAria': '{name} 执行进展',
+  'teams.lastActiveAgo': '{duration}前活跃',
+  'teams.viewTrace': '查看追踪',
+  'teams.toggleMemberDetails': '展开或收起 {name} 的最近步骤',
   'teams.stepsShort': '步',
 
   // Extensions, Skills, MCP, Commands
@@ -1141,6 +1144,10 @@ export const zhCN: Record<MessageKey, string> = {
   'trace.laneGuardrail': '安全护栏',
   'trace.laneStage': '阶段',
   'trace.stageUsage': '各阶段用量',
+  'trace.membersAria': '按智能体筛选追踪',
+  'trace.membersLabel': '智能体',
+  'trace.membersAll': '全部 ({count})',
+  'trace.memberTruncatedHint': '{seat} 的步骤已达到显示上限',
   'trace.stageUsageItem': '{stage} · {model} · {tokens} tok',
   'stage.plan': '规划',
   'stage.execute': '执行',

@@ -965,7 +965,11 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           </Fragment>
         })}
         {snapshot?.teamProgress && (
-          <TeamProgressTree progress={snapshot.teamProgress} onOpenFiles={() => { setDrawerTab('files'); setFilesOpen(true) }} />
+          <TeamProgressTree
+            progress={snapshot.teamProgress}
+            onOpenFiles={() => { setDrawerTab('files'); setFilesOpen(true) }}
+            onOpenTrace={runId => chooseTrace(runId ?? 'latest')}
+          />
         )}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}

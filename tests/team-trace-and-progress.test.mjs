@@ -1,0 +1,202 @@
+import { strict as assert } from 'node:assert'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { eventUntil, fixture, json } from './host.mjs'
+
+const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined)
+
+function sseReply(response, model, delta, finishReason, usage) {
+  const frame = (part, reason, extra = {}) => 'data: ' + JSON.stringify({
+    id: 'fixture-' + randomUUID(),
+    object: 'chat.completion.chunk',
+    model,
+    choices: [{ index: 0, delta: part, finish_reason: reason }],
+    ...extra,
+  }) + '\n\n'
+  response.writeHead(200, { 'content-type': 'text/event-stream', connection: 'close' })
+  response.end(
+    frame({ role: 'assistant', ...delta }, null) +
+    frame({}, finishReason, usage ? { usage } : {}) +
+    'data: [DONE]\n\n',
+  )
+}
+
+function systemText(messages) {
+  return messages
+    .filter(message => message.role === 'system' || message.role === 'developer')
+    .map(message => typeof message.content === 'string' ? message.content : '')
+    .join('\n')
+}
+
+test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges, recent steps, and jump to trace (#187, #188)', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks))
+    const { messages, model } = body
+    const sys = systemText(messages)
+    const tr = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 50, completion_tokens: 25, total_tokens: 75 }
+
+    if (sys.includes('TRACE_WORKER_MARKER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_worker_write',
+            type: 'function',
+            function: {
+              name: 'write',
+              arguments: JSON.stringify({ path: 'trace-note.md', content: '# Trace Note\n\nVerified.' }),
+            },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Worker completed trace-note.md.' }, 'stop', usage)
+    }
+
+    if (sys.includes('TRACE_LEADER_MARKER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_delegate_worker',
+            type: 'function',
+            function: {
+              name: 'delegate_agent',
+              arguments: JSON.stringify({
+                agent: 'Trace Specialist',
+                task: 'Write trace-note.md with verification summary.',
+              }),
+            },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'TRACE_MULTI_DONE: delivered trace-note.md.' }, 'stop', usage)
+    }
+
+    return sseReply(response, model, { content: 'Unexpected.' }, 'stop', usage)
+  })
+  endpoint.listen(0, '127.0.0.1')
+  await once(endpoint, 'listening')
+
+  try {
+    const host = await temporary.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Trace Mock',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'mock-trace', name: 'Mock Trace', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Trace Mock').id
+    const model = { provider, modelId: 'mock-trace' }
+    const { workspaces } = await json(host, '/settings')
+
+    const leader = await json(host, '/profiles', {
+      status: 201,
+      body: {
+        name: 'Trace Chief',
+        description: 'Leader',
+        instructions: 'TRACE_LEADER_MARKER',
+        tools: ['read', 'write', 'list_agents', 'delegate_agent'],
+        skillIds: [],
+        mcpServers: [],
+      },
+    })
+    const worker = await json(host, '/profiles', {
+      status: 201,
+      body: {
+        name: 'Trace Specialist',
+        description: 'Specialist',
+        instructions: 'TRACE_WORKER_MARKER',
+        tools: ['read', 'write'],
+        skillIds: [],
+        mcpServers: [],
+      },
+    })
+    const team = await json(host, '/teams', {
+      status: 201,
+      body: {
+        name: 'Trace Squad',
+        workflow: 'Delegate trace note creation and summarize.',
+        mode: 'orchestrator',
+        leaderProfileId: leader.id,
+        members: [
+          { profileId: worker.id, role: 'Specialist', artifact: 'trace-note.md', handoff: 'Return summary.' },
+        ],
+      },
+    })
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, team: team.id, model },
+    })
+    const requestId = randomUUID()
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Create trace-note.md.', requestId },
+    })
+
+    const finished = await eventUntil(host, session.id, frame =>
+      !frame.busy && frame.messages.some(message => message.kind === 'assistant' && message.final),
+    'multi-agent trace squad finished')
+
+    // 1. Verify enriched teamProgress telemetry
+    assert.ok(finished.teamProgress)
+    assert.equal(finished.teamProgress.traceRunId, requestId)
+    assert.ok(finished.teamProgress.startedAt)
+    assert.ok(finished.teamProgress.lastActivityAt)
+    const workerNode = finished.teamProgress.nodes.find(node => node.profileName === 'Trace Specialist')
+    assert.ok(workerNode, 'expected delegated worker node in teamProgress')
+    assert.ok(workerNode.recentSteps?.length > 0, 'expected recentSteps on worker node')
+    assert.ok(workerNode.taskSummary, 'expected taskSummary on worker node')
+
+    // 2. Verify multi-agent Trace API returns members summary & seats
+    const traceRes = await json(host, `/sessions/${session.id}/trace?run=${encodeURIComponent(requestId)}`)
+    assert.ok(traceRes.selected?.members?.length >= 2, `expected >=2 members, got ${JSON.stringify(traceRes.selected?.members)}`)
+    const leaderMember = traceRes.selected.members.find(m => m.seat === 'Team leader')
+    const specMember = traceRes.selected.members.find(m => m.seat.includes('Trace Specialist'))
+    assert.ok(leaderMember && specMember)
+    assert.ok(specMember.toolSteps >= 1)
+
+    // 3. Verify Chrome UI: expandable TeamProgressTree + one-click View trace + member filter + 390px
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.goto(`${host.url}/?session=${session.id}`)
+    const tree = page.locator('.team-progress-tree')
+    await tree.waitFor()
+    await tree.getByRole('button', { name: /Toggle recent activity for Specialist/i }).click()
+    await tree.locator('.team-progress-steps').getByText('trace-note.md', { exact: true }).waitFor()
+
+    // One-click jump into Trace
+    await tree.getByRole('button', { name: 'View trace' }).click()
+    const membersBar = page.getByRole('group', { name: 'Filter trace by agent' })
+    await membersBar.waitFor()
+    const specChip = membersBar.getByRole('button', { name: /Trace Specialist/ })
+    await specChip.click()
+    assert.equal(await specChip.getAttribute('aria-pressed'), 'true')
+    const filteredRows = await page.locator('tr.trace-step').count()
+    assert.ok(filteredRows >= 1 && filteredRows < traceRes.selected.steps.length, 'expected member filter to narrow rows')
+
+    // Reset filter to All
+    await membersBar.getByRole('button', { name: /^All \(/ }).click()
+    assert.ok(await page.locator('.trace-seat-badge').count() >= 1, 'expected seat badges on multi-agent trace rows')
+
+    // 390px mobile overflow safety
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  } finally {
+    await browser?.close()
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await temporary.close()
+  }
+})
