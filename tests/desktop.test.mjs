@@ -441,6 +441,7 @@ test('GET /api/desktop/activity reports idle, running sessions, queued inputs, a
       runningSessions: 0,
       queuedInputs: 0,
       pendingApprovals: 0,
+      pendingQuestions: 0,
       runningAutomations: 0,
       runningDelegations: 0,
       runningEvals: 0,
