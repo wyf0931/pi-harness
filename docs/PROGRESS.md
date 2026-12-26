@@ -1,3 +1,12 @@
+## 2026-12-26 · #206 Team 进度卡片实时展示运行中的委派子 Agent
+
+任务分支 `fix-206-live-delegated-progress`（`eda5171`）已以 `git merge --no-ff` 合入本地 `develop`（`8f01c52`）。
+
+- **根因**：[packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 的 `projectTeamTelemetry()` 在 `orchestrator` 模式下仅扫描 `leaderEntries` 中已落盘的 `toolResult`（`delegationDetailsFrom`），忽略了运行中写入 `LiveDoc.tools` / `LiveDoc.nestedTools` 的在途委派子会话；导致子 Agent（例如并行跑的两个 `coder`）在跑完前完全不可见，且顶部 `updated X ago` 心跳与总 Token 统计滞后。
+- **修复**：同步读取 `leaderLive.tools` / `leaderLive.nestedTools` 的 `delegationDetailsOf(slot.details)`，在途子 Agent 立即以 `status: 'running'`（旋转进度图标，无勾选完成标记）展示在进度卡片下方并实时刷新当前工具、任务摘要、步数、Token 与心跳；同时将 `aggregatedUsage` / `aggregatedStats` 延后至汇总全部委派子会话后计算。
+
+验证：`develop` 复跑 `npm run check`、`npm run lint`（0 warnings / 0 errors）、[team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs)（3/3，含在途 worker 阻塞验证实时出现 `status='running'` 再放行转 `done`）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，重启本地服务或构建新包后即可视觉 UAT。
+
 ## 2026-12-26 · #205 修复 Team 进度卡片显示旧消息与方角样式，以及 Trace Agents 泳道多色无边框升级
 
 任务分支 `fix-205-team-progress-trace-ui`（`08d480a`）已以 `git merge --no-ff` 合入本地 `develop`（`7a49f2c`）。
