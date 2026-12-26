@@ -920,7 +920,7 @@ pre { line-height: var(--markdown-code-line); }
   transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
 }
 .library-heading { flex-wrap: wrap; }
-.library-filters { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
+.library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
 .library-filters .control-search svg { flex: none; }
 .library-filters .select-menu-trigger.btn { height: 32px; min-height: 32px; }
 .library-filters .select-menu-popover { left: auto; right: 0; }

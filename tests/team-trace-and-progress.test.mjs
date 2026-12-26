@@ -561,6 +561,15 @@ test('#207: Orchestrator worker write files appear in Chat files/Library and cli
     const drawer = page.locator('dialog.chat-files')
     await drawer.waitFor()
     await drawer.getByText('Recall@5x5 wide retrieval adopted as primary gate.').waitFor()
+
+    // 3. #208: Library type filter pills separate Reports & docs from Code cleanly
+    await page.goto(`${host.url}/?page=library`)
+    const filterGroup = page.getByRole('group', { name: 'Filter deliverables by type' })
+    await filterGroup.waitFor()
+    await filterGroup.getByRole('button', { name: /^Reports & docs/ }).click()
+    await page.getByText('METRIC_DECISION.md').waitFor()
+    await filterGroup.getByRole('button', { name: /^Code/ }).click()
+    await page.getByText('No matching deliverables.').waitFor()
   } finally {
     await browser?.close()
     endpoint.closeAllConnections()
