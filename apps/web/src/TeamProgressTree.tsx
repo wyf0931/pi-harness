@@ -40,7 +40,7 @@ export function TeamProgressTree({
   onOpenTrace,
 }: {
   progress: TeamProgress
-  onOpenFiles?: () => void
+  onOpenFiles?: (artifact?: TeamProgressArtifact) => void
   onOpenTrace?: (runId?: string) => void
 }) {
   const { t } = useI18n()
@@ -178,7 +178,7 @@ export function TeamProgressTree({
                       type="button"
                       className="btn btn-ghost btn-xs team-progress-artifact"
                       title={artifact.path ?? artifact.title}
-                      onClick={() => onOpenFiles?.()}
+                      onClick={() => onOpenFiles?.(artifact)}
                     >
                       <ArtifactIcon kind={artifact.kind} />
                       <span>{artifact.title}</span>

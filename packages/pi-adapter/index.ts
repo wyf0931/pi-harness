@@ -882,13 +882,28 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   }
 
   async function artifactSession(id: ConversationId) {
-    const info = await harness.snapshot(SessionInfo, id, ctx)
-    if (!info?.workspace || info.deleted || (info.internal && !info.parent)) return undefined
-    const session = info.parent ? await harness.snapshot(SessionInfo, info.parent, ctx) : info
-    if (!session?.workspace || session.deleted || session.internal) return undefined
-    const workspace = sessionWorkspaces().find(item => item.id === info.workspace)
-    return { sessionId: info.parent ?? id, sessionTitle: session.title, workspace: info.workspace,
-      workspaceLabel: workspace?.label, workspacePath: info.worktree?.path ?? session.worktree?.path ?? workspace?.path }
+    const leaf = await harness.snapshot(SessionInfo, id, ctx)
+    if (!leaf?.workspace || leaf.deleted) return undefined
+    let currentId: ConversationId = id
+    let current = leaf
+    const visited = new Set<ConversationId>([id])
+    for (let depth = 0; depth < 8 && current.internal; depth += 1) {
+      if (current.parent === undefined || visited.has(current.parent)) return undefined
+      visited.add(current.parent)
+      const parent = await harness.snapshot(SessionInfo, current.parent, ctx)
+      if (!parent?.workspace || parent.deleted) return undefined
+      currentId = current.parent
+      current = parent
+    }
+    if (current.internal || current.evalRunId) return undefined
+    const workspace = sessionWorkspaces().find(item => item.id === leaf.workspace)
+    return {
+      sessionId: currentId,
+      sessionTitle: current.title,
+      workspace: leaf.workspace,
+      workspaceLabel: workspace?.label,
+      workspacePath: leaf.worktree?.path ?? current.worktree?.path ?? workspace?.path,
+    }
   }
 
   function artifactFile(workspacePath: string | undefined, path: string | undefined) {
@@ -1616,11 +1631,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const previous = outputs.get(key)
         if (!previous || previous.id < entry.id) outputs.set(key, record)
       }
+      const queue: ConversationId[] = []
+      const enqueueChild = (childId: ConversationId) => {
+        if (childId === conversationId || delegatedChildren.has(childId)) return
+        delegatedChildren.add(childId)
+        queue.push(childId)
+      }
       await scanEntries(conversationId, entry => {
         collectOutput(entry, session, true)
         if (TeamRunEntry.is(entry) && entry.data?.taskId !== undefined) tasks.add(entry.data.taskId)
         for (const delegated of delegationDetailsFrom(entry)) {
-          delegatedChildren.add(delegated.conversationId as ConversationId)
+          enqueueChild(delegated.conversationId as ConversationId)
         }
         for (const [index, file] of uploadedFiles(entry).entries()) {
           const key = uploadKey(file)
@@ -1632,11 +1653,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       for (const taskId of tasks) {
         // Each team run has at most one leader and the configured members.
         const children = await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId }, 20), ctx)
-        for (const child of children.items) delegatedChildren.add(child.id)
+        for (const child of children.items) enqueueChild(child.id)
       }
-      for (const childId of delegatedChildren) {
+      // Traverse delegated descendants recursively (depth-2+ orchestrator workers + live in-flight delegations) (#207).
+      while (queue.length > 0) {
+        const childId = queue.shift()!
         const owner = await artifactSession(childId)
-        if (owner?.sessionId === conversationId) await scanEntries(childId, entry => collectOutput(entry, owner, false))
+        if (owner?.sessionId !== conversationId) continue
+        await scanEntries(childId, entry => {
+          collectOutput(entry, owner, false)
+          for (const delegated of delegationDetailsFrom(entry)) {
+            enqueueChild(delegated.conversationId as ConversationId)
+          }
+        })
+        const childLive = await harness.snapshot(LiveDoc, childId, ctx)
+        for (const slot of [...(childLive?.tools ?? []), ...(childLive?.nestedTools ?? [])]) {
+          const delegated = delegationDetailsOf((slot as { details?: unknown }).details)
+          if (delegated) enqueueChild(delegated.conversationId as ConversationId)
+        }
       }
       const result = [...inputs.values()]
       for (const record of [...outputs.values()].sort((a, b) => b.id - a.id)) {
