@@ -5,7 +5,7 @@ import { api } from './api.ts'
 import { ColorModeQuickSwitch } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
-import { useUiPlugins } from './plugins.tsx'
+import { useHarnessLab, useUiPlugins } from './plugins.tsx'
 import type { ControlPage, WorkspaceSidebarProps } from './plugins.tsx'
 import type { SandboxSettingsResponse, Session, SessionGitStatus, Workspace, WorkspaceFolderSelection } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
@@ -27,7 +27,11 @@ export const navigationItems: readonly { page: ControlPage; labelKey: MessageKey
 export function PanelLinks({ page, open }: { page: ControlPage | null; open: (page: ControlPage) => void }) {
   const { t } = useI18n()
   const plugins = useUiPlugins()
-  const available = navigationItems.filter(item => (item.page === 'plugins' || item.page === 'profiles') || plugins.some(plugin => plugin.id === item.page && plugin.installed))
+  const developerTools = useHarnessLab()
+  const available = navigationItems.filter(item => {
+    if (item.page === 'evaluations' && !developerTools) return false
+    return (item.page === 'plugins' || item.page === 'profiles') || plugins.some(plugin => plugin.id === item.page && plugin.installed)
+  })
   return <nav className="sidebar-panels" aria-label={t('nav.panels')}>
     {available.map(({ page: target, labelKey, icon: Icon }) => <button className="btn btn-ghost session-item" type="button" key={target}
       aria-current={page === target ? 'page' : undefined} onClick={() => open(target)}><Icon size={16} />{t(labelKey)}</button>)}

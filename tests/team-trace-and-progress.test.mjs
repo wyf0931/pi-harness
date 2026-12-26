@@ -171,6 +171,7 @@ test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges,
     // 3. Verify Chrome UI: expandable TeamProgressTree + one-click View trace + member filter + 390px
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     await page.goto(`${host.url}/?session=${session.id}`)
     const tree = page.locator('.team-progress-tree')
     await tree.waitFor()
@@ -554,6 +555,7 @@ test('#207: Orchestrator worker write files appear in Chat files/Library and cli
     // 2. Chrome UI: clicking METRIC_DECISION.md chip in TeamProgressTree opens right drawer directly into file preview!
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     await page.goto(`${host.url}/?session=${session.id}`)
     const fileChip = page.locator('.team-progress-artifact', { hasText: 'METRIC_DECISION.md' }).first()
     await fileChip.waitFor()

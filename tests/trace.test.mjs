@@ -54,6 +54,7 @@ test('Trace numbers runs in trigger order across pages and defaults to the lates
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage()
+    await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     await page.goto(host.url + '?session=' + session.id + '&trace=latest')
     const picker = page.getByRole('combobox', { name: 'Select run' })
     const list = page.getByRole('listbox', { name: 'Select run' })
@@ -149,6 +150,11 @@ test('real Qwen model and write steps survive restart, project redacted details,
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] })
+    await page.addInitScript(() => {
+      if (localStorage.getItem('ohmyagent.removed-ui-plugins') === null && localStorage.getItem('ohmyagent.enabled-ui-plugins') === null) {
+        localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools')
+      }
+    })
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(host.url + '?session=' + session.id)
@@ -157,7 +163,7 @@ test('real Qwen model and write steps survive restart, project redacted details,
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'General', exact: true }).click()
-    const traceSwitch = settings.getByRole('switch', { name: 'Show chat Trace' })
+    const traceSwitch = settings.getByRole('switch', { name: /Enable Harness Lab/ })
     assert.equal(await traceSwitch.isChecked(), true)
     await traceSwitch.click()
     assert.equal(await traceSwitch.isChecked(), false)

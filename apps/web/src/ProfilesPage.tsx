@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Brain, ChevronDown, MessageSquarePlus, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, Brain, ChevronDown, MessageSquarePlus, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, NEW_AGENT_DEFAULT_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, FieldHelp, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, errorText, FieldHelp, fieldValue, IconAction, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
+import { useHarnessLab } from './plugins.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
@@ -69,6 +70,22 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
     enabled: view === 'discover',
     onChanged: async () => { changed?.() },
   })
+  if (editor) {
+    return <div className="control-list">
+      <ProfileFullEditor
+        initial={editor === 'new' ? undefined : editor}
+        sandboxSettings={sandbox.data}
+        close={() => setEditor(undefined)}
+        saved={(profile, updatedSandbox) => {
+          if (updatedSandbox) sandbox.setData(updatedSandbox)
+          added(profile)
+          changed?.()
+          setEditor(undefined)
+        }}
+      />
+    </div>
+  }
+
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
@@ -132,15 +149,6 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
       </article>
       })}
     </div>}
-    {editor && <ProfileDialog initial={editor === 'new' ? undefined : editor}
-      sandboxSettings={sandbox.data}
-      close={() => setEditor(undefined)}
-      saved={(profile, updatedSandbox) => {
-        if (updatedSandbox) sandbox.setData(updatedSandbox)
-        added(profile)
-        changed?.()
-        setEditor(undefined)
-      }} />}
     {memoryProfile && <ProfileMemoryDialog profile={memoryProfile} close={() => setMemoryProfile(undefined)} />}
     {deleting && <DeleteDialog title={t('profiles.deleteProfileTitle', { name: deleting.name })}
       description={t('profiles.deleteProfileDesc', { name: deleting.name })}
@@ -149,32 +157,29 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
   </div>
 }
 
-const profileTabs: readonly { id: 'Basic' | 'Tools' | 'Routing' | 'Skills' | 'Extensions' | 'MCP' | 'Memory' | 'Sandbox'; labelKey: MessageKey }[] = [
-  { id: 'Basic', labelKey: 'profiles.tabBasic' },
+const capabilityTabs: readonly { id: 'Tools' | 'Skills' | 'MCP' | 'Extensions'; labelKey: MessageKey }[] = [
   { id: 'Tools', labelKey: 'profiles.tabTools' },
-  { id: 'Routing', labelKey: 'profiles.tabRouting' },
   { id: 'Skills', labelKey: 'profiles.tabSkills' },
-  { id: 'Extensions', labelKey: 'profiles.tabExtensions' },
   { id: 'MCP', labelKey: 'profiles.tabMcp' },
-  { id: 'Memory', labelKey: 'profiles.tabMemory' },
-  { id: 'Sandbox', labelKey: 'profiles.tabSandbox' },
+  { id: 'Extensions', labelKey: 'profiles.tabExtensions' },
 ] as const
-type ProfileTab = typeof profileTabs[number]['id']
+type CapabilityTab = typeof capabilityTabs[number]['id']
 
 function toggleSelection(current: string[], value: string, checked: boolean) {
   return checked ? (current.includes(value) ? current : [...current, value]) : current.filter(item => item !== value)
 }
 
-function ProfileDialog({ initial, sandboxSettings, close, saved }: {
+function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
   initial?: AgentProfile
   sandboxSettings?: SandboxSettingsResponse
   close: () => void
   saved: (profile: AgentProfile, updatedSandbox?: SandboxSettingsResponse) => void
 }) {
   const { t } = useI18n()
+  const developerTools = useHarnessLab()
   const isDefault = initial?.id === DEFAULT_PROFILE_ID
   const id = useId()
-  const [activeTab, setActiveTab] = useState<ProfileTab>('Basic')
+  const [capTab, setCapTab] = useState<CapabilityTab>('Tools')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inheritSkills, setInheritSkills] = useState(Boolean(isDefault && initial?.inheritSkills !== false))
@@ -205,6 +210,14 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
     draftFromOverride(initial ? sandboxSettings?.policy.profileOverrides[initial.id] : undefined),
   )
   const [sandboxDirty, setSandboxDirty] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(
+    initial && (
+      initial.stageRouting?.enabled ||
+      initial.memory?.enabled ||
+      initial.worktreeDefault === 'new' ||
+      Boolean(sandboxSettings?.policy.profileOverrides[initial.id])
+    ),
+  ))
 
   useEffect(() => {
     if (sandboxSettings) return
@@ -240,30 +253,47 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
     ? knownMcpNames.filter(name => !servers.some(server => server.name === name))
     : undefined
 
-  function panel(tab: ProfileTab) {
-    return { role: 'tabpanel', id: `${id}-${tab}-panel`, 'aria-labelledby': `${id}-${tab}-tab`, hidden: tab !== activeTab,
-      className: 'profile-editor-panel', tabIndex: 0 }
+  const editorTitle = isDefault
+    ? t('profiles.editDefaultProfile')
+    : initial
+      ? t('profiles.editProfileNamed', { name: initial.name })
+      : t('profiles.newProfile')
+
+  function capPanel(tab: CapabilityTab) {
+    return {
+      role: 'tabpanel' as const,
+      id: `${id}-${tab}-panel`,
+      'aria-labelledby': `${id}-${tab}-tab`,
+      hidden: tab !== capTab,
+      className: 'profile-cap-panel',
+      tabIndex: 0,
+    }
   }
 
-  return <Overlay className="profile-editor"
-    title={isDefault ? t('profiles.editDefaultProfile') : initial ? t('profiles.editProfileNamed', { name: initial.name }) : t('profiles.newProfile')}
-    close={close} busy={busy}>
-    <form className="control-form" noValidate onSubmit={async event => {
+  return <section className="profile-full-editor" aria-label={editorTitle}>
+    <header className="profile-editor-topbar">
+      <button className="btn btn-ghost btn-sm profile-back-btn" type="button" disabled={busy} onClick={close}>
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>{t('profiles.backToAgents')}</span>
+      </button>
+      <h2>{editorTitle}</h2>
+    </header>
+
+    <form className="control-form profile-full-form" noValidate onSubmit={async event => {
       const form = capture(event)
       const invalid = event.currentTarget.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:invalid, textarea:invalid')
       if (invalid) {
-        setActiveTab('Basic')
         requestAnimationFrame(() => invalid.reportValidity())
         return
       }
       if (routingEnabled && (!routingRoles.plan || !routingRoles.execute)) {
-        setActiveTab('Routing')
+        setAdvancedOpen(true)
         setError(t('profiles.routingNeedModels'))
         return
       }
       const parsedReplans = Number(routingMaxReplans)
       if (routingMaxReplans.trim() === '' || !Number.isInteger(parsedReplans) || parsedReplans < 0 || parsedReplans > 10) {
-        setActiveTab('Routing')
+        setAdvancedOpen(true)
         setError(t('models.stageMaxReplansHint'))
         return
       }
@@ -303,298 +333,364 @@ function ProfileDialog({ initial, sandboxSettings, close, saved }: {
       } catch (cause) { setError(errorText(cause)) }
       finally { setBusy(false) }
     }}>
-      <div className="app-tabs profile-editor-tabs" role="tablist" aria-label={t('profiles.settingsTabsAria')} onKeyDown={event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-        event.preventDefault()
-        const index = profileTabs.findIndex(tab => tab.id === activeTab)
-        const step = event.key === 'ArrowRight' ? 1 : -1
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? profileTabs.length - 1 : (index + step + profileTabs.length) % profileTabs.length
-        setActiveTab(profileTabs[next].id)
-        event.currentTarget.querySelectorAll('button')[next]?.focus()
-      }}>
-        {profileTabs.map(({ id: tab, labelKey }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
-          aria-controls={`${id}-${tab}-panel`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
-          onClick={() => setActiveTab(tab)}>{t(labelKey)}</button>)}
-      </div>
-      <div {...panel('Basic')} className="profile-editor-panel profile-basic">
-        {!isDefault && <label className="profile-basic-wide">{t('common.name')}<input className="input" name="name" required maxLength={80} defaultValue={initial?.name} /></label>}
-        <label className="profile-basic-wide">{t('common.description')}<input className="input" name="description" maxLength={280} defaultValue={initial?.description} /></label>
-        <label className="profile-basic-wide">{t('profiles.instructions')}<textarea className="textarea" name="instructions" rows={5} required maxLength={20_000}
-          defaultValue={initial?.instructions} /></label>
-        <div className="control-form-field profile-basic-wide">
-          <span className="control-form-label">{t('profiles.worktreeDefaultLabel')}</span>
-          <Select ariaLabel={t('profiles.worktreeDefaultLabel')} name="worktreeDefault" value={worktreeDefault} disabled={busy}
-            onChange={value => setWorktreeDefault(value as ProfileWorktreeDefault)}>
-            <option value="off">{t('profiles.worktreeDefaultOff')}</option>
-            <option value="new">{t('profiles.worktreeDefaultNew')}</option>
-          </Select>
-          <span className="control-muted">{t('profiles.worktreeDefaultHint')}</span>
+      {/* Primary Section 1: Identity & Instructions */}
+      <section className="profile-editor-section surface-card" aria-labelledby={`${id}-identity`}>
+        <h3 id={`${id}-identity`} className="profile-section-title">{t('profiles.sectionIdentity')}</h3>
+        <div className="profile-basic">
+          {!isDefault && <label>{t('common.name')}<input className="input" name="name" required maxLength={80} defaultValue={initial?.name} /></label>}
+          <label className={isDefault ? 'profile-basic-wide' : undefined}>{t('common.description')}<input className="input" name="description" maxLength={280} defaultValue={initial?.description} /></label>
+          <label className="profile-basic-wide">{t('profiles.instructions')}<textarea className="textarea profile-instructions-area" name="instructions" rows={7} required maxLength={20_000}
+            defaultValue={initial?.instructions} /></label>
         </div>
-      </div>
-      <div {...panel('Tools')}>
-        <ToolChoices
-          selected={initial?.tools}
-          memoryEnabled={memoryEnabled}
-          memoryMode={memoryMode}
-          mcpCount={selectedMcp.length}
-          extensionCount={selectedExtensions.length}
-          inheritExtensions={inheritExtensions}
-        />
-      </div>
-      <div {...panel('Routing')}>
-        <label className="check-field profile-orchestration-toggle">
-          <input className="toggle toggle-sm" type="checkbox" role="switch" checked={routingEnabled} disabled={busy}
-            aria-label={t('profiles.routingEnabled')}
-            onChange={event => {
-              const next = event.target.checked
-              setRoutingEnabled(next)
-              if (next && !routingRoles.plan && !routingRoles.execute && models.data) {
-                setRoutingRoles({
-                  plan: models.data.stageRouting.plan, execute: models.data.stageRouting.execute,
-                  verify: models.data.stageRouting.verify ?? null,
-                })
-                setRoutingMaxReplans(String(models.data.stageRouting.maxReplans))
-              }
-            }} />
-          <span>{t('profiles.routingEnabled')}</span>
-        </label>
-        <p className="control-muted">{routingEnabled ? t('profiles.routingModeHint') : t('profiles.routingOffHint')}</p>
-        {!routingEnabled && models.data && <section className="profile-tool-group">
-          <div className="profile-tool-group-header">
-            <h3 className="profile-tool-group-title">{t('profiles.defaultModel')}</h3>
-            <span className="profile-tool-group-description">{t('profiles.defaultModelHint')}</span>
-          </div>
+      </section>
+
+      {/* Primary Section 2: Model */}
+      <section className="profile-editor-section surface-card" aria-labelledby={`${id}-model`}>
+        <div className="profile-tool-group-header">
+          <h3 id={`${id}-model`} className="profile-section-title">{t('profiles.defaultModel')}</h3>
+          <span className="profile-tool-group-description">{routingEnabled ? t('profiles.routingModeHint') : t('profiles.defaultModelHint')}</span>
+        </div>
+        {!routingEnabled && models.data && (
           <SingleModelField options={models.data.stageRouting.options} value={defaultModel}
             onChange={setDefaultModel} disabled={busy} ariaLabel={t('profiles.defaultModel')} />
-        </section>}
-        {routingEnabled && <>
-          {models.data && <StageRoutingFields options={models.data.stageRouting.options}
-            value={routingRoles} disabled={busy} onChange={setRoutingRoles} />}
-          <StageMaxReplansField value={routingMaxReplans} disabled={busy} onChange={setRoutingMaxReplans} />
-        </>}
-      </div>
-      <div {...panel('Skills')}>
-        {isDefault && <label className="check-field">
-          <input className="checkbox checkbox-sm" type="checkbox" checked={inheritSkills}
-            onChange={event => setInheritSkills(event.target.checked)} />{t('profiles.inheritSkillsLabel')}
-        </label>}
-        {!inheritSkills && <p className="control-muted">{t('profiles.skillsHint')}</p>}
-        {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
-        {!inheritSkills && skillGroups?.length === 0 && !unavailableSkills?.length && <p className="control-muted">{t('profiles.noGlobalSkills')}</p>}
-        <div className="profile-resource-groups" hidden={inheritSkills}>
-          {skillGroups?.map(group => <section className="profile-tool-group" role="group"
-            aria-labelledby={`${id}-skill-${group.id}`} key={group.id}>
-            <div className="profile-tool-group-header">
-              <h3 className="profile-tool-group-title" id={`${id}-skill-${group.id}`}>{t(skillGroupKeys[group.id].label)}</h3>
-              <span className="profile-tool-group-description">{t(skillGroupKeys[group.id].desc)}</span>
-            </div>
-            <div className="profile-resource-grid">
-              {group.skills.map(item => <label className="check-field profile-tool-item" key={item.id}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
-                  disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
-                  onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
-                <span className="profile-item-name">{item.name}</span>
-                {item.hidden && <span className="profile-item-meta">{t('common.hidden')}</span>}
-              </label>)}
-            </div>
-          </section>)}
-          {Boolean(unavailableSkills?.length) && <section className="profile-tool-group" role="group"
-            aria-labelledby={`${id}-skill-unavailable`}>
-            <div className="profile-tool-group-header">
-              <h3 className="profile-tool-group-title" id={`${id}-skill-unavailable`}>{t('profiles.skillGroupUnavailable')}</h3>
-              <span className="profile-tool-group-description" role="status">{t('profiles.skillUnavailableDesc')}</span>
-            </div>
-            <div className="profile-resource-grid">
-              {unavailableSkills?.map(skillId => <label className="check-field profile-tool-item" key={skillId}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
-                  checked={selectedSkills.includes(skillId)}
-                  onChange={event => setSelectedSkills(current => toggleSelection(current, skillId, event.target.checked))} />
-                <span className="profile-item-name">{t('profiles.skillUnavailableItem', { id: skillId })}</span>
-              </label>)}
-            </div>
-          </section>}
+        )}
+        {routingEnabled && (
+          <p className="control-muted">{t('profiles.modelOverriddenByRouting')}</p>
+        )}
+      </section>
+
+      {/* Primary Section 3: Core Capabilities */}
+      <section className="profile-editor-section surface-card" aria-labelledby={`${id}-capabilities`}>
+        <div className="profile-capabilities-head">
+          <h3 id={`${id}-capabilities`} className="profile-section-title">{t('profiles.sectionCapabilities')}</h3>
+          <div className="app-tabs profile-cap-tabs" role="tablist" aria-label={t('profiles.settingsTabsAria')} onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const index = capabilityTabs.findIndex(tab => tab.id === capTab)
+            const step = event.key === 'ArrowRight' ? 1 : -1
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? capabilityTabs.length - 1 : (index + step + capabilityTabs.length) % capabilityTabs.length
+            setCapTab(capabilityTabs[next].id)
+            event.currentTarget.querySelectorAll('button')[next]?.focus()
+          }}>
+            {capabilityTabs.map(({ id: tab, labelKey }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
+              aria-controls={`${id}-${tab}-panel`} aria-selected={capTab === tab} tabIndex={capTab === tab ? 0 : -1}
+              onClick={() => setCapTab(tab)}>{t(labelKey)}</button>)}
+          </div>
         </div>
-      </div>
-      <div {...panel('Extensions')}>
-        {isDefault && <label className="check-field">
-          <input className="checkbox checkbox-sm" type="checkbox" checked={inheritExtensions}
-            onChange={event => setInheritExtensions(event.target.checked)} />{t('profiles.inheritExtensionsLabel')}
-        </label>}
-        {!inheritExtensions && <p className="control-muted">{t('profiles.extensionsHint')}</p>}
-        {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
-        {!inheritExtensions && extensionGroups?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">{t('profiles.noGlobalExtensions')}</p>}
-        <div className="profile-resource-groups" hidden={inheritExtensions}>
-          {extensionGroups?.map(group => {
-            const label = t(extGroupKeys[group.id].label)
-            const desc = t(extGroupKeys[group.id].desc)
-            const items = <div className="profile-resource-grid">
-              {group.extensions.map(item => <label className="check-field profile-tool-item" key={item.id}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
-                  disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
-                  onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
-                <span className="profile-item-name">{item.name}</span>
-                <span className="profile-item-meta">
-                  {group.id === 'tools'
-                    ? t('extensions.toolsCount', { count: item.tools.length })
-                    : group.id === 'incompatible'
-                      ? (item.compatibility === 'unsupported'
-                        ? t('extensions.unsupported')
-                        : item.error ? t('extensions.error') : t('extensions.tuiOnly'))
-                      : item.source}
-                  {item.hidden ? ` · ${t('common.hidden')}` : ''}
-                </span>
-              </label>)}
-            </div>
-            if (group.collapsible) {
-              const hasSelected = group.extensions.some(item => selectedExtensions.includes(item.id))
-              return <details className="profile-tool-group profile-extension-secondary" key={group.id} open={hasSelected}>
-                <summary className="profile-tool-group-summary">
-                  <span className="profile-tool-group-title">{label} ({group.extensions.length})</span>
-                  <span className="profile-tool-group-description">{desc}</span>
-                  <ChevronDown size={14} aria-hidden="true" />
-                </summary>
-                {items}
-              </details>
-            }
-            return <section className="profile-tool-group" role="group"
-              aria-labelledby={`${id}-ext-${group.id}`} key={group.id}>
+
+        <div {...capPanel('Tools')}>
+          <ToolChoices
+            selected={initial?.tools}
+            memoryEnabled={memoryEnabled}
+            memoryMode={memoryMode}
+            mcpCount={selectedMcp.length}
+            extensionCount={selectedExtensions.length}
+            inheritExtensions={inheritExtensions}
+          />
+        </div>
+
+        <div {...capPanel('Skills')}>
+          {isDefault && <label className="check-field">
+            <input className="checkbox checkbox-sm" type="checkbox" checked={inheritSkills}
+              onChange={event => setInheritSkills(event.target.checked)} />{t('profiles.inheritSkillsLabel')}
+          </label>}
+          {!inheritSkills && <p className="control-muted">{t('profiles.skillsHint')}</p>}
+          {!inheritSkills && skills.error && <p role="alert">{skills.error}</p>}
+          {!inheritSkills && skillGroups?.length === 0 && !unavailableSkills?.length && <p className="control-muted">{t('profiles.noGlobalSkills')}</p>}
+          <div className="profile-resource-groups" hidden={inheritSkills}>
+            {skillGroups?.map(group => <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-skill-${group.id}`} key={group.id}>
               <div className="profile-tool-group-header">
-                <h3 className="profile-tool-group-title" id={`${id}-ext-${group.id}`}>{label}</h3>
-                <span className="profile-tool-group-description">{desc}</span>
+                <h4 className="profile-tool-group-title" id={`${id}-skill-${group.id}`}>{t(skillGroupKeys[group.id].label)}</h4>
+                <span className="profile-tool-group-description">{t(skillGroupKeys[group.id].desc)}</span>
               </div>
-              {items}
-            </section>
-          })}
-          {Boolean(unavailableExtensions?.length) && <section className="profile-tool-group" role="group"
-            aria-labelledby={`${id}-ext-unavailable`}>
-            <div className="profile-tool-group-header">
-              <h3 className="profile-tool-group-title" id={`${id}-ext-unavailable`}>{t('profiles.extGroupUnavailable')}</h3>
-              <span className="profile-tool-group-description" role="status">{t('profiles.extUnavailableDesc')}</span>
-            </div>
-            <div className="profile-resource-grid">
-              {unavailableExtensions?.map(extId => <label className="check-field profile-tool-item" key={extId}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={extId} disabled={inheritExtensions}
-                  checked={selectedExtensions.includes(extId)}
-                  onChange={event => setSelectedExtensions(current => toggleSelection(current, extId, event.target.checked))} />
-                <span className="profile-item-name">{t('profiles.extUnavailableItem', { id: extId })}</span>
-              </label>)}
-            </div>
-          </section>}
+              <div className="profile-resource-grid">
+                {group.skills.map(item => <label className="check-field profile-tool-item" key={item.id}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={item.id} aria-label={item.name}
+                    disabled={inheritSkills} checked={selectedSkills.includes(item.id)}
+                    onChange={event => setSelectedSkills(current => toggleSelection(current, item.id, event.target.checked))} />
+                  <span className="profile-item-name">{item.name}</span>
+                  {item.hidden && <span className="profile-item-meta">{t('common.hidden')}</span>}
+                </label>)}
+              </div>
+            </section>)}
+            {Boolean(unavailableSkills?.length) && <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-skill-unavailable`}>
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title" id={`${id}-skill-unavailable`}>{t('profiles.skillGroupUnavailable')}</h4>
+                <span className="profile-tool-group-description" role="status">{t('profiles.skillUnavailableDesc')}</span>
+              </div>
+              <div className="profile-resource-grid">
+                {unavailableSkills?.map(skillId => <label className="check-field profile-tool-item" key={skillId}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="skill" value={skillId} disabled={inheritSkills}
+                    checked={selectedSkills.includes(skillId)}
+                    onChange={event => setSelectedSkills(current => toggleSelection(current, skillId, event.target.checked))} />
+                  <span className="profile-item-name">{t('profiles.skillUnavailableItem', { id: skillId })}</span>
+                </label>)}
+              </div>
+            </section>}
+          </div>
         </div>
-      </div>
-      <div {...panel('MCP')}>
-        <p className="control-muted">{t('profiles.mcpHint')}</p>
-        {integrations.error && <p role="alert">{integrations.error}</p>}
-        {integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
-        {servers?.map(server => server.issue && selectedMcp.includes(server.name) &&
-          <p key={server.name} className="control-message" role="status">{server.name}: {server.issue}</p>)}
-        {mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">{t('profiles.noMcpConfigured')}</p>}
-        <div className="profile-resource-groups">
-          {mcpGroups?.map(group => <section className="profile-tool-group" role="group"
-            aria-labelledby={`${id}-mcp-${group.id}`} key={group.id}>
-            <div className="profile-tool-group-header">
-              <h3 className="profile-tool-group-title" id={`${id}-mcp-${group.id}`}>{t(mcpGroupKeys[group.id].label)}</h3>
-              <span className="profile-tool-group-description">{t(mcpGroupKeys[group.id].desc)}</span>
-            </div>
-            <div className="profile-resource-grid">
-              {group.servers.map(server => <label className="check-field profile-tool-item" key={server.name} title={server.issue}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} aria-label={server.name}
-                  checked={selectedMcp.includes(server.name)}
-                  onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />
-                <span className="profile-item-name">{server.name}</span>
-                <span className="profile-item-meta">
-                  {server.tools.length > 0
-                    ? t('extensions.toolsCount', { count: server.tools.length })
-                    : server.transport === 'http' ? 'Streamable HTTP' : 'stdio'}
+
+        <div {...capPanel('MCP')}>
+          <p className="control-muted">{t('profiles.mcpHint')}</p>
+          {integrations.error && <p role="alert">{integrations.error}</p>}
+          {integrations.data?.issue && <p className="control-muted" role="status">{integrations.data.issue}</p>}
+          {servers?.map(server => server.issue && selectedMcp.includes(server.name) &&
+            <p key={server.name} className="control-message" role="status">{server.name}: {server.issue}</p>)}
+          {mcpGroups?.length === 0 && !unavailableServers?.length && <p className="control-muted">{t('profiles.noMcpConfigured')}</p>}
+          <div className="profile-resource-groups">
+            {mcpGroups?.map(group => <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-mcp-${group.id}`} key={group.id}>
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title" id={`${id}-mcp-${group.id}`}>{t(mcpGroupKeys[group.id].label)}</h4>
+                <span className="profile-tool-group-description">{t(mcpGroupKeys[group.id].desc)}</span>
+              </div>
+              <div className="profile-resource-grid">
+                {group.servers.map(server => <label className="check-field profile-tool-item" key={server.name} title={server.issue}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={server.name} aria-label={server.name}
+                    checked={selectedMcp.includes(server.name)}
+                    onChange={event => setSelectedMcp(current => toggleSelection(current, server.name, event.target.checked))} />
+                  <span className="profile-item-name">{server.name}</span>
+                  <span className="profile-item-meta">
+                    {server.tools.length > 0
+                      ? t('extensions.toolsCount', { count: server.tools.length })
+                      : server.transport === 'http' ? 'Streamable HTTP' : 'stdio'}
+                  </span>
+                </label>)}
+              </div>
+            </section>)}
+            {Boolean(unavailableServers?.length) && <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-mcp-unavailable`}>
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title" id={`${id}-mcp-unavailable`}>{t('profiles.mcpGroupUnavailable')}</h4>
+                <span className="profile-tool-group-description" role="status">{t('profiles.mcpUnavailableDesc')}</span>
+              </div>
+              <div className="profile-resource-grid">
+                {unavailableServers?.map(name => <label className="check-field profile-tool-item" key={name}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name}
+                    checked={selectedMcp.includes(name)}
+                    onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
+                  <span className="profile-item-name">{t('profiles.mcpUnavailableItem', { name })}</span>
+                </label>)}
+              </div>
+            </section>}
+          </div>
+        </div>
+
+        <div {...capPanel('Extensions')}>
+          {isDefault && <label className="check-field">
+            <input className="checkbox checkbox-sm" type="checkbox" checked={inheritExtensions}
+              onChange={event => setInheritExtensions(event.target.checked)} />{t('profiles.inheritExtensionsLabel')}
+          </label>}
+          {!inheritExtensions && <p className="control-muted">{t('profiles.extensionsHint')}</p>}
+          {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
+          {!inheritExtensions && extensionGroups?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">{t('profiles.noGlobalExtensions')}</p>}
+          <div className="profile-resource-groups" hidden={inheritExtensions}>
+            {extensionGroups?.map(group => {
+              const label = t(extGroupKeys[group.id].label)
+              const desc = t(extGroupKeys[group.id].desc)
+              const items = <div className="profile-resource-grid">
+                {group.extensions.map(item => <label className="check-field profile-tool-item" key={item.id}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={item.id} aria-label={item.name}
+                    disabled={inheritExtensions} checked={selectedExtensions.includes(item.id)}
+                    onChange={event => setSelectedExtensions(current => toggleSelection(current, item.id, event.target.checked))} />
+                  <span className="profile-item-name">{item.name}</span>
+                  <span className="profile-item-meta">
+                    {group.id === 'tools'
+                      ? t('extensions.toolsCount', { count: item.tools.length })
+                      : group.id === 'incompatible'
+                        ? (item.compatibility === 'unsupported'
+                          ? t('extensions.unsupported')
+                          : item.error ? t('extensions.error') : t('extensions.tuiOnly'))
+                        : item.source}
+                    {item.hidden ? ` · ${t('common.hidden')}` : ''}
+                  </span>
+                </label>)}
+              </div>
+              if (group.collapsible) {
+                const hasSelected = group.extensions.some(item => selectedExtensions.includes(item.id))
+                return <details className="profile-tool-group profile-extension-secondary" key={group.id} open={hasSelected}>
+                  <summary className="profile-tool-group-summary">
+                    <span className="profile-tool-group-title">{label} ({group.extensions.length})</span>
+                    <span className="profile-tool-group-description">{desc}</span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </summary>
+                  {items}
+                </details>
+              }
+              return <section className="profile-tool-group" role="group"
+                aria-labelledby={`${id}-ext-${group.id}`} key={group.id}>
+                <div className="profile-tool-group-header">
+                  <h4 className="profile-tool-group-title" id={`${id}-ext-${group.id}`}>{label}</h4>
+                  <span className="profile-tool-group-description">{desc}</span>
+                </div>
+                {items}
+              </section>
+            })}
+            {Boolean(unavailableExtensions?.length) && <section className="profile-tool-group" role="group"
+              aria-labelledby={`${id}-ext-unavailable`}>
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title" id={`${id}-ext-unavailable`}>{t('profiles.extGroupUnavailable')}</h4>
+                <span className="profile-tool-group-description" role="status">{t('profiles.extUnavailableDesc')}</span>
+              </div>
+              <div className="profile-resource-grid">
+                {unavailableExtensions?.map(extId => <label className="check-field profile-tool-item" key={extId}>
+                  <input className="checkbox checkbox-sm" type="checkbox" name="extension" value={extId} disabled={inheritExtensions}
+                    checked={selectedExtensions.includes(extId)}
+                    onChange={event => setSelectedExtensions(current => toggleSelection(current, extId, event.target.checked))} />
+                  <span className="profile-item-name">{t('profiles.extUnavailableItem', { id: extId })}</span>
+                </label>)}
+              </div>
+            </section>}
+          </div>
+        </div>
+      </section>
+
+      {/* Collapsible Advanced Settings */}
+      <details
+        className="surface-disclosure profile-advanced-disclosure"
+        open={advancedOpen}
+        onToggle={event => setAdvancedOpen(event.currentTarget.open)}
+      >
+        <summary className="surface-disclosure-summary">
+          <div className="surface-disclosure-heading">
+            <span>{t('profiles.advancedSettings')}</span>
+            <span className="control-muted">{t('profiles.advancedSettingsHint')}</span>
+          </div>
+          <ChevronDown size={15} aria-hidden="true" />
+        </summary>
+
+        <div className="surface-disclosure-body profile-advanced-body">
+          {/* Stage Orchestration */}
+          <section className="profile-advanced-card" aria-labelledby={`${id}-routing`}>
+            <h3 id={`${id}-routing`} className="profile-section-title">{t('profiles.tabRouting')}</h3>
+            <label className="check-field profile-orchestration-toggle">
+              <input className="toggle toggle-sm" type="checkbox" role="switch" checked={routingEnabled} disabled={busy}
+                aria-label={t('profiles.routingEnabled')}
+                onChange={event => {
+                  const next = event.target.checked
+                  setRoutingEnabled(next)
+                  if (next && !routingRoles.plan && !routingRoles.execute && models.data) {
+                    setRoutingRoles({
+                      plan: models.data.stageRouting.plan, execute: models.data.stageRouting.execute,
+                      verify: models.data.stageRouting.verify ?? null,
+                    })
+                    setRoutingMaxReplans(String(models.data.stageRouting.maxReplans))
+                  }
+                }} />
+              <span>{t('profiles.routingEnabled')}</span>
+            </label>
+            <p className="control-muted">{routingEnabled ? t('profiles.routingModeHint') : t('profiles.routingOffHint')}</p>
+            {routingEnabled && <>
+              {models.data && <StageRoutingFields options={models.data.stageRouting.options}
+                value={routingRoles} disabled={busy} onChange={setRoutingRoles} />}
+              <StageMaxReplansField value={routingMaxReplans} disabled={busy} onChange={setRoutingMaxReplans} />
+            </>}
+          </section>
+
+          {/* Persistent Memory */}
+          <section className="profile-advanced-card profile-memory-panel" aria-labelledby={`${id}-memory`}>
+            <h3 id={`${id}-memory`} className="profile-section-title">{t('profiles.tabMemory')}</h3>
+            <label className="check-field profile-memory-toggle">
+              <input className="checkbox checkbox-sm" type="checkbox" name="memoryEnabled" checked={memoryEnabled}
+                onChange={event => setMemoryEnabled(event.target.checked)} />
+              {t('profiles.memoryEnabled')}
+            </label>
+            <p className="control-muted">
+              {memoryEnabled ? t('profiles.memoryEnabledHint') : t('profiles.memoryDisabledHint')}
+            </p>
+            {memoryEnabled && <section className="profile-tool-group" role="radiogroup" aria-labelledby={`${id}-memory-mode`}>
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title" id={`${id}-memory-mode`}>{t('profiles.memoryDiscoveryTitle')}</h4>
+                <span className="profile-tool-group-description">{t('profiles.memoryDiscoveryDesc')}</span>
+              </div>
+              <div className="memory-mode-grid">
+                <label className="memory-choice-card" data-selected={memoryMode === 'deferred' || undefined}>
+                  <input type="radio" name="memoryMode" value="deferred" checked={memoryMode === 'deferred'}
+                    onChange={() => setMemoryMode('deferred')} />
+                  <div className="memory-choice-body">
+                    <span className="memory-choice-title">{t('profiles.memoryDeferredTitle')}</span>
+                    <span className="memory-choice-desc">{t('profiles.memoryDeferredDesc')}</span>
+                  </div>
+                </label>
+                <label className="memory-choice-card" data-selected={memoryMode === 'direct' || undefined}>
+                  <input type="radio" name="memoryMode" value="direct" checked={memoryMode === 'direct'}
+                    onChange={() => setMemoryMode('direct')} />
+                  <div className="memory-choice-body">
+                    <span className="memory-choice-title">{t('profiles.memoryDirectTitle')}</span>
+                    <span className="memory-choice-desc">{t('profiles.memoryDirectDesc')}</span>
+                  </div>
+                </label>
+              </div>
+            </section>}
+            {memoryInfo.data && <div className="profile-tool-group profile-memory-summary">
+              <div className="profile-tool-group-header">
+                <h4 className="profile-tool-group-title">{t('profiles.memoryActiveBackend')}</h4>
+                <span className="memory-status-pill" data-status={memoryInfo.data.health.status}>
+                  {memoryInfo.data.health.status === 'ready' ? t('common.ready') : memoryInfo.data.health.status === 'unconfigured' ? t('profiles.memoryNeedsSetup') : t('mcp.errorStatus')}
                 </span>
-              </label>)}
-            </div>
-          </section>)}
-          {Boolean(unavailableServers?.length) && <section className="profile-tool-group" role="group"
-            aria-labelledby={`${id}-mcp-unavailable`}>
-            <div className="profile-tool-group-header">
-              <h3 className="profile-tool-group-title" id={`${id}-mcp-unavailable`}>{t('profiles.mcpGroupUnavailable')}</h3>
-              <span className="profile-tool-group-description" role="status">{t('profiles.mcpUnavailableDesc')}</span>
-            </div>
-            <div className="profile-resource-grid">
-              {unavailableServers?.map(name => <label className="check-field profile-tool-item" key={name}>
-                <input className="checkbox checkbox-sm" type="checkbox" name="mcp" value={name}
-                  checked={selectedMcp.includes(name)}
-                  onChange={event => setSelectedMcp(current => toggleSelection(current, name, event.target.checked))} />
-                <span className="profile-item-name">{t('profiles.mcpUnavailableItem', { name })}</span>
-              </label>)}
-            </div>
-          </section>}
-        </div>
-      </div>
-      <div {...panel('Memory')} className="profile-editor-panel profile-memory-panel">
-        <label className="check-field profile-memory-toggle">
-          <input className="checkbox checkbox-sm" type="checkbox" name="memoryEnabled" checked={memoryEnabled}
-            onChange={event => setMemoryEnabled(event.target.checked)} />
-          {t('profiles.memoryEnabled')}
-        </label>
-        <p className="control-muted">
-          {memoryEnabled ? t('profiles.memoryEnabledHint') : t('profiles.memoryDisabledHint')}
-        </p>
-        {memoryEnabled && <section className="profile-tool-group" role="radiogroup" aria-labelledby={`${id}-memory-mode`}>
-          <div className="profile-tool-group-header">
-            <h3 className="profile-tool-group-title" id={`${id}-memory-mode`}>{t('profiles.memoryDiscoveryTitle')}</h3>
-            <span className="profile-tool-group-description">{t('profiles.memoryDiscoveryDesc')}</span>
-          </div>
-          <div className="memory-mode-grid">
-            <label className="memory-choice-card" data-selected={memoryMode === 'deferred' || undefined}>
-              <input type="radio" name="memoryMode" value="deferred" checked={memoryMode === 'deferred'}
-                onChange={() => setMemoryMode('deferred')} />
-              <div className="memory-choice-body">
-                <span className="memory-choice-title">{t('profiles.memoryDeferredTitle')}</span>
-                <span className="memory-choice-desc">{t('profiles.memoryDeferredDesc')}</span>
               </div>
-            </label>
-            <label className="memory-choice-card" data-selected={memoryMode === 'direct' || undefined}>
-              <input type="radio" name="memoryMode" value="direct" checked={memoryMode === 'direct'}
-                onChange={() => setMemoryMode('direct')} />
-              <div className="memory-choice-body">
-                <span className="memory-choice-title">{t('profiles.memoryDirectTitle')}</span>
-                <span className="memory-choice-desc">{t('profiles.memoryDirectDesc')}</span>
+              <p className="control-muted">
+                {t('profiles.memoryBackendLocal')}
+                {initial && memoryInfo.data.health.profileCounts && ` · ${t('profiles.memoryStoredEntries', { count: memoryInfo.data.health.profileCounts[initial.id] ?? 0 })}`}
+              </p>
+              <p className="control-muted">{t('profiles.memoryManageInSettings')}</p>
+            </div>}
+          </section>
+
+          {/* OS Sandbox override */}
+          <section className="profile-advanced-card profile-sandbox-panel" aria-labelledby={`${id}-sandbox`}>
+            <div className="field-label-with-help">
+              <h3 id={`${id}-sandbox`} className="profile-section-title">{t('sandbox.heading')}</h3>
+              <FieldHelp label={t('sandbox.profileSectionHelpAria')}>
+                <span className="field-help-tooltip-desc">{t('sandbox.profileSectionHint')}</span>
+              </FieldHelp>
+            </div>
+            {sandboxData && <SandboxBaselineBanner policy={sandboxData.policy} status={sandboxData.status} />}
+            <SandboxScopeOverrideFields draft={sandboxDraft} disabled={busy}
+              onChange={next => { setSandboxDraft(next); setSandboxDirty(true) }} />
+            {overrideFromDraft(sandboxDraft) !== null && <div className="sandbox-reset-row">
+              <button className="btn btn-sm btn-ghost" type="button" disabled={busy}
+                onClick={() => { setSandboxDraft(draftFromOverride()); setSandboxDirty(true) }}>
+                <RotateCcw size={14} aria-hidden="true" /> {t('sandbox.resetOverride')}
+              </button>
+            </div>}
+          </section>
+
+          {/* Worktree default (Harness Lab only) */}
+          {developerTools && (
+            <section className="profile-advanced-card" aria-labelledby={`${id}-worktree`}>
+              <div className="control-form-field">
+                <span id={`${id}-worktree`} className="control-form-label">{t('profiles.worktreeDefaultLabel')}</span>
+                <Select ariaLabel={t('profiles.worktreeDefaultLabel')} name="worktreeDefault" value={worktreeDefault} disabled={busy}
+                  onChange={value => setWorktreeDefault(value as ProfileWorktreeDefault)}>
+                  <option value="off">{t('profiles.worktreeDefaultOff')}</option>
+                  <option value="new">{t('profiles.worktreeDefaultNew')}</option>
+                </Select>
+                <span className="control-muted">{t('profiles.worktreeDefaultHint')}</span>
               </div>
-            </label>
-          </div>
-        </section>}
-        {memoryInfo.data && <div className="profile-tool-group profile-memory-summary">
-          <div className="profile-tool-group-header">
-            <h3 className="profile-tool-group-title">{t('profiles.memoryActiveBackend')}</h3>
-            <span className="memory-status-pill" data-status={memoryInfo.data.health.status}>
-              {memoryInfo.data.health.status === 'ready' ? t('common.ready') : memoryInfo.data.health.status === 'unconfigured' ? t('profiles.memoryNeedsSetup') : t('mcp.errorStatus')}
-            </span>
-          </div>
-          <p className="control-muted">
-            {t('profiles.memoryBackendLocal')}
-            {initial && memoryInfo.data.health.profileCounts && ` · ${t('profiles.memoryStoredEntries', { count: memoryInfo.data.health.profileCounts[initial.id] ?? 0 })}`}
-          </p>
-          <p className="control-muted">{t('profiles.memoryManageInSettings')}</p>
-        </div>}
-      </div>
-      <div {...panel('Sandbox')} className="profile-editor-panel profile-sandbox-panel">
-        <div className="field-label-with-help">
-          <h3>{t('sandbox.heading')}</h3>
-          <FieldHelp label={t('sandbox.profileSectionHelpAria')}>
-            <span className="field-help-tooltip-desc">{t('sandbox.profileSectionHint')}</span>
-          </FieldHelp>
+            </section>
+          )}
         </div>
-        {sandboxData && <SandboxBaselineBanner policy={sandboxData.policy} status={sandboxData.status} />}
-        <SandboxScopeOverrideFields draft={sandboxDraft} disabled={busy}
-          onChange={next => { setSandboxDraft(next); setSandboxDirty(true) }} />
-        {overrideFromDraft(sandboxDraft) !== null && <div className="sandbox-reset-row">
-          <button className="btn btn-sm btn-ghost" type="button" disabled={busy}
-            onClick={() => { setSandboxDraft(draftFromOverride()); setSandboxDirty(true) }}>
-            <RotateCcw size={14} aria-hidden="true" /> {t('sandbox.resetOverride')}
-          </button>
-        </div>}
-      </div>
+      </details>
+
       {error && <p role="alert">{error}</p>}
-      <DialogActions action={initial ? 'Save' : 'Create'} close={close} busy={busy} disabled={(!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || !servers} />
+
+      <footer className="profile-editor-footer">
+        <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
+        <button
+          className="btn btn-primary"
+          type="submit"
+          disabled={busy || (!inheritSkills && !globalSkills) || (!inheritExtensions && !globalExtensions) || !servers}
+        >
+          {busy
+            ? (initial ? t('common.saving') : t('common.creating'))
+            : (initial ? t('profiles.saveAgent') : t('profiles.createAgent'))}
+        </button>
+      </footer>
     </form>
-  </Overlay>
+  </section>
 }
 
 function selectedTools(form: FormData) {

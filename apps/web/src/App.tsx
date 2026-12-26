@@ -10,17 +10,18 @@ import { useMentionMenu } from './ComposerMentions.tsx'
 import { OnboardingCard, StarterChips } from './OnboardingCard.tsx'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, ReactNode } from 'react'
-import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Search, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
+import { CommandPalette } from './CommandPalette.tsx'
 import { controls } from './control-api.ts'
 import { ChatFiles } from './ChatFiles.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
 import { resolveClientEffectiveSandbox } from './SandboxSettings.tsx'
 import type { ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
-import { Slot, useUiPlugins } from './plugins.tsx'
+import { Slot, useHarnessLab } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
 import { isImeComposing } from './keyboard.ts'
@@ -28,7 +29,7 @@ import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
 import { useAppearance } from './Appearance.tsx'
-import { emitShortcutAction, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
+import { emitShortcutAction, formatShortcut, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
 import { CHECK_FOR_UPDATES_EVENT, useDesktopApp, useDesktopUpdates } from './desktop.ts'
 
@@ -53,7 +54,8 @@ export function App() {
   const [completedSessions, setCompletedSessions] = useState<ReadonlySet<number>>(() => new Set())
   const [teams, setTeams] = useState<AgentTeam[]>([])
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
-  const developerTools = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
+  const developerTools = useHarnessLab()
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [draftWorkspace, setWorkspace] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ohmyagent.sidebar-collapsed') === 'true')
@@ -197,7 +199,9 @@ export function App() {
       const action = matchCustomShortcut(event, shortcutState.bindings)
       if (!action) return
       let handled = true
-      if (action === 'session.new') {
+      if (action === 'command.palette') {
+        setCommandPaletteOpen(true)
+      } else if (action === 'session.new') {
         if (!settings || !workspace) handled = false
         else startDraft()
       } else if (action === 'sidebar.toggle') {
@@ -367,6 +371,17 @@ export function App() {
         <button className="btn btn-ghost icon-button mobile-only" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)}><X size={19} /></button>
       </div>
       <button className="btn new-session" onClick={() => startDraft()} disabled={!settings || !workspace}><Plus size={18} /> {t('nav.newChat')}</button>
+      <button
+        type="button"
+        className="btn btn-ghost sidebar-command-trigger"
+        aria-label={t('commandPalette.openAria')}
+        title={t('commandPalette.openAria')}
+        onClick={() => { setDrawer(false); setCommandPaletteOpen(true) }}
+      >
+        <Search size={14} aria-hidden="true" />
+        <span className="sidebar-command-label">{t('commandPalette.triggerLabel')}</span>
+        <kbd>{formatShortcut(shortcutState.bindings['command.palette'])}</kbd>
+      </button>
       <Slot name="sidebar.panels" props={{ page, open: openPage }} />
       <Slot name="sidebar.workspaces" props={{
         workspaces: settings?.workspaces ?? [], defaultWorkspace: settings?.defaultWorkspace, sessions, runningSessions, waitingSessions: activityWaiting, completedSessions, workspace, selected,
@@ -441,6 +456,23 @@ export function App() {
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
       activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
+    {settings && commandPaletteOpen && (
+      <CommandPalette
+        close={() => setCommandPaletteOpen(false)}
+        workspaces={settings.workspaces}
+        currentWorkspaceId={workspace}
+        profiles={profiles}
+        teams={teams}
+        sessions={sessions}
+        onNewChat={() => startDraft()}
+        onOpenPage={openPage}
+        onOpenDiscover={() => choosePluginTab('discover')}
+        onOpenSettings={openSettingsSection}
+        onSelectWorkspace={selectWorkspace}
+        onSelectSession={target => select(target)}
+        onStartWithTarget={selection => startDraft('', workspace, selection)}
+      />
+    )}
   </div>
 }
 
@@ -1170,7 +1202,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
               }
               setFilesOpen(true)
             }}
-            onOpenTrace={runId => chooseTrace(runId ?? 'latest')}
+            onOpenTrace={developerTools ? (runId => chooseTrace(runId ?? 'latest')) : undefined}
           />
         )}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}

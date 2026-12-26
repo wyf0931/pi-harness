@@ -406,19 +406,20 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
     await page.goto(host.url, { waitUntil: 'networkidle' })
 
-    // 1. Create a Profile with Memory enabled (default deferred) in Profiles → Memory tab
+    // 1. Create a Profile with Memory enabled (default deferred) in Full-Page Agent Editor → Advanced settings
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('button', { name: 'New agent' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New agent' })
-    await dialog.getByLabel('Name').fill('Memory Architect')
-    await dialog.getByLabel('Description').fill('Agent with isolated persistent memory')
-    await dialog.getByLabel('Agent instructions').fill('Keep concise durable notes.')
-    await dialog.getByRole('tab', { name: 'Memory' }).click()
-    await dialog.getByLabel('Enable persistent memory for this agent').check()
-    await assert.doesNotReject(() => dialog.getByLabel(/On-demand via search_tools/).waitFor())
-    assert.equal(await dialog.getByLabel(/On-demand via search_tools/).isChecked(), true)
-    await dialog.getByRole('button', { name: 'Create' }).click()
-    await dialog.waitFor({ state: 'hidden' })
+    const editor = page.locator('section.profile-full-editor')
+    await editor.waitFor()
+    await editor.getByLabel('Name').fill('Memory Architect')
+    await editor.getByLabel('Description').fill('Agent with isolated persistent memory')
+    await editor.getByLabel('Agent instructions').fill('Keep concise durable notes.')
+    await editor.locator('details.profile-advanced-disclosure > summary').click()
+    await editor.getByLabel('Enable persistent memory for this agent').check()
+    await assert.doesNotReject(() => editor.getByLabel(/On-demand via search_tools/).waitFor())
+    assert.equal(await editor.getByLabel(/On-demand via search_tools/).isChecked(), true)
+    await editor.getByRole('button', { name: 'Create agent' }).click()
+    await editor.waitFor({ state: 'detached' })
 
     // Verify persistence after reload
     await page.reload({ waitUntil: 'networkidle' })

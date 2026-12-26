@@ -14,14 +14,15 @@ function keyEvent(key, modifiers = {}) {
 
 test('Shortcut definitions adapt DSH defaults to Omatelier features and format platform keys', () => {
   assert.deepEqual(customizableShortcuts.map(action => action.id), [
-    'session.new', 'session.search', 'workspace.add', 'session.rename',
+    'command.palette', 'session.new', 'session.search', 'workspace.add', 'session.rename',
     'sidebar.toggle', 'files.toggle', 'settings.open', 'shortcuts.cheatsheet',
   ])
   assert.deepEqual(
     Object.fromEntries(customizableShortcuts.map(action => [action.id, action.defaultBinding])),
     {
+      'command.palette': 'Mod+K',
       'session.new': 'Mod+N',
-      'session.search': 'Mod+K',
+      'session.search': 'Shift+Mod+F',
       'workspace.add': 'Mod+O',
       'session.rename': 'Mod+Alt+G',
       'sidebar.toggle': 'Mod+B',
@@ -65,8 +66,13 @@ test('Chrome Settings → Shortcuts lists, edits, validates, persists, resets, a
     await page.goto(host.url)
     await chooseOption(page.getByRole('combobox', { name: 'Workspace', exact: true }), 'workspace-one')
 
-    // Cmd/Ctrl+K opens sidebar search; Cmd/Ctrl+O opens Add workspace; Escape closes the dialog.
+    // Cmd/Ctrl+K opens Command Palette; Escape closes it; Cmd/Ctrl+Shift+F opens sidebar search; Cmd/Ctrl+O opens Add workspace.
     await page.keyboard.press('Control+k')
+    const paletteDialog = page.getByRole('dialog', { name: 'Command palette' })
+    await paletteDialog.waitFor()
+    await page.keyboard.press('Escape')
+    await paletteDialog.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Control+Shift+F')
     const searchInput = page.getByRole('textbox', { name: 'Find workspaces or sessions' })
     await searchInput.waitFor()
     await page.keyboard.press('Control+o')
@@ -87,8 +93,9 @@ test('Chrome Settings → Shortcuts lists, edits, validates, persists, resets, a
 
     // Editable bindings and fixed read-only actions are grouped and formatted with macOS symbols.
     const expectedKeys = {
+      'command.palette': '⌘K',
       'session.new': '⌘N',
-      'session.search': '⌘K',
+      'session.search': '⇧⌘F',
       'workspace.add': '⌘O',
       'session.rename': '⌥⌘G',
       'sidebar.toggle': '⌘B',
@@ -150,7 +157,7 @@ test('Chrome Settings → Shortcuts lists, edits, validates, persists, resets, a
 
     // Reset all restores defaults and clears storage; individual reset is also available.
     await settingsDialog.getByRole('button', { name: 'Reset all' }).click()
-    assert.equal((await settingsDialog.locator('[data-action="session.search"] kbd').innerText()).trim(), '⌘K')
+    assert.equal((await settingsDialog.locator('[data-action="session.search"] kbd').innerText()).trim(), '⇧⌘F')
     assert.equal(await settingsDialog.locator('.shortcut-modified').count(), 0)
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ohmyagent.shortcuts') ?? '{}')), {})
     await settingsDialog.getByRole('button', { name: 'Close dialog' }).click()
