@@ -1,3 +1,15 @@
+## 2026-12-26 · #207 修复 Orchestrator 子 Agent 文件缺失且点击进度卡文件直达预览
+
+任务分支 `fix-207-team-file-preview`（`7567e3b`）已以 `git merge --no-ff` 合入本地 `develop`（`8604535`）。
+
+- **根因（不需要 `publish_artifact` — 普通 `write` 落盘文件本就支持本地预览）**：
+  1. [packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 的 `artifactSession()` 仅向上追溯 1 层 `parent` 且拒绝 `internal: true` 的父会话，导致 2 层深度的 Orchestrator 子 Agent（`worker → leader(internal) → team root`）全部返回 `undefined`，其文件在 `Chat files`（显示 `Output 0`）、`Library` 与预览接口中全部不可见；
+  2. `chatFiles()` 仅扫描第 1 层 `ownerTaskId` 子会话，未递归遍历 Leader 委派的子会话（含在途 `LiveDoc.tools`）；
+  3. [TeamProgressTree.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamProgressTree.tsx) 点击文件胶囊时未传目标文件给 [App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx) / [ChatFiles.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ChatFiles.tsx)，抽屉停留在 `Input` 未自动切到 `Output` 打开预览。
+- **修复**：`artifactSession()` 沿 `parent` 链上溯至非 internal 根会话；`chatFiles()` BFS 递归扫描全部后代子会话（持久化 + 在途）；点击 `TeamProgressTree` 文件胶囊透传 `requestedFile` 自动切至 `Files → Output` 并直达实时预览。
+
+验证：`develop` 复跑 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、[team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs)（4/4，含 Chrome 点击普通 `write` 写入的 `METRIC_DECISION.md` 直达内容预览与 Library 校验）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，重启本地服务或构建新包后即可 UAT。
+
 ## 2026-12-26 · #206 Team 进度卡片实时展示运行中的委派子 Agent
 
 任务分支 `fix-206-live-delegated-progress`（`eda5171`）已以 `git merge --no-ff` 合入本地 `develop`（`8f01c52`）。
