@@ -2939,3 +2939,193 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 }
 .uq-detail-question { display: flex; flex-direction: column; gap: 2px; }
 .uq-collapse-btn { gap: 4px; }
+
+/* Inline HITL Tool Approval card */
+.ta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-box);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.ta-card.is-pending {
+  border-color: color-mix(in srgb, var(--warning) 48%, var(--line));
+}
+.ta-card.is-approved,
+.ta-card.is-denied,
+.ta-card.is-expired,
+.ta-card.is-cancelled {
+  padding: 11px 14px;
+  gap: 8px;
+}
+.ta-header,
+.ta-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.ta-header-main,
+.ta-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.ta-icon { flex: none; color: var(--muted); }
+.ta-icon.is-pending { color: var(--warning); }
+.ta-icon.is-approved { color: var(--success); }
+.ta-icon.is-denied { color: var(--error); }
+.ta-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ta-duration { font-size: 11.5px; color: var(--muted); }
+.ta-tool-chip,
+.ta-tool-code {
+  padding: 1px 7px;
+  border-radius: var(--radius-selector);
+  background: color-mix(in srgb, var(--selected) 75%, transparent);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.ta-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.ta-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ta-meta-full {
+  grid-column: 1 / -1;
+}
+.ta-meta-item dt {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ta-meta-item dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ta-target-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ta-args-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ta-args-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ta-args-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ta-args {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--stroke);
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.ta-note-row {
+  display: flex;
+  min-width: 0;
+}
+.ta-input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.ta-input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.ta-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ta-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--error);
+}
+.ta-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+.ta-expiry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ta-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.ta-collapse-btn { gap: 4px; }
+@media (max-width: 520px) {
+  .ta-meta-grid { grid-template-columns: minmax(0, 1fr); }
+}

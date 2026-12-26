@@ -10,6 +10,7 @@ const lock = join(root, 'docs/.feature-verification')
 const checks = new Map([
   ['F01', ['test']],
   ['F02', ['run', 'test:browser']],
+  ['F03', ['run', 'test:approval']],
   ['F04', ['run', 'test:control']],
   ['F05', ['run', 'test:profiles']],
   ['F06', ['run', 'test:teams']],

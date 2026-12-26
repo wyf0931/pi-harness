@@ -1,4 +1,5 @@
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
+import { DEFAULT_TOOL_APPROVAL_MODE } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
@@ -418,6 +419,7 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
 function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolicy; changed: () => void }) {
   const { t } = useI18n()
   const [mode, setMode] = useState<GuardrailMode>(policy.mode)
+  const [toolApprovalMode, setToolApprovalMode] = useState<ToolApprovalMode>(policy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
   const [steerThreshold, setSteerThreshold] = useState(String(policy.doomLoopSteerThreshold))
   const [terminateThreshold, setTerminateThreshold] = useState(String(policy.doomLoopTerminateThreshold))
   const [selfHeals, setSelfHeals] = useState(String(policy.maxOutputSelfHeals))
@@ -433,12 +435,14 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
     try {
       const next = await api.setGuardrailPolicy({
         mode,
+        toolApprovalMode,
         doomLoopSteerThreshold: Number(steerThreshold),
         doomLoopTerminateThreshold: Number(terminateThreshold),
         maxOutputSelfHeals: Number(selfHeals),
         disabledRules: policy.disabledRules,
       })
       setMode(next.mode)
+      setToolApprovalMode(next.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
       setSteerThreshold(String(next.doomLoopSteerThreshold))
       setTerminateThreshold(String(next.doomLoopTerminateThreshold))
       setSelfHeals(String(next.maxOutputSelfHeals))
@@ -470,6 +474,22 @@ function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolic
         <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
         <option value="audit">{t('settings.guardrailAudit')}</option>
         <option value="strict">{t('settings.guardrailStrict')}</option>
+      </Select>
+    </div>
+    <div className="control-form-field">
+      <span className="control-form-label field-label-with-help">
+        {t('settings.toolApprovalMode')}
+        <FieldHelp label={t('settings.toolApprovalModeHelpAria')}>
+          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalOff')}</strong><span>{t('settings.toolApprovalOffHelp')}</span></span>
+          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalDestructive')}</strong><span>{t('settings.toolApprovalDestructiveHelp')}</span></span>
+          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalSideEffects')}</strong><span>{t('settings.toolApprovalSideEffectsHelp')}</span></span>
+        </FieldHelp>
+      </span>
+      <Select ariaLabel={t('settings.toolApprovalMode')} value={toolApprovalMode} disabled={saving}
+        onChange={value => { setToolApprovalMode(value as ToolApprovalMode); setSaved(false) }}>
+        <option value="off">{t('settings.toolApprovalOff')}</option>
+        <option value="destructive">{t('settings.toolApprovalDestructive')}</option>
+        <option value="side-effects">{t('settings.toolApprovalSideEffects')}</option>
       </Select>
     </div>
     <div className="turn-limit-fields">

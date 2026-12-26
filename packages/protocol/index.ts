@@ -25,11 +25,15 @@ export type LiveRetry = {
   error?: string
 }
 export type GuardrailMode = 'autonomous' | 'audit' | 'strict'
+export const TOOL_APPROVAL_MODES = ['off', 'destructive', 'side-effects'] as const
+export type ToolApprovalMode = typeof TOOL_APPROVAL_MODES[number]
+export const DEFAULT_TOOL_APPROVAL_MODE: ToolApprovalMode = 'off'
 export type GuardrailStage = 'tool_input' | 'tool_output' | 'loop' | 'output'
 export type GuardrailAction = 'audit' | 'redact' | 'steer' | 'block' | 'tripwire'
 export type GuardrailSeverity = 'info' | 'warn' | 'high'
 export type GuardrailPolicy = {
   mode: GuardrailMode
+  toolApprovalMode?: ToolApprovalMode
   doomLoopSteerThreshold: number
   doomLoopTerminateThreshold: number
   maxOutputSelfHeals: number
@@ -37,6 +41,7 @@ export type GuardrailPolicy = {
 }
 export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicy = {
   mode: 'autonomous',
+  toolApprovalMode: DEFAULT_TOOL_APPROVAL_MODE,
   doomLoopSteerThreshold: 3,
   doomLoopTerminateThreshold: 5,
   maxOutputSelfHeals: 1,
@@ -391,7 +396,34 @@ export type UserQuestionReplyResult = {
   status: 'answered' | 'cancelled'
   questionId: string
 }
-export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | UserQuestionMessage | StageMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
+export type ToolApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled'
+export type ToolApprovalMessage = {
+  id: string
+  kind: 'tool-approval'
+  approvalId: string
+  callId: string
+  toolName: string
+  action: string
+  workspace: string
+  target?: string
+  summary: string
+  argsPreview: string
+  status: ToolApprovalStatus
+  createdAt: number
+  expiresAt: number
+  decidedAt?: number
+  decisionNote?: string
+}
+export type ToolApprovalDecisionInput = {
+  action: 'approve' | 'deny'
+  note?: string
+}
+export type ToolApprovalDecisionResult = {
+  ok: true
+  status: 'approved' | 'denied'
+  approvalId: string
+}
+export type Message = (CommandRun & { id: string; kind: 'command' }) | { id: string; kind: 'generated-image'; artifactId: number; title: string } | ToolMessage | ToolApprovalMessage | UserQuestionMessage | StageMessage | { id: string; kind: 'thinking'; text: string } | TeamArtifact | AssistantMessage | { id: string; kind: 'user'; text: string; createdAt?: number; delivery?: BusyInputMode; files?: string[]; command?: CommandRun }
 export type QueuedInput = { id: number; mode: BusyInputMode; text: string; attachments: ({ mime: string } | { name: string })[] }
 export type QueueAction = { action: 'edit'; text: string } | { action: 'remove' } | { action: 'send' }
 /**
@@ -479,6 +511,7 @@ export type TeamProgress = {
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
+  pendingApprovals?: ToolApprovalMessage[]
   usage?: ReplyUsage
   contextUsage?: ContextUsage
   stats?: SessionStats

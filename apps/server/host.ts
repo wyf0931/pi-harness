@@ -1,6 +1,6 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionForkInput, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
-import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS, TOOL_APPROVAL_MODES } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
@@ -16,7 +16,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import { create as contentDisposition } from 'content-disposition'
 import serveStatic from '@fastify/static'
 import { z } from 'zod'
-import { openPi, SessionForkError, UserQuestionError } from '../../packages/pi-adapter/index.ts'
+import { openPi, SessionForkError, ToolApprovalError, UserQuestionError } from '../../packages/pi-adapter/index.ts'
 import type { PiRuntimeOptions } from '../../packages/pi-adapter/index.ts'
 import { configureModels } from '../../packages/pi-adapter/models.ts'
 import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
@@ -192,6 +192,7 @@ server.addHook('onRequest', async (request, reply) => {
   }
 })
 server.setErrorHandler((error, request, reply) => {
+  if (error instanceof ToolApprovalError) return reply.code(error.status).send({ error: error.message })
   if (error instanceof UserQuestionError) return reply.code(error.status).send({ error: error.message })
   if (error instanceof z.ZodError) return reply.code(400).send({ error: error.issues[0]?.message ?? 'Invalid request' })
   if (error instanceof GitWorktreeError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
@@ -213,6 +214,7 @@ const retryPolicyInput = z.object({
 })
 const guardrailPolicyInput = z.object({
   mode: z.enum(['autonomous', 'audit', 'strict']),
+  toolApprovalMode: z.enum(TOOL_APPROVAL_MODES).optional(),
   doomLoopSteerThreshold: z.number().int().min(1).max(20),
   doomLoopTerminateThreshold: z.number().int().min(2).max(30),
   maxOutputSelfHeals: z.number().int().min(0).max(5),
@@ -338,9 +340,23 @@ server.post('/api/settings/retry-policy', async request => {
   return policy
 })
 server.post('/api/settings/guardrail-policy', async request => {
-  const policy = guardrailPolicyInput.parse(request.body)
-  await preferences.update(draft => { draft.guardrailPolicy = policy })
-  return policy
+  const parsed = guardrailPolicyInput.parse(request.body)
+  let saved = {
+    ...parsed,
+    toolApprovalMode: parsed.toolApprovalMode
+      ?? preferences.read().guardrailPolicy?.toolApprovalMode
+      ?? DEFAULT_TOOL_APPROVAL_MODE,
+  }
+  await preferences.update(draft => {
+    saved = {
+      ...parsed,
+      toolApprovalMode: parsed.toolApprovalMode
+        ?? draft.guardrailPolicy?.toolApprovalMode
+        ?? DEFAULT_TOOL_APPROVAL_MODE,
+    }
+    draft.guardrailPolicy = saved
+  })
+  return saved
 })
 server.post('/api/settings/telemetry', async request => {
   const body = telemetryInput.parse(request.body)
@@ -659,6 +675,18 @@ server.post('/api/sessions/:id/questions/:questionId/reply', async (request, rep
   const conversation = await pi.find(id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   return pi.answerUserQuestion(conversation, questionId, body)
+})
+
+const toolApprovalDecisionSchema = z.object({
+  action: z.enum(['approve', 'deny']),
+  note: z.string().max(1000).optional(),
+})
+server.post('/api/sessions/:id/approvals/:approvalId', async (request, reply) => {
+  const { id, approvalId } = params.extend({ approvalId: z.string().min(1).max(200) }).parse(request.params)
+  const body = toolApprovalDecisionSchema.parse(request.body)
+  const conversation = await pi.find(id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return pi.decideToolApproval(conversation, approvalId, body)
 })
 
 const feedbackVote = z.object({ vote: z.enum(['up', 'down']).nullable() })

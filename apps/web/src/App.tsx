@@ -1,6 +1,7 @@
 import { TurnProcess, fileSource, isProcess, transcriptTurns } from './TurnProcess.tsx'
 import { TeamProgressTree } from './TeamProgressTree.tsx'
 import { UserQuestionCard } from './UserQuestionCard.tsx'
+import { ToolApprovalCard } from './ToolApprovalCard.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
@@ -664,6 +665,11 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       item.kind === 'user-question' && item.status === 'pending'),
     [messages],
   )
+  const pendingApproval = useMemo(
+    () => messages.findLast((item): item is Extract<Message, { kind: 'tool-approval' }> =>
+      item.kind === 'tool-approval' && item.status === 'pending'),
+    [messages],
+  )
   const showStop = busy && (!whenBusy || !hasMessage)
 
   function closeFiles() {
@@ -822,7 +828,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     let lastEscape = 0
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || isImeComposing(event) || document.querySelector('dialog[open]:modal')) return
-      if (event.target instanceof Element && event.target.closest('.uq-card')) return
+      if (event.target instanceof Element && event.target.closest('.uq-card, .ta-card')) return
       const now = performance.now()
       if (lastEscape > 0 && now - lastEscape <= 500) {
         lastEscape = 0
@@ -1039,6 +1045,14 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         <span>{t('chat.configureProviderHint')}</span>
         <button className="btn btn-xs btn-primary" type="button" onClick={openModelSettings}>{t('chat.openModelsSettings')}</button>
       </div>}
+      {pendingApproval && <div role="status" className="composer-status composer-status-action approval-pending-banner">
+        <span>{t('approval.pendingBanner')}</span>
+        <button className="btn btn-xs btn-ghost" type="button" onClick={() => {
+          const card = transcript.current?.querySelector<HTMLElement>(`[data-tool-approval="${CSS.escape(pendingApproval.approvalId)}"]`)
+          card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          card?.querySelector<HTMLElement>('button.btn-primary, button')?.focus({ preventScroll: true })
+        }}>{t('approval.jumpToApproval')}</button>
+      </div>}
       {pendingQuestion && <div role="status" className="composer-status composer-status-action question-pending-banner">
         <span>{t('hitl.pendingBanner')}</span>
         <button className="btn btn-xs btn-ghost" type="button" onClick={() => {
@@ -1065,7 +1079,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
           onBlur={() => slash.setFocused(false)}
           aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
-          aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={pendingQuestion ? t('hitl.composerPendingPlaceholder') : whenBusy ? deliveryHint : !canSend && !settings.configured ? t('chat.composerNoModelPlaceholder') : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
+          aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={pendingApproval ? t('approval.composerPendingPlaceholder') : pendingQuestion ? t('hitl.composerPendingPlaceholder') : whenBusy ? deliveryHint : !canSend && !settings.configured ? t('chat.composerNoModelPlaceholder') : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (isImeComposing(event)) return
             if (slash.keyDown(event)) return
@@ -1194,6 +1208,15 @@ function TranscriptMessage({ message, sessionId }: { message: Exclude<Message, {
     <div className="markdown"><MarkdownContent text={message.text} /></div>
   </details>
   if (message.kind === 'tool') return <Slot name="transcript.tool" props={{ message }} />
+  if (message.kind === 'tool-approval') {
+    if (sessionId === undefined) return null
+    return <ToolApprovalCard
+      message={message}
+      onDecide={async (approvalId, input) => {
+        await api.decideToolApproval(sessionId, approvalId, input)
+      }}
+    />
+  }
   if (message.kind === 'user-question') {
     if (sessionId === undefined) return null
     return <UserQuestionCard
