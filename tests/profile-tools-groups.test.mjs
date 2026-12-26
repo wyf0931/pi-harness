@@ -270,7 +270,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
       { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
-      { name: 'System', description: 'Manage agent profiles (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
+      { name: 'System', description: 'Manage agents (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()

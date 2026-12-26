@@ -38,7 +38,7 @@ const en = {
     extraRead: { label: 'Extra readable paths', help: 'Extra readable paths details', includes: ['One absolute path', '~/ path per line', 'outside the workspace boundary', 'read'] },
     extraWrite: { label: 'Extra writable paths', help: 'Extra writable paths details', includes: ['One absolute path', '~/ path per line', 'write', 'also readable'] },
     sanitize: { label: 'Strip secret environment variables', help: 'Environment sanitization details', includes: ['API keys', 'secret environment variables', 'sandboxed shell commands'] },
-    overrides: { heading: 'Overrides (0)', help: 'Sandbox override details', includes: ['Active exceptions', 'Precedence', 'Global → Workspace → Profile'] },
+    overrides: { heading: 'Overrides (0)', help: 'Sandbox override details', includes: ['Active exceptions', 'Precedence', 'Global → Workspace → Agent'] },
   },
   guardrail: {
     label: 'Guardrail mode',
@@ -110,7 +110,7 @@ const zh = {
     extraRead: { label: '额外可读路径', help: '额外可读路径说明', includes: ['每行一个绝对路径', '~/ 路径', '工作区边界之外', '读取'] },
     extraWrite: { label: '额外可写路径', help: '额外可写路径说明', includes: ['每行一个绝对路径', '~/ 路径', '写入', '同时可读'] },
     sanitize: { label: '剥离敏感环境变量', help: '环境变量脱敏说明', includes: ['API Key', '敏感环境变量', '沙箱 Shell 命令'] },
-    overrides: { heading: '例外覆盖（0）', help: '沙箱覆盖说明', includes: ['偏离全局默认', '生效优先级', '全局 → 工作区 → 智能体配置'] },
+    overrides: { heading: '例外覆盖（0）', help: '沙箱覆盖说明', includes: ['偏离全局默认', '生效优先级', '全局 → 工作区 → 智能体'] },
   },
   guardrail: {
     label: '护栏模式',
@@ -342,7 +342,7 @@ test('Chrome Settings moves Guardrail and Sandbox explanations into shared ? fie
     const agentDialog = page.getByRole('dialog', { name: 'New agent' })
     await agentDialog.getByRole('tab', { name: 'Sandbox', exact: true }).click()
     for (const name of ['Network access explanations', 'Filesystem boundary explanations', 'Git and SSH credential explanations',
-      'Extra readable paths details', 'Extra writable paths details', 'Profile sandbox override details']) {
+      'Extra readable paths details', 'Extra writable paths details', 'Agent sandbox override details']) {
       assert.equal(await agentDialog.getByRole('button', { name, exact: true }).count(), 1, `profile sandbox tab should show ${name}`)
     }
     await checkLabelFocus(agentDialog, 'Extra readable paths')

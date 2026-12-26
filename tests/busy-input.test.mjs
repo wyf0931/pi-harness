@@ -27,7 +27,7 @@ test('Chrome sends steering during tools and a follow-up after the current run',
       await settings.getByRole('button', { name: 'Conversation', exact: true }).click()
       const saved = page.waitForResponse(response =>
         response.url().endsWith('/api/settings/busy-enter') && response.ok())
-      await chooseOption(settings.getByLabel('Enter while Pi is running'), mode)
+      await chooseOption(settings.getByLabel('Enter while Omatelier is running'), mode)
       await saved
       await settings.getByRole('button', { name: 'Close dialog' }).click()
     }
@@ -63,7 +63,7 @@ test('Chrome sends steering during tools and a follow-up after the current run',
     })
     await stale.goto(host.url + '?session=' + session.id)
     const staleComposer = stale.getByRole('textbox', { name: 'Message' })
-    assert.equal(await staleComposer.getAttribute('placeholder'), 'Message Pi…')
+    assert.equal(await staleComposer.getAttribute('placeholder'), 'Message Omatelier…')
     await staleComposer.fill(steer)
     const sentSteer = stale.waitForResponse(response =>
       response.url().endsWith('/messages') && response.request().method() === 'POST')

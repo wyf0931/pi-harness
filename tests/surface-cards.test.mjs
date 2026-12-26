@@ -222,7 +222,7 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await memoryDialog.getByRole('button', { name: 'Close dialog' }).click()
     await memoryDialog.waitFor({ state: 'hidden' })
 
-    await agentCard.getByRole('button', { name: 'Delete profile: Surface Agent', exact: true }).click()
+    await agentCard.getByRole('button', { name: 'Delete agent: Surface Agent', exact: true }).click()
     const deleteDialog = page.getByRole('dialog', { name: 'Delete agent?' })
     await deleteDialog.waitFor()
     await deleteDialog.getByRole('button', { name: 'Cancel', exact: true }).click()

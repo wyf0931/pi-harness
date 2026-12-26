@@ -124,7 +124,7 @@ export const builtins: UiPluginDefinition[] = [
     ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Session stats', props =>
       <Suspense fallback={null}><ChatSessionStats {...props} /></Suspense>))
   } },
-  { id: 'profiles', name: 'Profiles', description: 'Create and manage reusable agent profiles.', apply(ctx) {
+  { id: 'profiles', name: 'Agents', description: 'Create and manage reusable custom agents.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
       ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} /> : null))
   } },

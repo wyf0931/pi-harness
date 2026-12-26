@@ -146,7 +146,7 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     const analyst = await json(host, '/profiles', {
       status: 201,
       body: {
-        name: 'Harness Analyst',
+        name: 'Trace Reviewer',
         description: 'Analyst',
         instructions: 'DIAG_ANALYST',
         tools: ['inspect_session_trace', 'list_anomaly_sessions', 'get_project_cost_report'],
@@ -219,8 +219,11 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     await composer.waitFor()
     const inboxPrompt = await composer.inputValue()
     assert.ok(inboxPrompt.includes(`Diagnose ONLY session #${teamSession.id}`))
+    assert.ok(inboxPrompt.includes(`inspect_session_trace({ sessionId: ${teamSession.id} })`))
     assert.ok(inboxPrompt.includes(`sessionIds: [${teamSession.id}]`))
-    assert.ok(inboxPrompt.includes('do NOT call list_anomaly_sessions'))
+    assert.match(inboxPrompt, /do not scan other sessions/i)
+    assert.doesNotMatch(inboxPrompt, /A-class|B-class|GitHub issue/i)
+    await page.getByRole('combobox', { name: 'Agent' }).filter({ hasText: 'Trace Reviewer' }).waitFor()
 
     // TracePanel Diagnose button
     await page.goto(`${host.url}/?session=${teamSession.id}&trace=latest`)
@@ -228,7 +231,10 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     await composer.waitFor()
     const tracePrompt = await composer.inputValue()
     assert.ok(tracePrompt.includes(`Diagnose ONLY session #${teamSession.id}`))
+    assert.ok(tracePrompt.includes(`inspect_session_trace({ sessionId: ${teamSession.id} })`))
     assert.ok(tracePrompt.includes(`sessionIds: [${teamSession.id}]`))
+    assert.doesNotMatch(tracePrompt, /A-class|B-class|GitHub issue/i)
+    await page.getByRole('combobox', { name: 'Agent' }).filter({ hasText: 'Trace Reviewer' }).waitFor()
   } finally {
     await browser?.close()
     endpoint.closeAllConnections()

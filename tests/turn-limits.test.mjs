@@ -98,7 +98,7 @@ test('Settings keeps independent chat and Team limits and applies them to existi
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Conversation', exact: true }).click()
     const delivery = dialog.getByRole('region', { name: 'Message delivery' })
-    const enter = delivery.getByRole('combobox', { name: 'Enter while Pi is running' })
+    const enter = delivery.getByRole('combobox', { name: 'Enter while Omatelier is running' })
     await enter.waitFor()
     const deliverySaved = page.waitForResponse(response =>
       response.url().endsWith('/api/settings/busy-enter') && response.ok())
