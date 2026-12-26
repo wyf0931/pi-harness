@@ -481,6 +481,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const [profileId, setProfileId] = useState(() => (!session && prefill.profileId) || DEFAULT_PROFILE_ID)
   const [worktreeChoice, setWorktreeChoice] = useState<CreateSessionWorktreeInput>({ mode: 'main' })
   const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
+  const [requestedFile, setRequestedFile] = useState<{ artifactId?: number; path?: string; title?: string; nonce: number }>()
   const [error, setError] = useState(() => initialSaved?.error ?? '')
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
@@ -979,7 +980,18 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         {snapshot?.teamProgress && (
           <TeamProgressTree
             progress={snapshot.teamProgress}
-            onOpenFiles={() => { setDrawerTab('files'); setFilesOpen(true) }}
+            onOpenFiles={artifact => {
+              setDrawerTab('files')
+              if (artifact) {
+                setRequestedFile({
+                  artifactId: artifact.id,
+                  path: artifact.path,
+                  title: artifact.title,
+                  nonce: Date.now(),
+                })
+              }
+              setFilesOpen(true)
+            }}
             onOpenTrace={runId => chooseTrace(runId ?? 'latest')}
           />
         )}
@@ -1121,8 +1133,9 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     </div>
     </div>
     {session && visible && !tracing && filesOpen && <ChatFiles id={tabsId + '-files'} session={session.id}
-      revision={filesRevision} close={closeFiles} showSource={showFileSource}
+      revision={filesRevision} close={() => { setRequestedFile(undefined); closeFiles() }} showSource={showFileSource}
       developerTools={developerTools} sessionWorktree={session.worktree} initialTab={drawerTab}
+      requestedFile={requestedFile}
       onWorktreeChanged={refresh} />}
     </div>
     {session && developerTools && <div className="trace-host" id={tabsId + '-trace-content'} role="tabpanel" tabIndex={0}

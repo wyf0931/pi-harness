@@ -24,7 +24,7 @@ const fileGroups: readonly { key: ChatFile['group']; labelKey: MessageKey; empty
   { key: 'output', labelKey: 'chat.filesOutput', emptyKey: 'chat.filesNoOutput' },
 ] as const
 
-export function ChatFiles({ session, id, revision, close, showSource, developerTools, sessionWorktree, initialTab = 'files', onWorktreeChanged }: {
+export function ChatFiles({ session, id, revision, close, showSource, developerTools, sessionWorktree, initialTab = 'files', requestedFile, onWorktreeChanged }: {
   session: number
   id: string
   revision: string
@@ -33,6 +33,7 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
   developerTools?: boolean
   sessionWorktree?: Session['worktree']
   initialTab?: 'files' | 'git'
+  requestedFile?: { artifactId?: number; path?: string; title?: string; nonce: number }
   onWorktreeChanged?: () => void
 }) {
   const { t } = useI18n()
@@ -46,9 +47,10 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
   const [locating, setLocating] = useState(false)
   const [activeTab, setActiveTab] = useState<'files' | 'git'>(developerTools ? initialTab : 'files')
   const [gitStatus, setGitStatus] = useState<SessionGitStatus>()
-  const [activeGroup, setActiveGroup] = useState<ChatFile['group']>('input')
+  const [activeGroup, setActiveGroup] = useState<ChatFile['group']>(requestedFile ? 'output' : 'input')
   const [selected, setSelected] = useState<ChatFile>()
   const [preview, setPreview] = useState<ChatFilePreview>()
+  const handledRequestNonce = useRef<number>(0)
 
   useEffect(() => {
     if (!developerTools) setActiveTab('files')
@@ -105,7 +107,26 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
     void load()
     const timer = window.setInterval(() => void load(), 5000)
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [session, revision])
+  }, [session, revision, requestedFile?.nonce])
+
+  useEffect(() => {
+    if (!requestedFile || requestedFile.nonce === handledRequestNonce.current) return
+    setActiveTab('files')
+    setActiveGroup('output')
+    if (!files) return
+    const targetId = requestedFile.artifactId !== undefined ? String(requestedFile.artifactId) : undefined
+    const match = files.find(file => file.group === 'output' && (
+      (targetId !== undefined && file.id === targetId)
+      || (requestedFile.path !== undefined && file.path === requestedFile.path)
+      || (requestedFile.title !== undefined && file.title === requestedFile.title)
+    ))
+    if (match) {
+      handledRequestNonce.current = requestedFile.nonce
+      setSelected(match)
+      setPreview(undefined)
+      setActionError('')
+    }
+  }, [files, requestedFile])
 
   useEffect(() => {
     if (!selected) {

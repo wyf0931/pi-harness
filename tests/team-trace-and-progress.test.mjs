@@ -442,3 +442,129 @@ test('#206: Orchestrator TeamProgressTree displays in-flight delegated workers l
     await temporary.close()
   }
 })
+
+test('#207: Orchestrator worker write files appear in Chat files/Library and clicking TeamProgressTree chip opens preview directly', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { messages, model } = JSON.parse(Buffer.concat(chunks))
+    const sys = systemText(messages)
+    const tr = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 90, completion_tokens: 30, total_tokens: 120 }
+
+    if (sys.includes('FILE_WORKER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_write_doc',
+            type: 'function',
+            function: {
+              name: 'write',
+              arguments: JSON.stringify({
+                path: 'METRIC_DECISION.md',
+                content: '# Metric Decision\n\nRecall@5x5 wide retrieval adopted as primary gate.\n',
+              }),
+            },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Wrote METRIC_DECISION.md without publish_artifact.' }, 'stop', usage)
+    }
+
+    if (sys.includes('FILE_LEADER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_del_writer',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'File Worker', task: 'Write METRIC_DECISION.md' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Team complete. See METRIC_DECISION.md.' }, 'stop', usage)
+    }
+
+    return sseReply(response, model, { content: 'OK' }, 'stop', usage)
+  })
+  endpoint.listen(0, '127.0.0.1')
+  await once(endpoint, 'listening')
+
+  try {
+    const host = await temporary.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Team File Mock',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'mock-file', name: 'Mock File', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Team File Mock').id
+    const model = { provider, modelId: 'mock-file' }
+    const { workspaces } = await json(host, '/settings')
+
+    const leader = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'File Chief', description: 'Leader', instructions: 'FILE_LEADER', tools: ['list_agents', 'delegate_agent'], skillIds: [], mcpServers: [] },
+    })
+    const worker = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'File Worker', description: 'Worker', instructions: 'FILE_WORKER', tools: ['write'], skillIds: [], mcpServers: [] },
+    })
+    const team = await json(host, '/teams', {
+      status: 201,
+      body: {
+        name: 'File Squad',
+        workflow: 'Write file.',
+        mode: 'orchestrator',
+        leaderProfileId: leader.id,
+        members: [{ profileId: worker.id, role: 'Project Manager', artifact: 'METRIC_DECISION.md', handoff: '' }],
+      },
+    })
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, team: team.id, model },
+    })
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Create metric decision doc.', requestId: randomUUID() },
+    })
+    await eventUntil(
+      host,
+      session.id,
+      frame => !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.final),
+      'file team finished',
+    )
+
+    // 1. API: /sessions/:id/files and /artifacts (Library) MUST include depth-2 worker's `write` file
+    const chatFiles = await json(host, `/sessions/${session.id}/files`)
+    const docFile = chatFiles.find(f => f.group === 'output' && f.title === 'METRIC_DECISION.md')
+    assert.ok(docFile, `expected METRIC_DECISION.md in session files, got: ${JSON.stringify(chatFiles)}`)
+    const preview = await json(host, `/sessions/${session.id}/files/${encodeURIComponent(docFile.id)}`)
+    assert.match(preview.text ?? '', /Recall@5x5 wide retrieval adopted/)
+
+    const library = await json(host, '/artifacts')
+    assert.ok(library.some(a => a.title === 'METRIC_DECISION.md' && a.sessionId === session.id), 'expected worker file in Library')
+
+    // 2. Chrome UI: clicking METRIC_DECISION.md chip in TeamProgressTree opens right drawer directly into file preview!
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.goto(`${host.url}/?session=${session.id}`)
+    const fileChip = page.locator('.team-progress-artifact', { hasText: 'METRIC_DECISION.md' }).first()
+    await fileChip.waitFor()
+    await fileChip.click()
+    const drawer = page.locator('dialog.chat-files')
+    await drawer.waitFor()
+    await drawer.getByText('Recall@5x5 wide retrieval adopted as primary gate.').waitFor()
+  } finally {
+    await browser?.close()
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await temporary.close()
+  }
+})
