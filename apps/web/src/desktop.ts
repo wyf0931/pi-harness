@@ -116,6 +116,10 @@ export async function openUpdateUrl(url: string) {
   await invokeDesktop<void>('open_update_url', { url })
 }
 
+export async function openExternalUrl(url: string) {
+  await invokeDesktop<void>('open_external_url', { url })
+}
+
 export function useDesktopUpdates(desktop: boolean) {
   const [state, setState] = useState<UpdateStateSnapshot | null>(null)
 
