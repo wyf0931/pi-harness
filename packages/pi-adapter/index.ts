@@ -43,6 +43,7 @@ import { createSessionFiles, createWorktreeValidationCache } from './session-fil
 import { createTeamTelemetryProjector } from './team-telemetry.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
+import { uploadedFiles } from './chat-uploads.ts'
 import { projectSessionStats } from './session-stats.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
@@ -1607,6 +1608,156 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ...(stageRouting ? { stageRouting } : {}),
         ...(profileRef ? { profile: profileRef } : {}),
         forkedFrom,
+      })
+    },
+    async branchAndSend(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      input: { beforeMessageId: string; text: string; requestId: string; preserveFiles?: boolean },
+    ): Promise<Session> {
+      const parsed = /^([1-9]\d*):(0|[1-9]\d*)$/.exec(input.beforeMessageId)
+      if (!parsed) throw new SessionForkError('Invalid message anchor.', 400)
+      const targetEntryId = Number(parsed[1])
+      const index = Number(parsed[2])
+      if (!Number.isSafeInteger(targetEntryId) || !Number.isSafeInteger(index)) {
+        throw new SessionForkError('Invalid message anchor.', 400)
+      }
+      const parentInfo = await harness.snapshot(SessionInfo, conversation.id, ctx)
+      if (!parentInfo || parentInfo.deleted) throw new SessionForkError('Session not found.', 404)
+      if (parentInfo.internal || !parentInfo.workspace || parentInfo.evalRunId) {
+        throw new SessionForkError('This session cannot be branched.', 400)
+      }
+      if (parentInfo.team) throw new SessionForkError('Team sessions cannot be branched.', 400)
+      if (parentInfo.automation) throw new SessionForkError('Automation sessions cannot be branched.', 400)
+
+      const live = await harness.snapshot(LiveDoc, conversation.id, ctx)
+      if (live?.run) throw new SessionForkError('Wait for the current response to finish before editing or regenerating.', 409)
+
+      const targetPage = await conversation.entries({ maxEntryId: targetEntryId as EntryId }, 1, undefined, ctx)
+      const targetEntry = targetPage.items[0]
+      if (!targetEntry || targetEntry.id !== targetEntryId) {
+        throw new SessionForkError('The selected message does not belong to this session.', 400)
+      }
+      const projected = projectEntries([targetEntry])
+      const targetMessage = projected.find(item => item.id === input.beforeMessageId && item.kind === 'user')
+      if (!targetMessage) {
+        throw new SessionForkError('Only a user message turn can be edited or regenerated.', 400)
+      }
+      const preservedFiles = input.preserveFiles ? uploadedFiles(targetEntry) : []
+      const prevEntry = targetEntryId > 1
+        ? (await conversation.entries({ maxEntryId: (targetEntryId - 1) as EntryId }, 1, undefined, ctx)).items[0]
+        : undefined
+
+      const workspaceRecord = sessionWorkspaces().find(item => item.id === parentInfo.workspace)
+      const effectiveCwd = parentInfo.worktree?.path ?? workspaceRecord?.path
+      const parentProfile = parentInfo.profile
+        ? listProfiles().find(item => item.id === parentInfo.profile?.id)
+        : undefined
+      const parentAgent = await harness.snapshot(AgentDoc, conversation.id, ctx)
+      const parentStage = await harness.snapshot(StageRoutingDoc, conversation.id, ctx)
+      const parentScope = await harness.snapshot(ProfileScope, conversation.id, ctx)
+      const existingSessions = await this.list()
+      const existingTitles = existingSessions
+        .filter(item => item.workspace === parentInfo.workspace)
+        .map(item => item.title)
+      const title = nextForkTitle(parentInfo.title, existingTitles)
+
+      if (parentProfile && effectiveCwd) {
+        await piExtensions.ensureForProfile(parentProfile, effectiveCwd)
+        await mcp.ensureForServers(parentProfile.mcpServers)
+      }
+
+      const modelChoice = parentInfo.modelChoice ?? parentAgent?.model
+      const model = parentInfo.model ?? (modelChoice ? modelManager.label(modelChoice) : undefined)
+      const thinkingLevel = parentInfo.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, parentAgent?.thinkingLevel) : undefined)
+      const profileRef = parentInfo.profile ? { id: parentInfo.profile.id, name: parentInfo.profile.name } : undefined
+      const worktree = parentInfo.worktree ? { ...parentInfo.worktree } : undefined
+      const worktreeStatus = worktree ? (await validateSessionWorktree(worktree)).status : undefined
+      const forkedFrom = prevEntry ? {
+        sessionId: conversation.id,
+        title: parentInfo.title,
+        atEntryId: prevEntry.id,
+        messageId: `${prevEntry.id}:0`,
+        forkedAt: Date.now(),
+      } : undefined
+
+      const hasStageConfig = Boolean(parentStage?.enabled && parentStage.plan && parentStage.execute)
+      const extensions = parentProfile && effectiveCwd
+        ? extensionsFor(parentProfile, effectiveCwd)
+        : undefined
+      if (hasStageConfig && extensions && !extensions.includes(orchestrator)) {
+        extensions.push(orchestrator)
+      }
+      const agentOptions = {
+        ...(modelChoice ? { model: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+        ...(parentAgent?.instructions !== undefined ? { instructions: parentAgent.instructions } : {}),
+        ...(extensions ? { extensions } : {}),
+      }
+
+      const init = async (tx: Parameters<NonNullable<Parameters<typeof conversation.fork>[1]['init']>>[0], id: ConversationId) => {
+        Object.assign(await tx.doc(SessionInfo, id), {
+          workspace: parentInfo.workspace,
+          title,
+          ...(worktree ? { worktree } : {}),
+          ...(model ? { model } : {}),
+          ...(modelChoice ? { modelChoice: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+          ...(thinkingLevel ? { thinkingLevel } : {}),
+          ...(profileRef ? { profile: profileRef } : {}),
+          ...(forkedFrom ? { forkedFrom } : {}),
+        })
+        if (hasStageConfig && parentStage?.plan && parentStage.execute) {
+          const stageState = await tx.doc(StageRoutingDoc, id)
+          Object.assign(stageState, {
+            enabled: true,
+            stage: 'plan' as const,
+            plan: { ...parentStage.plan },
+            execute: { ...parentStage.execute },
+            ...(parentStage.verify ? { verify: { ...parentStage.verify } } : {}),
+            maxReplans: parentStage.maxReplans ?? 1,
+            replans: 0,
+          })
+          const childAgent = await tx.doc(AgentDoc, id)
+          applyStageAgent(childAgent, 'plan', parentStage.plan, Boolean(parentStage.verify))
+          ensureOrchestratorExtension(childAgent, true)
+        }
+        if (parentScope) {
+          const scope = await tx.doc(ProfileScope, id)
+          if (parentScope.profileId !== undefined) scope.profileId = parentScope.profileId
+          if (parentScope.memoryEnabled !== undefined) scope.memoryEnabled = parentScope.memoryEnabled
+          if (parentScope.skillIds !== undefined) scope.skillIds = [...parentScope.skillIds]
+          else delete scope.skillIds
+        }
+      }
+
+      const child = prevEntry
+        ? await conversation.fork(prevEntry.id as EntryId, { ownership: { kind: 'ownerless' }, agent: agentOptions, init }, ctx)
+        : await harness.createConversation({ ownership: { kind: 'ownerless' }, agent: agentOptions, init }, ctx)
+
+      await sendOnConversation(child, input.text, input.requestId, 'chat', undefined, undefined, preservedFiles)
+
+      const stageRouting = hasStageConfig && parentStage?.plan && parentStage.execute
+        ? sessionStageRouting({
+          enabled: true,
+          stage: 'plan',
+          plan: parentStage.plan,
+          execute: parentStage.execute,
+          ...(parentStage.verify ? { verify: parentStage.verify } : {}),
+          maxReplans: parentStage.maxReplans ?? 1,
+          replans: 0,
+        })
+        : undefined
+      return groupedSession({
+        id: child.id,
+        title,
+        workspace: parentInfo.workspace,
+        ...(worktree ? { worktree, worktreeStatus } : {}),
+        ...(model ? { model } : {}),
+        ...(modelChoice ? { modelChoice: { provider: modelChoice.provider, modelId: modelChoice.modelId } } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        ...(stageRouting ? { stageRouting } : {}),
+        ...(profileRef ? { profile: profileRef } : {}),
+        ...(forkedFrom ? { forkedFrom } : {}),
       })
     },
     find,

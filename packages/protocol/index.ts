@@ -246,6 +246,13 @@ export type SessionForkSource = {
   forkedAt: number
 }
 export type SessionForkInput = { messageId: string }
+export type SessionBranchSendInput = {
+  beforeMessageId: string
+  text: string
+  requestId: string
+  preserveFiles?: boolean
+}
+export type WorkspaceFileList = { files: string[] }
 export type Session = {
   team?: ProfileRef
   profile?: ProfileRef
@@ -1118,8 +1125,8 @@ export type ArtifactSummary = {
 export type ArtifactPreview = ArtifactSummary & { text?: string }
 export type FileRevealTarget = { root: string; path: string }
 
-export const MAX_CHAT_FILES = 4
-export const MAX_CHAT_FILE_BYTES = 512 * 1024
+export const MAX_CHAT_FILES = 8
+export const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024
 export type ChatUpload = { name: string; data: string }
 export type ChatFile = {
   id: string

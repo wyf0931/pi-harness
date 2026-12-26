@@ -1,5 +1,5 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionForkInput, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionBranchSendInput, SessionForkInput, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
 import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS, TOOL_APPROVAL_MODES } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
@@ -8,8 +8,8 @@ import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
 import { timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
 import type { FastifyReply, FastifyRequest } from 'fastify'
@@ -394,6 +394,80 @@ server.get('/api/workspaces/:id/git', async (request, reply) => {
   reply.header('Cache-Control', 'no-store')
   return pi.workspaceGit(workspace)
 })
+const WORKSPACE_FILE_SKIP_DIRS = new Set([
+  '.git', 'node_modules', 'dist', '.next', 'target', '.turbo', '.cache',
+  'build', 'coverage', '.venv', '__pycache__', '.pi-harness',
+])
+async function listWorkspaceFiles(rootPath: string, query: string, limit: number): Promise<string[]> {
+  let realRoot: string
+  try { realRoot = await realpath(rootPath) }
+  catch { return [] }
+  const needle = query.trim().toLowerCase()
+  const maxDepth = 6
+  const maxScanned = 2_500
+  const matches: Array<{ path: string; score: number }> = []
+  const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: realRoot, rel: '', depth: 0 }]
+  let scanned = 0
+  while (queue.length > 0 && scanned < maxScanned) {
+    const current = queue.shift()!
+    let entries
+    try { entries = await readdir(current.abs, { withFileTypes: true }) }
+    catch { continue }
+    for (const entry of entries) {
+      if (scanned >= maxScanned) break
+      scanned += 1
+      const name = entry.name
+      if (entry.isDirectory()) {
+        if (WORKSPACE_FILE_SKIP_DIRS.has(name) || current.depth >= maxDepth) continue
+        queue.push({ abs: join(current.abs, name), rel: current.rel ? `${current.rel}/${name}` : name, depth: current.depth + 1 })
+        continue
+      }
+      const absPath = join(current.abs, name)
+      if (entry.isSymbolicLink()) {
+        try {
+          const target = await realpath(absPath)
+          if (!target.startsWith(realRoot + sep) || !(await stat(target)).isFile()) continue
+        } catch {
+          continue
+        }
+      } else if (!entry.isFile()) {
+        continue
+      }
+      const rel = current.rel ? `${current.rel}/${name}` : name
+      if (!needle) {
+        matches.push({ path: rel, score: 0 })
+        if (matches.length >= limit * 4) break
+        continue
+      }
+      const lowerRel = rel.toLowerCase()
+      const lowerName = name.toLowerCase()
+      let score = -1
+      if (lowerName === needle || lowerRel === needle) score = 0
+      else if (lowerName.startsWith(needle)) score = 1
+      else if (lowerRel.startsWith(needle)) score = 2
+      else if (lowerName.includes(needle)) score = 3
+      else if (lowerRel.includes(needle)) score = 4
+      if (score >= 0) matches.push({ path: rel, score })
+    }
+    if (!needle && matches.length >= limit * 4) break
+  }
+  matches.sort((a, b) => a.score - b.score || a.path.length - b.path.length || a.path.localeCompare(b.path))
+  return matches.slice(0, limit).map(item => item.path)
+}
+server.get('/api/workspaces/:id/files', async (request, reply) => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const { q = '', limit = 20 } = z.object({
+    q: z.string().max(256).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  }).parse(request.query ?? {})
+  if (/[\0\\]/.test(q) || q.startsWith('/') || /(?:^|\/)\.\.(?:\/|$)/.test(q)) {
+    return reply.code(400).send({ error: 'Invalid file query' })
+  }
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  reply.header('Cache-Control', 'no-store')
+  return { files: await listWorkspaceFiles(workspace.path, q, limit) }
+})
 server.get('/api/workspaces/:id/cost-report', async (request, reply) => {
   const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
   const query = z.object({
@@ -515,7 +589,7 @@ const attachments = z.object({ files: z.array(upload).max(MAX_CHAT_FILES).option
     ctx.addIssue({ code: 'custom', message: 'Invalid attachment data' })
   }
   if (files && files.reduce((sum, file) => sum + Buffer.byteLength(file.data, 'base64'), 0) > MAX_CHAT_FILE_BYTES) {
-    ctx.addIssue({ code: 'custom', message: 'Attachments can be up to 512 KiB total.' })
+    ctx.addIssue({ code: 'custom', message: 'Attachments can be up to 10 MiB total.' })
   }
 })
 const messageInput = attachments.safeExtend(input.shape)
@@ -633,6 +707,18 @@ server.post('/api/sessions/:id/fork', async (request, reply) => {
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
   return reply.code(201).send(await pi.fork(conversation, body.messageId))
+})
+
+server.post('/api/sessions/:id/branch-send', async (request, reply) => {
+  const body: SessionBranchSendInput = z.object({
+    beforeMessageId: z.string().regex(/^[1-9]\d*:(?:0|[1-9]\d*)$/),
+    text: z.string().trim().min(1).max(64_000),
+    requestId: z.uuid(),
+    preserveFiles: z.boolean().optional(),
+  }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  return reply.code(201).send(await pi.branchAndSend(conversation, body))
 })
 
 const userQuestionAnswerSchema = z.discriminatedUnion('kind', [
@@ -765,7 +851,7 @@ server.post('/api/commands/delete', async (request, reply) => {
   if (!await commands.remove(name)) return reply.code(404).send({ error: 'Custom command not found' })
   return { deleted: true }
 })
-server.post('/api/commands/run', { bodyLimit: 1_200_000 }, async (request, reply) => {
+server.post('/api/commands/run', { bodyLimit: 16 * 1024 * 1024 }, async (request, reply) => {
   const { name, args, requestId, sessionId, whenBusy, files } = attachments.safeExtend({
     name: z.string().regex(/^(skill:)?[a-z0-9][a-z0-9_-]{0,63}$/), args: z.string().max(64_000),
     requestId: z.uuid(), sessionId: z.number().int().positive(), whenBusy: busyInput.optional(),
@@ -798,7 +884,7 @@ server.post('/api/commands/run', { bodyLimit: 1_200_000 }, async (request, reply
   if (result === 'busy') return reply.code(409).send({ error: 'The team is already working on a request.' })
   return reply.code(202).send({ accepted: true })
 })
-server.post('/api/sessions/:id/messages', { bodyLimit: 1_200_000 }, async (request, reply) => {
+server.post('/api/sessions/:id/messages', { bodyLimit: 16 * 1024 * 1024 }, async (request, reply) => {
   const body = messageInput.parse(request.body)
   const conversation = await pi.find(params.parse(request.params).id)
   if (!conversation) return reply.code(404).send({ error: 'Session not found' })
