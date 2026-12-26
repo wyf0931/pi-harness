@@ -1304,11 +1304,51 @@ fn open_update_url(url: String) -> Result<(), String> {
     if !allowed {
         return Err("Unsupported update URL.".to_string());
     }
+    open_in_system_browser(&url)
+}
+
+fn is_external_web_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|ch| ch.is_control()) {
+        return false;
+    }
+    let Ok(parsed) = tauri::Url::parse(trimmed) else {
+        return false;
+    };
+    matches!(parsed.scheme(), "http" | "https" | "mailto")
+}
+
+fn is_allowed_app_navigation(url: &tauri::Url, host_url: Option<&str>) -> bool {
+    match url.scheme() {
+        "tauri" | "asset" | "about" | "blob" | "data" => return true,
+        "http" | "https" => {}
+        _ => return false,
+    }
+    let Some(expected) = host_url.and_then(|raw| tauri::Url::parse(raw).ok()) else {
+        return false;
+    };
+    url.scheme() == expected.scheme()
+        && url.host_str() == expected.host_str()
+        && url.port_or_known_default() == expected.port_or_known_default()
+}
+
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !is_external_web_url(trimmed) {
+        return Err(
+            "Only http, https, and mailto URLs can be opened in the system browser.".to_string(),
+        );
+    }
     Command::new("/usr/bin/open")
-        .arg(&url)
+        .arg(trimmed)
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    open_in_system_browser(&url)
 }
 
 #[tauri::command]
@@ -1410,7 +1450,8 @@ fn main() {
             cancel_update_download,
             install_update,
             set_update_channel,
-            open_update_url
+            open_update_url,
+            open_external_url
         ])
         .setup(move |app| {
             let state = Arc::new(AppState::new());
@@ -1444,6 +1485,7 @@ fn main() {
                 }
                 thread::sleep(Duration::from_millis(100));
             });
+            let nav_state = Arc::clone(&state);
             let window = WebviewWindowBuilder::new(
                 &handle,
                 MAIN_WINDOW,
@@ -1456,6 +1498,22 @@ fn main() {
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(16.0, 27.0))
             .initialization_script(DESKTOP_SHELL_SCRIPT)
+            .on_navigation(move |url| {
+                let current_host = nav_state.current_url();
+                if is_allowed_app_navigation(url, current_host.as_deref()) {
+                    return true;
+                }
+                if is_external_web_url(url.as_str()) {
+                    let _ = open_in_system_browser(url.as_str());
+                }
+                false
+            })
+            .on_new_window(|url, _features| {
+                if is_external_web_url(url.as_str()) {
+                    let _ = open_in_system_browser(url.as_str());
+                }
+                tauri::webview::NewWindowResponse::Deny
+            })
             .visible(false)
             .build()?;
             #[cfg(target_os = "macos")]
@@ -1592,5 +1650,33 @@ mod tests {
         assert_eq!(update_title, "Install Update and Restart?");
         assert_eq!(update_button, "Restart & Update");
         assert!(update_message.contains("interrupt them"));
+    }
+
+    #[test]
+    fn guards_app_navigation_and_external_web_urls() {
+        let host = Some("http://127.0.0.1:43210");
+        assert!(is_allowed_app_navigation(
+            &tauri::Url::parse("tauri://localhost/index.html").unwrap(),
+            host
+        ));
+        assert!(is_allowed_app_navigation(
+            &tauri::Url::parse("http://127.0.0.1:43210/?session=42").unwrap(),
+            host
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("https://github.com/wyf0931/minfadian-rag").unwrap(),
+            host
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("http://127.0.0.1:8024/").unwrap(),
+            host
+        ));
+        assert!(is_external_web_url(
+            "https://github.com/wyf0931/minfadian-rag"
+        ));
+        assert!(is_external_web_url("http://127.0.0.1:8024/"));
+        assert!(is_external_web_url("mailto:test@example.com"));
+        assert!(!is_external_web_url("file:///etc/passwd"));
+        assert!(!is_external_web_url("javascript:alert(1)"));
     }
 }
