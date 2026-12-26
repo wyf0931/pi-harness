@@ -42,7 +42,9 @@ import type {
   TracePage,
 } from '../protocol/index.ts'
 import { captureWorkspaceDiff, prepareIsolatedWorkspace, runOutcomeGrader } from './eval-isolation.ts'
+import type { EvalSandboxContext } from './eval-isolation.ts'
 import { proposeHarnessWithModel, runChatModelJudge, runPairwiseChatJudge } from './eval-judge.ts'
+import { SandboxUnavailableError } from './sandbox.ts'
 import type { GovernanceLog } from './governance-log.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
@@ -141,6 +143,7 @@ export type EvalRuntimeBridge = {
   resolveWorkspace(id: string): EvalWorkspace | undefined
   resolveTarget(harness: EvalHarnessSnapshot): { profile: AgentProfile; team?: TeamConfiguration } | undefined
   registerEvalCwd(cwd: string): () => void
+  resolveSandbox?(workspaceId: string, profileId: string, activeCwd: string): EvalSandboxContext | undefined
 }
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 15_000
@@ -252,7 +255,7 @@ function validateJsonSchema(value: unknown, schema: Record<string, unknown>, pat
 
 export async function runDeterministicGrader(
   grader: EvalDeterministicGrader,
-  input: { output: string; prompt: string; workspacePath?: string },
+  input: { output: string; prompt: string; workspacePath?: string; sandbox?: EvalSandboxContext },
   signal?: AbortSignal,
 ): Promise<EvalGraderResult> {
   const started = Date.now()
@@ -337,6 +340,65 @@ export async function runDeterministicGrader(
     return { ...base, status: 'error', reason: 'Workspace directory is unavailable for command grader.', durationMs: Date.now() - started }
   }
   const timeoutMs = Math.min(Math.max(grader.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS, 500), MAX_COMMAND_TIMEOUT_MS)
+  const evalEnv = {
+    EVAL_OUTPUT: input.output.slice(0, 32_000),
+    EVAL_PROMPT: input.prompt.slice(0, 16_000),
+  }
+  if (input.sandbox) {
+    try {
+      const result = await input.sandbox.manager.runCommand(['/bin/sh', '-c', grader.value], {
+        cwd: input.workspacePath,
+        workspaceRoot: input.workspacePath,
+        policy: input.sandbox.policy,
+        workspaceId: input.sandbox.workspaceId,
+        profileId: input.sandbox.profileId,
+        otherWorkspaces: input.sandbox.otherWorkspaces,
+        env: evalEnv,
+        timeoutMs,
+        maxBuffer: 256 * 1024,
+        signal,
+      })
+      if (result.aborted) {
+        return { ...base, status: 'error', reason: 'Command grader was cancelled.', durationMs: Date.now() - started }
+      }
+      if (result.code === 0) {
+        const snippet = (result.stdout || result.stderr).trim().slice(0, 240)
+        return {
+          ...base,
+          status: 'passed',
+          score: 1,
+          reason: snippet ? `Command exited 0: ${snippet}` : 'Command exited 0.',
+          durationMs: Date.now() - started,
+        }
+      }
+      if (result.killed) {
+        return {
+          ...base,
+          status: 'error',
+          reason: `Command timed out after ${timeoutMs}ms.`,
+          durationMs: Date.now() - started,
+        }
+      }
+      const outputSnippet = (result.stderr || result.stdout).trim().slice(0, 240)
+      return {
+        ...base,
+        status: 'failed',
+        score: 0,
+        reason: outputSnippet ? `Command exited ${result.code}: ${outputSnippet}` : `Command exited ${result.code}.`,
+        durationMs: Date.now() - started,
+      }
+    } catch (error) {
+      if (error instanceof SandboxUnavailableError) {
+        return { ...base, status: 'error', reason: error.message, durationMs: Date.now() - started }
+      }
+      return {
+        ...base,
+        status: 'error',
+        reason: error instanceof Error ? error.message : 'Command execution failed.',
+        durationMs: Date.now() - started,
+      }
+    }
+  }
   try {
     const { stdout, stderr } = await execFileAsync('/bin/sh', ['-c', grader.value], {
       cwd: input.workspacePath,
@@ -345,8 +407,7 @@ export async function runDeterministicGrader(
       signal,
       env: {
         ...process.env,
-        EVAL_OUTPUT: input.output.slice(0, 32_000),
-        EVAL_PROMPT: input.prompt.slice(0, 16_000),
+        ...evalEnv,
       },
     })
     const snippet = (stdout || stderr).trim().slice(0, 240)
@@ -1226,6 +1287,7 @@ export function createEvalManager(
               return
             }
 
+            const graderSandbox = bridge.resolveSandbox?.(activeWorkspace.id, activeTarget.profile.id, isolated.cwd)
             const graderResults: EvalGraderResult[] = []
             let extraJudgeTokens = 0
             let extraJudgeCost = 0
@@ -1237,6 +1299,7 @@ export function createEvalManager(
                   output,
                   prompt: evalCase.prompt,
                   workspacePath: isolated.cwd,
+                  sandbox: graderSandbox,
                 }, controller.signal))
               } else if (grader.kind === 'trajectory') {
                 graderResults.push(runTrajectoryGrader(grader, selected, {
@@ -1248,6 +1311,7 @@ export function createEvalManager(
                   cwd: isolated.cwd,
                   output,
                   prompt: evalCase.prompt,
+                  sandbox: graderSandbox,
                 }, controller.signal))
               } else {
                 const verdict = await runLlmJudgeGrader(grader, modelManager, {

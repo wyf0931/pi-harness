@@ -243,7 +243,7 @@ async function installNpmPiPackage(packageName: string, version: string | undefi
   }
   await ensurePiNpmProject()
   const spec = version ? `${packageName}@${version}` : packageName
-  await runNpm(['install', '--no-audit', '--no-fund', '--save', '--save-exact', spec], piNpmDir())
+  await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save', '--save-exact', spec], piNpmDir())
   const marker = `npm:${packageName}`
   let found = false
   const nextPackages = packages.map(entry => {
@@ -269,7 +269,7 @@ async function uninstallNpmPiPackage(packageName: string): Promise<{ removed: bo
   const existed = Boolean(await stat(packageDir).catch(() => undefined))
   if (existed) {
     try {
-      await runNpm(['uninstall', '--no-audit', '--no-fund', packageName], piNpmDir())
+      await runNpm(['uninstall', '--ignore-scripts', '--no-audit', '--no-fund', packageName], piNpmDir())
     } catch {
       await rm(packageDir, { recursive: true, force: true })
     }

@@ -215,8 +215,20 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     registry.install(codemode)
     for (const extension of Object.values(auxiliary)) registry.install(extension)
   }
+  const osSandbox = new SandboxManager(dirname(file))
   const mcp = manageMcp(store, registry)
-  const piExtensions = managePiExtensions(store, registry, sessionWorkspaces)
+  const piExtensions = managePiExtensions(store, registry, sessionWorkspaces, {
+    resolveSandbox(workspaceRoot) {
+      const allWorkspaces = sessionWorkspaces()
+      const matchedWorkspace = allWorkspaces.find(item => item.path === workspaceRoot)
+      return {
+        manager: osSandbox,
+        policy: normalizeSandboxPolicy(store.read().sandboxPolicy),
+        workspaceId: matchedWorkspace?.id,
+        otherWorkspaces: allWorkspaces.map(item => item.path).filter(path => path !== workspaceRoot),
+      }
+    },
+  })
   const listSkillsExt = defineExtension({
     name: 'profile-tool-list_skills',
     tools: [
@@ -813,7 +825,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const telemetry = createOtlpTelemetry(() => store.read().telemetry)
   const uploadsRoot = join(dirname(file), 'uploads')
   const conversationUploadDir = (conversationId: ConversationId) => join(uploadsRoot, String(conversationId))
-  const osSandbox = new SandboxManager(dirname(file))
   const storage = await openSqliteStorage(file)
   const harness = await Harness.open(storage, {
     models: trackModelTiming(models), registry, telemetry: telemetry.context,
@@ -1430,6 +1441,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         registerEvalCwd(cwd: string) {
           evalAllowedCwds.add(cwd)
           return () => { evalAllowedCwds.delete(cwd) }
+        },
+        resolveSandbox(workspaceId: string, profileId: string, activeCwd: string) {
+          return {
+            manager: osSandbox,
+            policy: normalizeSandboxPolicy(store.read().sandboxPolicy),
+            workspaceId,
+            profileId,
+            otherWorkspaces: sessionWorkspaces().map(item => item.path).filter(path => path !== activeCwd),
+          }
         },
       }
       evalManager = createEvalManager(harness, storage, modelManager, store, bridge, governanceLog)

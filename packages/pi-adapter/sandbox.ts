@@ -79,6 +79,29 @@ export type SandboxExecSpec = {
   policy: EffectiveSandboxPolicy
 }
 
+export type SandboxCommandOptions = {
+  cwd: string
+  workspaceRoot?: string
+  policy: SandboxPolicy
+  workspaceId?: string
+  profileId?: string
+  otherWorkspaces?: string[]
+  gitCommonDir?: string
+  env?: Record<string, string>
+  timeoutMs?: number
+  maxBuffer?: number
+  signal?: AbortSignal
+}
+
+export type SandboxCommandResult = {
+  stdout: string
+  stderr: string
+  code: number
+  killed: boolean
+  aborted: boolean
+  sandboxed: boolean
+}
+
 export interface SandboxBackend {
   readonly id: ResolvedSandboxBackendId
   readonly name: string
@@ -872,6 +895,84 @@ export class SandboxManager {
       backend,
       platform: this.platform,
     })
+  }
+
+  async runCommand(argv: readonly string[], options: SandboxCommandOptions): Promise<SandboxCommandResult> {
+    if (argv.length === 0) {
+      return { stdout: '', stderr: 'Empty argv: no program to run', code: 1, killed: false, aborted: false, sandboxed: false }
+    }
+    const effective = resolveEffectiveSandboxPolicy(options.policy, {
+      workspaceId: options.workspaceId,
+      profileId: options.profileId,
+    })
+    const runRaw = (
+      command: string,
+      args: readonly string[],
+      env: NodeJS.ProcessEnv | Record<string, string>,
+      sandboxed: boolean,
+    ): Promise<SandboxCommandResult> => new Promise(resolvePromise => {
+      execFile(command, [...args], {
+        cwd: options.cwd,
+        timeout: options.timeoutMs,
+        maxBuffer: options.maxBuffer,
+        signal: options.signal,
+        env,
+        encoding: 'utf8',
+      }, (error, stdout, stderr) => {
+        const err = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null
+        const aborted = Boolean(options.signal?.aborted || err?.code === 'ABORT_ERR')
+        const code = !err ? 0 : typeof err.code === 'number' ? err.code : 1
+        const stderrText = String(stderr ?? '') || (err && typeof err.code !== 'number' ? err.message : '')
+        resolvePromise({
+          stdout: String(stdout ?? ''),
+          stderr: stderrText,
+          code,
+          killed: Boolean(err?.killed),
+          aborted,
+          sandboxed,
+        })
+      })
+    })
+
+    if (!effective.enabled) {
+      const env = options.env ? { ...process.env, ...options.env } : process.env
+      return runRaw(argv[0], argv.slice(1), env, false)
+    }
+
+    const backend = this.selectBackend(effective.backend)
+    if (!backend) {
+      throw new SandboxUnavailableError(
+        effective.backend,
+        `OS sandbox backend "${effective.backend}" is not supported on ${this.platform}. Refusing to fall back to unsandboxed host execution.`,
+      )
+    }
+    await backend.assertAvailable()
+    const tmpRoot = await this.ensureTmpRoot()
+    const execTmpDir = await mkdtemp(join(tmpRoot, 'exec-'))
+    try {
+      const workspaceRoot = await canonicalizePath(options.workspaceRoot ?? options.cwd, this.platform)
+      const dataDir = await canonicalizePath(this.dataDir, this.platform)
+      const resolvedGitCommonDir = options.gitCommonDir ?? await resolveGitCommonDir(workspaceRoot)
+      const gitCommonDir = resolvedGitCommonDir ? await canonicalizePath(resolvedGitCommonDir, this.platform) : undefined
+      const wrappedArgv = await backend.wrapCommand(argv, {
+        workspaceRoot,
+        gitCommonDir,
+        execTmpDir,
+        dataDir,
+        otherWorkspaces: options.otherWorkspaces ?? [],
+        policy: effective,
+      })
+      const env = buildSandboxedEnv(
+        process.env,
+        options.env,
+        true,
+        execTmpDir,
+        effective,
+      )
+      return await runRaw(wrappedArgv[0], wrappedArgv.slice(1), env, true)
+    } finally {
+      await rm(execTmpDir, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   async runSelfTest(policyInput: SandboxPolicy): Promise<SandboxTestResult> {

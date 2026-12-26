@@ -3,8 +3,18 @@ import { cp, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import type { EvalGraderResult, EvalIsolationMode, EvalOutcomeGrader } from '../protocol/index.ts'
+import type { EvalGraderResult, EvalIsolationMode, EvalOutcomeGrader, SandboxPolicy } from '../protocol/index.ts'
 import { isGitRepo } from './git-worktree.ts'
+import { SandboxUnavailableError } from './sandbox.ts'
+import type { SandboxManager } from './sandbox.ts'
+
+export type EvalSandboxContext = {
+  manager: SandboxManager
+  policy: SandboxPolicy
+  workspaceId?: string
+  profileId?: string
+  otherWorkspaces?: string[]
+}
 
 const execFileAsync = promisify(execFile)
 const SKIP_COPY_NAMES = new Set(['.git', 'node_modules', '.next', 'dist', '.turbo'])
@@ -89,7 +99,7 @@ function safeWorkspacePath(cwd: string, relPath: string): string | undefined {
 
 export async function runOutcomeGrader(
   grader: EvalOutcomeGrader,
-  input: { cwd: string; output: string; prompt: string },
+  input: { cwd: string; output: string; prompt: string; sandbox?: EvalSandboxContext },
   signal?: AbortSignal,
 ): Promise<EvalGraderResult> {
   const started = Date.now()
@@ -128,27 +138,66 @@ export async function runOutcomeGrader(
 
   if (grader.command?.trim()) {
     const timeoutMs = Math.min(Math.max(grader.timeoutMs ?? 15_000, 500), 60_000)
-    try {
-      await execFileAsync('/bin/sh', ['-c', grader.command], {
-        cwd: input.cwd,
-        timeout: timeoutMs,
-        maxBuffer: 256 * 1024,
-        signal,
-        env: {
-          ...process.env,
-          EVAL_OUTPUT: input.output.slice(0, 32_000),
-          EVAL_PROMPT: input.prompt.slice(0, 16_000),
-        },
-      })
-    } catch (error) {
-      const err = error as { code?: number | string; killed?: boolean; stderr?: string; stdout?: string; message?: string }
-      if (signal?.aborted || err.code === 'ABORT_ERR') {
-        return { ...base, status: 'error', reason: 'Outcome command was cancelled.', durationMs: Date.now() - started }
+    const evalEnv = {
+      EVAL_OUTPUT: input.output.slice(0, 32_000),
+      EVAL_PROMPT: input.prompt.slice(0, 16_000),
+    }
+    if (input.sandbox) {
+      try {
+        const result = await input.sandbox.manager.runCommand(['/bin/sh', '-c', grader.command], {
+          cwd: input.cwd,
+          workspaceRoot: input.cwd,
+          policy: input.sandbox.policy,
+          workspaceId: input.sandbox.workspaceId,
+          profileId: input.sandbox.profileId,
+          otherWorkspaces: input.sandbox.otherWorkspaces,
+          env: evalEnv,
+          timeoutMs,
+          maxBuffer: 256 * 1024,
+          signal,
+        })
+        if (result.aborted) {
+          return { ...base, status: 'error', reason: 'Outcome command was cancelled.', durationMs: Date.now() - started }
+        }
+        if (result.code !== 0) {
+          const snippet = (result.stderr || result.stdout || '').trim().slice(0, 200)
+          failures.push(result.killed
+            ? `Command timed out after ${timeoutMs}ms`
+            : `Command exited ${result.code}${snippet ? `: ${snippet}` : ''}`)
+        }
+      } catch (error) {
+        if (error instanceof SandboxUnavailableError) {
+          return { ...base, status: 'error', reason: error.message, durationMs: Date.now() - started }
+        }
+        return {
+          ...base,
+          status: 'error',
+          reason: error instanceof Error ? error.message : 'Outcome command failed.',
+          durationMs: Date.now() - started,
+        }
       }
-      const snippet = (err.stderr || err.stdout || '').trim().slice(0, 200)
-      failures.push(typeof err.code === 'number'
-        ? `Command exited ${err.code}${snippet ? `: ${snippet}` : ''}`
-        : (err.killed ? `Command timed out after ${timeoutMs}ms` : (err.message ?? 'Command failed')))
+    } else {
+      try {
+        await execFileAsync('/bin/sh', ['-c', grader.command], {
+          cwd: input.cwd,
+          timeout: timeoutMs,
+          maxBuffer: 256 * 1024,
+          signal,
+          env: {
+            ...process.env,
+            ...evalEnv,
+          },
+        })
+      } catch (error) {
+        const err = error as { code?: number | string; killed?: boolean; stderr?: string; stdout?: string; message?: string }
+        if (signal?.aborted || err.code === 'ABORT_ERR') {
+          return { ...base, status: 'error', reason: 'Outcome command was cancelled.', durationMs: Date.now() - started }
+        }
+        const snippet = (err.stderr || err.stdout || '').trim().slice(0, 200)
+        failures.push(typeof err.code === 'number'
+          ? `Command exited ${err.code}${snippet ? `: ${snippet}` : ''}`
+          : (err.killed ? `Command timed out after ${timeoutMs}ms` : (err.message ?? 'Command failed')))
+      }
     }
   }
 
