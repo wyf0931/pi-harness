@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
 ### Added
 
 - Add **Library type filter pills** (`All` / `Reports & docs` / `Code` / `Media`, persisted in `?libraryKind=`) and remove redundant **`publish_artifact`** tool from engineering/test/data-pipeline roles (`coder`, `QA & Eval Engineer`, `Data Collector`) ([#208](https://github.com/wyf0931/pi-harness/issues/208)): workspace files written via `write` are already previewable in `TeamProgressTree`, `Chat files → Output`, and `Library`, while the new Library filter lets users isolate reports & documents from raw source code files in one click.
@@ -326,7 +328,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/wyf0931/pi-harness/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wyf0931/pi-harness/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wyf0931/pi-harness/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wyf0931/pi-harness/compare/v0.6.0...v0.7.0
