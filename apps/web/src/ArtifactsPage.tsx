@@ -1,16 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Eye, Folder, FolderOpen, MessageSquare, Search } from 'lucide-react'
-import type { ArtifactPreview, Workspace } from '../../../packages/protocol/index.ts'
+import type { ArtifactPreview, ArtifactSummary, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { revealInFinder, useDesktopApp } from './desktop.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import type { MessageKey } from './i18n/index.ts'
 import { SelectMenu } from './SelectMenu.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
 const downloadUrl = (id: number) => '/api/artifacts/' + id + '/download'
 const PAGE_SIZE = 10
+
+type LibraryKindFilter = 'all' | 'docs' | 'code' | 'media'
+const LIBRARY_KIND_FILTERS: readonly { id: LibraryKindFilter; labelKey: MessageKey }[] = [
+  { id: 'all', labelKey: 'library.filterAll' },
+  { id: 'docs', labelKey: 'library.filterDocs' },
+  { id: 'code', labelKey: 'library.filterCode' },
+  { id: 'media', labelKey: 'library.filterMedia' },
+] as const
+
+function matchesLibraryKind(item: ArtifactSummary, kind: LibraryKindFilter): boolean {
+  if (kind === 'all') return true
+  if (kind === 'code') return item.kind === 'code'
+  if (kind === 'media') return item.kind === 'image'
+  return item.kind !== 'code' && item.kind !== 'image'
+}
 
 function pageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
@@ -27,9 +43,12 @@ function pageNumbers(current: number, total: number): Array<number | 'ellipsis'>
 function readLibraryFilters() {
   const params = new URLSearchParams(location.search)
   const page = Number(params.get('libraryPage'))
+  const rawKind = params.get('libraryKind')
+  const kind: LibraryKindFilter = rawKind === 'docs' || rawKind === 'code' || rawKind === 'media' ? rawKind : 'all'
   return {
     workspace: params.get('workspace') ?? '',
     query: params.get('libraryQuery') ?? '',
+    kind,
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
   }
 }
@@ -39,6 +58,7 @@ function writeLibraryFilters(filters: ReturnType<typeof readLibraryFilters>) {
   for (const [key, value] of Object.entries({
     workspace: filters.workspace,
     libraryQuery: filters.query,
+    libraryKind: filters.kind === 'all' ? '' : filters.kind,
     libraryPage: filters.page > 1 ? String(filters.page) : '',
   })) {
     if (value) url.searchParams.set(key, value)
@@ -53,7 +73,7 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
   const { data, error, setError } = useLoad(controls.artifacts)
   const [filters, setFilters] = useState(readLibraryFilters)
   const [missingWorkspaceNotice, setMissingWorkspaceNotice] = useState(false)
-  const { query, page } = filters
+  const { query, kind, page } = filters
   const missingWorkspace = !!filters.workspace && !workspaces.some(item => item.id === filters.workspace)
   const workspace = missingWorkspace ? '' : filters.workspace
   const [preview, setPreview] = useState<ArtifactPreview>()
@@ -62,7 +82,8 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
   const scrollRef = useRef<HTMLDivElement>(null)
   const needle = query.trim().toLowerCase()
   const scoped = workspace ? data?.filter(item => item.workspace === workspace) : data
-  const visible = scoped?.filter(item =>
+  const byKind = scoped?.filter(item => matchesLibraryKind(item, kind))
+  const visible = byKind?.filter(item =>
     [item.title, item.sessionTitle, item.path, item.workspaceLabel].some(value => value?.toLowerCase().includes(needle)))
   const total = visible?.length ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -81,11 +102,11 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
 
   useEffect(() => {
     if (!missingWorkspace) return
-    const fallback = { workspace: '', query, page: 1 }
+    const fallback = { workspace: '', query, kind, page: 1 }
     writeLibraryFilters(fallback)
     setFilters(fallback)
     setMissingWorkspaceNotice(true)
-  }, [missingWorkspace, query])
+  }, [missingWorkspace, query, kind])
 
   function updateFilters(next: typeof filters) {
     writeLibraryFilters(next)
@@ -116,6 +137,16 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
     <div className="control-heading library-heading">
       <h2>{t('library.heading')}</h2>
       <div className="library-filters">
+        <div className="trace-filter-group library-kind-filter" role="group" aria-label={t('library.filterGroupAria')}>
+          {LIBRARY_KIND_FILTERS.map(option => {
+            const count = scoped ? scoped.filter(item => matchesLibraryKind(item, option.id)).length : 0
+            return <button key={option.id} type="button" className="trace-filter-btn"
+              data-active={kind === option.id} aria-pressed={kind === option.id}
+              onClick={() => updateFilters({ ...filters, kind: option.id, page: 1 })}>
+              {t(option.labelKey)}{scoped ? ` (${count})` : ''}
+            </button>
+          })}
+        </div>
         <label className="control-search"><Search size={15} aria-hidden="true" /><input
           aria-label={t('library.searchPlaceholder')} placeholder={t('library.searchPlaceholder')}
           value={query} onChange={event => updateFilters({ ...filters, query: event.target.value, page: 1 })} /></label>
@@ -131,7 +162,7 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
     {error && <p role="alert">{error}</p>}
     {(missingWorkspace || missingWorkspaceNotice) && <p role="status" className="control-muted">{t('library.workspaceRemoved')}</p>}
     {total === 0 && data && <p className="control-empty">
-      {workspace && !scoped?.length ? t('library.emptyWorkspace') : needle ? t('library.emptySearch') : t('library.empty')}
+      {workspace && !scoped?.length ? t('library.emptyWorkspace') : (needle || kind !== 'all') ? t('library.emptySearch') : t('library.empty')}
     </p>}
     {!!paged?.length && <>
       <div ref={scrollRef} className="collection-table-scroll" role="region" aria-label={t('library.scrollAria')} tabIndex={0}>
