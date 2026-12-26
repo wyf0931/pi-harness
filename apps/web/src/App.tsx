@@ -6,8 +6,10 @@ import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { MarkdownContent } from './MarkdownContent.tsx'
 import { QueueDock } from './QueueDock.tsx'
 import { useSlashMenu } from './SlashMenu.tsx'
+import { useMentionMenu } from './ComposerMentions.tsx'
+import { OnboardingCard, StarterChips } from './OnboardingCard.tsx'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ClipboardEvent, DragEvent, FormEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
@@ -484,6 +486,20 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const [older, setOlder] = useState<{ messages: Message[]; before?: number; anchor: number }>({ messages: [], anchor: 0 })
   const [draft, setDraft] = useState(() => (!session && prefill.id ? prefill.text : '') || initialSaved?.text || '')
   const slash = useSlashMenu(workspace, draft, setDraft, visible, session?.originalWorkspace ? session.id : undefined)
+  const mention = useMentionMenu({
+    workspace,
+    draft,
+    setDraft,
+    input: slash.input,
+    visible,
+    disabled: slash.open,
+    session: session?.originalWorkspace ? session.id : undefined,
+  })
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const [escStopHint, setEscStopHint] = useState(false)
+  const [editingMessage, setEditingMessage] = useState<{ id: string; text: string }>()
+  const [resendingMessage, setResendingMessage] = useState(false)
   const [profileId, setProfileId] = useState(() => (!session && prefill.profileId) || DEFAULT_PROFILE_ID)
   const [worktreeChoice, setWorktreeChoice] = useState<CreateSessionWorktreeInput>({ mode: 'main' })
   const [drawerTab, setDrawerTab] = useState<'files' | 'git'>('files')
@@ -597,6 +613,8 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const turns = transcriptTurns(messages)
   const recentIds = new Set(snapshot?.messages.map(message => message.id))
   const latestReply = messages.findLast(message => message.kind === 'assistant')
+  const latestTurn = latestReply ? turns.find(turn => turn.some(item => item.id === latestReply.id)) : undefined
+  const latestTurnUser = latestTurn?.findLast((item): item is Extract<Message, { kind: 'user' }> => item.kind === 'user')
   const forkSource = session?.forkedFrom
   const sourceSession = forkSource ? sessions.find(item => item.id === forkSource.sessionId) : undefined
   const forkBoundaryIndex = forkSource
@@ -605,11 +623,12 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       return entryId !== undefined && entryId <= forkSource.atEntryId
     }))
     : -1
-  const forkDisabledReason = session?.team
-    ? t('chat.forkReplyTeamUnavailable')
-    : latestReply && (latestReply.interrupted || latestReply.final === false)
-      ? t('chat.forkReplyUnavailable')
-      : undefined
+  function forkDisabledFor(reply: Extract<Message, { kind: 'assistant' }>) {
+    if (session?.team) return t('chat.forkReplyTeamUnavailable')
+    if (reply.interrupted || reply.final === false) return t('chat.forkReplyUnavailable')
+    return undefined
+  }
+  const forkDisabledReason = latestReply ? forkDisabledFor(latestReply) : (session?.team ? t('chat.forkReplyTeamUnavailable') : undefined)
   const busy = Boolean(snapshot?.busy)
   const busyPreference: BusyInputMode = session?.team ? 'steer' : settings.busyEnter
   const whenBusy = busy ? busyPreference : undefined
@@ -721,6 +740,103 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     setAttachments([...attachments, ...selected])
   }
 
+  function handleDragEnter(event: DragEvent<HTMLFormElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragging(true)
+  }
+
+  function handleDragOver(event: DragEvent<HTMLFormElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLFormElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return
+    event.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragging(false)
+  }
+
+  function handleDrop(event: DragEvent<HTMLFormElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes('Files') && !(event.dataTransfer?.files?.length)) return
+    event.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    const dropped = Array.from(event.dataTransfer?.files ?? [])
+    if (dropped.length) addFiles(dropped)
+  }
+
+  function handleComposerPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(event.clipboardData?.items ?? [])
+    const fromItems = items
+      .filter(item => item.kind === 'file')
+      .map(item => item.getAsFile())
+      .filter((file): file is File => Boolean(file))
+    const rawFiles = fromItems.length ? fromItems : Array.from(event.clipboardData?.files ?? [])
+    if (!rawFiles.length) return
+    const stamp = Date.now()
+    const normalized = rawFiles.map((file, index) => {
+      const genericImage = file.type.startsWith('image/')
+        && (!file.name || /^image\.(png|jpe?g|webp|gif)$/i.test(file.name) || file.name === 'blob')
+      if (!genericImage) return file
+      const ext = pasteImageExtension(file.type)
+      const suffix = rawFiles.length > 1 ? `-${index + 1}` : ''
+      return new File([file], `pasted-image-${stamp}${suffix}.${ext}`, { type: file.type })
+    })
+    addFiles(normalized)
+    if (!event.clipboardData?.getData('text/plain')) {
+      event.preventDefault()
+    }
+  }
+
+  const canRegenerate = Boolean(
+    !busy && !posting && !resendingMessage && session && !session.team && latestReply && latestTurnUser
+    && !latestReply.interrupted && latestReply.final !== false,
+  )
+
+  async function regenerateLatest() {
+    if (!session || !latestTurnUser || busy || posting || resendingMessage) return
+    setPosting(true)
+    setError('')
+    try {
+      const child = await api.branchAndSend(session.id, {
+        beforeMessageId: latestTurnUser.id,
+        text: latestTurnUser.text,
+        requestId: crypto.randomUUID(),
+        preserveFiles: true,
+      })
+      onForked(child)
+      refresh()
+    } finally {
+      setPosting(false)
+    }
+  }
+
+  async function submitEditedMessage(messageId: string, text: string) {
+    const trimmed = text.trim()
+    if (!session || !trimmed || busy || posting || resendingMessage) return
+    setResendingMessage(true)
+    setError('')
+    try {
+      const child = await api.branchAndSend(session.id, {
+        beforeMessageId: messageId,
+        text: trimmed,
+        requestId: crypto.randomUUID(),
+        preserveFiles: true,
+      })
+      setEditingMessage(undefined)
+      onForked(child)
+      refresh()
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setResendingMessage(false)
+    }
+  }
+
   async function chooseModel(choice: SessionModelChoice, label: string) {
     setError('')
     const target = session ?? createdSession.current
@@ -824,27 +940,55 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   }
 
   useEffect(() => {
-    if (!visible || !busy) return
+    if (!visible || !busy) {
+      setEscStopHint(false)
+      return
+    }
     let lastEscape = 0
+    let hintTimer: number | undefined
+    function clearHint() {
+      if (hintTimer !== undefined) {
+        window.clearTimeout(hintTimer)
+        hintTimer = undefined
+      }
+      setEscStopHint(false)
+    }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || isImeComposing(event) || document.querySelector('dialog[open]:modal')) return
       if (event.target instanceof Element && event.target.closest('.uq-card, .ta-card')) return
       const now = performance.now()
       if (lastEscape > 0 && now - lastEscape <= 500) {
         lastEscape = 0
+        clearHint()
         event.preventDefault()
         void stop()
       } else {
         lastEscape = now
+        setEscStopHint(true)
+        if (hintTimer !== undefined) window.clearTimeout(hintTimer)
+        hintTimer = window.setTimeout(() => {
+          lastEscape = 0
+          hintTimer = undefined
+          setEscStopHint(false)
+        }, 550)
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (hintTimer !== undefined) window.clearTimeout(hintTimer)
+      setEscStopHint(false)
+    }
   }, [visible, busy, session?.id, posting])
 
   useEffect(() => {
     setEditingTitle(false)
+    setEditingMessage(undefined)
   }, [session?.id])
+
+  useEffect(() => {
+    if (busy) setEditingMessage(undefined)
+  }, [busy])
 
   async function saveTitle(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
@@ -964,7 +1108,30 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             <TurnProcess messages={turn} busy={current && busy}
               failure={current ? snapshot?.failure?.reason : undefined} thinking={current ? snapshot?.thinking : undefined}
               pauseFollow={() => { follow.current = false }} reveal={source}
-              renderMessage={message => <TranscriptMessage message={message} sessionId={session?.id} />} />
+              renderMessage={message => (
+                <TranscriptMessage
+                  message={message}
+                  sessionId={session?.id}
+                  canEditUser={Boolean(!busy && !posting && session && !session.team)}
+                  editingMessage={editingMessage}
+                  resendingMessage={resendingMessage}
+                  onStartEdit={(id, text) => setEditingMessage({ id, text })}
+                  onChangeEdit={text => setEditingMessage(currentEdit => currentEdit ? { ...currentEdit, text } : undefined)}
+                  onCancelEdit={() => setEditingMessage(undefined)}
+                  onSubmitEdit={submitEditedMessage}
+                  earlierReplyActions={
+                    session && message.kind === 'assistant' && message.id !== latestReply?.id
+                      ? <Slot key={message.id} name="transcript.reply-actions" props={{
+                        sessionId: session.id,
+                        message,
+                        forkDisabledReason: busy ? t('chat.forkReplyUnavailable') : forkDisabledFor(message),
+                        onForked,
+                        variant: 'earlier',
+                      }} />
+                      : undefined
+                  }
+                />
+              )} />
             {forkSource && index === forkBoundaryIndex && (
               <div className="fork-divider" role="separator" aria-label={t('chat.inheritedHistoryAbove')}>
                 <span className="fork-divider-line" aria-hidden="true" />
@@ -1014,12 +1181,20 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           ? t('chat.generationStopped')
           : `${t('chat.runEnded', { reason: snapshot.failure.reason.replaceAll('_', ' ') })}${snapshot.failure.detail ? ' ' + snapshot.failure.detail : ''}`}</p>}
         {!busy && session && latestReply && <Slot key={latestReply.id} name="transcript.reply-actions"
-          props={{ sessionId: session.id, message: latestReply, forkDisabledReason, onForked }} />}
+          props={{
+            sessionId: session.id,
+            message: latestReply,
+            forkDisabledReason,
+            onForked,
+            onRegenerate: canRegenerate ? regenerateLatest : undefined,
+            variant: 'latest',
+          }} />}
       </div>}
     </div>
     <div className="composer-area">
       {!active && <>
         <h1 className="welcome"><BrandMark size={32} />{t('chat.heroTitle')}</h1>
+        {settings.configured && <p className="hero-subtitle">{t('chat.heroSubtitle')}</p>}
         <div className="hero-workspace">
           <SelectMenu className="profile-picker" ariaLabel={t('chat.agentProfile')}
             icon={(session?.team || profileId.startsWith('team:')) ? <UsersRound size={16} aria-hidden="true" /> : <UserRound size={16} aria-hidden="true" />}
@@ -1041,10 +1216,15 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
         </div>
       </>}
       {session && !connected && <div role="status" className="composer-status">{t('chat.connectingSession')}</div>}
-      {!canSend && !settings.configured && !session && !draftModel && <div role="status" className="composer-status composer-status-action">
-        <span>{t('chat.configureProviderHint')}</span>
-        <button className="btn btn-xs btn-primary" type="button" onClick={openModelSettings}>{t('chat.openModelsSettings')}</button>
-      </div>}
+      {!canSend && !settings.configured && !session && !draftModel && (
+        <OnboardingCard
+          openModelSettings={openModelSettings}
+          onConfigured={() => {
+            refresh()
+            requestAnimationFrame(() => slash.input.current?.focus())
+          }}
+        />
+      )}
       {pendingApproval && <div role="status" className="composer-status composer-status-action approval-pending-banner">
         <span>{t('approval.pendingBanner')}</span>
         <button className="btn btn-xs btn-ghost" type="button" onClick={() => {
@@ -1063,8 +1243,21 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       </div>}
       {error && <div role="alert" className="composer-status">{error}</div>}
       {session && Boolean(snapshot?.queue?.length) && <QueueDock session={session.id} items={snapshot?.queue ?? []} busy={busy} />}
-      <form className="composer" onSubmit={event => void send(event)}>
+      {escStopHint && busy && <div className="esc-stop-hint" role="status" aria-live="polite">
+        <span className="esc-stop-pill">{t('chat.pressEscAgainToStop')}</span>
+      </div>}
+      <form
+        className="composer"
+        data-dragging={dragging ? 'true' : undefined}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onSubmit={event => void send(event)}
+      >
         {slash.menu}
+        {mention.menu}
+        {dragging && <div className="composer-drop-hint" aria-live="polite">{t('chat.dropFilesHint')}</div>}
         <div className="composer-editor" data-highlighted={Boolean(slash.highlight)}>
           {slash.highlight && <div ref={composerBackdrop} className="composer-backdrop" aria-hidden="true">
             {slash.highlight.leading}
@@ -1074,15 +1267,33 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           </div>}
           <textarea ref={slash.input} className="textarea" value={draft}
             onScroll={event => { if (composerBackdrop.current) composerBackdrop.current.scrollTop = event.currentTarget.scrollTop }}
-          onChange={event => slash.update(event.target.value, event.target.selectionStart)}
-          onSelect={event => slash.setCursor(event.currentTarget.selectionStart)}
-          onFocus={event => { slash.setCursor(event.target.selectionStart); slash.setFocused(true) }}
-          onBlur={() => slash.setFocused(false)}
-          aria-controls={slash.open ? slash.id : undefined} aria-autocomplete="list" aria-activedescendant={slash.activeId}
+          onChange={event => {
+            slash.update(event.target.value, event.target.selectionStart)
+            mention.syncDraft(event.target.selectionStart)
+          }}
+          onSelect={event => {
+            slash.setCursor(event.currentTarget.selectionStart)
+            mention.setCursor(event.currentTarget.selectionStart)
+          }}
+          onFocus={event => {
+            slash.setCursor(event.target.selectionStart)
+            slash.setFocused(true)
+            mention.setCursor(event.target.selectionStart)
+            mention.setFocused(true)
+          }}
+          onBlur={() => {
+            slash.setFocused(false)
+            mention.setFocused(false)
+          }}
+          onPaste={handleComposerPaste}
+          aria-controls={slash.open ? slash.id : mention.open ? mention.id : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={slash.open ? slash.activeId : mention.open ? mention.activeId : undefined}
           aria-label={t('chat.messageAria')} aria-describedby={slashHint ? tabsId + '-command-hint composer-keys' : 'composer-keys'} placeholder={pendingApproval ? t('approval.composerPendingPlaceholder') : pendingQuestion ? t('hitl.composerPendingPlaceholder') : whenBusy ? deliveryHint : !canSend && !settings.configured ? t('chat.composerNoModelPlaceholder') : t('chat.composerPlaceholder')} rows={2} maxLength={64000}
           onKeyDown={event => {
             if (isImeComposing(event)) return
             if (slash.keyDown(event)) return
+            if (mention.keyDown(event)) return
             if (event.key === 'Enter' && !event.shiftKey) {
               const complementary = busy && busyPreference && !session?.team
                 ? (busyPreference === 'steer' ? 'followUp' : 'steer')
@@ -1139,6 +1350,16 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           </button>
         </div>
       </form>
+      {!active && settings.configured && (
+        <StarterChips onPick={prompt => {
+          slash.update(prompt, prompt.length)
+          mention.syncDraft(prompt.length)
+          requestAnimationFrame(() => {
+            slash.input.current?.focus()
+            slash.input.current?.setSelectionRange(prompt.length, prompt.length)
+          })
+        }} />
+      )}
       <div className="chat-stats">
         <Slot name="composer.stats" props={{
           usage: snapshot?.usage,
@@ -1166,6 +1387,13 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   </section>
 }
 
+function pasteImageExtension(mime: string) {
+  if (mime === 'image/jpeg') return 'jpg'
+  if (mime === 'image/webp') return 'webp'
+  if (mime === 'image/gif') return 'gif'
+  return 'png'
+}
+
 function readAttachment(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -1175,7 +1403,29 @@ function readAttachment(file: File) {
   })
 }
 
-function TranscriptMessage({ message, sessionId }: { message: Exclude<Message, { kind: 'thinking' }>; sessionId?: number }) {
+function TranscriptMessage({
+  message,
+  sessionId,
+  canEditUser,
+  editingMessage,
+  resendingMessage,
+  onStartEdit,
+  onChangeEdit,
+  onCancelEdit,
+  onSubmitEdit,
+  earlierReplyActions,
+}: {
+  message: Exclude<Message, { kind: 'thinking' }>
+  sessionId?: number
+  canEditUser?: boolean
+  editingMessage?: { id: string; text: string }
+  resendingMessage?: boolean
+  onStartEdit?: (id: string, text: string) => void
+  onChangeEdit?: (text: string) => void
+  onCancelEdit?: () => void
+  onSubmitEdit?: (id: string, text: string) => Promise<void>
+  earlierReplyActions?: ReactNode
+}) {
   const { t } = useI18n()
   if (message.kind === 'generated-image') {
     const url = '/api/artifacts/' + message.artifactId
@@ -1231,12 +1481,67 @@ function TranscriptMessage({ message, sessionId }: { message: Exclude<Message, {
     /{message.name}{message.args ? ' ' + message.args : ''} · {t('chat.commandAccepted')}
   </p>
   if (message.kind === 'user') {
+    if (editingMessage?.id === message.id) {
+      return <form className="user-message-edit-form" onSubmit={event => {
+        event.preventDefault()
+        if (!editingMessage.text.trim() || resendingMessage) return
+        void onSubmitEdit?.(message.id, editingMessage.text)
+      }}>
+        <textarea
+          className="textarea user-message-edit-input"
+          aria-label={t('chat.editMessageAria')}
+          rows={3}
+          maxLength={64000}
+          autoFocus
+          value={editingMessage.text}
+          disabled={resendingMessage}
+          onChange={event => onChangeEdit?.(event.target.value)}
+          onKeyDown={event => {
+            if (isImeComposing(event) || resendingMessage) return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              onCancelEdit?.()
+            } else if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }}
+        />
+        <div className="user-message-edit-actions">
+          <button className="btn btn-ghost btn-xs" type="button" disabled={resendingMessage} onClick={onCancelEdit}>
+            {t('common.cancel')}
+          </button>
+          <button className="btn btn-primary btn-xs" type="submit" disabled={resendingMessage || !editingMessage.text.trim()}>
+            {resendingMessage ? t('chat.resending') : t('chat.saveAndResend')}
+          </button>
+        </div>
+      </form>
+    }
     const commandMatch = message.command
       ? [`/${message.command.name}`, message.command.args ? ' ' + message.command.args : '']
       : /^(\/skill:[a-z0-9_:-]+)([\s\S]*)$/i.exec(message.text)?.slice(1)
-    return <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
-      {message.delivery === 'steer' ? t('chat.steerBadge') : t('chat.followUp')}
-    </span>}{commandMatch ? <><span className="slash-token" data-source={message.command?.name.startsWith('skill:') || !message.command ? 'skill' : 'prompt'}>{commandMatch[0]}</span>{commandMatch[1]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
+    return <div className="user-message-shell">
+      {canEditUser && onStartEdit && (
+        <button
+          className="btn btn-ghost icon-button user-message-edit"
+          type="button"
+          aria-label={t('chat.editMessage')}
+          title={t('chat.editMessage')}
+          onClick={() => onStartEdit(message.id, message.text)}
+        >
+          <Pencil size={14} aria-hidden="true" />
+        </button>
+      )}
+      <div className="user-message">{message.delivery && <span className="badge badge-sm badge-ghost mr-2">
+        {message.delivery === 'steer' ? t('chat.steerBadge') : t('chat.followUp')}
+      </span>}{commandMatch ? <><span className="slash-token" data-source={message.command?.name.startsWith('skill:') || !message.command ? 'skill' : 'prompt'}>{commandMatch[0]}</span>{commandMatch[1]}</> : message.text}{message.files && <span className="user-attachments">{message.files.join(' · ')}</span>}</div>
+    </div>
   }
-  return <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
+  const markdown = <AssistantMarkdown text={message.text} generation={message.interrupted ? 'interrupted' : 'complete'} />
+  if (!earlierReplyActions) return markdown
+  return <div className="assistant-turn-block">
+    {markdown}
+    {earlierReplyActions}
+  </div>
 }

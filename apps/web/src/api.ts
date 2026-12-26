@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal, ...init } : {
@@ -37,6 +37,13 @@ export const api = {
   settings: () => request<Settings>('/settings'),
   workspaceGit: (workspaceId: string, signal?: AbortSignal) =>
     request<WorkspaceGitInfo>(`/workspaces/${encodeURIComponent(workspaceId)}/git`, undefined, signal),
+  workspaceFiles: (workspaceId: string, q = '', limit = 20, signal?: AbortSignal) => {
+    const query = new URLSearchParams()
+    if (q) query.set('q', q)
+    if (limit) query.set('limit', String(limit))
+    const suffix = query.toString()
+    return request<WorkspaceFileList>(`/workspaces/${encodeURIComponent(workspaceId)}/files${suffix ? '?' + suffix : ''}`, undefined, signal)
+  },
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) =>
     request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}), ...(stageRouting ? { stageRouting } : {}) }),
@@ -50,6 +57,7 @@ export const api = {
   setPinned: (id: number, body: SessionPinUpdate) => request<SessionPin>(`/sessions/${id}/pin`, body),
   renameSession: (id: number, body: SessionRename) => request<Session>(`/sessions/${id}/rename`, body),
   forkSession: (id: number, messageId: string) => request<Session>(`/sessions/${id}/fork`, { messageId }),
+  branchAndSend: (id: number, body: SessionBranchSendInput) => request<Session>(`/sessions/${id}/branch-send`, body),
   feedback: (id: number, messageId: string, body?: ReplyFeedbackUpdate) =>
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: SessionModelChoice) => request<Session>(`/sessions/${id}/model`, choice),

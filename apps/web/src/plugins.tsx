@@ -61,7 +61,14 @@ type Slots = {
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
   'transcript.tool': { message: ToolMessage }
-  'transcript.reply-actions': { sessionId: number; message: AssistantMessage; forkDisabledReason?: string; onForked?: (session: Session) => void }
+  'transcript.reply-actions': {
+    sessionId: number
+    message: AssistantMessage
+    forkDisabledReason?: string
+    onForked?: (session: Session) => void
+    onRegenerate?: () => Promise<void>
+    variant?: 'latest' | 'earlier'
+  }
   'composer.stats': { usage?: ReplyUsage; contextUsage?: ContextUsage; stats?: SessionStats; choice?: ModelChoice; catalogRevision?: object }
   'conversation.trace': { sessionId: number; target?: string; choose: (id: string) => void; onDiagnose?: (sessionId: number, runId?: string) => void }
   'workspace.worktree-picker': WorktreePickerProps
