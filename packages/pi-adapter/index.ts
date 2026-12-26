@@ -27,7 +27,7 @@ import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
-import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
+import { delegationDetailsFrom, delegationDetailsOf, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, extractTeamTaskSummary, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
@@ -2277,8 +2277,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           }
         }
 
-        const aggregatedUsage = totalUsage.totalTokens > 0 ? totalUsage : undefined
-        const aggregatedStats = projectSessionStats(allEntries)
         let selectedContext: ContextUsage | undefined
         let teamProgress: TeamProgress | undefined
 
@@ -2294,6 +2292,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             role: string,
             profileName: string,
             deliverable?: string,
+            inFlight?: boolean,
           ): Promise<TeamProgressNode> => {
             if (!childId) {
               return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
@@ -2349,7 +2348,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             const hasFinished = childEntries.some(entry => entry.model?.some(msg => msg.role === 'assistant' && msg.stopReason === 'stop'))
             let status: TeamProgressNode['status']
             if (kind === 'member') {
-              if (handoffEntry) status = handoffEntry.data.failed ? 'failed' : 'done'
+              if (inFlight) status = 'running'
+              else if (handoffEntry) status = handoffEntry.data.failed ? 'failed' : 'done'
               else if (childLive?.run || (hasStarted && !hasFinished && latestStatus === 'working')) status = 'running'
               else if (hasFinished) status = 'done'
               else if (latestStatus === 'working') status = 'waiting'
@@ -2462,37 +2462,56 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             if (leaderId) {
               const leaderConv = await harness.conversation(leaderId, ctx)
               if (leaderConv) {
-                const leaderEntries = await collectConversationEntriesAscending(leaderConv)
+                const [leaderEntries, leaderLive] = await Promise.all([
+                  collectConversationEntriesAscending(leaderConv),
+                  harness.snapshot(LiveDoc, leaderId, ctx),
+                ])
                 const seenDelegated = new Set<ConversationId>()
+                const discovered: { details: { conversationId: number; profileId: string; profileName: string; role: string }; inFlight: boolean }[] = []
                 for (const entry of leaderEntries) {
                   for (const delegated of delegationDetailsFrom(entry)) {
                     const childId = delegated.conversationId as ConversationId
                     if (seenDelegated.has(childId)) continue
                     seenDelegated.add(childId)
-                    const matchedMember = config.members.find(m => m.profile.id === delegated.profileId || m.profile.name === delegated.profileName)
-                    const childNode = await inspectChild(
-                      childId,
-                      'member',
-                      `delegated-${childId}`,
-                      matchedMember?.role ?? delegated.profileName ?? 'Specialist',
-                      matchedMember?.profile.name ?? delegated.profileName ?? 'Agent',
-                      matchedMember?.artifact,
-                    )
-                    delegatedNodes.push(childNode)
-                    const dConv = await harness.conversation(childId, ctx)
-                    if (dConv) {
-                      const dEntries = await collectConversationEntriesAscending(dConv)
-                      allEntries.push(...dEntries)
-                      const dUsage = projectSessionUsage(dEntries, undefined)
-                      if (dUsage) {
-                        if (!totalUsage.provider && dUsage.provider) totalUsage.provider = dUsage.provider
-                        if (!totalUsage.model && dUsage.model) totalUsage.model = dUsage.model
-                        totalUsage.totalTokens += dUsage.totalTokens
-                        totalUsage.input += dUsage.input
-                        totalUsage.output += dUsage.output
-                        totalUsage.cacheRead += dUsage.cacheRead
-                        totalUsage.cacheWrite += dUsage.cacheWrite
-                      }
+                    discovered.push({ details: delegated, inFlight: false })
+                  }
+                }
+                // Include in-flight delegated workers from LiveDoc.tools so running agents appear immediately (#206).
+                for (const slot of [...(leaderLive?.tools ?? []), ...(leaderLive?.nestedTools ?? [])]) {
+                  if (slot.status === 'done') continue
+                  const delegated = delegationDetailsOf((slot as { details?: unknown }).details)
+                  if (!delegated) continue
+                  const childId = delegated.conversationId as ConversationId
+                  if (seenDelegated.has(childId)) continue
+                  seenDelegated.add(childId)
+                  discovered.push({ details: delegated, inFlight: true })
+                }
+                for (const { details: delegated, inFlight } of discovered) {
+                  const childId = delegated.conversationId as ConversationId
+                  const matchedMember = config.members.find(m => m.profile.id === delegated.profileId || m.profile.name === delegated.profileName)
+                  const childNode = await inspectChild(
+                    childId,
+                    'member',
+                    `delegated-${childId}`,
+                    matchedMember?.role ?? delegated.role ?? delegated.profileName ?? 'Specialist',
+                    matchedMember?.profile.name ?? delegated.profileName ?? 'Agent',
+                    matchedMember?.artifact,
+                    inFlight,
+                  )
+                  delegatedNodes.push(childNode)
+                  const dConv = await harness.conversation(childId, ctx)
+                  if (dConv) {
+                    const dEntries = await collectConversationEntriesAscending(dConv)
+                    allEntries.push(...dEntries)
+                    const dUsage = projectSessionUsage(dEntries, undefined)
+                    if (dUsage) {
+                      if (!totalUsage.provider && dUsage.provider) totalUsage.provider = dUsage.provider
+                      if (!totalUsage.model && dUsage.model) totalUsage.model = dUsage.model
+                      totalUsage.totalTokens += dUsage.totalTokens
+                      totalUsage.input += dUsage.input
+                      totalUsage.output += dUsage.output
+                      totalUsage.cacheRead += dUsage.cacheRead
+                      totalUsage.cacheWrite += dUsage.cacheWrite
                     }
                   }
                 }
@@ -2535,6 +2554,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           }
         }
 
+        const aggregatedUsage = totalUsage.totalTokens > 0 ? totalUsage : undefined
+        const aggregatedStats = projectSessionStats(allEntries)
         return { teamProgress, usage: aggregatedUsage, stats: aggregatedStats, contextUsage: selectedContext, active: Boolean(state.active) }
       }
 

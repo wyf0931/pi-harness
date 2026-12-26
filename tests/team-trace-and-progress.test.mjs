@@ -330,3 +330,115 @@ test('#205: extractTeamTaskSummary picks active User request, Assigned task, or 
   const liveSteer = '[User live update while team is running]\n\n先交付 MVP，跳过指标调优\n\n<runtime_context>\ntime\n</runtime_context>'
   assert.equal(extractTeamTaskSummary([multiTurnBrief, liveSteer]), '先交付 MVP，跳过指标调优')
 })
+
+test('#206: Orchestrator TeamProgressTree displays in-flight delegated workers live before completion', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let releaseWorker
+  const workerGate = new Promise(resolve => { releaseWorker = resolve })
+  let workerEntered
+  const workerStarted = new Promise(resolve => { workerEntered = resolve })
+
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { messages, model } = JSON.parse(Buffer.concat(chunks))
+    const sys = systemText(messages)
+    const tr = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 }
+
+    if (sys.includes('LIVE_WORKER')) {
+      workerEntered?.()
+      await workerGate
+      return sseReply(response, model, { content: 'Worker finished live task.' }, 'stop', usage)
+    }
+    if (sys.includes('LIVE_LEADER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_live_del',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Live Coder', task: 'Implement wide recall helper' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Leader synthesized live worker result.' }, 'stop', usage)
+    }
+    return sseReply(response, model, { content: 'OK' }, 'stop', usage)
+  })
+  endpoint.listen(0, '127.0.0.1')
+  await once(endpoint, 'listening')
+
+  try {
+    const host = await temporary.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Live Progress Mock',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'mock-live', name: 'Mock Live', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Live Progress Mock').id
+    const model = { provider, modelId: 'mock-live' }
+    const { workspaces } = await json(host, '/settings')
+
+    const leader = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Live Chief', description: 'Leader', instructions: 'LIVE_LEADER', tools: ['list_agents', 'delegate_agent'], skillIds: [], mcpServers: [] },
+    })
+    const worker = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Live Coder', description: 'Worker', instructions: 'LIVE_WORKER', tools: ['read'], skillIds: [], mcpServers: [] },
+    })
+    const team = await json(host, '/teams', {
+      status: 201,
+      body: {
+        name: 'Live Squad',
+        workflow: 'Delegate live.',
+        mode: 'orchestrator',
+        leaderProfileId: leader.id,
+        members: [{ profileId: worker.id, role: 'Coder', artifact: 'code.ts', handoff: '' }],
+      },
+    })
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, team: team.id, model },
+    })
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Start live delegation', requestId: randomUUID() },
+    })
+
+    // Wait until delegated worker has entered its LLM call (still in-flight!)
+    await workerStarted
+
+    // While worker is still running (NOT completed yet), teamProgress MUST include it with status='running'
+    const midFrame = await eventUntil(
+      host,
+      session.id,
+      frame => Boolean(frame.teamProgress?.nodes?.some(node => node.profileName === 'Live Coder' && node.status === 'running')),
+      'in-flight delegated worker appeared in TeamProgressTree',
+    )
+    const liveWorkerNode = midFrame.teamProgress.nodes.find(node => node.profileName === 'Live Coder')
+    assert.equal(liveWorkerNode.status, 'running')
+    assert.equal(liveWorkerNode.role, 'Coder')
+    assert.equal(liveWorkerNode.taskSummary, 'Implement wide recall helper')
+
+    // Release worker and verify it transitions cleanly to 'done'
+    releaseWorker()
+    const doneFrame = await eventUntil(
+      host,
+      session.id,
+      frame => !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.final),
+      'team finished after worker release',
+    )
+    const finishedWorkerNode = doneFrame.teamProgress.nodes.find(node => node.profileName === 'Live Coder')
+    assert.equal(finishedWorkerNode.status, 'done')
+  } finally {
+    releaseWorker?.()
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await temporary.close()
+  }
+})
