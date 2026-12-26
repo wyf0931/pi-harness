@@ -1,3 +1,13 @@
+## 2026-12-26 · #205 修复 Team 进度卡片显示旧消息与方角样式，以及 Trace Agents 泳道多色无边框升级
+
+任务分支 `fix-205-team-progress-trace-ui`（`08d480a`）已以 `git merge --no-ff` 合入本地 `develop`（`7a49f2c`）。
+
+- **Team 进度卡片始终展示本轮当前请求 / 最新插话**：在 [team.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/team.ts) 新增 `extractTeamTaskSummary()` 并在 [pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 调用，优先提取最新 `[User live update while team is running]`，否则提取 `User request:` 或 `Assigned task:` 正文，彻底跳过前置的 `Recent conversation:` 旧上下文摘要。
+- **修复进度卡片方角与失效 CSS Token（统一圆角无边框设计）**：[styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css) 此前对 `.team-progress-tree` / `.team-progress-details` / `.team-progress-artifact` / `.composer-status-action` 误用了未定义的 `--r-md`/`--r-sm`/`--fg` 及 daisyUI 线宽变量 `--border: 1px`，导致退化为 `0px` 方角与异常边框；已全部替换为项目统一令牌（`--radius-box` / `--radius-field` / `999px`、`--ink`、`--line`）并改为无边框柔和表面。
+- **Trace `Agents` 视图多色系无边框泳道**：[TraceOverview.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TraceOverview.tsx)、[TracePanel.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TracePanel.tsx) 与 [styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css) 为 6 组独立高辨识色系（钴蓝/翡翠绿/暖琥珀/紫罗兰/玫红/青蓝）建立顶部成员 Chip 与泳道的统一色彩映射，移除 `.trace-agent-span` / `.trace-member-chip` / `.trace-seat-badge` 边框改为圆角无边框背景填充，且运行态保留各 Agent 专属色系不再被主题 `--accent` 覆盖成单一红色。
+
+验证：`develop` 复跑 `npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、[team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs)（2/2，含 Chrome 实测圆角/无边框/多色系/Turn 2 摘要断言）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`，重启本地服务或构建新包后即可直接视觉 UAT。
+
 ## 2026-12-26 · #204 隔离单会话 Diagnose 复盘、补齐诊断时间与失败工具明细并拦截自委派
 
 任务分支 `fix-204-diagnose-isolation`（`81809da`）已以 `git merge --no-ff` 合入本地 `develop`。
