@@ -106,6 +106,43 @@ export function teamBudgetSoftLandingMessage(reason: string): string {
   return `Team budget exhausted: ${reason}. Stop starting new delegations or iterations. Based on the evidence and artifacts already produced, synthesize the final answer immediately with: (1) completed deliverables and file paths, (2) unmet items and known gaps, (3) honest unverified conditions, and (4) concrete next-step options for the user.`
 }
 
+function firstMeaningfulLine(block: string): string | undefined {
+  return block
+    .replace(/<runtime_context>[\s\S]*?<\/runtime_context>/gi, '')
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => line.length > 0 && !/^(Context from parent|User request|Assigned task|Recent conversation|Configured workflow|Authorized team roster|Live user updates|Hub-and-Spoke)/i.test(line))
+}
+
+/**
+ * Extract the active user request / assigned task / latest live steer for TeamProgressTree,
+ * never showing stale `Recent conversation:` lines from earlier turns (#205).
+ */
+export function extractTeamTaskSummary(userTexts: readonly string[]): string | undefined {
+  for (let i = userTexts.length - 1; i >= 0; i--) {
+    const text = userTexts[i]
+    const steerMatch = /\[User live update while team is running\]\s*\n+([\s\S]+)/i.exec(text)
+    if (steerMatch) {
+      const line = firstMeaningfulLine(steerMatch[1])
+      if (line) return line
+    }
+  }
+  const initial = userTexts[0]
+  if (!initial) return undefined
+  const cleaned = initial.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/gi, '')
+  const userReqMatch = /(?:^|\n)User request:\s*\n([\s\S]+?)(?:\n\n(?:Configured workflow:|Live user updates|Your role:|Authorized team roster|Hub-and-Spoke)|$)/i.exec(cleaned)
+  if (userReqMatch) {
+    const line = firstMeaningfulLine(userReqMatch[1])
+    if (line) return line
+  }
+  const assignedMatch = /(?:^|\n)Assigned task:\s*\n([\s\S]+?)(?:\n\nReturn your result|$)/i.exec(cleaned)
+  if (assignedMatch) {
+    const line = firstMeaningfulLine(assignedMatch[1])
+    if (line) return line
+  }
+  return firstMeaningfulLine(cleaned)
+}
+
 type TeamTaskInput = { requestId: string; prompt: string; recent: string; model?: ModelRef }
 type TeamCheckpoint = { phase: 'start' } | { phase: 'run'; leader: ConversationId; members: ConversationId[] }
 const maxArtifact = 6_000
