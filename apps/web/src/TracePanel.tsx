@@ -100,6 +100,21 @@ function modelPreview(step: TraceStep) {
   return rest
 }
 
+export function isTraceRunActive(page: TracePage | undefined, target?: string): boolean {
+  if (!page) return false
+  const isRunningStatus = (status: string | undefined) => status === 'starting' || status === 'running'
+  const selected = page.selected
+  if (selected) {
+    if (isRunningStatus(selected.run.status)) return true
+    if (selected.members?.some(member => isRunningStatus(member.status))) return true
+    if (selected.steps.some(step => isRunningStatus(step.status))) return true
+  }
+  if ((!target || target === 'latest') && page.runs.some(run => isRunningStatus(run.status))) {
+    return true
+  }
+  return false
+}
+
 export function TracePanel({ sessionId, target, choose, onDiagnose }: {
   sessionId: number; target?: string; choose: (id: string) => void; onDiagnose?: (sessionId: number, runId?: string) => void
 }) {
@@ -108,10 +123,14 @@ export function TracePanel({ sessionId, target, choose, onDiagnose }: {
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [artifactError, setArtifactError] = useState('')
   const [savingEval, setSavingEval] = useState(false)
+  const [pollMs, setPollMs] = useState(0)
   useEffect(() => { setPages([]) }, [sessionId])
   const before = pages.at(-1)
   const load = useCallback(() => api.trace(sessionId, target, before), [sessionId, target, before])
-  const { data, error } = useLoad(load, 2500, true)
+  const { data, error } = useLoad(load, pollMs, true)
+  useEffect(() => {
+    setPollMs(isTraceRunActive(data, target) ? 2500 : 0)
+  }, [data, target])
   const selected = data?.selected
   const onPage = data?.runs.some(run => run.id === selected?.run.id)
   const { copy: copyRunId, status: runIdCopyStatus } = useClipboardFeedback()

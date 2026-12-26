@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import type { Credential } from '@earendil-works/pi-ai'
 import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
 import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import {
+  SECRETS_SCHEMA_VERSION,
+  hasAnySecrets,
+  isSensitiveHeaderKey,
+  readSecretsFile,
+  secretsPathFor,
+  writeSecretsFile,
+} from './secrets.ts'
+import type { StoredSecrets } from './secrets.ts'
+
+export const PREFERENCES_SCHEMA_VERSION = 2
 
 const LEGACY_DEFAULT_DESCRIPTIONS = new Set([
   'General coding assistant with workspace skills and selected MCP servers.',
@@ -139,6 +151,7 @@ export type StoredMemorySettings = {
 }
 
 export type Preferences = {
+  schemaVersion?: number
   commands?: CustomCommand[]
   skillDiscovery?: SkillDiscoveryPolicy
   extensionDiscovery?: PiExtensionDiscoveryPolicy
@@ -178,11 +191,78 @@ export type Preferences = {
   agentAuditLog?: AgentAuditRecord[]
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function splitForDisk(draft: Preferences): { diskPrefs: Record<string, unknown>; diskSecrets: StoredSecrets } {
+  const diskPrefs = structuredClone(draft) as Record<string, unknown>
+  diskPrefs.schemaVersion = PREFERENCES_SCHEMA_VERSION
+
+  const credentials: Record<string, Credential> = structuredClone(draft.credentials ?? {})
+  delete diskPrefs.credentials
+
+  if (isPlainObject(diskPrefs.customProviders)) {
+    for (const [id, provider] of Object.entries(diskPrefs.customProviders)) {
+      if (isPlainObject(provider) && typeof provider.key === 'string') {
+        const key = provider.key.trim()
+        if (key && !Object.hasOwn(credentials, id)) {
+          credentials[id] = { type: 'api_key', key }
+        }
+        delete provider.key
+      }
+    }
+  }
+
+  let hfToken: string | undefined
+  if (isPlainObject(diskPrefs.evalSettings) && typeof diskPrefs.evalSettings.hfToken === 'string') {
+    const trimmed = diskPrefs.evalSettings.hfToken.trim()
+    if (trimmed) hfToken = trimmed
+    delete diskPrefs.evalSettings.hfToken
+    if (Object.keys(diskPrefs.evalSettings).length === 0) {
+      delete diskPrefs.evalSettings
+    }
+  }
+
+  const secretHeaders: Record<string, string> = {}
+  if (isPlainObject(diskPrefs.telemetry) && isPlainObject(diskPrefs.telemetry.headers)) {
+    const publicHeaders: Record<string, string> = {}
+    for (const [key, val] of Object.entries(diskPrefs.telemetry.headers)) {
+      if (typeof val !== 'string' || !val) continue
+      if (isSensitiveHeaderKey(key)) secretHeaders[key] = val
+      else publicHeaders[key] = val
+    }
+    if (Object.keys(publicHeaders).length > 0) {
+      diskPrefs.telemetry.headers = publicHeaders
+    } else {
+      delete diskPrefs.telemetry.headers
+    }
+  }
+
+  const diskSecrets: StoredSecrets = {
+    schemaVersion: SECRETS_SCHEMA_VERSION,
+    credentials,
+    ...(Object.keys(secretHeaders).length > 0 ? { telemetryHeaders: secretHeaders } : {}),
+    ...(hfToken ? { hfToken } : {}),
+  }
+
+  return { diskPrefs, diskSecrets }
+}
+
 export async function openPreferences(path: string) {
-  let value: Preferences = { credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
+  const secretsPath = secretsPathFor(path)
+  let value: Preferences = { schemaVersion: PREFERENCES_SCHEMA_VERSION, credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
+  let rawPrefs: Record<string, unknown> | undefined
+  let prefsExisted = false
   let needsLegacyCleanup = false
+
   try {
-    value = { ...value, ...JSON.parse(await readFile(path, 'utf8')) }
+    const parsed: unknown = JSON.parse(await readFile(path, 'utf8'))
+    prefsExisted = true
+    if (isPlainObject(parsed)) {
+      rawPrefs = parsed
+      value = { ...value, ...(parsed as Partial<Preferences>) }
+    }
     const rawMemory = value.memory as Record<string, unknown> | undefined
     if (rawMemory && typeof rawMemory === 'object') {
       const keys = Object.keys(rawMemory)
@@ -197,18 +277,105 @@ export async function openPreferences(path: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
+
+  const loadedSecrets = await readSecretsFile(secretsPath)
+  let secretsExisted = loadedSecrets.exists
+  const storedSecrets = loadedSecrets.secrets
+
+  // Detect any plaintext secrets present in preferences.json (legacy v1 or externally seeded).
+  const rawCreds: Record<string, Credential> = {}
+  if (rawPrefs && isPlainObject(rawPrefs.credentials)) {
+    for (const [id, cred] of Object.entries(rawPrefs.credentials)) {
+      if (isPlainObject(cred) && typeof cred.type === 'string') {
+        rawCreds[id] = structuredClone(cred) as Credential
+      }
+    }
+  }
+  const rawCustomKeys: Record<string, Credential> = {}
+  if (rawPrefs && isPlainObject(rawPrefs.customProviders)) {
+    for (const [id, provider] of Object.entries(rawPrefs.customProviders)) {
+      if (isPlainObject(provider) && typeof provider.key === 'string' && provider.key.trim()) {
+        rawCustomKeys[id] = { type: 'api_key', key: provider.key.trim() }
+        if (value.customProviders && isPlainObject(value.customProviders[id])) {
+          delete (value.customProviders[id] as Record<string, unknown>).key
+        }
+      }
+    }
+  }
+  const rawHfToken = rawPrefs && isPlainObject(rawPrefs.evalSettings) && typeof rawPrefs.evalSettings.hfToken === 'string' && rawPrefs.evalSettings.hfToken.trim()
+    ? rawPrefs.evalSettings.hfToken.trim()
+    : undefined
+
+  const rawPublicHeaders: Record<string, string> = {}
+  const rawSecretHeaders: Record<string, string> = {}
+  if (rawPrefs && isPlainObject(rawPrefs.telemetry) && isPlainObject(rawPrefs.telemetry.headers)) {
+    for (const [key, val] of Object.entries(rawPrefs.telemetry.headers)) {
+      if (typeof val !== 'string' || !val) continue
+      if (isSensitiveHeaderKey(key)) rawSecretHeaders[key] = val
+      else rawPublicHeaders[key] = val
+    }
+  }
+
+  const hasPlaintextSecretsInPrefs = Object.keys(rawCreds).length > 0
+    || Object.keys(rawCustomKeys).length > 0
+    || Boolean(rawHfToken)
+    || Object.keys(rawSecretHeaders).length > 0
+    || (rawPrefs !== undefined && Object.hasOwn(rawPrefs, 'credentials'))
+
+  const isLegacySchema = typeof rawPrefs?.schemaVersion !== 'number' || rawPrefs.schemaVersion < PREFERENCES_SCHEMA_VERSION
+  const inlineCreds: Record<string, Credential> = { ...rawCustomKeys, ...rawCreds }
+
+  if (isLegacySchema && secretsExisted) {
+    value.credentials = { ...inlineCreds, ...storedSecrets.credentials }
+  } else {
+    value.credentials = { ...storedSecrets.credentials, ...inlineCreds }
+  }
+
+  const resolvedHfToken = isLegacySchema && secretsExisted
+    ? (storedSecrets.hfToken ?? rawHfToken)
+    : (rawHfToken ?? storedSecrets.hfToken)
+  if (resolvedHfToken) {
+    value.evalSettings = { ...value.evalSettings, hfToken: resolvedHfToken }
+  }
+
+  const resolvedSecretHeaders = isLegacySchema && secretsExisted
+    ? { ...rawSecretHeaders, ...storedSecrets.telemetryHeaders }
+    : { ...storedSecrets.telemetryHeaders, ...rawSecretHeaders }
+  const mergedTelemetryHeaders = { ...rawPublicHeaders, ...resolvedSecretHeaders }
+  if (Object.keys(mergedTelemetryHeaders).length > 0) {
+    if (value.telemetry) {
+      value.telemetry = { ...value.telemetry, headers: mergedTelemetryHeaders }
+    } else {
+      value.telemetry = { otlpEnabled: false, otlpEndpoint: '', serviceName: '', headers: mergedTelemetryHeaders }
+    }
+  }
+
+  value.schemaVersion = PREFERENCES_SCHEMA_VERSION
+
   const writeAtomic = async (draft: Preferences) => {
+    const { diskPrefs, diskSecrets } = splitForDisk(draft)
+    if (hasAnySecrets(diskSecrets) || secretsExisted) {
+      await writeSecretsFile(secretsPath, diskSecrets)
+      secretsExisted = true
+    }
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
     const temporary = `${path}.${randomUUID()}.tmp`
     try {
-      await writeFile(temporary, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
+      await writeFile(temporary, JSON.stringify(diskPrefs, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
+      await chmod(temporary, 0o600)
       await rename(temporary, path)
     } finally {
       await rm(temporary, { force: true })
     }
   }
-  if (needsLegacyCleanup) {
+
+  const needsMigrationPersist = needsLegacyCleanup
+    || hasPlaintextSecretsInPrefs
+    || (prefsExisted && rawPrefs?.schemaVersion !== PREFERENCES_SCHEMA_VERSION)
+  if (needsMigrationPersist) {
     await writeAtomic(value)
   }
+
   let tail: Promise<unknown> = Promise.resolve()
   const store = {
     read: () => value,
@@ -216,6 +383,7 @@ export async function openPreferences(path: string) {
       const operation = tail.then(async () => {
         const draft = structuredClone(value)
         const result = await change(draft)
+        draft.schemaVersion = PREFERENCES_SCHEMA_VERSION
         await writeAtomic(draft)
         value = draft
         return result

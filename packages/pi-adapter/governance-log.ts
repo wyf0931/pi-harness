@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type {
   AgentProfile,
@@ -86,9 +86,65 @@ export type GovernanceListFilter = {
   limit?: number
 }
 
+type FileSignature = {
+  exists: boolean
+  size: bigint
+  mtimeNs: bigint
+  ctimeNs: bigint
+  ino: bigint
+}
+
+function sameSignature(a: FileSignature | undefined, b: FileSignature): boolean {
+  return a !== undefined
+    && a.exists === b.exists
+    && a.size === b.size
+    && a.mtimeNs === b.mtimeNs
+    && a.ctimeNs === b.ctimeNs
+    && a.ino === b.ino
+}
+
+function targetVersionKey(targetKind: string, targetId: string): string {
+  return `${targetKind}:${targetId}`
+}
+
 export function createGovernanceLog(dataDir: string) {
   const filePath = join(dataDir, 'governance', 'events.jsonl')
   let writeChain = Promise.resolve()
+
+  let hydrated = false
+  let hydrationCount = 0
+  let cachedFileSig: FileSignature | undefined
+  let cachedEvents: GovernanceEvent[] = []
+  const eventsById = new Map<string, GovernanceEvent>()
+  const latestVersions = new Map<string, number>()
+
+  async function readFileSig(): Promise<FileSignature> {
+    try {
+      const info = await stat(filePath, { bigint: true })
+      return { exists: true, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs, ino: info.ino }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { exists: false, size: 0n, mtimeNs: 0n, ctimeNs: 0n, ino: 0n }
+      }
+      throw error
+    }
+  }
+
+  function indexEvent(event: GovernanceEvent) {
+    cachedEvents.push(event)
+    eventsById.set(event.id, event)
+    if (event.kind === 'version_rolled_back' && event.rollbackOfEventId) {
+      const target = eventsById.get(event.rollbackOfEventId)
+      if (target) {
+        target.rolledBackByEventId = event.id
+      }
+    }
+    if (typeof event.target.toVersion === 'number') {
+      const key = targetVersionKey(event.target.kind, event.target.id)
+      const prev = latestVersions.get(key)
+      latestVersions.set(key, prev === undefined ? event.target.toVersion : Math.max(prev, event.target.toVersion))
+    }
+  }
 
   async function readAllRaw(): Promise<GovernanceEvent[]> {
     let raw: string
@@ -110,38 +166,41 @@ export function createGovernanceLog(dataDir: string) {
         // Ignore malformed trailing lines
       }
     }
-    const rolledBackMap = new Map<string, string>()
-    for (const item of items) {
-      if (item.kind === 'version_rolled_back' && item.rollbackOfEventId) {
-        rolledBackMap.set(item.rollbackOfEventId, item.id)
-      }
-    }
-    return items.map(item => {
-      const rolledBy = rolledBackMap.get(item.id)
-      return rolledBy ? { ...item, rolledBackByEventId: rolledBy } : item
-    })
+    return items
   }
 
-  function latestVersionIn(events: readonly GovernanceEvent[], targetKind: string, targetId: string): number | undefined {
-    let maxVer: number | undefined
-    for (const item of events) {
-      if (item.target.kind === targetKind && item.target.id === targetId && typeof item.target.toVersion === 'number') {
-        maxVer = maxVer === undefined ? item.target.toVersion : Math.max(maxVer, item.target.toVersion)
+  async function ensureHydrated(): Promise<void> {
+    const sig = await readFileSig()
+    if (hydrated && sameSignature(cachedFileSig, sig)) return
+    const items = sig.exists ? await readAllRaw() : []
+    cachedEvents = []
+    eventsById.clear()
+    latestVersions.clear()
+    for (const item of items) {
+      indexEvent(item)
+    }
+    // Re-link rollbacks that may have appeared before their target (defensive).
+    for (const item of cachedEvents) {
+      if (item.kind === 'version_rolled_back' && item.rollbackOfEventId) {
+        const target = eventsById.get(item.rollbackOfEventId)
+        if (target) target.rolledBackByEventId = item.id
       }
     }
-    return maxVer
+    cachedFileSig = sig
+    hydrated = true
+    hydrationCount += 1
   }
 
   async function append(input: GovernanceEventInput): Promise<GovernanceEvent> {
     let saved!: GovernanceEvent
     writeChain = writeChain.then(async () => {
-      const existing = await readAllRaw()
+      await ensureHydrated()
       const isVersionedMutation = (input.kind === 'version_applied' || input.kind === 'version_rolled_back')
         && (input.target.kind === 'profile' || input.target.kind === 'team')
       let fromVersion = input.target.fromVersion
       let toVersion = input.target.toVersion
       if (isVersionedMutation && toVersion === undefined) {
-        const latest = latestVersionIn(existing, input.target.kind, input.target.id)
+        const latest = latestVersions.get(targetVersionKey(input.target.kind, input.target.id))
         if (input.beforeSnapshot) {
           fromVersion = fromVersion ?? latest ?? 1
           toVersion = fromVersion + 1
@@ -195,6 +254,8 @@ export function createGovernanceLog(dataDir: string) {
 
       await mkdir(dirname(filePath), { recursive: true })
       await appendFile(filePath, `${JSON.stringify(event)}\n`, 'utf8')
+      indexEvent(event)
+      cachedFileSig = await readFileSig()
       saved = event
     })
     await writeChain
@@ -203,8 +264,8 @@ export function createGovernanceLog(dataDir: string) {
 
   async function list(filter?: GovernanceListFilter): Promise<GovernanceEvent[]> {
     await writeChain
-    const all = await readAllRaw()
-    const filtered = all.filter(item => {
+    await ensureHydrated()
+    const filtered = cachedEvents.filter(item => {
       if (filter?.targetKind && item.target.kind !== filter.targetKind) return false
       if (filter?.targetId && item.target.id !== filter.targetId) return false
       if (filter?.targetName && item.target.name.toLowerCase() !== filter.targetName.toLowerCase()) return false
@@ -214,13 +275,23 @@ export function createGovernanceLog(dataDir: string) {
     })
     filtered.sort((a, b) => b.createdAt - a.createdAt)
     const limit = Math.max(1, Math.min(200, filter?.limit ?? 50))
-    return filtered.slice(0, limit)
+    return filtered.slice(0, limit).map(item => structuredClone(item))
   }
 
   async function get(id: string): Promise<GovernanceEvent | undefined> {
     await writeChain
-    const all = await readAllRaw()
-    return all.find(item => item.id === id)
+    await ensureHydrated()
+    const found = eventsById.get(id)
+    return found ? structuredClone(found) : undefined
+  }
+
+  function cacheStats() {
+    return {
+      hydrated,
+      hydrationCount,
+      cachedEvents: cachedEvents.length,
+      trackedTargets: latestVersions.size,
+    }
   }
 
   return {
@@ -228,6 +299,7 @@ export function createGovernanceLog(dataDir: string) {
     append,
     list,
     get,
+    cacheStats,
   }
 }
 
