@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants, type Dir, type Stats } from 'node:fs'
-import { access, lstat, mkdir, mkdtemp, opendir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, mkdtemp, opendir, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { Context } from '@earendil-works/chord/context'
@@ -247,7 +247,57 @@ class CompatNodeExecutionEnv extends NodeExecutionEnv {
 
 export type SandboxRuntimeOptions = {
   sandboxExecPath?: string
+  bwrapPath?: string
   platform?: NodeJS.Platform
+}
+
+export const LINUX_BWRAP_SYSTEM_RO_DIRS = [
+  '/usr',
+  '/lib',
+  '/lib64',
+  '/bin',
+  '/sbin',
+  '/etc',
+] as const
+
+export const LINUX_SENSITIVE_HOME_DIRS = [
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  '.config/gh',
+  '.config/gcloud',
+  '.azure',
+  '.pi',
+  '.ohmyagent',
+] as const
+
+export const LINUX_SENSITIVE_HOME_FILES = [
+  '.npmrc',
+  '.pypirc',
+  '.netrc',
+  '.git-credentials',
+  '.env',
+] as const
+
+export type LinuxBwrapBuildOptions = {
+  workspaceRoot: string
+  cwd?: string
+  homeDir?: string
+  execTmpDir?: string
+  dataDir?: string
+  gitCommonDir?: string
+  uploadDir?: string
+  otherWorkspaces?: readonly string[]
+  sshAuthSock?: string
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>
+  systemReadOnlyPaths?: readonly string[]
+  extraSystemReadOnlyPaths?: readonly string[]
+  existingSensitiveDirs?: readonly string[]
+  existingSensitiveFiles?: readonly string[]
+  existingGitCredentialPaths?: readonly string[]
+  existingSshPublicKeyPaths?: readonly string[]
 }
 
 const SENSITIVE_HOME_RELPATHS = [
@@ -475,6 +525,13 @@ export function escapeSbplString(value: string): string {
     throw new Error(`Invalid sandbox path containing control characters: ${JSON.stringify(value)}`)
   }
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+}
+
+function assertValidSandboxPath(value: string): string {
+  if (/[\0\r\n]/.test(value)) {
+    throw new Error(`Invalid sandbox path containing control characters: ${JSON.stringify(value)}`)
+  }
+  return value
 }
 
 function sbplSubpaths(paths: readonly string[]): string {
@@ -777,6 +834,465 @@ export function createMacOsSeatbeltBackend(options?: SandboxRuntimeOptions): San
   }
 }
 
+export function buildLinuxBwrapArgs(
+  policy: EffectiveSandboxPolicy,
+  command: string,
+  args: readonly string[],
+  options: LinuxBwrapBuildOptions,
+): string[] {
+  const workspaceRoot = assertValidSandboxPath(options.workspaceRoot)
+  const homeDir = assertValidSandboxPath(options.homeDir ?? homedir())
+  const dataDir = options.dataDir ? assertValidSandboxPath(options.dataDir) : undefined
+  const execTmpDir = options.execTmpDir ? assertValidSandboxPath(options.execTmpDir) : undefined
+  const gitCommonDir = options.gitCommonDir ? assertValidSandboxPath(options.gitCommonDir) : undefined
+  const uploadDir = options.uploadDir ? assertValidSandboxPath(options.uploadDir) : undefined
+  const cwd = options.cwd ? assertValidSandboxPath(options.cwd) : undefined
+
+  const safeGitCommonDir = gitCommonDir && (!dataDir || !isPathInside(dataDir, gitCommonDir))
+    ? gitCommonDir
+    : undefined
+  const managedInsideDataDir = Boolean(dataDir && isManagedWorkspaceInsideDataDir(dataDir, workspaceRoot))
+  const safeUploadDir = dataDir && uploadDir && isConversationUploadDirInsideDataDir(dataDir, uploadDir)
+    ? uploadDir
+    : undefined
+
+  const extraReadPaths = uniqueStrings(policy.extraReadPaths)
+    .map(assertValidSandboxPath)
+    .filter(p => !dataDir || !isPathInside(dataDir, p))
+  const extraWritePaths = uniqueStrings(policy.extraWritePaths)
+    .map(assertValidSandboxPath)
+    .filter(p => !dataDir || !isPathInside(dataDir, p))
+  const otherWorkspaces = uniqueStrings(options.otherWorkspaces)
+    .map(assertValidSandboxPath)
+    .filter(p => p !== workspaceRoot && !isPathInside(p, workspaceRoot))
+
+  const argv: string[] = [
+    '--die-with-parent',
+    '--new-session',
+    '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
+  ]
+
+  if (policy.networkMode === 'off') {
+    argv.push('--unshare-net')
+  }
+
+  argv.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp')
+
+  if (execTmpDir) {
+    argv.push('--bind', execTmpDir, execTmpDir)
+  }
+
+  const systemRoDirs = uniqueStrings([
+    ...(options.systemReadOnlyPaths ?? LINUX_BWRAP_SYSTEM_RO_DIRS),
+    ...(options.extraSystemReadOnlyPaths ?? []),
+  ]).map(assertValidSandboxPath)
+  for (const dir of systemRoDirs) {
+    argv.push('--ro-bind', dir, dir)
+  }
+
+  const maskedTmpfs = new Set<string>()
+  const pushTmpfsMask = (target: string) => {
+    if (maskedTmpfs.has(target)) return
+    maskedTmpfs.add(target)
+    argv.push('--tmpfs', target)
+  }
+
+  const hostGitAllowedDirs = new Set([
+    join(homeDir, '.ssh'),
+    join(homeDir, '.config/gh'),
+  ])
+  const hostGitAllowedFiles = new Set([
+    join(homeDir, '.git-credentials'),
+  ])
+
+  if (policy.filesystemMode === 'workspace-write') {
+    argv.push('--ro-bind', homeDir, homeDir)
+
+    const sensitiveDirs = options.existingSensitiveDirs !== undefined
+      ? uniqueStrings(options.existingSensitiveDirs).map(assertValidSandboxPath)
+      : uniqueStrings([
+          ...LINUX_SENSITIVE_HOME_DIRS.map(rel => join(homeDir, rel)),
+          ...PERSONAL_HOME_RELPATHS.map(rel => join(homeDir, rel)),
+        ]).map(assertValidSandboxPath)
+
+    for (const dir of sensitiveDirs) {
+      if (policy.gitCredentials === 'host' && hostGitAllowedDirs.has(dir)) continue
+      pushTmpfsMask(dir)
+    }
+
+    const sensitiveFiles = options.existingSensitiveFiles !== undefined
+      ? uniqueStrings(options.existingSensitiveFiles).map(assertValidSandboxPath)
+      : uniqueStrings(LINUX_SENSITIVE_HOME_FILES.map(rel => join(homeDir, rel))).map(assertValidSandboxPath)
+
+    for (const file of sensitiveFiles) {
+      if (policy.gitCredentials === 'host' && hostGitAllowedFiles.has(file)) continue
+      argv.push('--ro-bind', '/dev/null', file)
+    }
+  }
+
+  for (const path of extraReadPaths) {
+    argv.push('--ro-bind', path, path)
+  }
+
+  if (!managedInsideDataDir) {
+    argv.push('--bind', workspaceRoot, workspaceRoot)
+  }
+
+  if (safeGitCommonDir) {
+    argv.push('--bind', safeGitCommonDir, safeGitCommonDir)
+  }
+
+  for (const path of extraWritePaths) {
+    argv.push('--bind', path, path)
+  }
+
+  // Mask sibling workspaces only if they fall under an already-mounted root.
+  const mountedRoots: string[] = [
+    ...(policy.filesystemMode === 'workspace-write' ? [homeDir] : []),
+    ...extraReadPaths,
+    ...extraWritePaths,
+    ...(!managedInsideDataDir ? [workspaceRoot] : []),
+  ]
+  for (const other of otherWorkspaces) {
+    if (mountedRoots.some(root => isPathInside(root, other))) {
+      pushTmpfsMask(other)
+    }
+  }
+
+  // Always protect Host dataDir (preferences.json & sessions.sqlite) when under any mounted root or hosting a managed workspace.
+  const dataDirExposed = Boolean(
+    dataDir && (
+      managedInsideDataDir
+      || mountedRoots.some(root => isPathInside(root, dataDir))
+    ),
+  )
+  if (dataDir && dataDirExposed) {
+    // Force mask after workspace/extra binds even if an earlier sensitive home entry matched.
+    if (!maskedTmpfs.has(dataDir) || isPathInside(workspaceRoot, dataDir)) {
+      maskedTmpfs.add(dataDir)
+      argv.push('--tmpfs', dataDir)
+    }
+  }
+
+  if (managedInsideDataDir) {
+    argv.push('--bind', workspaceRoot, workspaceRoot)
+  }
+
+  if (safeUploadDir) {
+    argv.push('--ro-bind', safeUploadDir, safeUploadDir)
+  }
+
+  // Git & SSH credential delegation
+  const sshAuthSock = options.sshAuthSock ?? options.env?.SSH_AUTH_SOCK
+  if (policy.gitCredentials === 'ssh-agent') {
+    const sshDir = join(homeDir, '.ssh')
+    const defaultAgentPaths = [
+      join(sshDir, 'known_hosts'),
+      join(sshDir, 'config'),
+      join(homeDir, '.gitconfig'),
+      join(homeDir, '.config/git'),
+    ]
+    const agentReadPaths = uniqueStrings([
+      ...(options.existingGitCredentialPaths ?? defaultAgentPaths),
+      ...(options.existingSshPublicKeyPaths ?? []),
+    ]).map(assertValidSandboxPath)
+    for (const path of agentReadPaths) {
+      argv.push('--ro-bind', path, path)
+    }
+    if (sshAuthSock) {
+      const validSock = assertValidSandboxPath(sshAuthSock)
+      argv.push('--bind', validSock, validSock, '--setenv', 'SSH_AUTH_SOCK', validSock)
+    }
+  } else if (policy.gitCredentials === 'host') {
+    if (policy.filesystemMode === 'workspace-strict') {
+      const defaultHostPaths = [
+        join(homeDir, '.ssh'),
+        join(homeDir, '.config/gh'),
+        join(homeDir, '.git-credentials'),
+        join(homeDir, '.gitconfig'),
+        join(homeDir, '.config/git'),
+      ]
+      const hostReadPaths = uniqueStrings(options.existingGitCredentialPaths ?? defaultHostPaths)
+        .map(assertValidSandboxPath)
+      for (const path of hostReadPaths) {
+        argv.push('--ro-bind', path, path)
+      }
+    }
+    if (sshAuthSock) {
+      const validSock = assertValidSandboxPath(sshAuthSock)
+      argv.push('--bind', validSock, validSock, '--setenv', 'SSH_AUTH_SOCK', validSock)
+    }
+  } else {
+    argv.push('--unsetenv', 'SSH_AUTH_SOCK')
+    if (policy.filesystemMode === 'workspace-strict') {
+      argv.push('--setenv', 'GIT_CONFIG_GLOBAL', '/dev/null')
+    }
+  }
+
+  if (policy.sanitizeEnv && options.env) {
+    const scrubbedKeys = Object.keys(options.env)
+      .filter(key => options.env?.[key] !== undefined && SENSITIVE_ENV_PATTERNS.some(pattern => pattern.test(key)))
+      .sort()
+    for (const key of scrubbedKeys) {
+      argv.push('--unsetenv', key)
+    }
+  }
+
+  if (cwd) {
+    argv.push('--chdir', cwd)
+  }
+
+  argv.push('--', command, ...args)
+  return argv
+}
+
+async function filterExistingPaths(paths: readonly string[]): Promise<string[]> {
+  const existing: string[] = []
+  for (const candidate of uniqueStrings(paths)) {
+    const okStat = await lstat(candidate).catch(() => undefined)
+    if (okStat) existing.push(candidate)
+  }
+  return existing
+}
+
+async function resolveLinuxBwrapBinary(options?: SandboxRuntimeOptions): Promise<{
+  binary?: string
+  explicit: boolean
+  checkedPath?: string
+}> {
+  const explicit = options?.bwrapPath ?? process.env.PI_SANDBOX_BWRAP_PATH
+  if (explicit && explicit.trim()) {
+    return { binary: explicit.trim(), explicit: true, checkedPath: explicit.trim() }
+  }
+  const pathDirs = (process.env.PATH ?? '')
+    .split(delimiter)
+    .map(entry => entry.trim())
+    .filter(Boolean)
+  const candidates = uniqueStrings([
+    '/usr/bin/bwrap',
+    ...pathDirs.map(dir => join(dir, 'bwrap')),
+  ])
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.X_OK)
+      return { binary: candidate, explicit: false }
+    } catch {
+      // Continue searching candidates.
+    }
+  }
+  return { binary: undefined, explicit: false }
+}
+
+export function createLinuxBwrapBackend(options?: SandboxRuntimeOptions): SandboxBackend {
+  const platform = options?.platform ?? process.platform
+  let verifiedBinary: string | undefined
+
+  async function runProbe(): Promise<SandboxBackendStatus> {
+    if (platform !== 'linux') {
+      return {
+        id: 'linux-bwrap',
+        name: 'Linux Bubblewrap (bwrap)',
+        platform: 'linux',
+        available: false,
+        detail: `Unavailable on ${platform}. Linux Bubblewrap requires Linux.`,
+      }
+    }
+    const resolved = await resolveLinuxBwrapBinary(options)
+    if (!resolved.binary) {
+      return {
+        id: 'linux-bwrap',
+        name: 'Linux Bubblewrap (bwrap)',
+        platform: 'linux',
+        available: false,
+        detail: 'Sandbox binary not found or not executable: bwrap (checked /usr/bin/bwrap and PATH). Install bubblewrap to enable Linux OS sandboxing.',
+      }
+    }
+    try {
+      await access(resolved.binary, constants.X_OK)
+    } catch {
+      return {
+        id: 'linux-bwrap',
+        name: 'Linux Bubblewrap (bwrap)',
+        platform: 'linux',
+        available: false,
+        detail: `Sandbox binary not found or not executable: ${resolved.binary}`,
+      }
+    }
+    try {
+      await execFileAsync(resolved.binary, ['--ro-bind', '/', '/', '--', 'true'], { timeout: 3_000 })
+      return {
+        id: 'linux-bwrap',
+        name: 'Linux Bubblewrap (bwrap)',
+        platform: 'linux',
+        available: true,
+        detail: `Ready (${resolved.binary})`,
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return {
+        id: 'linux-bwrap',
+        name: 'Linux Bubblewrap (bwrap)',
+        platform: 'linux',
+        available: false,
+        detail: `Linux Bubblewrap user-namespace probe failed (${resolved.binary}): ${message}`,
+      }
+    }
+  }
+
+  return {
+    id: 'linux-bwrap',
+    name: 'Linux Bubblewrap (bwrap)',
+    platform: 'linux',
+    async probe() {
+      const status = await runProbe()
+      if (status.available) {
+        const resolved = await resolveLinuxBwrapBinary(options)
+        verifiedBinary = resolved.binary
+      } else {
+        verifiedBinary = undefined
+      }
+      return status
+    },
+    async assertAvailable() {
+      if (platform !== 'linux') {
+        throw new SandboxUnavailableError(
+          'linux-bwrap',
+          `OS sandbox (linux-bwrap) is unavailable on ${platform}. Refusing to fall back to unsandboxed host execution.`,
+        )
+      }
+      const resolved = await resolveLinuxBwrapBinary(options)
+      if (!resolved.binary) {
+        verifiedBinary = undefined
+        throw new SandboxUnavailableError(
+          'linux-bwrap',
+          'OS sandbox (linux-bwrap) failed to start: bwrap is missing or not executable (checked /usr/bin/bwrap and PATH). Refusing to fall back to unsandboxed host execution.',
+        )
+      }
+      try {
+        await access(resolved.binary, constants.X_OK)
+      } catch (error) {
+        verifiedBinary = undefined
+        throw new SandboxUnavailableError(
+          'linux-bwrap',
+          `OS sandbox (linux-bwrap) failed to start: ${resolved.binary} is missing or not executable. Refusing to fall back to unsandboxed host execution.`,
+          error,
+        )
+      }
+      if (verifiedBinary !== resolved.binary) {
+        const status = await runProbe()
+        if (!status.available) {
+          verifiedBinary = undefined
+          throw new SandboxUnavailableError(
+            'linux-bwrap',
+            `OS sandbox (linux-bwrap) failed preflight: ${status.detail}. Refusing to fall back to unsandboxed host execution.`,
+          )
+        }
+        verifiedBinary = resolved.binary
+      }
+    },
+    async wrapCommand(argv, spec) {
+      await this.assertAvailable()
+      const resolved = await resolveLinuxBwrapBinary(options)
+      if (!resolved.binary) {
+        throw new SandboxUnavailableError(
+          'linux-bwrap',
+          'OS sandbox (linux-bwrap) failed to start: bwrap binary disappeared before execution. Refusing to fall back to unsandboxed host execution.',
+        )
+      }
+      if (argv.length === 0) {
+        throw new Error('Cannot wrap empty command argv for linux-bwrap sandbox.')
+      }
+
+      const home = await canonicalizePath(homedir(), platform)
+      const workspaceRoot = await canonicalizePath(spec.workspaceRoot, platform)
+      const gitCommonDir = spec.gitCommonDir ? await canonicalizePath(spec.gitCommonDir, platform) : undefined
+      const execTmpDir = await canonicalizePath(spec.execTmpDir, platform)
+      const dataDir = await canonicalizePath(spec.dataDir, platform)
+      const uploadDir = spec.uploadDir ? await canonicalizePath(spec.uploadDir, platform) : undefined
+      const extraReadPaths = await Promise.all(spec.policy.extraReadPaths.map(p => canonicalizePath(p, platform)))
+      const extraWritePaths = await Promise.all(spec.policy.extraWritePaths.map(p => canonicalizePath(p, platform)))
+      const otherWorkspaces = await Promise.all(spec.otherWorkspaces.map(p => canonicalizePath(p, platform)))
+
+      const existingSystemDirs = await filterExistingPaths(LINUX_BWRAP_SYSTEM_RO_DIRS)
+      const extraSystemRo = spec.policy.networkMode === 'on'
+        ? await filterExistingPaths(['/run/systemd/resolve'])
+        : []
+
+      const existingSensitiveDirs: string[] = []
+      const existingSensitiveFiles: string[] = []
+      if (spec.policy.filesystemMode === 'workspace-write') {
+        for (const rel of [...LINUX_SENSITIVE_HOME_DIRS, ...PERSONAL_HOME_RELPATHS, ...LINUX_SENSITIVE_HOME_FILES]) {
+          const candidate = await canonicalizePath(join(home, rel), platform)
+          const st = await lstat(candidate).catch(() => undefined)
+          if (!st) continue
+          if (st.isDirectory()) existingSensitiveDirs.push(candidate)
+          else existingSensitiveFiles.push(candidate)
+        }
+      }
+
+      let existingGitCredentialPaths: string[] | undefined
+      let existingSshPublicKeyPaths: string[] | undefined
+      if (spec.policy.gitCredentials === 'ssh-agent') {
+        const sshDir = await canonicalizePath(join(home, '.ssh'), platform)
+        existingGitCredentialPaths = await filterExistingPaths([
+          join(sshDir, 'known_hosts'),
+          join(sshDir, 'known_hosts.old'),
+          join(sshDir, 'config'),
+          join(sshDir, 'config.d'),
+          await canonicalizePath(join(home, '.gitconfig'), platform),
+          await canonicalizePath(join(home, '.config/git'), platform),
+        ])
+        const sshEntries = await readdir(sshDir).catch(() => [])
+        existingSshPublicKeyPaths = sshEntries
+          .filter(name => name.endsWith('.pub'))
+          .map(name => join(sshDir, name))
+      } else if (spec.policy.gitCredentials === 'host') {
+        existingGitCredentialPaths = await filterExistingPaths([
+          await canonicalizePath(join(home, '.ssh'), platform),
+          await canonicalizePath(join(home, '.config/gh'), platform),
+          await canonicalizePath(join(home, '.git-credentials'), platform),
+          await canonicalizePath(join(home, '.gitconfig'), platform),
+          await canonicalizePath(join(home, '.config/git'), platform),
+        ])
+      }
+
+      const rawSock = process.env.SSH_AUTH_SOCK
+      const sshAuthSock = rawSock && await stat(rawSock).then(() => true).catch(() => false)
+        ? await canonicalizePath(rawSock, platform)
+        : undefined
+
+      const bwrapArgs = buildLinuxBwrapArgs(
+        {
+          ...spec.policy,
+          extraReadPaths,
+          extraWritePaths,
+        },
+        argv[0],
+        argv.slice(1),
+        {
+          workspaceRoot,
+          homeDir: home,
+          execTmpDir,
+          dataDir,
+          gitCommonDir,
+          uploadDir,
+          otherWorkspaces,
+          sshAuthSock,
+          systemReadOnlyPaths: existingSystemDirs,
+          extraSystemReadOnlyPaths: extraSystemRo,
+          existingSensitiveDirs,
+          existingSensitiveFiles,
+          existingGitCredentialPaths,
+          existingSshPublicKeyPaths,
+        },
+      )
+      return [resolved.binary, ...bwrapArgs]
+    },
+  }
+}
+
 export class SandboxManager {
   private readonly backends: SandboxBackend[]
   private readonly platform: NodeJS.Platform
@@ -788,7 +1304,10 @@ export class SandboxManager {
     this.dataDir = dataDir
     this.platform = options?.platform ?? process.platform
     this.runtimeOptions = options
-    this.backends = [createMacOsSeatbeltBackend(options)]
+    this.backends = [
+      createMacOsSeatbeltBackend(options),
+      createLinuxBwrapBackend(options),
+    ]
   }
 
   private async ensureTmpRoot(): Promise<string> {
@@ -810,9 +1329,17 @@ export class SandboxManager {
 
   private selectBackend(backendId: SandboxBackendId): SandboxBackend | undefined {
     if (backendId === 'auto') {
-      return this.backends.find(item => item.platform === this.platform) ?? this.backends[0]
+      return this.backends.find(item => item.platform === this.platform)
     }
     return this.backends.find(item => item.id === backendId)
+  }
+
+  private unsupportedBackendDetail(backendId: SandboxBackendId): string {
+    const supported = this.backends.map(item => `${item.id} (${item.platform})`).join(', ')
+    if (backendId === 'auto') {
+      return `No OS sandbox backend is available on ${this.platform}. Supported backends: ${supported}.`
+    }
+    return `OS sandbox backend "${backendId}" is not supported on ${this.platform}. Supported backends: ${supported}.`
   }
 
   async status(backendId: SandboxBackendId = 'auto'): Promise<SandboxStatus> {
@@ -836,8 +1363,7 @@ export class SandboxManager {
       platform: this.platform,
       activeBackend: null,
       available: false,
-      detail: selectedStatus?.detail
-        ?? `No OS sandbox backend is available on ${this.platform}.`,
+      detail: selectedStatus?.detail ?? this.unsupportedBackendDetail(backendId),
       backends: statuses,
       sshAgent,
     }
@@ -863,7 +1389,7 @@ export class SandboxManager {
     if (!backend) {
       throw new SandboxUnavailableError(
         effective.backend,
-        `OS sandbox backend "${effective.backend}" is not supported on ${this.platform}. Refusing to fall back to unsandboxed host execution.`,
+        `${this.unsupportedBackendDetail(effective.backend)} Refusing to fall back to unsandboxed host execution.`,
       )
     }
     await backend.assertAvailable()
@@ -943,7 +1469,7 @@ export class SandboxManager {
     if (!backend) {
       throw new SandboxUnavailableError(
         effective.backend,
-        `OS sandbox backend "${effective.backend}" is not supported on ${this.platform}. Refusing to fall back to unsandboxed host execution.`,
+        `${this.unsupportedBackendDetail(effective.backend)} Refusing to fall back to unsandboxed host execution.`,
       )
     }
     await backend.assertAvailable()

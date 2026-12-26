@@ -42,7 +42,7 @@ export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicy = {
   maxOutputSelfHeals: 1,
   disabledRules: [],
 }
-export const SANDBOX_BACKENDS = ['auto', 'macos-seatbelt'] as const
+export const SANDBOX_BACKENDS = ['auto', 'macos-seatbelt', 'linux-bwrap'] as const
 export type SandboxBackendId = typeof SANDBOX_BACKENDS[number]
 export type ResolvedSandboxBackendId = Exclude<SandboxBackendId, 'auto'>
 export const SANDBOX_FILESYSTEM_MODES = ['workspace-write', 'workspace-strict'] as const
