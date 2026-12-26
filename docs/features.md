@@ -113,8 +113,12 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "issue": 4,
     "behavior": "对有副作用的工具操作在执行前显示审批请求（工作区、操作、目标与参数摘要）。允许后至多执行一次；拒绝或 24 小时未处理过期均不执行并在会话中持久记录结果。Host 重启后待审项目仍可处理，重复提交同一决定不重复执行副作用。",
     "verification": "npm run test:approval",
-    "state": "pending",
-    "evidence": null
+    "state": "passing",
+    "evidence": {
+      "command": "npm run test:approval",
+      "verifiedAt": "2026-12-26T17:23:14.226Z",
+      "exitCode": 0
+    }
   },
   {
     "id": "F04",
