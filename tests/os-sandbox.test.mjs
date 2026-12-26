@@ -544,8 +544,8 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await dialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
     assert.equal(await dialog.locator('.sandbox-override-row').count(), 2)
     assert.equal(await dialog.getByRole('combobox', { name: 'Sandbox mode for workspace workspace-two' }).getAttribute('data-value'), 'off')
-    assert.equal(await dialog.getByRole('combobox', { name: 'Sandbox mode for profile Strict Auditor' }).getAttribute('data-value'), 'on')
-    assert.equal(await dialog.getByRole('combobox', { name: 'Network access for profile Strict Auditor' }).getAttribute('data-value'), 'on')
+    assert.equal(await dialog.getByRole('combobox', { name: 'Sandbox mode for agent Strict Auditor' }).getAttribute('data-value'), 'on')
+    assert.equal(await dialog.getByRole('combobox', { name: 'Network access for agent Strict Auditor' }).getAttribute('data-value'), 'on')
 
     await page.reload({ waitUntil: 'networkidle' })
     const reloadedDialog = page.getByRole('dialog', { name: 'Settings' })

@@ -169,7 +169,7 @@ test('Chrome applies independent content and code sizes with a responsive headin
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'General', exact: true }).click()
-    assert.equal(await settings.getByRole('combobox', { name: 'Enter while Pi is running' }).count(), 0)
+    assert.equal(await settings.getByRole('combobox', { name: 'Enter while Omatelier is running' }).count(), 0)
     const content = settings.getByRole('slider', { name: 'Content font size' })
     const codeSize = settings.getByRole('slider', { name: 'Code font size' })
     for (const [slider, min, max, initial] of [[content, '10', '22', '14'], [codeSize, '10', '16', '11']]) {

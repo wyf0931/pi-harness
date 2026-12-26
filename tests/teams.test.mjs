@@ -46,7 +46,7 @@ test('Chrome creates a team, and sequential Qwen work delivers a real upstream h
     assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true)
     await page.setViewportSize({ width: 1280, height: 800 })
     await dialog.getByLabel('Team name').fill('Evidence team')
-    await chooseOption(dialog.getByRole('combobox', { name: 'Leader profile' }), lead.name)
+    await chooseOption(dialog.getByRole('combobox', { name: 'Leader agent' }), lead.name)
     await dialog.getByLabel('Workflow instructions').fill('Collect a compact result and verify the handoff.')
     await dialog.getByRole('button', { name: 'Add member' }).click()
     for (const [i, member] of members.entries()) {
@@ -102,7 +102,7 @@ test('Chrome builds a team in the pipeline and tree layouts', { timeout: 45_000 
     await page.getByRole('button', { name: 'New team' }).click()
     const dialog = page.getByRole('dialog', { name: 'New team' })
     const mode = dialog.getByLabel('Collaboration mode')
-    const leader = dialog.getByRole('combobox', { name: 'Leader profile' })
+    const leader = dialog.getByRole('combobox', { name: 'Leader agent' })
     const pipeline = dialog.getByRole('region', { name: 'Sequential pipeline' })
     const tree = dialog.getByRole('region', { name: 'Parallel tree' })
     const nodes = dialog.getByRole('button', { name: /^Edit member / })

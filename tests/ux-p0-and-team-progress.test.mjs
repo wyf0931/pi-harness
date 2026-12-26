@@ -139,7 +139,7 @@ test('Chrome verifies BYOK guidance, workspace draft preservation (#178), and Te
     const deleteDialog = page.getByRole('dialog', { name: 'Delete team?' })
     await deleteDialog.waitFor({ timeout: 5_000 })
     await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByText('Create a team to run profiles together in a chat.').waitFor({ timeout: 5_000 })
+    await page.getByText('Create a team to run agents together in a chat.').waitFor({ timeout: 5_000 })
   } finally {
     await browser?.close()
     await temporary.close()

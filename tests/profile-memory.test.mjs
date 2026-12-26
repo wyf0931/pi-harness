@@ -414,7 +414,7 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     await dialog.getByLabel('Description').fill('Agent with isolated persistent memory')
     await dialog.getByLabel('Agent instructions').fill('Keep concise durable notes.')
     await dialog.getByRole('tab', { name: 'Memory' }).click()
-    await dialog.getByLabel('Enable persistent memory for this profile').check()
+    await dialog.getByLabel('Enable persistent memory for this agent').check()
     await assert.doesNotReject(() => dialog.getByLabel(/On-demand via search_tools/).waitFor())
     assert.equal(await dialog.getByLabel(/On-demand via search_tools/).isChecked(), true)
     await dialog.getByRole('button', { name: 'Create' }).click()
@@ -471,7 +471,7 @@ test('Chrome E2E: Profile Memory tab, per-profile Memory manager, Settings → M
     assert.equal(await settingsDialog.getByRole('button', { name: 'Test connection' }).count(), 0)
 
     // Profile selector: Default has 0 entries, Memory Architect has 1 entry
-    const profileSelect = settingsDialog.getByLabel('Memory profile')
+    const profileSelect = settingsDialog.getByLabel('Memory agent')
     assert.equal(await settingsDialog.locator('.memory-entry-card').count(), 0)
     await chooseOption(profileSelect, 'Memory Architect')
     await settingsDialog.locator('.memory-entry-card', { hasText: 'API error format' }).waitFor()

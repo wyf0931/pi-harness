@@ -50,6 +50,37 @@ test('placeholders match across locales', () => {
   for (const key of Object.keys(en)) assert.equal(names(zhCN[key]), names(en[key]), key)
 })
 
+test('user-facing UI strings unify brand to Omatelier and terminology to Agent', () => {
+  assert.equal(translate('en', 'chat.composerPlaceholder'), 'Message Omatelier…')
+  assert.equal(translate('zh-CN', 'chat.composerPlaceholder'), '向 Omatelier 发消息…')
+  assert.equal(translate('en', 'chat.piWorking'), 'Omatelier is working')
+  assert.equal(translate('zh-CN', 'chat.piWorking'), 'Omatelier 正在处理')
+  assert.equal(translate('en', 'settings.enterWhileRunning'), 'Enter while Omatelier is running')
+  assert.equal(translate('zh-CN', 'settings.enterWhileRunning'), 'Omatelier 运行中按 Enter')
+  assert.match(translate('en', 'chat.attachFilesTitle'), /Omatelier can read text excerpts/)
+  assert.match(translate('zh-CN', 'chat.attachFilesTitle'), /Omatelier 可读取文本摘要/)
+  assert.doesNotMatch(translate('en', 'chat.attachFilesTitle'), /\bPi\b/)
+  assert.doesNotMatch(translate('zh-CN', 'chat.attachFilesTitle'), /\bPi\b/)
+
+  // No English user-facing display string should leak "profile" / "profiles" (excluding {profile} interpolation tokens).
+  const leakedProfiles = Object.entries(en)
+    .filter(([, value]) => /\bprofiles?\b/i.test(value.replace(/\{\w+\}/g, '')))
+    .map(([key]) => key)
+  assert.deepEqual(leakedProfiles, [])
+
+  // Diagnostic prompts are localized, strictly scoped, and free of hardcoded personal meta-workflow jargon.
+  const enPrompt = translate('en', 'trace.diagnosePrompt', { sessionId: '1042' })
+  const zhPrompt = translate('zh-CN', 'trace.diagnosePromptWithRun', { sessionId: '1042', runId: 'run-7' })
+  assert.ok(enPrompt.includes('session #1042'))
+  assert.ok(enPrompt.includes('inspect_session_trace({ sessionId: 1042 })'))
+  assert.ok(enPrompt.includes('sessionIds: [1042]'))
+  assert.doesNotMatch(enPrompt, /A-class|B-class|GitHub issue/i)
+  assert.ok(zhPrompt.includes('会话 #1042'))
+  assert.ok(zhPrompt.includes('run-7'))
+  assert.ok(zhPrompt.includes('inspect_session_trace({ sessionId: 1042 })'))
+  assert.ok(zhPrompt.includes('sessionIds: [1042]'))
+})
+
 test('Guardrail and Sandbox selects keep concise labels and full field help (#159)', () => {
   assert.deepEqual([
     translate('en', 'settings.guardrailAutonomous'),
@@ -186,9 +217,9 @@ test('Settings keep concise labels and move supplemental details into field help
     ['sandbox.extraReadHelp', /One absolute path or ~\/ path per line.*outside the workspace boundary.*read/i, /每行一个绝对路径或 ~\/ 路径.*工作区边界之外.*读取/],
     ['sandbox.extraWriteHelp', /One absolute path or ~\/ path per line.*directories.*write.*also readable/i, /每行一个绝对路径或 ~\/ 路径.*写入.*同时可读/],
     ['sandbox.sanitizeEnvHelp', /API keys.*secret environment variables.*sandboxed shell commands/i, /沙箱 Shell 命令.*API Key.*敏感环境变量/],
-    ['sandbox.overridesHint', /Active exceptions.*Precedence.*Global.*Workspace.*Profile/i, /偏离全局默认.*优先级.*全局.*工作区.*智能体配置/],
+    ['sandbox.overridesHint', /Active exceptions.*Precedence.*Global.*Workspace.*Agent/i, /偏离全局默认.*优先级.*全局.*工作区.*智能体/],
     ['sandbox.workspaceSectionHint', /Override OS sandbox policy.*workspace.*Inherit.*Settings → Sandbox/i, /为此工作区覆盖操作系统沙箱策略.*继承默认.*设置 → 沙箱/],
-    ['sandbox.profileSectionHint', /Override OS sandbox policy.*profile.*Teams.*delegated subagents.*precedence/i, /智能体.*覆盖操作系统沙箱策略.*团队成员.*委派子代理.*优先级/],
+    ['sandbox.profileSectionHint', /Override OS sandbox policy.*agent.*Teams.*delegated subagents.*precedence/i, /智能体.*覆盖操作系统沙箱策略.*团队成员.*委派子代理.*优先级/],
     ['shortcuts.hint', /Select a shortcut.*stored in this browser.*fixed actions cannot be edited/i, /点击快捷键.*保存在当前浏览器.*固定动作不可编辑/],
     ['memory.backendHint', /private Markdown files.*SQLite FTS5.*per agent/i, /私有 Markdown 文件.*SQLite FTS5.*按智能体/],
   ]

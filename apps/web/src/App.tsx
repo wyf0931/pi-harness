@@ -233,14 +233,19 @@ export function App() {
   }
 
   function diagnoseSession(sessionId: number, runId?: string, targetWorkspaceId?: string) {
-    const analyst = profiles.find(item => item.name.trim().toLowerCase() === 'harness analyst')
-      ?? profiles.find(item => item.name.trim().toLowerCase() === 'chief of staff')
-    const runPart = runId ? ` (run ${runId})` : ''
+    const targetSession = sessions.find(item => item.id === sessionId)
+    const diagnosticAgent = profiles.find(item => item.tools?.includes('inspect_session_trace') && item.tools?.includes('get_project_cost_report'))
+      ?? profiles.find(item => item.tools?.includes('inspect_session_trace'))
+      ?? (targetSession?.profile?.id ? profiles.find(item => item.id === targetSession.profile?.id) : undefined)
+      ?? profiles.find(item => item.id === DEFAULT_PROFILE_ID)
     const targetWorkspace = targetWorkspaceId
-      ?? sessions.find(item => item.id === sessionId)?.workspace
+      ?? targetSession?.workspace
       ?? workspace
-    const prompt = `Diagnose ONLY session #${sessionId}${runPart}: call inspect_session_trace({ sessionId: ${sessionId} }) and get_project_cost_report({ scope: "sessions", sessionIds: [${sessionId}] }). Stay strictly scoped to session #${sessionId} (do NOT call list_anomaly_sessions or scan other workspace sessions unless explicitly asked). Check the session timestamp against current agent config before flagging historical issues, then classify findings into A-class (in-product agent/skill/budget fixes with Tier 0/1/2 verification) vs B-class (platform code issues with GitHub issue drafts).`
-    startDraft(prompt, targetWorkspace, analyst?.id)
+    const id = String(sessionId)
+    const prompt = runId
+      ? t('trace.diagnosePromptWithRun', { sessionId: id, runId })
+      : t('trace.diagnosePrompt', { sessionId: id })
+    startDraft(prompt, targetWorkspace, diagnosticAgent?.id)
   }
 
   function chooseTrace(run?: string) {
