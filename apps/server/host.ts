@@ -7,6 +7,7 @@ import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
+import { timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,10 +22,34 @@ import { configureModels } from '../../packages/pi-adapter/models.ts'
 import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
 import { manageAutomations } from './automations.ts'
 import { registerControl } from './control.ts'
+import { acquireDataDirLock, HostLockError } from './data-dir-lock.ts'
 import { registerEvals } from './evals.ts'
 import { manageResourceRegistry } from './resource-registry.ts'
 import { manageWorkspaces } from './workspaces.ts'
 import { canChooseWorkspaceFolder } from './folder-picker.ts'
+
+export { HostLockError }
+
+const HOST_TOKEN_COOKIE = 'oma_host_token'
+
+function tokenMatches(candidate: string | undefined, expected: string): boolean {
+  if (!candidate) return false
+  const a = Buffer.from(candidate, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq === -1) continue
+    if (part.slice(0, eq).trim() === name) {
+      return part.slice(eq + 1).trim()
+    }
+  }
+  return undefined
+}
 
 export interface EmbeddedWebAsset {
   readonly path: string
@@ -37,6 +62,7 @@ export interface StartHostOptions {
   host?: string
   port?: number
   dataDir?: string
+  authToken?: string
   dev?: boolean
   logger?: boolean | { level: string }
   installSignalHandlers?: boolean
@@ -60,7 +86,11 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   }
   const port = z.coerce.number().int().min(0).max(65535).parse(options.port ?? process.env.PORT ?? 4317)
   const data = options.dataDir ? resolve(options.dataDir) : resolve(root, process.env.PI_DATA_DIR ?? '.pi-harness')
+  const authToken = (options.authToken ?? process.env.PI_HOST_TOKEN ?? '').trim() || undefined
   await mkdir(data, { recursive: true, mode: 0o700 })
+  const dataDirLock = acquireDataDirLock(data, { port })
+  let close: (() => Promise<void>) | undefined
+  try {
   const preferences = await openPreferences(resolve(data, 'preferences.json'))
   const workspaces = await manageWorkspaces(preferences, data)
   const models = await configureModels(preferences)
@@ -70,6 +100,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   const commands = manageCommands(preferences, skillDiscovery)
   const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1',
     models, preferences, skillDiscovery.list, () => workspaces.currentDefault().id, options.runtime)
+  commands.setExtensionProvider(workspacePath => pi.extensions.commands(workspacePath))
   const evals = pi.initEvals(snapshot => {
     if (snapshot.targetKind === 'team') {
       const team = teams.find(snapshot.targetId)
@@ -105,7 +136,6 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   })
   await evals.resumePendingRuns()
   const server = fastify({ logger: options.logger ?? true })
-  server.decorate('registerCommand', commands.register)
   const automations = await manageAutomations(preferences, {
     async dispatch(item, runId) {
       const workspace = workspaces.list().find(entry => entry.id === item.workspace)
@@ -128,7 +158,35 @@ server.addHook('onRequest', async (request, reply) => {
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return reply.code(403).send({ error: 'Local host required' })
   const origin = request.headers.origin
   if (origin && origin !== `http://${host}`) return reply.code(403).send({ error: 'Origin rejected' })
-  if (request.method === 'POST' && request.url.startsWith('/api/') &&
+  const pathname = request.url.split('?', 1)[0] ?? '/'
+  if (authToken) {
+    if (request.method === 'GET' && !pathname.startsWith('/api/')) {
+      const parsed = new URL(request.url, 'http://127.0.0.1')
+      if (parsed.searchParams.has('token')) {
+        const supplied = parsed.searchParams.get('token') ?? undefined
+        if (!tokenMatches(supplied, authToken)) {
+          return reply.code(401).send({ error: 'Invalid host token' })
+        }
+        parsed.searchParams.delete('token')
+        const query = parsed.searchParams.toString()
+        const target = query ? `${parsed.pathname}?${query}` : parsed.pathname
+        reply.header('Set-Cookie', `${HOST_TOKEN_COOKIE}=${authToken}; Path=/; HttpOnly; SameSite=Strict`)
+        reply.header('Cache-Control', 'no-store')
+        return reply.code(302).header('Location', target).send()
+      }
+    }
+    if (pathname.startsWith('/api/')) {
+      const authHeader = request.headers.authorization
+      const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : undefined
+      const cookieToken = readCookie(request.headers.cookie, HOST_TOKEN_COOKIE)
+      if (!tokenMatches(bearer, authToken) && !tokenMatches(cookieToken, authToken)) {
+        return reply.code(401).send({ error: 'Unauthorized' })
+      }
+    }
+  }
+  if (request.method === 'POST' && pathname.startsWith('/api/') &&
       request.headers['content-type']?.split(';')[0] !== 'application/json') {
     return reply.code(415).send({ error: 'JSON required' })
   }
@@ -194,6 +252,10 @@ const telemetryInput = z.object({
   ),
   serviceName: z.string().trim().min(1).max(120),
   headers: z.record(z.string().trim().min(1).max(120), z.string().max(1_000)).nullable().optional(),
+})
+server.get('/api/health', async (_request, reply) => {
+  reply.header('Cache-Control', 'no-store')
+  return { ok: true }
 })
 server.get('/api/settings', async () => {
   const sandboxPolicy = normalizeSandboxPolicy(preferences.read().sandboxPolicy)
@@ -687,8 +749,21 @@ server.post('/api/commands/run', { bodyLimit: 1_200_000 }, async (request, reply
   if (!command) return reply.code(404).send({ error: 'Unknown command: /' + name })
   const run = { name, args, outcome: 'accepted' as const }
   let prompt: string
-  try { prompt = (await command.expand(args)).trim() }
-  catch { return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' }) }
+  let handled = false
+  try {
+    if (command.execute) {
+      const outcome = await command.execute(args, workspace?.path)
+      prompt = outcome.prompt.trim()
+      handled = Boolean(outcome.handled)
+    } else {
+      prompt = (await command.expand(args, workspace?.path)).trim()
+    }
+  } catch {
+    return reply.code(400).send({ error: 'This command could not prepare a prompt in the current workspace.' })
+  }
+  if (!prompt && handled) {
+    return reply.code(202).send({ accepted: true, handled: true })
+  }
   if (!prompt || prompt.length > 64_000) return reply.code(400).send({ error: 'The expanded prompt must contain 1–64,000 characters.' })
   const result = await pi.send(conversation, prompt, requestId, 'chat', run, whenBusy, files)
   if (result === 'missing') return reply.code(404).send({ error: 'Session not found' })
@@ -902,35 +977,39 @@ server.get('/api/sessions/:id/events', async (request, reply) => {
 
   server.addHook('onClose', async () => { await automations.close(); await pi.close() })
   let closing: Promise<void> | undefined
-  const close = () => {
+  close = () => {
     if (closing) return closing
     for (const closeStream of streams.keys()) closeStream()
-    closing = server.close()
+    closing = server.close().finally(() => { dataDirLock.release() })
     return closing
   }
   if (options.installSignalHandlers ?? true) {
+    const closeHost = close
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        void close().then(() => process.exit(), error => {
+        void closeHost().then(() => process.exit(), error => {
           server.log.error(error)
           process.exit(1)
         })
       })
     }
   }
-  try {
-    await server.listen({ host, port })
-  } catch (error) {
-    await close().catch(() => {})
-    throw error
-  }
+  await server.listen({ host, port })
   const address = server.server.address()
   const actualPort = typeof address === 'object' && address ? address.port : port
+  dataDirLock.updatePort(actualPort)
   return {
     url: `http://${host}:${actualPort}`,
     host,
     port: actualPort,
     dataDir: data,
     close,
+  }
+  } catch (error) {
+    if (close) {
+      await close().catch(() => {})
+    }
+    dataDirLock.release()
+    throw error
   }
 }

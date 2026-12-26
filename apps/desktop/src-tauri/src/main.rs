@@ -86,6 +86,7 @@ struct AppState {
     log_file: Mutex<File>,
     log_path: PathBuf,
     data_dir: PathBuf,
+    host_token: String,
     shutting_down: AtomicBool,
     allow_exit: AtomicBool,
     confirming_exit: AtomicBool,
@@ -93,10 +94,31 @@ struct AppState {
     hide_token: AtomicU64,
 }
 
+fn generate_host_token() -> String {
+    let mut bytes = [0u8; 32];
+    if let Ok(mut random) = File::open("/dev/urandom") {
+        if random.read_exact(&mut bytes).is_ok() {
+            return bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        }
+    }
+    // Fallback if /dev/urandom is unavailable (should never occur on macOS/Unix).
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id() as u128;
+    format!("{nanos:032x}{pid:032x}")
+}
+
+fn format_bootstrap_url(base_url: &str, token: &str) -> String {
+    format!("{}/?token={token}", base_url.trim_end_matches('/'))
+}
+
 impl AppState {
     fn new() -> Self {
         let data_dir = resolve_data_dir();
         let (log_path, file) = open_log_file();
+        let host_token = generate_host_token();
         let state = Self {
             child: Mutex::new(None),
             status: Mutex::new(StartupStatus {
@@ -109,6 +131,7 @@ impl AppState {
             log_file: Mutex::new(file),
             log_path,
             data_dir,
+            host_token,
             shutting_down: AtomicBool::new(false),
             allow_exit: AtomicBool::new(false),
             confirming_exit: AtomicBool::new(false),
@@ -117,6 +140,10 @@ impl AppState {
         };
         state.log("=== Omatelier desktop starting ===");
         state
+    }
+
+    fn bootstrap_url(&self, base_url: &str) -> String {
+        format_bootstrap_url(base_url, &self.host_token)
     }
 
     fn log(&self, line: &str) {
@@ -257,31 +284,8 @@ fn choose_port() -> io::Result<u16> {
     }
 }
 
-fn probe_http(url: &str) -> bool {
-    let Some(port) = url
-        .strip_prefix("http://127.0.0.1:")
-        .and_then(|rest| rest.trim_end_matches('/').parse::<u16>().ok())
-    else {
-        return false;
-    };
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
-    let request = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
-    if stream.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
-    let mut buffer = [0u8; 64];
-    match stream.read(&mut buffer) {
-        Ok(count) if count > 0 => {
-            let head = String::from_utf8_lossy(&buffer[..count]);
-            head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
-        }
-        _ => false,
-    }
+fn probe_http(url: &str, token: Option<&str>) -> bool {
+    http_get_local(url, "/api/health", token, Duration::from_millis(800)).is_some()
 }
 
 fn describe_exit(status: ExitStatus) -> String {
@@ -360,7 +364,7 @@ fn parse_desktop_activity(body: &str) -> Option<DesktopActivity> {
     serde_json::from_str::<DesktopActivity>(body).ok()
 }
 
-fn http_get_local(url: &str, path: &str, timeout: Duration) -> Option<String> {
+fn http_get_local(url: &str, path: &str, token: Option<&str>, timeout: Duration) -> Option<String> {
     let port = url
         .strip_prefix("http://127.0.0.1:")
         .and_then(|rest| rest.trim_end_matches('/').parse::<u16>().ok())?;
@@ -368,8 +372,13 @@ fn http_get_local(url: &str, path: &str, timeout: Duration) -> Option<String> {
     let mut stream = TcpStream::connect_timeout(&addr, timeout).ok()?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
-    let request =
-        format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let auth_header = token
+        .filter(|value| !value.is_empty())
+        .map(|value| format!("Authorization: Bearer {value}\r\n"))
+        .unwrap_or_default();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth_header}Connection: close\r\n\r\n"
+    );
     stream.write_all(request.as_bytes()).ok()?;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -401,7 +410,12 @@ fn fetch_desktop_activity(state: &AppState) -> Option<DesktopActivity> {
         return None;
     }
     let url = state.current_url()?;
-    match http_get_local(&url, "/api/desktop/activity", ACTIVITY_TIMEOUT) {
+    match http_get_local(
+        &url,
+        "/api/desktop/activity",
+        Some(&state.host_token),
+        ACTIVITY_TIMEOUT,
+    ) {
         Some(body) => {
             let parsed = parse_desktop_activity(&body);
             if parsed.is_none() {
@@ -887,6 +901,7 @@ fn spawn_sidecar(app: AppHandle, state: Arc<AppState>) -> io::Result<()> {
             "--print-json",
         ])
         .env("OMA_NO_OPEN", "1")
+        .env("PI_HOST_TOKEN", &state.host_token)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -966,11 +981,12 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
             }
         }
         if let Some(url) = handshake.as_ref() {
-            if probe_http(url) {
+            if probe_http(url, Some(&state.host_token)) {
                 state.set_ready(url);
                 state.log(&format!("[desktop] Host ready at {url}"));
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                    match tauri::Url::parse(url) {
+                    let authenticated_url = state.bootstrap_url(url);
+                    match tauri::Url::parse(&authenticated_url) {
                         Ok(parsed) => {
                             if let Err(error) = window.navigate(parsed) {
                                 fail_startup(
@@ -1130,7 +1146,9 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
         }
         "open_browser" => {
             if let Some(url) = state.current_url() {
-                let _ = Command::new("/usr/bin/open").arg(url).spawn();
+                let _ = Command::new("/usr/bin/open")
+                    .arg(state.bootstrap_url(&url))
+                    .spawn();
             }
         }
         "reveal_data" => {
@@ -1678,5 +1696,46 @@ mod tests {
         assert!(is_external_web_url("mailto:test@example.com"));
         assert!(!is_external_web_url("file:///etc/passwd"));
         assert!(!is_external_web_url("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn generates_host_token_and_attaches_bearer_auth() {
+        let token_a = generate_host_token();
+        let token_b = generate_host_token();
+        assert_eq!(token_a.len(), 64);
+        assert!(token_a.chars().all(|ch| ch.is_ascii_hexdigit()));
+        assert_ne!(token_a, token_b);
+        assert_eq!(
+            format_bootstrap_url("http://127.0.0.1:4317/", &token_a),
+            format!("http://127.0.0.1:4317/?token={token_a}")
+        );
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let expected_auth = format!("Authorization: Bearer {token_a}");
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0u8; 1024];
+                let count = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..count]);
+                if req.contains(&expected_auth) {
+                    let body = "{\"ok\":true}";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                } else {
+                    let _ =
+                        stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+                }
+            }
+        });
+
+        let url = format!("http://127.0.0.1:{port}");
+        assert!(!probe_http(&url, Some("wrong-token")));
+        assert!(probe_http(&url, Some(&token_a)));
+        server.join().expect("server thread");
     }
 }

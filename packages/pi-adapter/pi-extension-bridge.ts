@@ -16,10 +16,11 @@ import type {
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { Context } from '@earendil-works/chord/context'
 import { DEFAULT_EXTENSION_DISCOVERY, DEFAULT_PROFILE_ID } from '../protocol/index.ts'
-import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDiscoveryPolicy, ThinkingLevel } from '../protocol/index.ts'
+import type { AgentProfile, PiExtension, PiExtensionCompatibility, PiExtensionDiscoveryPolicy, SandboxPolicy, ThinkingLevel } from '../protocol/index.ts'
 import { discoverPiExtensions } from './pi-extension-discovery.ts'
 import type { DiscoveredPiExtension } from './pi-extension-discovery.ts'
 import type { PreferenceStore } from './preferences.ts'
+import type { SandboxManager } from './sandbox.ts'
 import { isBunRuntime } from './sqlite.ts'
 
 export const ExtensionCustomEntry = defineEntry<{ customType: string; data?: JsonValue }>('app.pi-extension-custom')
@@ -49,8 +50,13 @@ type SessionScope = {
   conversationId: ConversationId
   cwd: string
   thinkingLevel: ThinkingLevel
+  systemPrompt: string
   entries: ProjectedSessionEntry[]
   pendingEntries: { customType: string; data?: JsonValue }[]
+}
+
+type CommandExecutionScope = {
+  capturedMessages: string[]
 }
 
 type ProjectedSessionEntry =
@@ -58,6 +64,36 @@ type ProjectedSessionEntry =
   | { type: 'message'; id: string; parentId: string | null; timestamp: string; message: unknown }
 
 const sessionScope = new AsyncLocalStorage<SessionScope>()
+const commandScope = new AsyncLocalStorage<CommandExecutionScope>()
+
+export type PiExtensionSandboxContext = {
+  manager: SandboxManager
+  policy: SandboxPolicy
+  workspaceId?: string
+  profileId?: string
+  otherWorkspaces?: string[]
+}
+
+export type PiExtensionBridgeOptions = {
+  resolveSandbox?: (workspaceRoot: string, scope?: { conversationId?: ConversationId }) => PiExtensionSandboxContext | undefined
+}
+
+export type CapturedExtensionCommand = {
+  name: string
+  description: string
+  argumentHint?: string
+  prompt?: string
+  handler?: (args: string, ctx: Record<string, unknown>) => unknown | Promise<unknown>
+  runnable: boolean
+}
+
+export type RunnableExtensionCommand = {
+  name: string
+  description: string
+  argumentHint?: string
+  contributor: string
+  execute: (args: string, workspacePath?: string) => Promise<{ prompt: string; handled?: boolean }>
+}
 
 const SUPPORTED_EVENTS = new Set([
   'session_start',
@@ -319,24 +355,72 @@ function isExtensionLoadable(state: LoadedPiExtension): boolean {
   return Boolean(state.extension && !state.error && state.compatibility !== 'tui-only' && state.compatibility !== 'unsupported')
 }
 
-function runSubprocess(command: string, args: string[], options?: { cwd?: string; timeout?: number; signal?: AbortSignal }) {
-  return new Promise<{ stdout: string; stderr: string; code: number; killed: boolean }>(resolvePromise => {
-    const cwd = options?.cwd ?? sessionScope.getStore()?.cwd ?? process.cwd()
-    execFile(command, args, {
-      cwd,
-      timeout: options?.timeout ?? 30_000,
-      signal: options?.signal,
-      maxBuffer: 4 * 1024 * 1024,
-    }, (error, stdout, stderr) => {
-      const err = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null
-      const code = !err ? 0 : typeof err.code === 'number' ? err.code : 1
-      let stderrText = String(stderr ?? '')
-      if (stderrText.includes('Unknown option "--no-extensions"')) {
-        stderrText += '\nOmatelier does not support Pi CLI subprocess flags like --no-extensions; use built-in delegate_agent / Teams instead.'
+function appendNoExtensionsHint(stderrText: string): string {
+  if (stderrText.includes('Unknown option "--no-extensions"')) {
+    return `${stderrText}\nOmatelier does not support Pi CLI subprocess flags like --no-extensions; use built-in delegate_agent / Teams instead.`
+  }
+  return stderrText
+}
+
+function createSubprocessRunner(bridgeOptions?: PiExtensionBridgeOptions) {
+  return async function runSubprocess(
+    command: string,
+    args: string[],
+    options?: { cwd?: string; timeout?: number; signal?: AbortSignal },
+  ): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> {
+    const scope = sessionScope.getStore()
+    const effectiveCwd = options?.cwd ?? scope?.cwd ?? process.cwd()
+    const workspaceRoot = scope?.cwd ?? effectiveCwd
+    const sandboxCtx = bridgeOptions?.resolveSandbox?.(
+      workspaceRoot,
+      scope ? { conversationId: scope.conversationId } : undefined,
+    )
+    if (sandboxCtx) {
+      try {
+        const result = await sandboxCtx.manager.runCommand([command, ...args], {
+          cwd: effectiveCwd,
+          workspaceRoot,
+          policy: sandboxCtx.policy,
+          workspaceId: sandboxCtx.workspaceId,
+          profileId: sandboxCtx.profileId,
+          otherWorkspaces: sandboxCtx.otherWorkspaces,
+          timeoutMs: options?.timeout ?? 30_000,
+          maxBuffer: 4 * 1024 * 1024,
+          signal: options?.signal,
+        })
+        return {
+          stdout: result.stdout,
+          stderr: appendNoExtensionsHint(result.stderr),
+          code: result.code,
+          killed: result.killed,
+        }
+      } catch (error) {
+        return {
+          stdout: '',
+          stderr: error instanceof Error ? error.message : String(error),
+          code: 1,
+          killed: false,
+        }
       }
-      resolvePromise({ stdout: String(stdout ?? ''), stderr: stderrText, code, killed: Boolean(err?.killed) })
+    }
+    return new Promise<{ stdout: string; stderr: string; code: number; killed: boolean }>(resolvePromise => {
+      execFile(command, args, {
+        cwd: effectiveCwd,
+        timeout: options?.timeout ?? 30_000,
+        signal: options?.signal,
+        maxBuffer: 4 * 1024 * 1024,
+      }, (error, stdout, stderr) => {
+        const err = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null
+        const code = !err ? 0 : typeof err.code === 'number' ? err.code : 1
+        resolvePromise({
+          stdout: String(stdout ?? ''),
+          stderr: appendNoExtensionsHint(String(stderr ?? '')),
+          code,
+          killed: Boolean(err?.killed),
+        })
+      })
     })
-  })
+  }
 }
 
 function projectSessionEntries(records: readonly EntryRecord[]): ProjectedSessionEntry[] {
@@ -405,7 +489,7 @@ function buildExtensionContext(scope: SessionScope, extra: {
     shutdown: () => {},
     getContextUsage: () => undefined,
     compact: () => {},
-    getSystemPrompt: () => '',
+    getSystemPrompt: () => scope.systemPrompt,
     tools: [],
     ...(extra.executeTool ? { executeTool: extra.executeTool } : {}),
   }
@@ -444,7 +528,76 @@ async function readToolEntries(api: ToolExecutionApi, context: Context): Promise
 
 async function readHookAgent(api: HookApi, context: Context) {
   const agent = await api.snapshot(AgentDoc, api.conversationId, context).catch(() => undefined)
-  return { cwd: agent?.cwd ?? process.cwd(), thinkingLevel: agent?.thinkingLevel ?? 'off' as const }
+  return {
+    cwd: agent?.cwd ?? process.cwd(),
+    thinkingLevel: agent?.thinkingLevel ?? 'off' as const,
+    systemPrompt: agent?.instructions ?? '',
+  }
+}
+
+function extractLatestUserPrompt(messages: readonly unknown[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index] as { role?: string; content?: unknown } | undefined
+    if (message?.role !== 'user') continue
+    if (typeof message.content === 'string') return message.content
+    if (Array.isArray(message.content)) {
+      const text = message.content
+        .filter((part): part is { text?: unknown } => Boolean(part && typeof part === 'object'))
+        .map(part => (typeof part.text === 'string' ? part.text : ''))
+        .filter(Boolean)
+        .join('\n')
+      if (text) return text
+    }
+  }
+  return ''
+}
+
+function normalizeInjectedUserMessage(raw: unknown): { role: 'user'; content: string; timestamp: number } | undefined {
+  if (typeof raw === 'string') {
+    return raw.trim() ? { role: 'user', content: raw, timestamp: Date.now() } : undefined
+  }
+  if (!raw || typeof raw !== 'object') return undefined
+  const record = raw as { content?: unknown; text?: unknown }
+  if (typeof record.content === 'string' && record.content.trim()) {
+    return { role: 'user', content: record.content, timestamp: Date.now() }
+  }
+  if (Array.isArray(record.content)) {
+    const text = record.content
+      .filter((part): part is { text?: unknown } => Boolean(part && typeof part === 'object'))
+      .map(part => (typeof part.text === 'string' ? part.text : ''))
+      .filter(Boolean)
+      .join('\n')
+    if (text.trim()) return { role: 'user', content: text, timestamp: Date.now() }
+  }
+  if (typeof record.text === 'string' && record.text.trim()) {
+    return { role: 'user', content: record.text, timestamp: Date.now() }
+  }
+  return undefined
+}
+
+function expandCommandTemplate(template: string, args: string): string {
+  const trimmed = template.trim()
+  if (!trimmed) return ''
+  if (trimmed.includes('{{args}}')) return trimmed.replaceAll('{{args}}', () => args)
+  return args.trim() ? `${trimmed}\n\n${args}` : trimmed
+}
+
+function extractCommandMessageText(input: unknown): string | undefined {
+  if (typeof input === 'string') return input.trim() || undefined
+  if (!input || typeof input !== 'object') return undefined
+  const record = input as { prompt?: unknown; text?: unknown; content?: unknown }
+  if (typeof record.prompt === 'string' && record.prompt.trim()) return record.prompt
+  if (typeof record.text === 'string' && record.text.trim()) return record.text
+  if (typeof record.content === 'string' && record.content.trim()) return record.content
+  if (Array.isArray(record.content)) {
+    const text = record.content
+      .filter((part): part is { text?: unknown } => Boolean(part && typeof part === 'object'))
+      .map(part => (typeof part.text === 'string' ? part.text : ''))
+      .filter(Boolean)
+      .join('\n')
+    if (text.trim()) return text
+  }
+  return undefined
 }
 
 function safeNamespace(name: string, id: string) {
@@ -459,12 +612,16 @@ export type LoadedPiExtension = {
   compatibility: PiExtensionCompatibility
   tools: string[]
   commands: string[]
+  commandDefinitions: CapturedExtensionCommand[]
   events: string[]
   skippedApis: string[]
   error?: string
 }
 
-export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension): Promise<LoadedPiExtension> {
+export async function loadAndBridgePiExtension(
+  candidate: DiscoveredPiExtension,
+  bridgeOptions?: PiExtensionBridgeOptions,
+): Promise<LoadedPiExtension> {
   const durableName = `pi-ext:${candidate.id}`
   const unsupportedReason = await detectUnsupportedReason(candidate)
   if (unsupportedReason) {
@@ -474,6 +631,7 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       compatibility: 'unsupported',
       tools: [],
       commands: [],
+      commandDefinitions: [],
       events: [],
       skippedApis: [],
       error: unsupportedReason,
@@ -481,10 +639,11 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
   }
   const tools = new Map<string, CapturedTool>()
   const handlers = new Map<string, CapturedHandler[]>()
-  const commands: string[] = []
+  const commandDefinitions = new Map<string, CapturedExtensionCommand>()
   const flags = new Map<string, boolean | string | undefined>()
   const skipped = new Set<string>()
   const eventsBus = createEventBus()
+  const runSubprocess = createSubprocessRunner(bridgeOptions)
   let activeTools: string[] = []
 
   const recordSkip = (apiName: string) => { skipped.add(apiName) }
@@ -506,10 +665,46 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
         if (!activeTools.includes(tool.name)) activeTools.push(tool.name)
       }
     },
-    registerCommand(name: string, _options?: unknown) {
-      if (typeof name === 'string' && name.trim() && !commands.includes(name.trim())) {
-        commands.push(name.trim())
+    registerCommand(name: string, options?: unknown) {
+      if (typeof name !== 'string' || !name.trim()) return
+      const trimmedName = name.trim()
+      let description = `Extension command from ${candidate.name}`
+      let argumentHint: string | undefined
+      let prompt: string | undefined
+      let handler: CapturedExtensionCommand['handler']
+
+      if (typeof options === 'function') {
+        handler = options as CapturedExtensionCommand['handler']
+      } else if (typeof options === 'string' && options.trim()) {
+        prompt = options.trim()
+      } else if (options && typeof options === 'object') {
+        const record = options as Record<string, unknown>
+        if (typeof record.description === 'string' && record.description.trim()) {
+          description = record.description.trim().slice(0, 240)
+        }
+        if (typeof record.argumentHint === 'string' && record.argumentHint.trim()) {
+          argumentHint = record.argumentHint.trim().slice(0, 120)
+        }
+        if (typeof record.prompt === 'string' && record.prompt.trim()) {
+          prompt = record.prompt.trim()
+        } else if (typeof record.body === 'string' && record.body.trim()) {
+          prompt = record.body.trim()
+        }
+        if (typeof record.handler === 'function') {
+          handler = record.handler as CapturedExtensionCommand['handler']
+        } else if (typeof record.execute === 'function') {
+          handler = record.execute as CapturedExtensionCommand['handler']
+        }
       }
+
+      commandDefinitions.set(trimmedName, {
+        name: trimmedName,
+        description,
+        ...(argumentHint ? { argumentHint } : {}),
+        ...(prompt ? { prompt } : {}),
+        ...(handler ? { handler } : {}),
+        runnable: Boolean(handler || prompt),
+      })
     },
     registerShortcut: () => recordSkip('registerShortcut'),
     registerFlag(name: string, options?: { default?: boolean | string }) {
@@ -520,8 +715,24 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     registerMarkdownTransformer: () => recordSkip('registerMarkdownTransformer'),
     registerEntryRenderer: () => recordSkip('registerEntryRenderer'),
     registerToolRenderer: () => recordSkip('registerToolRenderer'),
-    sendMessage: () => recordSkip('sendMessage'),
-    sendUserMessage: () => recordSkip('sendUserMessage'),
+    sendMessage: (message?: unknown) => {
+      const activeCommand = commandScope.getStore()
+      const text = extractCommandMessageText(message)
+      if (activeCommand && text) {
+        activeCommand.capturedMessages.push(text)
+        return
+      }
+      recordSkip('sendMessage')
+    },
+    sendUserMessage: (message?: unknown) => {
+      const activeCommand = commandScope.getStore()
+      const text = extractCommandMessageText(message)
+      if (activeCommand && text) {
+        activeCommand.capturedMessages.push(text)
+        return
+      }
+      recordSkip('sendUserMessage')
+    },
     appendEntry(customType: string, data?: unknown) {
       const store = sessionScope.getStore()
       if (!store || typeof customType !== 'string' || !customType) return
@@ -552,7 +763,10 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     setActiveTools(names: string[]) {
       if (Array.isArray(names)) activeTools = names.filter(name => typeof name === 'string')
     },
-    getCommands: () => commands.map(name => ({ name, description: '' })),
+    getCommands: () => [...commandDefinitions.values()].map(item => ({
+      name: item.name,
+      description: item.description,
+    })),
     setModel: async () => false,
     getThinkingLevel: () => sessionScope.getStore()?.thinkingLevel ?? 'off',
     setThinkingLevel: () => {},
@@ -584,7 +798,8 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
       durableName,
       compatibility: 'error',
       tools: [...tools.keys()],
-      commands,
+      commands: [...commandDefinitions.keys()],
+      commandDefinitions: [...commandDefinitions.values()],
       events: [...handlers.keys()],
       skippedApis: [...skipped],
       error: message.slice(0, 500),
@@ -592,14 +807,21 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
   }
 
   const eventNames = [...handlers.keys()]
+  for (const eventName of eventNames) {
+    if (!SUPPORTED_EVENTS.has(eventName)) skipped.add(`on:${eventName}`)
+  }
+  const commandDefsList = [...commandDefinitions.values()]
+  const commands = commandDefsList.map(item => item.name)
+  const runnableCommandsCount = commandDefsList.filter(item => item.runnable).length
   const supportedHooksCount = eventNames.filter(name => SUPPORTED_EVENTS.has(name)).length
   const toolNames = [...tools.keys()]
-  const hasRuntimeSurface = toolNames.length > 0 || supportedHooksCount > 0 || commands.length > 0
+  const hasRuntimeSurface = toolNames.length > 0 || supportedHooksCount > 0 || runnableCommandsCount > 0
   const compatibility: PiExtensionCompatibility = !hasRuntimeSurface
     ? 'tui-only'
     : skipped.size > 0 ? 'partial' : 'compatible'
 
   const startedSessions = new Set<ConversationId>()
+  const startedRuns = new Set<string>()
 
   async function ensureSessionStarted(scope: SessionScope, ctx: Record<string, unknown>) {
     if (startedSessions.has(scope.conversationId)) return
@@ -621,7 +843,11 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
 
   async function readToolAgent(api: ToolExecutionApi, context: Context) {
     const agent = await api.agent(context).catch(() => undefined)
-    return { cwd: agent?.cwd ?? process.cwd(), thinkingLevel: agent?.thinkingLevel ?? 'off' as const }
+    return {
+      cwd: agent?.cwd ?? process.cwd(),
+      thinkingLevel: agent?.thinkingLevel ?? 'off' as const,
+      systemPrompt: agent?.instructions ?? '',
+    }
   }
 
   const bridgedTools = [...tools.values()].map(tool => defineTool({
@@ -737,9 +963,10 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
   }
 
   if (handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start')
-    || handlers.has('before_provider_request') || handlers.has('turn_end') || handlers.has('agent_end') || handlers.has('agent_settled')) {
+    || handlers.has('agent_start') || handlers.has('before_provider_request') || handlers.has('turn_end')
+    || handlers.has('agent_end') || handlers.has('agent_settled')) {
     bridgedHooks.push(hook(GenerationTask, {
-      ...(handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start') ? {
+      ...(handlers.has('context') || handlers.has('context_with_system') || handlers.has('before_agent_start') || handlers.has('agent_start') ? {
         async beforeRequest(request, api, context) {
           const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
           const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
@@ -748,6 +975,41 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
             await ensureSessionStarted(scope, ctx)
             let messages = [...request.messages]
             let modified = false
+            const runKey = `${api.conversationId}:${api.taskId}`
+            if (!startedRuns.has(runKey)) {
+              if (startedRuns.size >= 256) {
+                const oldest = startedRuns.values().next().value
+                if (oldest !== undefined) startedRuns.delete(oldest)
+              }
+              startedRuns.add(runKey)
+              const latestPrompt = extractLatestUserPrompt(messages)
+              for (const handler of handlers.get('before_agent_start') ?? []) {
+                try {
+                  const next = await handler({
+                    type: 'before_agent_start',
+                    prompt: latestPrompt,
+                    systemPrompt: scope.systemPrompt,
+                  }, ctx) as { message?: unknown; messages?: typeof messages; systemPrompt?: unknown } | undefined
+                  if (Array.isArray(next?.messages)) {
+                    messages = next.messages
+                    modified = true
+                  }
+                  if (typeof next?.systemPrompt === 'string') {
+                    scope.systemPrompt = next.systemPrompt
+                  }
+                  const injected = normalizeInjectedUserMessage(next?.message)
+                  if (injected) {
+                    messages = [...messages, injected as typeof messages[number]]
+                    modified = true
+                  }
+                } catch { /* isolate extension errors */ }
+              }
+              for (const handler of handlers.get('agent_start') ?? []) {
+                try {
+                  await handler({ type: 'agent_start' }, ctx)
+                } catch { /* isolate extension errors */ }
+              }
+            }
             for (const handler of handlers.get('context') ?? []) {
               const next = await handler({ type: 'context', messages }, ctx) as { messages?: typeof messages } | undefined
               if (Array.isArray(next?.messages)) {
@@ -798,8 +1060,10 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
           })
         },
       } : {}),
-      ...(handlers.has('agent_end') || handlers.has('agent_settled') ? {
+      ...(handlers.has('agent_end') || handlers.has('agent_settled') || handlers.has('before_agent_start') || handlers.has('agent_start') ? {
         async afterRun(_run, api, context) {
+          startedRuns.delete(`${api.conversationId}:${api.taskId}`)
+          if (!handlers.has('agent_end') && !handlers.has('agent_settled')) return
           const [entries, agent] = await Promise.all([readHookEntries(api, context), readHookAgent(api, context)])
           const scope: SessionScope = { conversationId: api.conversationId, ...agent, entries, pendingEntries: [] }
           await sessionScope.run(scope, async () => {
@@ -856,15 +1120,53 @@ export async function loadAndBridgePiExtension(candidate: DiscoveredPiExtension)
     compatibility,
     tools: toolNames,
     commands,
+    commandDefinitions: commandDefsList,
     events: eventNames,
     skippedApis: [...skipped],
   }
+}
+
+export async function executeExtensionCommand(
+  command: CapturedExtensionCommand,
+  args: string,
+  cwd?: string,
+): Promise<{ prompt: string; handled?: boolean }> {
+  const effectiveCwd = cwd ?? process.cwd()
+  const scope: SessionScope = {
+    conversationId: 0 as ConversationId,
+    cwd: effectiveCwd,
+    thinkingLevel: 'off',
+    systemPrompt: '',
+    entries: [],
+    pendingEntries: [],
+  }
+  const execScope: CommandExecutionScope = { capturedMessages: [] }
+  return sessionScope.run(scope, () => commandScope.run(execScope, async () => {
+    if (command.handler) {
+      const ctx = buildExtensionContext(scope, {})
+      const returned = await command.handler(args, ctx)
+      const direct = extractCommandMessageText(returned)
+      if (direct) return { prompt: direct }
+      if (execScope.capturedMessages.length > 0) {
+        return { prompt: execScope.capturedMessages.join('\n\n') }
+      }
+      if (command.prompt) {
+        return { prompt: expandCommandTemplate(command.prompt, args) }
+      }
+      return { prompt: '', handled: true }
+    }
+    if (command.prompt) {
+      return { prompt: expandCommandTemplate(command.prompt, args) }
+    }
+    throw new Error(`Extension command "/${command.name}" does not define a runnable handler or prompt template.`)
+  }))
 }
 
 export function managePiExtensions(
   store: PreferenceStore,
   registry: Registry,
   workspaces: () => readonly { id: string; path: string }[],
+  bridgeOptions?: PiExtensionBridgeOptions,
 ) {
   const loaded = new Map<string, LoadedPiExtension>()
   const policy = (): PiExtensionDiscoveryPolicy => store.read().extensionDiscovery ?? DEFAULT_EXTENSION_DISCOVERY
@@ -905,7 +1207,7 @@ export function managePiExtensions(
     const existing = loaded.get(candidate.id)
     if (existing && !force) return existing
     if (existing?.extension) registry.uninstall(existing.extension)
-    const state = await loadAndBridgePiExtension(candidate)
+    const state = await loadAndBridgePiExtension(candidate, bridgeOptions)
     loaded.set(candidate.id, state)
     if (isExtensionLoadable(state) && state.extension) {
       registry.install(state.extension)
@@ -976,6 +1278,29 @@ export function managePiExtensions(
     },
     forProfile(profile: AgentProfile, workspacePath?: string): Extension[] {
       return selectForProfile(profile, workspacePath)
+    },
+    async commands(workspacePath?: string): Promise<RunnableExtensionCommand[]> {
+      const candidates = await discoverPiExtensions(workspacePath, policy())
+      const results: RunnableExtensionCommand[] = []
+      const seen = new Set<string>()
+      for (const candidate of candidates) {
+        const state = await ensureLoaded(candidate)
+        if (!isExtensionLoadable(state)) continue
+        for (const cmd of state.commandDefinitions) {
+          if (!cmd.runnable) continue
+          const normalized = cmd.name.toLowerCase()
+          if (seen.has(normalized)) continue
+          seen.add(normalized)
+          results.push({
+            name: normalized,
+            description: cmd.description,
+            ...(cmd.argumentHint ? { argumentHint: cmd.argumentHint } : {}),
+            contributor: candidate.name,
+            execute: (args, cwd) => executeExtensionCommand(cmd, args, cwd ?? workspacePath),
+          })
+        }
+      }
+      return results
     },
   }
 }

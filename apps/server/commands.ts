@@ -1,15 +1,15 @@
 import { z } from 'zod'
 import type { CommandInfo, CustomCommand } from '../../packages/protocol/index.ts'
+import type { RunnableExtensionCommand } from '../../packages/pi-adapter/pi-extension-bridge.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 import type { manageSkillDiscovery } from './skills.ts'
 
-declare module 'fastify' {
-  interface FastifyInstance {
-    registerCommand: ReturnType<typeof manageCommands>['register']
-  }
+type CommandExecutionOutcome = { prompt: string; handled?: boolean }
+type RegisteredCommand = {
+  info: CommandInfo
+  expand: (args: string, workspacePath?: string) => string | Promise<string>
+  execute?: (args: string, workspacePath?: string) => Promise<CommandExecutionOutcome>
 }
-
-type RegisteredCommand = { info: CommandInfo; expand: (args: string) => string | Promise<string> }
 
 const HANDBOOK_PROMPT = [
   'Bootstrap or refresh `HANDBOOK.md` (and `PROGRESS.md` if missing) through a fast, low-friction workflow — do not ask the user to write docs manually.',
@@ -56,14 +56,34 @@ export const customCommand = z.discriminatedUnion('source', [
 
 export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof manageSkillDiscovery>) {
   const plugins = new Map<string, RegisteredCommand>()
+  let extensionProvider: ((workspace?: string) => Promise<RunnableExtensionCommand[]>) | undefined
   const custom = () => store.read().commands ?? []
 
   async function registry(workspace?: string) {
-    const discovered = await skills.list(workspace)
+    const [discovered, extensionCommands] = await Promise.all([
+      skills.list(workspace),
+      extensionProvider ? extensionProvider(workspace).catch(() => []) : Promise.resolve([]),
+    ])
     const byId = new Map(discovered.map(skill => [skill.id, skill]))
     const items = new Map<string, RegisteredCommand>()
     for (const item of builtins) items.set(item.info.name, item)
     for (const item of plugins.values()) items.set(item.info.name, item)
+    for (const extCmd of extensionCommands) {
+      const parsedName = commandName.safeParse(extCmd.name)
+      if (!parsedName.success || items.has(parsedName.data)) continue
+      const name = parsedName.data
+      items.set(name, {
+        info: {
+          name,
+          source: 'plugin',
+          description: extCmd.description,
+          ...(extCmd.argumentHint ? { argumentHint: extCmd.argumentHint } : {}),
+          contributor: extCmd.contributor,
+        },
+        expand: async (args, workspacePath) => (await extCmd.execute(args, workspacePath ?? workspace)).prompt,
+        execute: (args, workspacePath) => extCmd.execute(args, workspacePath ?? workspace),
+      })
+    }
     for (const item of custom()) {
       const { name, description, argumentHint, source } = item
       items.set(name, { info: { name, description, argumentHint, source },
@@ -84,6 +104,9 @@ export function manageCommands(store: PreferenceStore, skills: ReturnType<typeof
 
   return {
     custom,
+    setExtensionProvider(provider: (workspace?: string) => Promise<RunnableExtensionCommand[]>) {
+      extensionProvider = provider
+    },
     register(info: Omit<CommandInfo, 'source'>, expand: (args: string) => string | Promise<string>) {
       const name = commandName.parse(info.name)
       if (builtins.some(item => item.info.name === name) || plugins.has(name) || custom().some(item => item.name === name)) {
