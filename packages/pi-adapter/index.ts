@@ -1,21 +1,19 @@
 import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
 import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
-import { readdir, rm } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook,
+  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, GenerationTask, Harness, hook,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, TaskId, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
-import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, ContextUsage, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
-import { redactTextFields } from './redaction.ts'
+import type { AgentProfile, AnomalySessionSummary, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
 import { auxiliaryTools, createAuxiliaryModelExtensions, hasAuxiliaryModels } from './auxiliary-models.ts'
@@ -25,21 +23,24 @@ import { manageMemory } from './memory.ts'
 import { managePiExtensions } from './pi-extension-bridge.ts'
 import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
-import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
+import { artifactExtension } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
-import { delegationDetailsFrom, delegationDetailsOf, delegationExtension } from './delegation.ts'
+import { createBuiltinToolExtensions } from './builtin-tools.ts'
+import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
-import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, extractTeamTaskSummary, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
+import { TeamState, evaluateTeamBudget, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import {
   ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
   ensureOrchestratorExtension, sessionStageRouting,
 } from './orchestrator.ts'
 import { projectEntries, projectInbox, projectSessionUsage, projectView } from './project.ts'
-import { buildProjectCostReport, formatProjectCostReportMarkdown, persistProjectCostLedger } from './project-cost.ts'
+import { buildProjectCostReport, persistProjectCostLedger } from './project-cost.ts'
 import type { ConversationCostInput } from './project-cost.ts'
-import { analyzeSessionDiagnostics, formatSessionDiagnosticMarkdown, summarizeAnomalySession } from './session-diagnostics.ts'
+import { analyzeSessionDiagnostics, summarizeAnomalySession } from './session-diagnostics.ts'
 import type { DiagnosticConversationInput } from './session-diagnostics.ts'
+import { createSessionFiles, createWorktreeValidationCache } from './session-files.ts'
+import { createTeamTelemetryProjector } from './team-telemetry.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { projectSessionStats } from './session-stats.ts'
@@ -78,7 +79,7 @@ import {
 } from './git-worktree.ts'
 import { createOtlpTelemetry } from './telemetry.ts'
 import { conversationTrace, exportTrace, teamTrace } from './trace.ts'
-import { describeUpload, materializeUploads, uploadBlocks, uploadContext, uploadedFiles, uploadKey } from './chat-uploads.ts'
+import { materializeUploads, uploadBlocks, uploadContext } from './chat-uploads.ts'
 import { appendRuntimeContext, buildRuntimeContextBlock, isRuntimeContextBlock, replaceQueuedUserText } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 
@@ -158,33 +159,27 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return { ...session, workspace: defaultWorkspace(), originalWorkspace: { id: original.id, label: original.label } }
   }
   const evalAllowedCwds = new Set<string>()
-  const inspect = defineExtension({
-    name: 'workspace',
-    tools: [defineTool({
-      name: 'list_workspace_files',
-      description: 'List visible files and folders at the active workspace root.',
-      parameters: obj({}),
-      execute: async (_input, api) => {
-        const [agent, info] = await Promise.all([
-          api.agent(ctx),
-          harness.snapshot(SessionInfo, api.conversationId, ctx),
-        ])
-        let directory: string | undefined
-        if (info?.worktree) {
-          const validity = await validateSessionWorktree(info.worktree)
-          if (!validity.ok) throw new Error(validity.detail ?? 'Bound worktree is unavailable')
-          directory = info.worktree.path
-        } else {
-          directory = sessionWorkspaces().find(workspace => workspace.path === agent.cwd)?.path
-            ?? (agent.cwd && evalAllowedCwds.has(agent.cwd) ? agent.cwd : undefined)
-        }
-        if (!directory) throw new Error('Workspace is unavailable')
-        const files = await readdir(directory, { withFileTypes: true })
-        const output = files.filter(file => !file.name.startsWith('.')).map(file =>
-          file.name + (file.isDirectory() ? '/' : '')).sort().slice(0, 100).join('\n')
-        return { output: [{ type: 'text', text: output || 'Workspace is empty.' }] }
-      },
-    })],
+  const governanceLog = createGovernanceLog(dirname(file))
+  const {
+    inspect,
+    listSkillsExt,
+    loadSkillExt,
+    projectCostExt,
+    inspectSessionTraceExt,
+    listAnomalySessionsExt,
+    listGovernanceEventsExt,
+    publishGovernanceBriefingExt,
+  } = createBuiltinToolExtensions({
+    store,
+    governanceLog,
+    evalAllowedCwds,
+    sessionWorkspaces,
+    listProfiles: () => listProfiles(),
+    getSessionInfo: (id, context) => harness.snapshot(SessionInfo, id, context),
+    visibleSkills: id => visibleSkills(id),
+    computeProjectCostReport: (workspaceId, options) => computeProjectCostReport(workspaceId, options),
+    diagnoseSessionById: (sessionId, options) => diagnoseSessionById(sessionId, options),
+    listAnomalySessions: (workspaceId, limit) => listAnomalySessions(workspaceId, limit),
   })
   registry.install(inspect)
   const toolExtensions = [...(CodingTools.tools ?? []), ...fileTools].map(tool =>
@@ -216,7 +211,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   })
   registry.install(memory.directExtension)
   registry.install(memory.deferredExtension)
-  const governanceLog = createGovernanceLog(dirname(file))
   if (coding) {
     registry.install(CodingTools)
     for (const extension of toolExtensions) registry.install(extension)
@@ -238,34 +232,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         otherWorkspaces: allWorkspaces.map(item => item.path).filter(path => path !== workspaceRoot),
       }
     },
-  })
-  const listSkillsExt = defineExtension({
-    name: 'profile-tool-list_skills',
-    tools: [
-      defineTool({
-        name: 'list_skills', description: 'List skills available to the active agent profile.', parameters: obj({}),
-        execute: async (_input, api) => {
-          const visible = await visibleSkills(api.conversationId)
-          const text = visible.map(skill => `${skill.name} — ${skill.description.slice(0, 220)}`).join('\n')
-          return { output: [{ type: 'text', text: text.slice(0, 16_000) || 'No skills available.' }] }
-        },
-      }),
-    ],
-  })
-  const loadSkillExt = defineExtension({
-    name: 'profile-tool-load_skill',
-    tools: [
-      defineTool({
-        name: 'load_skill', description: 'Read the full instructions of an available skill by its name.',
-        parameters: obj({ name: str() }),
-        execute: async ({ name }, api) => {
-          const skill = (await visibleSkills(api.conversationId)).find(item => item.name === name)
-          return skill
-            ? { output: [{ type: 'text', text: skill.content }] }
-            : { isError: true, output: [{ type: 'text', text: 'This skill is unavailable for the active profile.' }] }
-        },
-      }),
-    ],
   })
   registry.install(listSkillsExt)
   registry.install(loadSkillExt)
@@ -302,219 +268,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (info?.worktree) return info.worktree.path
     return sessionWorkspaces().find(item => item.id === info?.workspace)?.path
   })
-  const projectCostExt = defineExtension({
-    name: 'profile-tool-get_project_cost_report',
-    tools: [defineTool({
-      name: 'get_project_cost_report',
-      description: 'Aggregate real token usage (total, input, output, cacheRead, cacheWrite, cache hit rate), turns, steps, delegations, and model/tool durations across sessions in the current workspace, a single session, or an explicit list of project sessionIds, broken down by Agent role and Model. Persists a redacted workspace JSON ledger to .omatelier/project-usage.json when scope is workspace.',
-      parameters: obj({
-        scope: opt(oneOf(['workspace', 'session', 'sessions'] as const, { description: 'Aggregate across the whole workspace (default), only the current session, or a project whitelist via sessionIds.' })),
-        sessionIds: opt(arr(int(), { description: 'Optional list of root session IDs for exact per-project accounting without mixing unrelated workspace sessions.' })),
-        persist: opt(bool({ description: 'When true (default) and scope is workspace, write/update .omatelier/project-usage.json on disk.' })),
-        limitSessions: opt(int({ description: 'Max recent sessions to include in the per-session table (default 20, max 100).' })),
-      }),
-      replay: 'safe',
-      execute: async (args, api, context) => {
-        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
-        if (!info?.workspace || info.deleted) {
-          return { isError: true, output: [{ type: 'text', text: 'Current workspace is unavailable.' }] }
-        }
-        let rootId: ConversationId = api.conversationId
-        let cursorInfo: typeof info | undefined = info
-        for (let depth = 0; depth < 8 && cursorInfo?.internal && cursorInfo.parent !== undefined; depth += 1) {
-          rootId = cursorInfo.parent
-          cursorInfo = await harness.snapshot(SessionInfo, rootId, context)
-        }
-        const filteredIds = Array.isArray(args.sessionIds)
-          ? [...new Set(args.sessionIds.filter(n => Number.isInteger(n) && n > 0))]
-          : undefined
-        const scope = filteredIds?.length
-          ? 'sessions' as const
-          : args.scope === 'session' ? 'session' as const : 'workspace' as const
-        const report = await computeProjectCostReport(info.workspace, {
-          scope,
-          sessionId: scope === 'session' ? rootId : undefined,
-          sessionIds: filteredIds?.length ? filteredIds : undefined,
-          persist: args.persist !== false,
-          limitSessions: args.limitSessions,
-        })
-        if (!report) {
-          return { isError: true, output: [{ type: 'text', text: 'Workspace not found for cost aggregation.' }] }
-        }
-        const markdown = formatProjectCostReportMarkdown(report)
-        return {
-          output: [{ type: 'text', text: `${markdown}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\`` }],
-        }
-      },
-    })],
-  })
   registry.install(projectCostExt)
-  const inspectSessionTraceExt = defineExtension({
-    name: 'profile-tool-inspect_session_trace',
-    tools: [defineTool({
-      name: 'inspect_session_trace',
-      description: 'Inspect a session (including recursive Team Leader and delegated worker sub-conversations) and return a redacted diagnostic report: slowest steps, repetitive shell commands, tool error rate, delegations, guardrail events, budget/abort status, token/cache breakdown by Agent, and A/B anomaly triage hints.',
-      parameters: obj({
-        sessionId: opt(int({ description: 'Root session ID to diagnose (defaults to the current session).' })),
-      }),
-      replay: 'safe',
-      execute: async (args, api, context) => {
-        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
-        if (!info?.workspace || info.deleted) {
-          return { isError: true, output: [{ type: 'text', text: 'Current workspace is unavailable.' }] }
-        }
-        let targetId = args.sessionId
-        if (targetId === undefined) {
-          let rootId: ConversationId = api.conversationId
-          let cursorInfo: typeof info | undefined = info
-          for (let depth = 0; depth < 8 && cursorInfo?.internal && cursorInfo.parent !== undefined; depth += 1) {
-            rootId = cursorInfo.parent
-            cursorInfo = await harness.snapshot(SessionInfo, rootId, context)
-          }
-          targetId = rootId
-        }
-        const report = await diagnoseSessionById(targetId)
-        if (!report) {
-          return { isError: true, output: [{ type: 'text', text: `Session #${targetId} was not found.` }] }
-        }
-        const markdown = formatSessionDiagnosticMarkdown(report)
-        return {
-          output: [{ type: 'text', text: `${markdown}\n\n\`\`\`json\n${JSON.stringify(report, null, 2)}\n\`\`\`` }],
-        }
-      },
-    })],
-  })
-  const listAnomalySessionsExt = defineExtension({
-    name: 'profile-tool-list_anomaly_sessions',
-    tools: [defineTool({
-      name: 'list_anomaly_sessions',
-      description: 'Scan recent sessions (Failure Inbox) and return those exhibiting anomalies such as aborted runs, budget exhaustion, long-tail model hangs, repetitive shell commands, high tool error rates, guardrail events, over-delegation, or negative user feedback.',
-      parameters: obj({
-        workspaceOnly: opt(bool({ description: 'When true (default), only scan sessions in the current workspace; when false, scan all workspaces.' })),
-        limit: opt(int({ description: 'Maximum anomalous sessions to return (default 20, max 50).' })),
-      }),
-      replay: 'safe',
-      execute: async (args, api, context) => {
-        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
-        const workspaceFilter = args.workspaceOnly === false ? undefined : info?.workspace
-        const items = await listAnomalySessions(workspaceFilter, args.limit ?? 20)
-        if (!items.length) {
-          return { output: [{ type: 'text', text: 'No anomalous sessions detected in the scanned window.' }] }
-        }
-        const lines = [
-          `# Anomaly Sessions Inbox (${items.length})`,
-          '',
-          '| Session | Severity | Type | Anomalies | Tokens | Steps | Headline |',
-          '| --- | --- | --- | --- | ---: | ---: | --- |',
-          ...items.map(item =>
-            `| #${item.sessionId} ${item.title.replace(/\|/g, '/').slice(0, 36)} | ${item.severity.toUpperCase()} | ${item.kind} | ${item.anomalyCodes.join(', ')} | ${item.totalTokens.toLocaleString('en-US')} | ${item.steps} | ${item.headline.replace(/\|/g, '/').slice(0, 80)} |`,
-          ),
-        ]
-        return {
-          output: [{ type: 'text', text: `${lines.join('\n')}\n\n\`\`\`json\n${JSON.stringify(items, null, 2)}\n\`\`\`` }],
-        }
-      },
-    })],
-  })
   registry.install(inspectSessionTraceExt)
   registry.install(listAnomalySessionsExt)
-  const listGovernanceEventsExt = defineExtension({
-    name: 'profile-tool-list_governance_events',
-    tools: [defineTool({
-      name: 'list_governance_events',
-      description: 'Read recent events from the public Governance Event Bus (versioned Agent/Team updates, eval proposals, A/B probe Pareto verdicts, rollbacks, issue escalations, and executive briefings).',
-      parameters: obj({
-        targetName: opt(str({ description: 'Optional Agent or Team name to filter by.' })),
-        kind: opt(oneOf(['diagnosis', 'proposal_created', 'probe_completed', 'version_applied', 'version_rolled_back', 'issue_escalated', 'briefing'] as const, { description: 'Optional event kind filter.' })),
-        limit: opt(int({ description: 'Maximum events to return (default 20, max 100).' })),
-      }),
-      replay: 'safe',
-      execute: async args => {
-        const events = await governanceLog.list({
-          ...(args.targetName ? { targetName: args.targetName } : {}),
-          ...(args.kind ? { kind: args.kind } : {}),
-          limit: args.limit ?? 20,
-        })
-        if (!events.length) {
-          return { output: [{ type: 'text', text: 'No governance events recorded yet.' }] }
-        }
-        const summary = events.map(ev => {
-          const ver = ev.target.toVersion !== undefined ? ` v${ev.target.fromVersion ?? '?'}→v${ev.target.toVersion}` : ''
-          const status = ev.verification?.status ? ` [${ev.verification.status}]` : ''
-          return `- (${ev.kind}${ver}${status}) ${ev.target.name}: ${ev.title}${ev.change ? ` — ${ev.change.slice(0, 140)}` : ''}`
-        }).join('\n')
-        return {
-          output: [{ type: 'text', text: `# Governance Log (${events.length})\n\n${summary}\n\n\`\`\`json\n${JSON.stringify(events.map(({ beforeSnapshot: _b, afterSnapshot: _a, ...rest }) => rest), null, 2)}\n\`\`\`` }],
-        }
-      },
-    })],
-  })
-  const publishGovernanceBriefingExt = defineExtension({
-    name: 'profile-tool-publish_governance_briefing',
-    tools: [defineTool({
-      name: 'publish_governance_briefing',
-      description: 'Publish a structured executive governance briefing to the public Governance Feed (Evaluations → Governance Log) so humans can audit background, root cause, changes made, before/after verification results, risks, and next steps.',
-      parameters: obj({
-        kind: opt(oneOf(['briefing', 'diagnosis', 'issue_escalated'] as const, { description: 'Briefing category (default: briefing).' })),
-        targetKind: oneOf(['profile', 'team', 'platform'] as const, { description: 'Whether this briefing concerns an Agent profile, Team, or the Platform.' }),
-        targetName: str({ description: 'Name of the target Agent, Team, or Platform subsystem.' }),
-        title: str({ description: 'Concise executive headline (max 200 chars).' }),
-        background: opt(str({ description: 'Where and under what context the issue or opportunity was discovered.' })),
-        problem: opt(str({ description: 'Root cause and before-state evidence.' })),
-        change: opt(str({ description: 'What was modified or proposed.' })),
-        expectedImpact: opt(str({ description: 'Expected outcome before testing/evaluation.' })),
-        verificationTier: opt(oneOf(['tier0_none', 'tier1_smoke', 'tier2_eval_ab'] as const, { description: 'Verification tier used.' })),
-        verificationStatus: opt(oneOf(['pending', 'met', 'partial', 'missed', 'regressed', 'skipped'] as const, { description: 'Whether actual results met expectations.' })),
-        verificationSummary: opt(str({ description: 'Actual test/eval results and verdict.' })),
-        beforeSummary: opt(str({ description: 'Measured baseline metrics before change.' })),
-        afterSummary: opt(str({ description: 'Measured metrics after change.' })),
-        risksAndSideEffects: opt(str({ description: 'Potential blast radius, tradeoffs, or unverified conditions.' })),
-        nextSteps: opt(str({ description: 'Follow-up plan or watch items.' })),
-        sourceSessionIds: opt(arr(int(), { description: 'Related root session IDs.' })),
-        issueUrl: opt(str({ description: 'Optional GitHub Issue URL for Class B platform escalations.' })),
-      }),
-      execute: async (args, api, context) => {
-        const info = await harness.snapshot(SessionInfo, api.conversationId, context)
-        const targetId = args.targetKind === 'profile'
-          ? (listProfiles().find(p => p.name.toLowerCase() === args.targetName.trim().toLowerCase())?.id ?? args.targetName.trim())
-          : args.targetKind === 'team'
-            ? ((store.read().teams ?? []).find(t => t.name.toLowerCase() === args.targetName.trim().toLowerCase())?.id ?? args.targetName.trim())
-            : args.targetName.trim()
-        const event = await governanceLog.append({
-          kind: args.kind ?? 'briefing',
-          actor: {
-            kind: 'agent',
-            name: info?.profile?.name ?? 'Agent',
-            sessionId: api.conversationId,
-          },
-          target: {
-            kind: args.targetKind,
-            id: targetId,
-            name: args.targetName.trim(),
-          },
-          title: args.title.trim(),
-          background: args.background,
-          problem: args.problem,
-          change: args.change,
-          expectedImpact: args.expectedImpact,
-          verification: args.verificationStatus || args.verificationSummary || args.verificationTier ? {
-            tier: args.verificationTier,
-            status: args.verificationStatus ?? 'pending',
-            summary: args.verificationSummary,
-            beforeSummary: args.beforeSummary,
-            afterSummary: args.afterSummary,
-          } : undefined,
-          risksAndSideEffects: args.risksAndSideEffects,
-          nextSteps: args.nextSteps,
-          sourceSessionIds: args.sourceSessionIds ?? [api.conversationId],
-          issueUrl: args.issueUrl,
-        })
-        return {
-          output: [{ type: 'text', text: JSON.stringify({ status: 'published', eventId: event.id, createdAt: event.createdAt }, null, 2) }],
-        }
-      },
-    })],
-  })
   registry.install(listGovernanceEventsExt)
   registry.install(publishGovernanceBriefingExt)
   const publishArtifactExt = defineExtension({
@@ -931,114 +687,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return info?.workspace && !info.deleted && !info.internal ? harness.conversation(conversationId, ctx) : undefined
   }
 
-  async function artifactSession(id: ConversationId) {
-    const leaf = await harness.snapshot(SessionInfo, id, ctx)
-    if (!leaf?.workspace || leaf.deleted) return undefined
-    let currentId: ConversationId = id
-    let current = leaf
-    const visited = new Set<ConversationId>([id])
-    for (let depth = 0; depth < 8 && current.internal; depth += 1) {
-      if (current.parent === undefined || visited.has(current.parent)) return undefined
-      visited.add(current.parent)
-      const parent = await harness.snapshot(SessionInfo, current.parent, ctx)
-      if (!parent?.workspace || parent.deleted) return undefined
-      currentId = current.parent
-      current = parent
-    }
-    if (current.internal || current.evalRunId) return undefined
-    const workspace = sessionWorkspaces().find(item => item.id === leaf.workspace)
-    return {
-      sessionId: currentId,
-      sessionTitle: current.title,
-      workspace: leaf.workspace,
-      workspaceLabel: workspace?.label,
-      workspacePath: leaf.worktree?.path ?? current.worktree?.path ?? workspace?.path,
-    }
-  }
-
-  function artifactFile(workspacePath: string | undefined, path: string | undefined) {
-    return workspacePath && path ? openArtifactFile(workspacePath, path) : undefined
-  }
-
-  type ArtifactRecord = {
-    id: EntryId
-    session: NonNullable<Awaited<ReturnType<typeof artifactSession>>>
-    content: NonNullable<ReturnType<typeof artifactFrom>>
-  }
-
-  async function artifactSummary({ id, session, content }: ArtifactRecord): Promise<ArtifactSummary> {
-    const { workspacePath, ...source } = session
-    const { text, image, ...record } = content
-    if (image) return { id, ...source, ...record, size: image.size, kind: 'image', mime: image.mime }
-    const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
-    await file?.file.close()
-    const size = content.source === 'file' ? file?.size : record.excerpt ? undefined : Buffer.byteLength(text)
-    return { id, ...source, ...record, size, ...artifactFormat(record.path ?? record.title, text, record.source) }
-  }
-
-  async function readArtifact(id: number) {
-    const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
-    const content = entry && artifactFrom(entry)
-    if (!entry || !content) return
-    const session = await artifactSession(entry.conversationId)
-    return session ? { id: entry.id, content, session } : undefined
-  }
-
-  async function previewArtifact(record: ArtifactRecord): Promise<ArtifactPreview> {
-    const summary = await artifactSummary(record)
-    if (summary.kind === 'unsupported' || summary.kind === 'image') return summary
-    const text = redactArtifact(summary.path ?? summary.title, summary.kind, record.content.text)
-    return { ...summary, text: text.slice(0, maxArtifactPreview),
-      excerpt: summary.excerpt || text.length > maxArtifactPreview || undefined }
-  }
-
-  async function downloadArtifact({ content, session }: ArtifactRecord) {
-    if (content.image) return { name: content.title, body: Buffer.from(content.image.data, 'base64') }
-    if (content.source === 'file') {
-      const opened = await artifactFile(session.workspacePath, content.path)
-      if (!opened) return
-      return { name: content.title, body: opened.file.createReadStream() }
-    }
-    const format = artifactFormat(content.title, content.text, content.source)
-    const fallbackExtension = format.kind === 'markdown' ? '.md' : format.kind === 'html' ? '.html' : '.txt'
-    const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + fallbackExtension
-    return { name, body: content.text }
-  }
-
-  function artifactKey({ id, session, content }: ArtifactRecord) {
-    // The write hook stores paths relative to the canonical workspace after resolving symlinks.
-    if (content.source === 'file' && content.path) return JSON.stringify(session.workspacePath
-      ? ['file', resolve(session.workspacePath, content.path)]
-      : ['unavailable-file', session.workspace, content.path])
-    return content.source === 'text' ? JSON.stringify(['text', session.sessionId, content.title]) : 'entry:' + id
-  }
-
-  async function scanEntries(conversationId: ConversationId, visit: (entry: EntryRecord) => void) {
-    let cursor: Cursor | undefined
-    do {
-      const page = await harness.commit(tx => tx.scanEntries({ conversationId, order: 'descending' }, 200, cursor), ctx)
-      for (const entry of page.items) visit(entry)
-      cursor = page.next
-    } while (cursor)
-  }
-
-  function outputFile(summary: ArtifactSummary, messageId?: string): ChatFile {
-    const { id, title, kind, size, path } = summary
-    return { id: 'output-' + id, group: 'output', title, kind, size, path, messageId,
-      available: summary.source !== 'file' || size !== undefined }
-  }
-
-  function inputFile(entry: EntryRecord, index: number, file: ChatUpload, kind: ChatFile['kind'], size: number): ChatFile {
-    return { id: `input-${entry.id}-${index}`, group: 'input', title: file.name, kind, size,
-      available: true, messageId: `${entry.id}:0` }
-  }
-
-  async function readChatUpload(conversationId: ConversationId, id: number, index: number) {
-    const entry = await harness.commit(tx => tx.entry(id as EntryId), ctx)
-    if (entry?.conversationId !== conversationId) return
-    const file = uploadedFiles(entry)[index]
-    if (file) return { entry, file, ...describeUpload(file) }
-  }
+  const worktreeValidationCache = createWorktreeValidationCache(3_000)
+  const sessionFiles = createSessionFiles({
+    harness,
+    getSessionInfo: id => harness.snapshot(SessionInfo, id, ctx),
+    sessionWorkspaces,
+  })
+  const { scanEntries } = sessionFiles
 
   const runTaskKinds = new Set(['pi.generation', 'app.team-workflow'])
 
@@ -1608,7 +1263,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             info.modelChoice ? undefined : harness.snapshot(AgentDoc, record.id, ctx),
             harness.snapshot(LiveDoc, record.id, ctx),
             info.team ? harness.snapshot(TeamState, record.id, ctx) : undefined,
-            info.worktree ? validateSessionWorktree(info.worktree) : undefined,
+            info.worktree ? worktreeValidationCache.validate(info.worktree) : undefined,
             harness.snapshot(StageRoutingDoc, record.id, ctx),
           ])
           const modelChoice = info.modelChoice ?? agent?.model
@@ -1629,145 +1284,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       } while (cursor)
       return result.map(groupedSession)
     },
-    async artifacts(): Promise<ArtifactSummary[]> {
-      const latest = new Map<string, ArtifactRecord>()
-      let cursor: Cursor | undefined
-      do {
-        const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
-        await Promise.all(page.items.map(async record => {
-          const session = await artifactSession(record.id)
-          if (!session) return
-          await scanEntries(record.id, entry => {
-            const content = artifactFrom(entry)
-            if (!content) return
-            const current = { id: entry.id, session, content }
-            const key = artifactKey(current)
-            const previous = latest.get(key)
-            if (!previous || previous.id < entry.id) latest.set(key, current)
-          })
-        }))
-        cursor = page.next
-      } while (cursor)
-
-      const result: ArtifactSummary[] = []
-      for (const record of [...latest.values()].sort((a, b) => b.id - a.id)) {
-        result.push(await artifactSummary(record))
-      }
-      return result
-    },
-    async artifact(id: number): Promise<ArtifactPreview | undefined> {
-      const record = await readArtifact(id)
-      if (record) return previewArtifact(record)
-    },
-    async artifactImage(id: number) {
-      const record = await readArtifact(id)
-      const image = record?.content.image
-      if (image) return { mime: image.mime, bytes: Buffer.from(image.data, 'base64') }
-    },
-    async artifactDownload(id: number) {
-      const record = await readArtifact(id)
-      if (record) return downloadArtifact(record)
-    },
-    async artifactLocation(id: number) {
-      const record = await readArtifact(id)
-      if (!record?.session.workspacePath || record.content.source !== 'file' || !record.content.path) return
-      return locateArtifactFile(record.session.workspacePath, record.content.path)
-    },
-    async chatFiles(conversationId: ConversationId): Promise<ChatFile[]> {
-      const session = await artifactSession(conversationId)
-      if (!session) return []
-      const inputs = new Map<string, ChatFile>()
-      const outputs = new Map<string, ArtifactRecord & { messageId?: string }>()
-      const tasks = new Set<TaskId>()
-      const delegatedChildren = new Set<ConversationId>()
-      function collectOutput(entry: EntryRecord, owner: typeof session, fromParent: boolean) {
-        const content = artifactFrom(entry)
-        if (!content || !owner) return
-        const message = entry.model?.[0]
-        const messageId = fromParent ? (content.image || message?.role === 'toolResult' ? 'output-' + entry.id : String(entry.id)) : undefined
-        const record = { id: entry.id, content, session: owner, messageId }
-        const key = artifactKey(record)
-        const previous = outputs.get(key)
-        if (!previous || previous.id < entry.id) outputs.set(key, record)
-      }
-      const queue: ConversationId[] = []
-      const enqueueChild = (childId: ConversationId) => {
-        if (childId === conversationId || delegatedChildren.has(childId)) return
-        delegatedChildren.add(childId)
-        queue.push(childId)
-      }
-      await scanEntries(conversationId, entry => {
-        collectOutput(entry, session, true)
-        if (TeamRunEntry.is(entry) && entry.data?.taskId !== undefined) tasks.add(entry.data.taskId)
-        for (const delegated of delegationDetailsFrom(entry)) {
-          enqueueChild(delegated.conversationId as ConversationId)
-        }
-        for (const [index, file] of uploadedFiles(entry).entries()) {
-          const key = uploadKey(file)
-          if (inputs.has(key)) continue
-          const { bytes, kind } = describeUpload(file)
-          inputs.set(key, inputFile(entry, index, file, kind, bytes.length))
-        }
-      })
-      for (const taskId of tasks) {
-        // Each team run has at most one leader and the configured members.
-        const children = await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId }, 20), ctx)
-        for (const child of children.items) enqueueChild(child.id)
-      }
-      // Traverse delegated descendants recursively (depth-2+ orchestrator workers + live in-flight delegations) (#207).
-      while (queue.length > 0) {
-        const childId = queue.shift()!
-        const owner = await artifactSession(childId)
-        if (owner?.sessionId !== conversationId) continue
-        await scanEntries(childId, entry => {
-          collectOutput(entry, owner, false)
-          for (const delegated of delegationDetailsFrom(entry)) {
-            enqueueChild(delegated.conversationId as ConversationId)
-          }
-        })
-        const childLive = await harness.snapshot(LiveDoc, childId, ctx)
-        for (const slot of [...(childLive?.tools ?? []), ...(childLive?.nestedTools ?? [])]) {
-          const delegated = delegationDetailsOf((slot as { details?: unknown }).details)
-          if (delegated) enqueueChild(delegated.conversationId as ConversationId)
-        }
-      }
-      const result = [...inputs.values()]
-      for (const record of [...outputs.values()].sort((a, b) => b.id - a.id)) {
-        result.push(outputFile(await artifactSummary(record), record.messageId))
-      }
-      return result
-    },
-    async chatFile(conversationId: ConversationId, id: number, index?: number): Promise<ChatFilePreview | undefined> {
-      if (index === undefined) {
-        const record = await readArtifact(id)
-        if (record?.session.sessionId !== conversationId) return
-        const preview = await previewArtifact(record)
-        return { ...outputFile(preview), text: preview.text, excerpt: preview.excerpt,
-          image: preview.kind === 'image' ? '/api/artifacts/' + id + '/image' : undefined }
-      }
-      const upload = await readChatUpload(conversationId, id, index)
-      if (!upload) return
-      const { entry, file, bytes, kind, mime, text } = upload
-      return { ...inputFile(entry, index, file, kind, bytes.length), text: text?.slice(0, maxArtifactPreview),
-        excerpt: text === undefined ? undefined : text.length > maxArtifactPreview,
-        image: mime ? `data:${mime};base64,${bytes.toString('base64')}` : undefined }
-    },
-    async chatFileDownload(conversationId: ConversationId, id: number, index?: number) {
-      if (index === undefined) {
-        const record = await readArtifact(id)
-        if (record?.session.sessionId === conversationId) return downloadArtifact(record)
-      } else {
-        const upload = await readChatUpload(conversationId, id, index)
-        if (upload) return { name: upload.file.name, body: upload.bytes }
-      }
-    },
-    async chatFileLocation(conversationId: ConversationId, id: number, index?: number) {
-      if (index !== undefined) return
-      const record = await readArtifact(id)
-      if (record?.session.sessionId !== conversationId || !record.session.workspacePath ||
-          record.content.source !== 'file' || !record.content.path) return
-      return locateArtifactFile(record.session.workspacePath, record.content.path)
-    },
+    artifacts: sessionFiles.artifacts,
+    artifactCacheStats: sessionFiles.cacheStats,
+    artifact: sessionFiles.artifact,
+    artifactImage: sessionFiles.artifactImage,
+    artifactDownload: sessionFiles.artifactDownload,
+    artifactLocation: sessionFiles.artifactLocation,
+    chatFiles: sessionFiles.chatFiles,
+    chatFile: sessionFiles.chatFile,
+    chatFileDownload: sessionFiles.chatFileDownload,
+    chatFileLocation: sessionFiles.chatFileLocation,
     async automationEvidence(runId: string) {
       const binding = await harness.snapshot(AutomationSession, runId, ctx)
       if (!binding) return undefined
@@ -1812,6 +1338,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       if (!info || info.deleted) throw new GitWorktreeError('invalid_worktree', 'Session not found.', 404)
       if (info.worktree) {
         const validity = await validateSessionWorktree(info.worktree)
+        worktreeValidationCache.invalidate(info.worktree.path)
         if (!validity.ok) {
           throw new GitWorktreeError('invalid_worktree', validity.detail ?? 'Bound worktree is unavailable.', 409)
         }
@@ -1829,6 +1356,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       if (!info || info.deleted || !info.worktree) {
         return { removed: false, message: 'This session is not bound to a Git worktree.' }
       }
+      worktreeValidationCache.invalidate(info.worktree.path)
       return removeManagedWorktree(info.worktree, options)
     },
     async create(
@@ -1867,6 +1395,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           worktreePath: worktreeInput.path,
         })
       }
+      if (boundWorktree) worktreeValidationCache.invalidate(boundWorktree.path)
       const effectiveCwd = boundWorktree?.path ?? workspace.path
       await piExtensions.ensureForProfile(profile, effectiveCwd)
       await mcp.ensureForServers([
@@ -2113,6 +1642,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const current = await tx.doc(SessionInfo, conversation.id)
         current.deleted = true
       }, ctx)
+      sessionFiles.invalidateConversation(conversation.id)
+      if (info?.worktree) worktreeValidationCache.invalidate(info.worktree.path)
       await rm(conversationUploadDir(conversation.id), { recursive: true, force: true }).catch(() => {})
       return { deleted: true as const, ...(worktreeResult ? { worktree: worktreeResult } : {}) }
     },
@@ -2143,6 +1674,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
       }, ctx)
+      if (session) sessionFiles.invalidateConversation(conversation.id)
       return session && groupedSession(session)
     },
     async feedback(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, entryId: number, index: number, vote?: ReplyVote | null) {
@@ -2345,323 +1877,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
       let revision = 0
       let statsCache: { tail: number | undefined; stats?: SessionStats } | undefined
-      const projectTeamTelemetry = async (parentEntries: readonly EntryRecord[]) => {
-        const state = await harness.snapshot(TeamState, conversation.id, ctx)
-        const config = state?.team
-        if (!config) return undefined
-        const runEntries = parentEntries.filter(TeamRunEntry.is)
-        const taskIds = [...new Set(runEntries.map(entry => entry.data?.taskId).filter((id): id is TaskId => id !== undefined))]
-        const latestRunEntry = runEntries.at(-1)
-        const latestStatus = latestRunEntry?.data?.status ?? (state.active ? 'working' : undefined)
-        const latestStartEntry = runEntries.findLast(entry => entry.data?.status === 'working')
-        const latestTaskId = latestStartEntry?.data?.taskId ?? latestRunEntry?.byTaskId
-
-        const totalUsage: ReplyUsage = { provider: '', model: '', totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-        const allEntries: EntryRecord[] = [...parentEntries]
-        let latestChildren: ConversationId[] = []
-
-        for (const taskId of taskIds) {
-          const children = (await harness.commit(tx => tx.scanConversations({ ownerTaskId: taskId, order: 'ascending' }, 20), ctx)).items
-          if (taskId === latestTaskId) latestChildren = children.map(item => item.id)
-          for (const child of children) {
-            const childConv = await harness.conversation(child.id, ctx)
-            if (!childConv) continue
-            const childEntries = await collectConversationEntriesAscending(childConv)
-            allEntries.push(...childEntries)
-            const childUsage = projectSessionUsage(childEntries, undefined)
-            if (childUsage) {
-              if (!totalUsage.provider && childUsage.provider) totalUsage.provider = childUsage.provider
-              if (!totalUsage.model && childUsage.model) totalUsage.model = childUsage.model
-              totalUsage.totalTokens += childUsage.totalTokens
-              totalUsage.input += childUsage.input
-              totalUsage.output += childUsage.output
-              totalUsage.cacheRead += childUsage.cacheRead
-              totalUsage.cacheWrite += childUsage.cacheWrite
-            }
-          }
-        }
-
-        let selectedContext: ContextUsage | undefined
-        let teamProgress: TeamProgress | undefined
-
-        if (latestStatus && latestStartEntry) {
-          const runArtifacts = parentEntries.flatMap(entry =>
-            entry.id > latestStartEntry.id && TeamArtifactEntry.is(entry) && entry.data
-              ? [{ id: entry.id, data: entry.data }]
-              : [])
-          const inspectChild = async (
-            childId: ConversationId | undefined,
-            kind: 'member' | 'leader',
-            id: string,
-            role: string,
-            profileName: string,
-            deliverable?: string,
-            inFlight?: boolean,
-          ): Promise<TeamProgressNode> => {
-            if (!childId) {
-              return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
-            }
-            const childConv = await harness.conversation(childId, ctx)
-            if (!childConv) {
-              return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
-            }
-            const childEntries = await collectConversationEntriesAscending(childConv)
-            const childLive = await harness.snapshot(LiveDoc, childId, ctx)
-            const childAgent = await harness.snapshot(AgentDoc, childId, ctx)
-            const childUsage = projectSessionUsage(childEntries, undefined)
-            const childModel = childAgent?.model ?? (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice ?? await modelManager.current()
-            let childContext: ContextUsage | undefined
-            try {
-              const childCtx = await childConv.context(ctx)
-              childContext = estimateContextUsage(childCtx.messages, models.getModel(childModel.provider, childModel.modelId)?.contextWindow, childModel)
-            } catch {
-              childContext = undefined
-            }
-            const handoffEntry = kind === 'member'
-              ? runArtifacts.find(entry => entry.data.role === role)
-              : undefined
-            const activeToolSlot = childLive?.tools ? Object.values(childLive.tools).find(item => item.status === 'running' || item.status === 'pending') : undefined
-            const liveToolCall = childLive?.generation?.message?.content.findLast(part => part.type === 'toolCall')
-            const activeTool = liveToolCall?.name ?? activeToolSlot?.name
-            const toolArgPreview = (args: unknown): string | undefined => {
-              if (!args || typeof args !== 'object') return undefined
-              const record = args as Record<string, unknown>
-              for (const key of ['command', 'cmd', 'path', 'file_path', 'filePath', 'agent', 'pattern', 'query', 'url', 'title']) {
-                const value = record[key]
-                if (typeof value === 'string' && value.trim()) {
-                  return redactTextFields(value).replace(/\s+/g, ' ').trim().slice(0, 100)
-                }
-              }
-              return undefined
-            }
-            const userTexts = childEntries
-              .flatMap(entry => (entry.model ?? []).filter(msg => msg.role === 'user'))
-              .map(msg => typeof msg.content === 'string'
-                ? msg.content
-                : Array.isArray(msg.content)
-                  ? msg.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
-                  : '')
-              .filter(Boolean)
-            const taskLine = extractTeamTaskSummary(userTexts)
-            const taskSummary = taskLine ? redactTextFields(taskLine).slice(0, 120) : undefined
-            const timestamps = childEntries.flatMap(entry => (entry.model ?? []).map(msg => msg.timestamp).filter((t): t is number => typeof t === 'number' && Number.isFinite(t)))
-            const startedAt = timestamps.length ? Math.min(...timestamps) : undefined
-            const lastActivityAt = timestamps.length ? Math.max(...timestamps) : startedAt
-            const assistantSteps = childEntries.filter(entry => entry.model?.some(msg => msg.role === 'assistant')).length
-            const hasStarted = childEntries.some(entry => entry.model?.some(msg => msg.role === 'user'))
-            const hasFinished = childEntries.some(entry => entry.model?.some(msg => msg.role === 'assistant' && msg.stopReason === 'stop'))
-            let status: TeamProgressNode['status']
-            if (kind === 'member') {
-              if (inFlight) status = 'running'
-              else if (handoffEntry) status = handoffEntry.data.failed ? 'failed' : 'done'
-              else if (childLive?.run || (hasStarted && !hasFinished && latestStatus === 'working')) status = 'running'
-              else if (hasFinished) status = 'done'
-              else if (latestStatus === 'working') status = 'waiting'
-              else status = 'failed'
-            } else {
-              if (latestStatus === 'finished') status = 'done'
-              else if (latestStatus === 'failed' || latestStatus === 'aborted') status = hasStarted ? 'failed' : 'waiting'
-              else if (childLive?.run || hasStarted) status = 'running'
-              else status = 'waiting'
-            }
-            const finishedAt = status === 'done' || status === 'failed' ? lastActivityAt : undefined
-            const recentSteps: TeamProgressStep[] = []
-            const stepByCallId = new Map<string, TeamProgressStep>()
-            for (const entry of childEntries) {
-              for (const msg of entry.model ?? []) {
-                if (msg.role === 'assistant') {
-                  const calls = msg.content.filter((part): part is Extract<typeof part, { type: 'toolCall' }> => part.type === 'toolCall')
-                  if (calls.length > 0) {
-                    for (const part of calls) {
-                      const step: TeamProgressStep = {
-                        id: `${entry.id}-${part.id}`,
-                        kind: 'tool',
-                        label: part.name.replace(/^mcp__.+?__(?=.+)/, ''),
-                        preview: toolArgPreview(part.arguments),
-                        status: status === 'running' ? 'running' : 'done',
-                        at: msg.timestamp,
-                      }
-                      stepByCallId.set(part.id, step)
-                      recentSteps.push(step)
-                    }
-                  } else {
-                    const txt = msg.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join(' ').replace(/\s+/g, ' ').trim()
-                    if (txt) {
-                      recentSteps.push({
-                        id: `${entry.id}-msg`,
-                        kind: 'model',
-                        label: msg.model || 'Response',
-                        preview: redactTextFields(txt).slice(0, 100),
-                        status: msg.stopReason === 'error' ? 'failed' : 'done',
-                        at: msg.timestamp,
-                        durationMs: msg.durationMs,
-                      })
-                    }
-                  }
-                } else if (msg.role === 'toolResult') {
-                  const matched = stepByCallId.get(msg.toolCallId)
-                  if (matched) {
-                    matched.status = msg.isError ? 'failed' : 'done'
-                    if (msg.durationMs !== undefined) matched.durationMs = msg.durationMs
-                  }
-                }
-              }
-            }
-            const liveThinking = childLive?.generation?.message?.content.findLast(part => part.type === 'thinking')
-            const liveArgPreview = liveToolCall ? toolArgPreview(liveToolCall.arguments) : undefined
-            const currentActivity = activeTool
-              ? `${activeTool.replace(/^mcp__.+?__(?=.+)/, '')}${liveArgPreview ? ` · ${liveArgPreview}` : ''}`
-              : liveThinking && 'thinking' in liveThinking && liveThinking.thinking.trim()
-                ? redactTextFields(liveThinking.thinking).replace(/\s+/g, ' ').trim().slice(0, 100)
-                : recentSteps.at(-1)?.preview
-                  ? `${recentSteps.at(-1)!.label} · ${recentSteps.at(-1)!.preview}`
-                  : recentSteps.at(-1)?.label
-            const trimmedSteps = recentSteps.slice(-6)
-            const artifacts: TeamProgressArtifact[] = []
-            for (const entry of childEntries) {
-              const content = artifactFrom(entry)
-              if (!content) continue
-              artifacts.push({
-                id: entry.id,
-                title: content.title,
-                source: content.source,
-                kind: content.image ? 'image' : artifactFormat(content.path ?? content.title, content.text, content.source).kind,
-                path: content.path,
-              })
-            }
-            if (handoffEntry && !handoffEntry.data.failed) {
-              artifacts.push({
-                id: handoffEntry.id,
-                title: handoffEntry.data.label,
-                source: 'team',
-                kind: 'markdown',
-              })
-            }
-            return {
-              id,
-              kind,
-              role,
-              profileName,
-              status,
-              ...(deliverable ? { deliverable } : {}),
-              ...(activeTool ? { currentTool: activeTool } : {}),
-              ...(currentActivity ? { currentActivity } : {}),
-              ...(taskSummary ? { taskSummary } : {}),
-              ...(assistantSteps > 0 ? { steps: assistantSteps } : {}),
-              ...(startedAt !== undefined ? { startedAt } : {}),
-              ...(finishedAt !== undefined ? { finishedAt } : {}),
-              ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
-              ...(childUsage ? { usage: childUsage } : {}),
-              ...(childContext ? { contextUsage: childContext } : {}),
-              ...(artifacts.length > 0 ? { artifacts } : {}),
-              ...(trimmedSteps.length > 0 ? { recentSteps: trimmedSteps } : {}),
-            }
-          }
-
-          let nodes: TeamProgressNode[]
-          if (config.mode === 'orchestrator') {
-            const leaderId = latestChildren[0]
-            const leaderNode = await inspectChild(leaderId, 'leader', 'leader', 'Leader', config.leader.name)
-            const delegatedNodes: TeamProgressNode[] = []
-            if (leaderId) {
-              const leaderConv = await harness.conversation(leaderId, ctx)
-              if (leaderConv) {
-                const [leaderEntries, leaderLive] = await Promise.all([
-                  collectConversationEntriesAscending(leaderConv),
-                  harness.snapshot(LiveDoc, leaderId, ctx),
-                ])
-                const seenDelegated = new Set<ConversationId>()
-                const discovered: { details: { conversationId: number; profileId: string; profileName: string; role: string }; inFlight: boolean }[] = []
-                for (const entry of leaderEntries) {
-                  for (const delegated of delegationDetailsFrom(entry)) {
-                    const childId = delegated.conversationId as ConversationId
-                    if (seenDelegated.has(childId)) continue
-                    seenDelegated.add(childId)
-                    discovered.push({ details: delegated, inFlight: false })
-                  }
-                }
-                // Include in-flight delegated workers from LiveDoc.tools so running agents appear immediately (#206).
-                for (const slot of [...(leaderLive?.tools ?? []), ...(leaderLive?.nestedTools ?? [])]) {
-                  if (slot.status === 'done') continue
-                  const delegated = delegationDetailsOf((slot as { details?: unknown }).details)
-                  if (!delegated) continue
-                  const childId = delegated.conversationId as ConversationId
-                  if (seenDelegated.has(childId)) continue
-                  seenDelegated.add(childId)
-                  discovered.push({ details: delegated, inFlight: true })
-                }
-                for (const { details: delegated, inFlight } of discovered) {
-                  const childId = delegated.conversationId as ConversationId
-                  const matchedMember = config.members.find(m => m.profile.id === delegated.profileId || m.profile.name === delegated.profileName)
-                  const childNode = await inspectChild(
-                    childId,
-                    'member',
-                    `delegated-${childId}`,
-                    matchedMember?.role ?? delegated.role ?? delegated.profileName ?? 'Specialist',
-                    matchedMember?.profile.name ?? delegated.profileName ?? 'Agent',
-                    matchedMember?.artifact,
-                    inFlight,
-                  )
-                  delegatedNodes.push(childNode)
-                  const dConv = await harness.conversation(childId, ctx)
-                  if (dConv) {
-                    const dEntries = await collectConversationEntriesAscending(dConv)
-                    allEntries.push(...dEntries)
-                    const dUsage = projectSessionUsage(dEntries, undefined)
-                    if (dUsage) {
-                      if (!totalUsage.provider && dUsage.provider) totalUsage.provider = dUsage.provider
-                      if (!totalUsage.model && dUsage.model) totalUsage.model = dUsage.model
-                      totalUsage.totalTokens += dUsage.totalTokens
-                      totalUsage.input += dUsage.input
-                      totalUsage.output += dUsage.output
-                      totalUsage.cacheRead += dUsage.cacheRead
-                      totalUsage.cacheWrite += dUsage.cacheWrite
-                    }
-                  }
-                }
-              }
-            }
-            nodes = [leaderNode, ...delegatedNodes]
-          } else {
-            const memberNodes = await Promise.all(config.members.map((member, index) =>
-              inspectChild(latestChildren[index + 1], 'member', `member-${index}`, member.role, member.profile.name, member.artifact)))
-            const leaderNode = await inspectChild(latestChildren[0], 'leader', 'leader', 'Leader', config.leader.name)
-            nodes = [...memberNodes, leaderNode]
-          }
-          const nodeStarts = nodes.map(node => node.startedAt).filter((t): t is number => t !== undefined)
-          const nodeActivity = nodes.map(node => node.lastActivityAt).filter((t): t is number => t !== undefined)
-          const teamStartedAt = latestStartEntry.data?.at ?? (nodeStarts.length ? Math.min(...nodeStarts) : undefined)
-          const teamLastActivityAt = nodeActivity.length ? Math.max(...nodeActivity) : teamStartedAt
-          const budgetExceededReason = latestRunEntry?.data?.budgetExceededReason
-            ?? (state.active?.requestId === latestStartEntry.data?.requestId ? state.active?.budgetExceededReason : undefined)
-          const normalizedBudget = normalizeTeamBudget(config.budget)
-          teamProgress = {
-            teamName: config.name,
-            mode: config.mode,
-            status: latestStatus,
-            ...(latestStartEntry.data?.requestId ? { traceRunId: latestStartEntry.data.requestId } : {}),
-            ...(teamStartedAt !== undefined ? { startedAt: teamStartedAt } : {}),
-            ...(teamLastActivityAt !== undefined ? { lastActivityAt: teamLastActivityAt } : {}),
-            ...(totalUsage.totalTokens > 0 ? { totalTokens: totalUsage.totalTokens } : {}),
-            ...(normalizedBudget ? { budget: normalizedBudget } : {}),
-            ...(budgetExceededReason ? { budgetExceededReason } : {}),
-            nodes,
-          }
-
-          const contextRatio = (ctxUsage?: ContextUsage) =>
-            ctxUsage?.contextWindow ? ctxUsage.totalTokens / ctxUsage.contextWindow : 0
-          const runningWithCtx = nodes.filter(node => node.status === 'running' && node.contextUsage)
-          if (runningWithCtx.length > 0) {
-            selectedContext = runningWithCtx.sort((a, b) => contextRatio(b.contextUsage) - contextRatio(a.contextUsage))[0]?.contextUsage
-          } else {
-            selectedContext = nodes.find(node => node.kind === 'leader')?.contextUsage ?? nodes.findLast(node => node.contextUsage)?.contextUsage
-          }
-        }
-
-        const aggregatedUsage = totalUsage.totalTokens > 0 ? totalUsage : undefined
-        const aggregatedStats = projectSessionStats(allEntries)
-        return { teamProgress, usage: aggregatedUsage, stats: aggregatedStats, contextUsage: selectedContext, active: Boolean(state.active) }
-      }
+      const projectTeamTelemetry = createTeamTelemetryProjector({
+        harness,
+        conversationId: conversation.id,
+        models,
+        modelManager,
+        getParentModelChoice: async () => (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice,
+        collectConversationEntriesAscending,
+      })
 
       let latestWatchValue = watch.value
       let teamPollTimer: ReturnType<typeof setInterval> | undefined

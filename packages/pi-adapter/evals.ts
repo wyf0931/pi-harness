@@ -1090,7 +1090,7 @@ export function createEvalManager(
     signal: AbortSignal,
   ): Promise<{ status: 'succeeded' | 'failed' | 'stopped' | 'interrupted'; reason?: string }> {
     const conversationId = sessionId as ConversationId
-    while (!signal.aborted) {
+    const checkTerminal = async (): Promise<{ status: 'succeeded' | 'failed' | 'stopped' | 'interrupted'; reason?: string } | undefined> => {
       if (isTeam) {
         const state = await harness.snapshot(TeamState, conversationId, ctx)
         if (!state?.active) {
@@ -1101,26 +1101,102 @@ export function createEvalManager(
           if (runStatus === 'interrupted') return { status: 'interrupted', reason: trace?.selected?.run.reason }
           return { status: 'failed', reason: trace?.selected?.run.reason }
         }
-      } else {
-        const outcome = await harness.commit(async tx => {
-          const submission = await tx.submissionByRequest(conversationId, requestId)
-          if (!submission || submission.type !== 'input') return undefined
-          return submissionOutcome(tx, submission, await tx.doc(LiveDoc, conversationId))
-        }, ctx)
-        if (outcome && outcome.status !== 'starting' && outcome.status !== 'running' && outcome.status !== 'unknown') {
-          return { status: outcome.status, reason: outcome.reason }
-        }
+        return undefined
       }
-      await new Promise<void>(resolve => {
-        const timer = setTimeout(resolve, 150)
-        const onAbort = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-        signal.addEventListener('abort', onAbort, { once: true })
-      })
+      const outcome = await harness.commit(async tx => {
+        const submission = await tx.submissionByRequest(conversationId, requestId)
+        if (!submission || submission.type !== 'input') return undefined
+        return submissionOutcome(tx, submission, await tx.doc(LiveDoc, conversationId))
+      }, ctx)
+      if (outcome && outcome.status !== 'starting' && outcome.status !== 'running' && outcome.status !== 'unknown') {
+        return { status: outcome.status, reason: outcome.reason }
+      }
+      return undefined
     }
-    return { status: 'stopped' }
+
+    if (signal.aborted) return { status: 'stopped' }
+    const immediate = await checkTerminal()
+    if (immediate) return immediate
+
+    const conversation = await harness.conversation(conversationId, ctx)
+    const watch = conversation ? await conversation.watch(ctx, { min: 1, max: 5 }) : undefined
+    let submissionWaitPromise: Promise<void> | undefined
+    if (!isTeam) {
+      const subRecord = await storage.submissionByRequest(conversationId, requestId, ctx).catch(() => undefined)
+      const sub = subRecord ? await harness.submission(subRecord.id, ctx).catch(() => undefined) : undefined
+      if (sub) {
+        submissionWaitPromise = sub.wait(ctx).then(() => undefined, () => undefined)
+      }
+    }
+
+    try {
+      const afterAttach = await checkTerminal()
+      if (afterAttach) return afterAttach
+
+      return await new Promise<{ status: 'succeeded' | 'failed' | 'stopped' | 'interrupted'; reason?: string }>(resolve => {
+        let settled = false
+        let checking = false
+        let pendingCheck = false
+
+        const finish = (result: { status: 'succeeded' | 'failed' | 'stopped' | 'interrupted'; reason?: string }) => {
+          if (settled) return
+          settled = true
+          clearInterval(safetyTimer)
+          signal.removeEventListener('abort', onAbort)
+          resolve(result)
+        }
+
+        const onAbort = () => finish({ status: 'stopped' })
+        signal.addEventListener('abort', onAbort, { once: true })
+        if (signal.aborted) {
+          finish({ status: 'stopped' })
+          return
+        }
+
+        const triggerCheck = () => {
+          if (settled) return
+          if (checking) {
+            pendingCheck = true
+            return
+          }
+          checking = true
+          void checkTerminal().then(result => {
+            if (result) {
+              finish(result)
+            }
+          }).catch(() => {
+            // Transient inspection error; next watch event or safety check retries.
+          }).finally(() => {
+            checking = false
+            if (!settled && pendingCheck) {
+              pendingCheck = false
+              triggerCheck()
+            }
+          })
+        }
+
+        if (submissionWaitPromise) {
+          void submissionWaitPromise.then(() => triggerCheck())
+        }
+
+        if (watch) {
+          watch.start(async call => {
+            if (call.kind === 'value') {
+              triggerCheck()
+            } else {
+              const finalResult = await checkTerminal().catch(() => undefined)
+              finish(finalResult ?? { status: 'stopped' })
+            }
+          })
+        }
+
+        // Low-frequency safety net (2.5s) in case an external state transition doesn't trigger watch.
+        const safetyTimer = setInterval(triggerCheck, 2500)
+        if (typeof safetyTimer.unref === 'function') safetyTimer.unref()
+      })
+    } finally {
+      await watch?.stop().catch(() => {})
+    }
   }
 
   function checkBudgetExceeded(run: EvalRun): string | undefined {
