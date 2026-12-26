@@ -1,3 +1,12 @@
+## 2026-12-26 · #209 修复点击外部 HTTP/HTTPS 链接在应用内跳转导致页面被劫持（统一交系统浏览器打开）
+
+任务分支 `fix-209-external-links-browser`（`b69cb5a`）已以 `git merge --no-ff` 合入本地 `develop`（`edc62a4`）。
+
+- **Tauri 桌面壳底层拦截（纵深防御）**：[apps/desktop/src-tauri/src/main.rs](file:///Users/scott/orca/projects/pi-harness/apps/desktop/src-tauri/src/main.rs) 新增 `is_allowed_app_navigation()`、`is_external_web_url()`、`open_in_system_browser()` 与 `open_external_url` 命令，并在主窗口 `WebviewWindowBuilder` 挂载 `.on_navigation` 与 `.on_new_window`：仅放行应用内部 scheme 与当前 sidecar 同源地址，其余所有 `http://` / `https://` / `mailto:` 外链（含第三方网站与其他本地端口如 `http://127.0.0.1:8024`）一律拦截 WebView 跳转并交给系统默认浏览器（`/usr/bin/open`），同时拒绝 `file://`、`javascript:` 等非安全协议。
+- **Web 前端兜底与浏览器体验**：[external-links.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/external-links.ts)、[desktop.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/desktop.ts)、[MarkdownContent.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/MarkdownContent.tsx) 与 [main.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/main.tsx) 为 Markdown 外链自动添加 `target="_blank" rel="noopener noreferrer"`，并安装全局点击拦截器：桌面端直调 `open_external_url`，普通浏览器确保新标签页打开不覆盖当前对话。
+
+验证：`apps/desktop/src-tauri` 通过 `cargo fmt --check` 与 `cargo test`（11/11，含 `guards_app_navigation_and_external_web_urls`）；`develop` 通过 `npm run check`、`npm run check:rust`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、[external-links.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/external-links.test.mjs)（Chrome 验证外部 GitHub 链接与不同本地端口均调用 `open_external_url` 且主页面 URL 不变）与 `git diff --check`。未验证条件：因改动涉及 Tauri Rust 桌面壳，本轮已跑 Rust 单测但按用户自行打包习惯未执行 `npm run build:desktop` 打包新 `.app`/`.dmg`（用户重新打包安装桌面应用后生效；普通浏览器模式立即生效）。
+
 ## 2026-12-26 · #208 收口编码/测试/采集角色的 `publish_artifact` 权限并新增文件库类型筛选
 
 任务分支 `refactor-208-artifact-signal-noise`（`164de8f`）已以 `git merge --no-ff` 合入本地 `develop`。
