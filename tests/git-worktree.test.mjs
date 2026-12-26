@@ -424,6 +424,11 @@ test('Chrome E2E: New chat worktree picker, topbar branch badge, right drawer Gi
     })
 
     const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+    await page.addInitScript(() => {
+      if (localStorage.getItem('ohmyagent.removed-ui-plugins') === null && localStorage.getItem('ohmyagent.enabled-ui-plugins') === null) {
+        localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools')
+      }
+    })
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(host.url)
@@ -462,11 +467,11 @@ test('Chrome E2E: New chat worktree picker, topbar branch badge, right drawer Gi
     await drawer.getByRole('button', { name: 'Push branch' }).waitFor()
     await drawer.getByRole('button', { name: 'Remove worktree' }).waitFor()
 
-    // Hot-toggle Developer mode OFF in Settings -> General (Cordis unloads Trace & Git badge/tab without reload)
+    // Hot-toggle Harness Lab OFF in Settings -> General (Cordis unloads Trace & Git badge/tab without reload)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
     await settingsDialog.getByRole('button', { name: 'General', exact: true }).click()
-    const devSwitch = settingsDialog.getByRole('switch', { name: /Show chat Trace/ })
+    const devSwitch = settingsDialog.getByRole('switch', { name: /Enable Harness Lab/ })
     assert.equal(await devSwitch.isChecked(), true)
     await devSwitch.click()
     assert.equal(await devSwitch.isChecked(), false)

@@ -5,6 +5,7 @@ import type { MessageKey } from './i18n/index.ts'
 export type ShortcutCategoryId = 'session' | 'sidebar' | 'settings' | 'input' | 'menus'
 
 export type ShortcutActionId =
+  | 'command.palette'
   | 'session.new'
   | 'session.search'
   | 'workspace.add'
@@ -43,8 +44,9 @@ export const shortcutCategories: readonly { id: ShortcutCategoryId; labelKey: Me
 ]
 
 export const customizableShortcuts: readonly CustomizableShortcut[] = [
+  { id: 'command.palette', category: 'session', labelKey: 'shortcuts.action.commandPalette', defaultBinding: 'Mod+K' },
   { id: 'session.new', category: 'session', labelKey: 'shortcuts.action.newSession', defaultBinding: 'Mod+N' },
-  { id: 'session.search', category: 'session', labelKey: 'shortcuts.action.searchSessions', defaultBinding: 'Mod+K' },
+  { id: 'session.search', category: 'session', labelKey: 'shortcuts.action.searchSessions', defaultBinding: 'Shift+Mod+F' },
   { id: 'workspace.add', category: 'session', labelKey: 'shortcuts.action.addWorkspace', defaultBinding: 'Mod+O' },
   { id: 'session.rename', category: 'session', labelKey: 'shortcuts.action.renameSession', defaultBinding: 'Mod+Alt+G' },
   { id: 'sidebar.toggle', category: 'sidebar', labelKey: 'shortcuts.action.toggleSidebar', defaultBinding: 'Mod+B' },

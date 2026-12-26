@@ -4,6 +4,7 @@ import type { AssistantMessage, ReplyVote, Session } from '../../../packages/pro
 import { api } from './api.ts'
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
+import { useHarnessLab } from './plugins.tsx'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
@@ -23,6 +24,7 @@ export function ReplyActions({
   variant?: 'latest' | 'earlier'
 }) {
   const { locale, t, formatReplyTimestamp } = useI18n()
+  const developerTools = useHarnessLab()
   const isLatest = variant === 'latest'
   const [vote, setVote] = useState<ReplyVote | null>(null)
   const [loading, setLoading] = useState(isLatest)
@@ -139,7 +141,7 @@ export function ReplyActions({
           aria-disabled={loading || saving} onClick={() => void rate(value)}>
           <Icon size={15} fill={vote === value ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>)}
-      {isLatest && <button className="btn btn-ghost icon-button" type="button" aria-label={t('chat.saveToEval')}
+      {isLatest && developerTools && <button className="btn btn-ghost icon-button" type="button" aria-label={t('chat.saveToEval')}
         title={t('chat.saveToEval')} onClick={() => setSavingEval(true)}>
         <FlaskConical size={15} aria-hidden="true" />
       </button>}

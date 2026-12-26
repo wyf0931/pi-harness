@@ -3,7 +3,7 @@ import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, Retry
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Brain, Cpu, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
+import { ArrowLeft, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
 import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
@@ -15,8 +15,11 @@ import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
-import { setUiPlugin, Slot, useUiPlugins } from './plugins.tsx'
-import type { ControlPage, ControlProps, SettingsSection } from './plugins.tsx'
+import { setUiPlugin, Slot, useHarnessLab, useUiPlugins } from './plugins.tsx'
+import type { ControlPage, ControlProps, PluginTab, SettingsSection } from './plugins.tsx'
+
+const DiscoverCatalogPage = lazy(() => import('./DiscoverCatalogPage.tsx')
+  .then(module => ({ default: module.DiscoverCatalogPage })))
 
 const SkillDiscoverySettings = lazy(() => import('./SkillDiscoverySettings.tsx')
   .then(module => ({ default: module.SkillDiscoverySettings })))
@@ -75,18 +78,19 @@ export function ControlFrame(props: ControlProps) {
   </section>
 }
 
-const pluginTabs: readonly { id: 'extensions' | 'skills' | 'integrations' | 'commands'; labelKey: MessageKey }[] = [
+const pluginTabs: readonly { id: PluginTab; labelKey: MessageKey }[] = [
   { id: 'extensions', labelKey: 'plugins.tabExtensions' },
   { id: 'skills', labelKey: 'plugins.tabSkills' },
   { id: 'integrations', labelKey: 'plugins.tabMcp' },
   { id: 'commands', labelKey: 'plugins.tabCommands' },
+  { id: 'discover', labelKey: 'plugins.tabDiscover' },
 ] as const
 
-function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab }: ControlProps) {
+function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab, changed }: ControlProps) {
   const { t } = useI18n()
   const plugins = useUiPlugins()
   const id = useId()
-  const tabs = pluginTabs.filter(tab => tab.id === 'extensions' || tab.id === 'commands' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
+  const tabs = pluginTabs.filter(tab => tab.id === 'extensions' || tab.id === 'commands' || tab.id === 'discover' || plugins.some(plugin => plugin.id === tab.id && plugin.installed))
   const active = tabs.some(tab => tab.id === pluginTab) ? pluginTab : 'extensions'
 
   return <>
@@ -110,6 +114,9 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
           <ExtensionsPage workspace={workspace} />
         </Suspense>
         : tab === 'commands' ? <CommandsPage workspace={workspace} />
+        : tab === 'discover' ? <Suspense fallback={<p className="control-list control-muted" role="status">{t('discover.loading')}</p>}>
+          <DiscoverCatalogPage workspace={workspace} onChanged={changed} />
+        </Suspense>
         : <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
     </div>)}
   </>
@@ -117,8 +124,12 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
 
 function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
   const { t } = useI18n()
+  const developerTools = useHarnessLab()
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'models')
   useEffect(() => { if (initialSection) setSection(initialSection) }, [initialSection])
+  useEffect(() => {
+    if (section === 'lab' && !developerTools) setSection('general')
+  }, [developerTools, section])
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label={t('settings.sections')}>
       <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> {t('settings.general')}</button>
@@ -130,6 +141,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'shortcuts' ? 'page' : undefined} onClick={() => setSection('shortcuts')}><Keyboard size={16} /> {t('settings.shortcuts')}</button>
+      {developerTools && <button className="btn btn-ghost session-item" aria-current={section === 'lab' ? 'page' : undefined} onClick={() => setSection('lab')}><FlaskConical size={16} /> {t('settings.harnessLab')}</button>}
     </nav>
     {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingDirectories')}</p>}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
@@ -137,12 +149,23 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <MemorySettingsSection profiles={profiles} />
     </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
       : section === 'shortcuts' ? <ShortcutsSettings />
-      : section === 'conversation' ? <section className="conversation-settings" aria-label={t('settings.conversation')}>
-      <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
-      <TurnLimitPreference limits={turnLimits} changed={changed} />
-      <RetryPolicyPreference policy={retryPolicy} changed={changed} />
-      <GuardrailPolicyPreference policy={guardrailPolicy} changed={changed} />
-    </section> : <div className="general-settings">
+      : section === 'lab' && developerTools ? <section className="general-settings lab-settings" aria-label={t('settings.harnessLab')}>
+        <div className="control-form">
+          <h2>{t('settings.harnessLab')}</h2>
+          <p className="control-muted">{t('settings.harnessLabDescription')}</p>
+        </div>
+        <div className="settings-section-divider" aria-hidden="true" />
+        <TelemetrySettingsSection telemetry={telemetry} changed={changed} />
+      </section>
+      : section === 'conversation' ? <ConversationSettingsSection
+        busyEnter={busyEnter}
+        busyEnterChanged={busyEnterChanged}
+        turnLimits={turnLimits}
+        retryPolicy={retryPolicy}
+        guardrailPolicy={guardrailPolicy}
+        developerTools={developerTools}
+        changed={changed}
+      /> : <div className="general-settings">
       <SoftwareUpdateSettings activeSessionsCount={activeSessionsCount} focusNonce={updateFocusNonce} />
       <div className="settings-section-divider software-update-divider" aria-hidden="true" />
       <LanguagePreference />
@@ -151,9 +174,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <div className="settings-section-divider" aria-hidden="true" />
       <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} />
       <div className="settings-section-divider" aria-hidden="true" />
-      <DeveloperToolsSettings />
-      <div className="settings-section-divider" aria-hidden="true" />
-      <TelemetrySettingsSection telemetry={telemetry} changed={changed} />
+      <DeveloperToolsSettings onOpenLab={() => setSection('lab')} />
     </div>}</div>}
   </div>
 }
@@ -201,9 +222,9 @@ function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; 
   </form>
 }
 
-function DeveloperToolsSettings() {
+function DeveloperToolsSettings({ onOpenLab }: { onOpenLab?: () => void }) {
   const { t } = useI18n()
-  const enabled = useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
+  const enabled = useHarnessLab()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const headingId = useId()
@@ -223,13 +244,170 @@ function DeveloperToolsSettings() {
         <span className="field-help-tooltip-desc">{t('settings.developerToolsHint')}</span>
       </FieldHelp>
     </div>
-    <label className="aux-toggle-label settings-toggle-row">
-      <input className="toggle toggle-sm" type="checkbox" role="switch"
-        checked={enabled} disabled={busy}
-        onChange={event => void toggle(event.target.checked)} />
-      <span>{t('settings.showChatTrace')}</span>
-    </label>
+    <div className="settings-lab-toggle-bar">
+      <label className="aux-toggle-label settings-toggle-row">
+        <input className="toggle toggle-sm" type="checkbox" role="switch"
+          checked={enabled} disabled={busy}
+          onChange={event => void toggle(event.target.checked)} />
+        <span>{t('settings.showChatTrace')}</span>
+      </label>
+      {enabled && onOpenLab && (
+        <button type="button" className="btn btn-ghost btn-xs" onClick={onOpenLab}>
+          {t('settings.openHarnessLab')}
+        </button>
+      )}
+    </div>
     {error && <p role="alert">{error}</p>}
+  </section>
+}
+
+function ConversationSettingsSection({
+  busyEnter,
+  busyEnterChanged,
+  turnLimits,
+  retryPolicy,
+  guardrailPolicy,
+  developerTools,
+  changed,
+}: {
+  busyEnter: BusyInputMode
+  busyEnterChanged: (mode: BusyInputMode) => void
+  turnLimits: TurnLimits
+  retryPolicy: RetryPolicy
+  guardrailPolicy: GuardrailPolicy
+  developerTools: boolean
+  changed: () => void
+}) {
+  const { t } = useI18n()
+  const [advancedOpen, setAdvancedOpen] = useState(developerTools)
+  const [mode, setMode] = useState<GuardrailMode>(guardrailPolicy.mode)
+  const [toolApprovalMode, setToolApprovalMode] = useState<ToolApprovalMode>(guardrailPolicy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
+  const [steerThreshold, setSteerThreshold] = useState(String(guardrailPolicy.doomLoopSteerThreshold))
+  const [terminateThreshold, setTerminateThreshold] = useState(String(guardrailPolicy.doomLoopTerminateThreshold))
+  const [selfHeals, setSelfHeals] = useState(String(guardrailPolicy.maxOutputSelfHeals))
+  const [guardrailSaving, setGuardrailSaving] = useState(false)
+  const [guardrailSavedTarget, setGuardrailSavedTarget] = useState<'primary' | 'thresholds' | null>(null)
+  const [guardrailError, setGuardrailError] = useState('')
+  const guardrailHeadingId = useId()
+  const thresholdsHeadingId = useId()
+
+  useEffect(() => {
+    setAdvancedOpen(developerTools)
+  }, [developerTools])
+
+  async function saveGuardrails(source: 'primary' | 'thresholds') {
+    setGuardrailSaving(true)
+    setGuardrailSavedTarget(null)
+    setGuardrailError('')
+    try {
+      const next = await api.setGuardrailPolicy({
+        mode,
+        toolApprovalMode,
+        doomLoopSteerThreshold: Number(steerThreshold),
+        doomLoopTerminateThreshold: Number(terminateThreshold),
+        maxOutputSelfHeals: Number(selfHeals),
+        disabledRules: guardrailPolicy.disabledRules,
+      })
+      setMode(next.mode)
+      setToolApprovalMode(next.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
+      setSteerThreshold(String(next.doomLoopSteerThreshold))
+      setTerminateThreshold(String(next.doomLoopTerminateThreshold))
+      setSelfHeals(String(next.maxOutputSelfHeals))
+      setGuardrailSavedTarget(source)
+      changed()
+    } catch (cause) { setGuardrailError(errorText(cause)) }
+    finally { setGuardrailSaving(false) }
+  }
+
+  return <section className="conversation-settings" aria-label={t('settings.conversation')}>
+    <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
+    <form className="control-form conversation-settings-group" aria-labelledby={guardrailHeadingId}
+      onSubmit={event => { event.preventDefault(); void saveGuardrails('primary') }}>
+      <div className="field-label-with-help">
+        <h2 id={guardrailHeadingId}>{t('settings.guardrails')}</h2>
+        <FieldHelp label={t('settings.guardrailsHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('settings.guardrailsHint')}</span>
+        </FieldHelp>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label field-label-with-help">
+          {t('settings.guardrailMode')}
+          <FieldHelp label={t('settings.guardrailModeHelpAria')}>
+            <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAutonomous')}</strong><span>{t('settings.guardrailAutonomousHelp')}</span></span>
+            <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAudit')}</strong><span>{t('settings.guardrailAuditHelp')}</span></span>
+            <span className="field-help-tooltip-item"><strong>{t('settings.guardrailStrict')}</strong><span>{t('settings.guardrailStrictHelp')}</span></span>
+          </FieldHelp>
+        </span>
+        <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={guardrailSaving}
+          onChange={value => { setMode(value as GuardrailMode); setGuardrailSavedTarget(null) }}>
+          <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
+          <option value="audit">{t('settings.guardrailAudit')}</option>
+          <option value="strict">{t('settings.guardrailStrict')}</option>
+        </Select>
+      </div>
+      <div className="control-form-field">
+        <span className="control-form-label field-label-with-help">
+          {t('settings.toolApprovalMode')}
+          <FieldHelp label={t('settings.toolApprovalModeHelpAria')}>
+            <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalOff')}</strong><span>{t('settings.toolApprovalOffHelp')}</span></span>
+            <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalDestructive')}</strong><span>{t('settings.toolApprovalDestructiveHelp')}</span></span>
+            <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalSideEffects')}</strong><span>{t('settings.toolApprovalSideEffectsHelp')}</span></span>
+          </FieldHelp>
+        </span>
+        <Select ariaLabel={t('settings.toolApprovalMode')} value={toolApprovalMode} disabled={guardrailSaving}
+          onChange={value => { setToolApprovalMode(value as ToolApprovalMode); setGuardrailSavedTarget(null) }}>
+          <option value="off">{t('settings.toolApprovalOff')}</option>
+          <option value="destructive">{t('settings.toolApprovalDestructive')}</option>
+          <option value="side-effects">{t('settings.toolApprovalSideEffects')}</option>
+        </Select>
+      </div>
+      {guardrailError && <p role="alert">{guardrailError}</p>}
+      <div className="control-actions">
+        <span role="status">{guardrailSavedTarget === 'primary' ? t('common.saved') : ''}</span>
+        <button className="btn btn-primary" type="submit" disabled={guardrailSaving}>{guardrailSaving ? t('common.saving') : t('settings.saveGuardrails')}</button>
+      </div>
+    </form>
+
+    <details
+      className="surface-disclosure conversation-advanced-disclosure"
+      open={advancedOpen}
+      onToggle={event => setAdvancedOpen(event.currentTarget.open)}
+    >
+      <summary className="surface-disclosure-summary">
+        <div className="surface-disclosure-heading">
+          <span>{t('settings.advancedTuning')}</span>
+          <span className="control-muted">{t('settings.advancedTuningHint')}</span>
+        </div>
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      <div className="surface-disclosure-body">
+        <TurnLimitPreference limits={turnLimits} changed={changed} />
+        <RetryPolicyPreference policy={retryPolicy} changed={changed} />
+        <form className="control-form conversation-settings-group" aria-labelledby={thresholdsHeadingId}
+          onSubmit={event => { event.preventDefault(); void saveGuardrails('thresholds') }}>
+          <h3 id={thresholdsHeadingId}>{t('settings.guardrailThresholds')}</h3>
+          <div className="turn-limit-fields">
+            <label>{t('settings.doomLoopSteer')}
+              <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={guardrailSaving}
+                onChange={event => { setSteerThreshold(event.target.value); setGuardrailSavedTarget(null) }} />
+            </label>
+            <label>{t('settings.tripwireStop')}
+              <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={guardrailSaving}
+                onChange={event => { setTerminateThreshold(event.target.value); setGuardrailSavedTarget(null) }} />
+            </label>
+            <label>{t('settings.maxOutputSelfHeals')}
+              <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={guardrailSaving}
+                onChange={event => { setSelfHeals(event.target.value); setGuardrailSavedTarget(null) }} />
+            </label>
+          </div>
+          {guardrailError && <p role="alert">{guardrailError}</p>}
+          <div className="control-actions">
+            <span role="status">{guardrailSavedTarget === 'thresholds' ? t('common.saved') : ''}</span>
+            <button className="btn btn-primary" type="submit" disabled={guardrailSaving}>{guardrailSaving ? t('common.saving') : t('settings.saveThresholds')}</button>
+          </div>
+        </form>
+      </div>
+    </details>
   </section>
 }
 
@@ -416,103 +594,7 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
   </form>
 }
 
-function GuardrailPolicyPreference({ policy, changed }: { policy: GuardrailPolicy; changed: () => void }) {
-  const { t } = useI18n()
-  const [mode, setMode] = useState<GuardrailMode>(policy.mode)
-  const [toolApprovalMode, setToolApprovalMode] = useState<ToolApprovalMode>(policy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
-  const [steerThreshold, setSteerThreshold] = useState(String(policy.doomLoopSteerThreshold))
-  const [terminateThreshold, setTerminateThreshold] = useState(String(policy.doomLoopTerminateThreshold))
-  const [selfHeals, setSelfHeals] = useState(String(policy.maxOutputSelfHeals))
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
-  const headingId = useId()
 
-  async function save() {
-    setSaving(true)
-    setSaved(false)
-    setError('')
-    try {
-      const next = await api.setGuardrailPolicy({
-        mode,
-        toolApprovalMode,
-        doomLoopSteerThreshold: Number(steerThreshold),
-        doomLoopTerminateThreshold: Number(terminateThreshold),
-        maxOutputSelfHeals: Number(selfHeals),
-        disabledRules: policy.disabledRules,
-      })
-      setMode(next.mode)
-      setToolApprovalMode(next.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
-      setSteerThreshold(String(next.doomLoopSteerThreshold))
-      setTerminateThreshold(String(next.doomLoopTerminateThreshold))
-      setSelfHeals(String(next.maxOutputSelfHeals))
-      setSaved(true)
-      changed()
-    } catch (cause) { setError(errorText(cause)) }
-    finally { setSaving(false) }
-  }
-
-  return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
-    onSubmit={event => { event.preventDefault(); void save() }}>
-    <div className="field-label-with-help">
-      <h2 id={headingId}>{t('settings.guardrails')}</h2>
-      <FieldHelp label={t('settings.guardrailsHelpAria')}>
-        <span className="field-help-tooltip-desc">{t('settings.guardrailsHint')}</span>
-      </FieldHelp>
-    </div>
-    <div className="control-form-field">
-      <span className="control-form-label field-label-with-help">
-        {t('settings.guardrailMode')}
-        <FieldHelp label={t('settings.guardrailModeHelpAria')}>
-          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAutonomous')}</strong><span>{t('settings.guardrailAutonomousHelp')}</span></span>
-          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailAudit')}</strong><span>{t('settings.guardrailAuditHelp')}</span></span>
-          <span className="field-help-tooltip-item"><strong>{t('settings.guardrailStrict')}</strong><span>{t('settings.guardrailStrictHelp')}</span></span>
-        </FieldHelp>
-      </span>
-      <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={saving}
-        onChange={value => { setMode(value as GuardrailMode); setSaved(false) }}>
-        <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
-        <option value="audit">{t('settings.guardrailAudit')}</option>
-        <option value="strict">{t('settings.guardrailStrict')}</option>
-      </Select>
-    </div>
-    <div className="control-form-field">
-      <span className="control-form-label field-label-with-help">
-        {t('settings.toolApprovalMode')}
-        <FieldHelp label={t('settings.toolApprovalModeHelpAria')}>
-          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalOff')}</strong><span>{t('settings.toolApprovalOffHelp')}</span></span>
-          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalDestructive')}</strong><span>{t('settings.toolApprovalDestructiveHelp')}</span></span>
-          <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalSideEffects')}</strong><span>{t('settings.toolApprovalSideEffectsHelp')}</span></span>
-        </FieldHelp>
-      </span>
-      <Select ariaLabel={t('settings.toolApprovalMode')} value={toolApprovalMode} disabled={saving}
-        onChange={value => { setToolApprovalMode(value as ToolApprovalMode); setSaved(false) }}>
-        <option value="off">{t('settings.toolApprovalOff')}</option>
-        <option value="destructive">{t('settings.toolApprovalDestructive')}</option>
-        <option value="side-effects">{t('settings.toolApprovalSideEffects')}</option>
-      </Select>
-    </div>
-    <div className="turn-limit-fields">
-      <label>{t('settings.doomLoopSteer')}
-        <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={saving}
-          onChange={event => { setSteerThreshold(event.target.value); setSaved(false) }} />
-      </label>
-      <label>{t('settings.tripwireStop')}
-        <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={saving}
-          onChange={event => { setTerminateThreshold(event.target.value); setSaved(false) }} />
-      </label>
-      <label>{t('settings.maxOutputSelfHeals')}
-        <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={saving}
-          onChange={event => { setSelfHeals(event.target.value); setSaved(false) }} />
-      </label>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <div className="control-actions">
-      <span role="status">{saved ? t('common.saved') : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveGuardrails')}</button>
-    </div>
-  </form>
-}
 
 function TelemetrySettingsSection({ telemetry, changed }: { telemetry: TelemetrySettings; changed: () => void }) {
   const { t } = useI18n()

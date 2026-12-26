@@ -10,13 +10,14 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 const en = {
   settings: 'Settings',
   general: 'General',
+  lab: 'Harness Lab',
   conversation: 'Conversation',
   sandbox: 'Sandbox',
   developer: {
-    title: 'Developer mode',
-    switchLabel: 'Show chat Trace & Git worktree',
-    help: 'Developer mode details',
-    includes: ['Show chat Trace', 'Git worktree selector', 'right-side Git panel', 'status', 'commits', 'host-side push', 'worktree cleanup', 'Standard mode'],
+    title: 'Harness Lab',
+    switchLabel: 'Enable Harness Lab',
+    help: 'Harness Lab details',
+    includes: ['Evaluations', 'Save to eval', 'chat Trace', 'Session stats', 'Git worktree', 'OpenTelemetry', 'Studio mode'],
   },
   otlp: {
     title: 'OpenTelemetry (OTLP) export',
@@ -82,13 +83,14 @@ const en = {
 const zh = {
   settings: '设置',
   general: '通用',
+  lab: 'Harness 实验室',
   conversation: '对话',
   sandbox: '沙箱',
   developer: {
-    title: '开发者模式',
-    switchLabel: '显示对话追踪与 Git worktree',
-    help: '开发者模式说明',
-    includes: ['追踪', 'Git worktree 选择器', 'Git 面板', '提交', '宿主侧推送', '清理', '普通模式'],
+    title: 'Harness 实验室',
+    switchLabel: '开启 Harness 实验室',
+    help: 'Harness 实验室说明',
+    includes: ['评测', '存入评测', '追踪', '会话统计', 'Git worktree', 'OpenTelemetry', '工作室模式'],
   },
   otlp: {
     title: 'OpenTelemetry (OTLP) 导出',
@@ -213,15 +215,22 @@ async function checkDetails(locale, dialog, page) {
   await dialog.getByRole('button', { name: locale.general, exact: true }).click()
   await dialog.getByRole('button', { name: locale.developer.help, exact: true }).waitFor()
   await checkHelp(dialog, page, locale.developer)
+  const generalText = await dialog.locator('.general-settings').innerText()
+  assert.ok(generalText.includes(locale.developer.switchLabel), 'Harness Lab switch should use concise label')
+  assert.equal(generalText.includes(locale.otlp.title), false, 'General should not contain OTLP export')
+  const generalHidden = locale === zh
+    ? ['开启进阶工程与评测工具：', '将脱敏后的 Pi Durable Span', 'Authorization 请求头（可选，仅写入）']
+    : ['Enable advanced engineering tools:', 'Stream redacted Pi Durable spans', 'Authorization header (optional, write-only)']
+  for (const hidden of generalHidden) assert.equal(generalText.includes(hidden), false, `General should hide long copy: ${hidden}`)
+
+  // Enable Harness Lab if not yet enabled so Harness Lab section & Advanced tuning are expanded
+  const labSwitch = dialog.getByRole('switch', { name: locale.developer.switchLabel })
+  if (!(await labSwitch.isChecked())) await labSwitch.click()
+  await dialog.getByRole('button', { name: locale.lab, exact: true }).click()
+  await dialog.getByRole('button', { name: locale.otlp.help, exact: true }).waitFor()
   await checkHelp(dialog, page, locale.otlp)
   await checkHelp(dialog, page, { help: locale.otlp.authHelp, includes: locale.otlp.authIncludes })
-  const generalText = await dialog.locator('.general-settings').innerText()
-  assert.ok(generalText.includes(locale.developer.switchLabel), 'Developer mode switch should use concise label')
   assert.ok(await dialog.getByLabel(locale.otlp.authLabel, { exact: true }).count() === 1)
-  const generalHidden = locale === zh
-    ? ['开启后在对话中显示追踪', '将脱敏后的 Pi Durable Span', 'Authorization 请求头（可选，仅写入）']
-    : ['Enable developer workflows in chats:', 'Stream redacted Pi Durable spans', 'Authorization header (optional, write-only)']
-  for (const hidden of generalHidden) assert.equal(generalText.includes(hidden), false, `General should hide long copy: ${hidden}`)
 
   await dialog.getByRole('button', { name: locale.conversation, exact: true }).click()
   await dialog.getByRole('button', { name: locale.conversationDetails.retries.help, exact: true }).waitFor()
@@ -339,14 +348,15 @@ test('Chrome Settings moves Guardrail and Sandbox explanations into shared ? fie
     await reloaded.getByRole('button', { name: 'Close dialog' }).click()
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('button', { name: 'New agent' }).click()
-    const agentDialog = page.getByRole('dialog', { name: 'New agent' })
-    await agentDialog.getByRole('tab', { name: 'Sandbox', exact: true }).click()
+    const agentEditor = page.locator('section.profile-full-editor')
+    await agentEditor.waitFor()
+    await agentEditor.locator('details.profile-advanced-disclosure > summary').click()
     for (const name of ['Network access explanations', 'Filesystem boundary explanations', 'Git and SSH credential explanations',
       'Extra readable paths details', 'Extra writable paths details', 'Agent sandbox override details']) {
-      assert.equal(await agentDialog.getByRole('button', { name, exact: true }).count(), 1, `profile sandbox tab should show ${name}`)
+      assert.equal(await agentEditor.getByRole('button', { name, exact: true }).count(), 1, `profile sandbox section should show ${name}`)
     }
-    await checkLabelFocus(agentDialog, 'Extra readable paths')
-    await agentDialog.getByRole('button', { name: 'Close dialog' }).click()
+    await checkLabelFocus(agentEditor, 'Extra readable paths')
+    await agentEditor.getByRole('button', { name: 'Back to Agents' }).click()
     await page.getByRole('button', { name: 'Workspace actions for workspace-two' }).click()
     await page.getByRole('button', { name: 'Workspace settings' }).click()
     const workspaceDialog = page.getByRole('dialog', { name: 'Workspace settings · workspace-two' })

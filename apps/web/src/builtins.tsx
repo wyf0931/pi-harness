@@ -103,26 +103,26 @@ function controlsPlugin(ctx: Context) {
 }
 
 export const builtins: UiPluginDefinition[] = [
-  { id: 'developer-tools', name: 'Developer mode', description: 'Show chat Trace, Git worktree controls, and the Git side panel for coding workflows.',
-    optional: true, apply(ctx) {
+  { id: 'developer-tools', name: 'Harness Lab', description: 'Show Evaluations, Save to eval, chat Trace, Session stats (TTFT/TPS), Git worktree controls, and OpenTelemetry export.',
+    optional: true, defaultInstalled: false, apply(ctx) {
       ctx.effect(() => ctx.uiSlots.register('conversation.trace', 'Trace', TraceSlot))
       ctx.effect(() => ctx.uiSlots.register('workspace.worktree-picker', 'Git worktree picker', WorktreePickerSlot))
       ctx.effect(() => ctx.uiSlots.register('conversation.git-badge', 'Git worktree badge', TopbarGitBadgeSlot))
       ctx.effect(() => ctx.uiSlots.register('conversation.git-panel', 'Git side panel', GitPanelSlot))
+      ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Session stats', props =>
+        <Suspense fallback={null}><ChatSessionStats {...props} /></Suspense>))
     } },
   { id: 'management', name: 'Management pages', description: 'Settings, plugin management, and sidebar navigation.', apply: controlsPlugin },
   { id: 'workspaces', name: 'Workspaces', description: 'Create workspaces and browse their sessions.', apply: workspacePlugin },
   { id: 'model', name: 'Model context', description: 'Choose the model for your conversation.', apply: modelPlugin },
   { id: 'tool-results', name: 'Tool results', description: 'Show tool calls and output in the conversation.', apply: toolPlugin },
-  { id: 'reply-actions', name: 'Reply actions', description: 'Copy replies, leave feedback, and inspect session statistics and token usage.', apply(ctx) {
+  { id: 'reply-actions', name: 'Reply actions', description: 'Copy replies, leave feedback, and inspect token and context usage.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('transcript.reply-actions', 'Reply actions', props =>
       <Suspense fallback={null}><ReplyActions {...props} /></Suspense>))
     ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Token usage', props =>
       <Suspense fallback={null}><ChatTokenUsage {...props} /></Suspense>))
     ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Context usage', props =>
       <Suspense fallback={null}><ChatContextUsage {...props} /></Suspense>))
-    ctx.effect(() => ctx.uiSlots.register('composer.stats', 'Session stats', props =>
-      <Suspense fallback={null}><ChatSessionStats {...props} /></Suspense>))
   } },
   { id: 'profiles', name: 'Agents', description: 'Create and manage reusable custom agents.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'

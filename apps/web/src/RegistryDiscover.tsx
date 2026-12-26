@@ -16,7 +16,7 @@ import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
 
-const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
+export const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
   skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills' },
   command: { singular: 'registry.kindCommand', plural: 'registry.kindCommands' },
   mcp: { singular: 'registry.kindMcp', plural: 'registry.kindMcps' },
@@ -25,7 +25,7 @@ const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: Me
   team: { singular: 'registry.kindTeam', plural: 'registry.kindTeams' },
 }
 
-function KindIcon({ kind }: { kind: RegistryResourceKind }) {
+export function KindIcon({ kind }: { kind: RegistryResourceKind }) {
   if (kind === 'skill') return <BookOpen size={16} aria-hidden="true" />
   if (kind === 'command') return <Terminal size={16} aria-hidden="true" />
   if (kind === 'mcp') return <Plug size={16} aria-hidden="true" />
@@ -368,7 +368,7 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
   </div>
 }
 
-function RegistryConfirmDialog({
+export function RegistryConfirmDialog({
   kind,
   entry,
   mode,
@@ -537,7 +537,7 @@ function RegistryConfirmDialog({
   </Overlay>
 }
 
-function RegistrySourcesDialog({
+export function RegistrySourcesDialog({
   kind,
   sources,
   installScope,

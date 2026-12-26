@@ -7,9 +7,9 @@ import type { ComponentType } from 'react'
 import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoice, ReplyUsage, Session, SessionStats, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
-export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands'
+export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands' | 'discover'
 export type ContentPage = Exclude<ControlPage, 'settings'>
-export type SettingsSection = 'general' | 'conversation' | 'sandbox' | 'models' | 'skills' | 'memory' | 'shortcuts'
+export type SettingsSection = 'general' | 'conversation' | 'sandbox' | 'models' | 'skills' | 'memory' | 'shortcuts' | 'lab'
 export type ControlProps = {
   page: ContentPage
   pluginTab: PluginTab
@@ -59,7 +59,7 @@ type Slots = {
   'control.page': ControlProps
   'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; activeSessionsCount?: number; updateFocusNonce?: number; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
-  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands'> }
+  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands' | 'discover'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': {
     sessionId: number
@@ -121,10 +121,11 @@ export const browserContext = new Context()
 browserContext.provide('uiSlots', new UiSlots())
 
 export type UiPluginDefinition = {
-  id: string; name: string; description: string; optional?: boolean; apply: (context: Context) => void
+  id: string; name: string; description: string; optional?: boolean; defaultInstalled?: boolean; apply: (context: Context) => void
 }
 type PluginCard = Omit<UiPluginDefinition, 'apply'> & { installed: boolean }
 const storageKey = 'ohmyagent.removed-ui-plugins'
+const enabledStorageKey = 'ohmyagent.enabled-ui-plugins'
 const definitions = new Map<string, UiPluginDefinition>()
 const fibers = new Map<string, ReturnType<Context['plugin']>>()
 const listeners = new Set<() => void>()
@@ -140,21 +141,33 @@ function refreshCatalog() {
 export function useUiPlugins() {
   return useSyncExternalStore(subscribePlugins, () => catalog)
 }
+export function useHarnessLab() {
+  return useUiPlugins().some(plugin => plugin.id === 'developer-tools' && plugin.installed)
+}
 function mountPlugin(definition: UiPluginDefinition) {
   const fiber = browserContext.plugin({ inject: ['uiSlots'], apply: definition.apply })
   fibers.set(definition.id, fiber)
   return fiber
 }
 export function startUiPlugins(plugins: UiPluginDefinition[]) {
-  let removed: string[] = []
+  let removedRaw: string | null = null
+  let enabledRaw: string | null = null
   try {
-    removed = localStorage.getItem(storageKey)?.split(',') ?? []
+    removedRaw = localStorage.getItem(storageKey)
+    enabledRaw = localStorage.getItem(enabledStorageKey)
   } catch {
     // Storage can be blocked by the browser. Start with the default plugin set.
   }
+  const removed = removedRaw ? removedRaw.split(',').filter(Boolean) : []
+  const enabled = enabledRaw ? enabledRaw.split(',').filter(Boolean) : []
   for (const plugin of plugins) {
     definitions.set(plugin.id, plugin)
-    if (!plugin.optional || !removed.includes(plugin.id)) mountPlugin(plugin)
+    const shouldMount = !plugin.optional
+      ? true
+      : plugin.defaultInstalled === false
+        ? enabled.includes(plugin.id) || (removedRaw !== null && !removed.includes(plugin.id))
+        : !removed.includes(plugin.id)
+    if (shouldMount) mountPlugin(plugin)
   }
   refreshCatalog()
   return () => {
@@ -176,7 +189,12 @@ export async function setUiPlugin(id: string, installed: boolean) {
     fibers.delete(id)
   }
   refreshCatalog()
-  localStorage.setItem(storageKey, catalog.filter(item => item.optional && !item.installed).map(item => item.id).join(','))
+  try {
+    localStorage.setItem(storageKey, catalog.filter(item => item.optional && !item.installed).map(item => item.id).join(','))
+    localStorage.setItem(enabledStorageKey, catalog.filter(item => item.optional && item.defaultInstalled === false && item.installed).map(item => item.id).join(','))
+  } catch {
+    // Ignore storage write failures in restricted browsing modes.
+  }
 }
 
 export function Slot<K extends SlotName>({ name, props }: { name: K; props: Slots[K] }) {

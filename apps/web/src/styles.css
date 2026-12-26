@@ -3452,3 +3452,434 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
     justify-content: center;
   }
 }
+
+
+/* ── W1-4: Sidebar ⌘K trigger & Global Command Palette ─────────────────────── */
+.sidebar-command-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 32px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius-field);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+  border: 0;
+  transition: background-color .14s ease, color .14s ease;
+}
+.sidebar-command-trigger:hover {
+  background: var(--selected);
+  color: var(--ink);
+}
+.sidebar-command-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.sidebar-command-label {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-command-trigger kbd {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.control-dialog.command-palette-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100% - 24px));
+  max-height: min(540px, 80dvh);
+  padding: 0;
+  margin: min(12dvh, 96px) auto auto;
+  border-radius: var(--radius-box);
+  background: var(--input);
+  overflow: hidden;
+}
+.command-palette {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+.command-palette-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 14px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.command-palette-search-icon {
+  color: var(--muted);
+  flex: none;
+}
+.command-palette-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  outline: none;
+}
+.command-palette-input::placeholder {
+  color: var(--muted);
+}
+.command-palette-clear.icon-button,
+.command-palette-close.icon-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  flex: none;
+  color: var(--muted);
+}
+.command-palette-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.command-palette-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.command-palette-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.command-palette-group-label {
+  padding: 4px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.command-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color .1s ease;
+}
+.command-palette-item[data-active="true"],
+.command-palette-item:hover {
+  background: var(--selected);
+}
+.command-palette-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.command-palette-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--muted);
+}
+.command-palette-item[data-active="true"] .command-palette-item-icon {
+  color: var(--ink);
+}
+.command-palette-item-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.command-palette-item-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-palette-item-sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-palette-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--radius-selector);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.command-palette-kbd {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.command-palette-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  flex: none;
+}
+.command-palette-footer kbd {
+  display: inline-block;
+  margin-inline-end: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* ── W1-5: Progressive Disclosure Surface Disclosures & Settings Cleanup ───── */
+.settings-lab-toggle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.surface-disclosure {
+  border-radius: var(--radius-box);
+  background: var(--surface);
+  min-width: 0;
+}
+.surface-disclosure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-box);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  transition: background-color .14s ease;
+}
+.surface-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+.surface-disclosure-summary:hover {
+  background: var(--surface-hover);
+}
+.surface-disclosure-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.surface-disclosure-summary > svg {
+  flex: none;
+  color: var(--muted);
+  transition: rotate .16s ease;
+}
+.surface-disclosure[open] > .surface-disclosure-summary > svg {
+  rotate: 180deg;
+}
+.surface-disclosure-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.surface-disclosure-heading .control-muted {
+  font-size: 12px;
+  font-weight: 400;
+}
+.surface-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 14px 16px;
+}
+.conversation-advanced-disclosure {
+  margin-top: 8px;
+}
+
+/* ── W1-6: Full-Page Agent Editor ──────────────────────────────────────────── */
+.profile-full-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.profile-editor-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.profile-editor-topbar h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.profile-back-btn {
+  gap: 6px;
+  padding-inline: 10px;
+}
+.profile-full-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.profile-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--radius-box);
+  background: var(--surface);
+  min-width: 0;
+}
+.profile-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+.profile-instructions-area {
+  min-height: 140px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.profile-capabilities-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.profile-cap-tabs {
+  margin: 0;
+}
+.profile-cap-panel {
+  min-width: 0;
+}
+.profile-cap-panel[hidden] {
+  display: none;
+}
+.profile-advanced-body {
+  gap: 18px;
+}
+.profile-advanced-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-field);
+  background: var(--canvas);
+  min-width: 0;
+}
+.profile-editor-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 0;
+  background: var(--canvas);
+  border-top: 1px solid var(--line);
+}
+
+/* ── W1-6: Unified Discover Catalog ────────────────────────────────────────── */
+.discover-catalog {
+  gap: 14px;
+}
+.discover-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.discover-filter-pill {
+  gap: 6px;
+  border-radius: var(--radius-selector);
+  background: var(--surface);
+  color: var(--muted);
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding-inline: 12px;
+}
+.discover-filter-pill:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.discover-filter-pill[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+.discover-pill-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.discover-kind-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--radius-selector);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+@media (max-width: 520px) {
+  .control-dialog.command-palette-dialog[open] {
+    width: calc(100% - 16px);
+    margin-top: 12px;
+    max-height: 86dvh;
+  }
+  .profile-editor-section {
+    padding: 14px;
+  }
+  .profile-advanced-card {
+    padding: 12px;
+  }
+}

@@ -159,8 +159,8 @@ test('Settings keep concise labels and move supplemental details into field help
     translate('en', 'sandbox.extraWriteLabel'),
     translate('en', 'sandbox.sanitizeEnvLabel'),
   ], [
-    'Developer mode',
-    'Show chat Trace & Git worktree',
+    'Harness Lab',
+    'Enable Harness Lab',
     'Default workspace',
     'New chats use this folder unless you select a project workspace.',
     'Model retries',
@@ -190,8 +190,8 @@ test('Settings keep concise labels and move supplemental details into field help
     translate('zh-CN', 'sandbox.extraWriteLabel'),
     translate('zh-CN', 'sandbox.sanitizeEnvLabel'),
   ], [
-    '开发者模式',
-    '显示对话追踪与 Git worktree',
+    'Harness 实验室',
+    '开启 Harness 实验室',
     '默认工作区',
     '未选择项目工作区时，新对话将默认使用此目录。',
     '模型重试',
@@ -206,7 +206,7 @@ test('Settings keep concise labels and move supplemental details into field help
     '剥离敏感环境变量',
   ])
   const helpExpectations = [
-    ['settings.developerToolsHint', /Show chat Trace.*Git worktree selector.*right-side Git panel.*status.*commits.*host-side push.*worktree cleanup.*Standard mode/i, /追踪.*Git worktree 选择器.*Git 面板.*提交.*宿主侧推送.*清理.*普通模式/],
+    ['settings.developerToolsHint', /Evaluations.*Save to eval.*chat Trace.*Session stats.*Git worktree.*OpenTelemetry.*Studio mode/i, /评测.*存入评测.*追踪.*会话统计.*Git worktree.*OpenTelemetry.*工作室模式/],
     ['settings.toolRoundLimitsHint', /one batch of tool calls.*Leave blank for no limit.*Team.*member and leader/i, /一批工具调用.*留空表示不限制.*Team.*成员和负责人/],
     ['settings.modelRetriesHint', /transient provider errors.*rate limits.*5xx.*timeouts.*dropped streams.*exponential backoff.*Quota, billing, and auth.*fail immediately/i, /瞬时服务商错误.*限流.*5xx.*超时.*流中断.*指数退避.*配额.*计费.*鉴权.*立即失败/],
     ['settings.guardrailsHint', /catastrophic host commands.*credential leaks.*doom loops.*Trace/i, /破坏性主机命令.*凭据泄露.*死循环.*Trace/],
@@ -518,7 +518,13 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
       assert.doesNotMatch(bodyText, /\b(?:common|nav|sidebar|settings|profiles|teams|plugins|mcp|skills|commands|memory|trace|evals)\.[a-zA-Z]+\b/)
     }
 
-    // Check Evaluations page, tabs, and dialogs in Chinese
+    // Enable Harness Lab so Evaluations appears in Sidebar nav, then check Evaluations page, tabs, and dialogs in Chinese
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const enableLabDialog = page.getByRole('dialog', { name: '设置' })
+    await enableLabDialog.getByRole('button', { name: '通用', exact: true }).click()
+    await enableLabDialog.getByRole('switch', { name: '开启 Harness 实验室' }).click()
+    await enableLabDialog.getByRole('button', { name: '关闭对话框' }).click()
+
     await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '评测', exact: true }).click()
     await page.getByRole('tab', { name: '数据集（0）', exact: true }).waitFor()
     await page.getByRole('tab', { name: '运行记录（0）', exact: true }).waitFor()
@@ -554,7 +560,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     // Check Plugin tabs in Chinese: concise outer tabs and Available/Discover headings on all four pages
     await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '插件', exact: true }).click()
     const zhPluginTabs = page.getByRole('tablist', { name: '插件分区' })
-    assert.deepEqual(await zhPluginTabs.getByRole('tab').allTextContents(), ['扩展', '技能', 'MCP 服务器', '命令'])
+    assert.deepEqual(await zhPluginTabs.getByRole('tab').allTextContents(), ['扩展', '技能', 'MCP 服务器', '命令', '发现'])
     for (const [tabLabel, installedHeading, discoverHeading] of [
       ['扩展', '可用扩展', '发现扩展'],
       ['技能', '可用技能', '发现技能'],
@@ -585,7 +591,7 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     await settingsRestored.waitFor()
     await settingsRestored.getByRole('button', { name: 'Close dialog' }).click()
     const enPluginTabs = page.getByRole('tablist', { name: 'Plugin sections' })
-    assert.deepEqual(await enPluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands'])
+    assert.deepEqual(await enPluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands', 'Discover'])
     for (const [tabLabel, installedHeading, discoverHeading] of [
       ['Extensions', 'Available extensions', 'Discover extensions'],
       ['Skills', 'Available skills', 'Discover skills'],

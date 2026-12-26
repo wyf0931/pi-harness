@@ -181,8 +181,8 @@ export function DialogActions({ action, close, busy, disabled, form }: {
   </div>
 }
 
-export function Overlay({ title, close, children, className = '', busy = false }: {
-  title: string; close: () => void; children: ReactNode; className?: string; busy?: boolean
+export function Overlay({ title, close, children, className = '', busy = false, hideHeader = false }: {
+  title: string; close: () => void; children: ReactNode; className?: string; busy?: boolean; hideHeader?: boolean
 }) {
   const { t } = useI18n()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -205,8 +205,8 @@ export function Overlay({ title, close, children, className = '', busy = false }
   }, [])
   return <dialog className={'control-dialog ' + className} ref={dialog} aria-label={title} tabIndex={-1}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) close() }}>
-    <header><h2>{title}</h2><button className="btn btn-ghost icon-button dialog-close" type="button" aria-label={t('common.closeDialog')} disabled={busy}
-      onClick={close}><X size={18} aria-hidden="true" /></button></header>
+    {!hideHeader && <header><h2>{title}</h2><button className="btn btn-ghost icon-button dialog-close" type="button" aria-label={t('common.closeDialog')} disabled={busy}
+      onClick={close}><X size={18} aria-hidden="true" /></button></header>}
     {children}
   </dialog>
 }

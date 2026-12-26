@@ -340,6 +340,7 @@ test('Chrome session stats popover covers entry, metrics, i18n, keyboard, narrow
 
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     await page.goto(host.url + '?session=' + emptySession.id)
     await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
     await delay(250)
@@ -389,7 +390,10 @@ test('Chrome session stats popover covers entry, metrics, i18n, keyboard, narrow
     await popover.waitFor({ state: 'hidden' })
 
     const chinese = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-    await chinese.addInitScript(() => localStorage.setItem('ohmyagent.locale', 'zh-CN'))
+    await chinese.addInitScript(() => {
+      localStorage.setItem('ohmyagent.locale', 'zh-CN')
+      localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools')
+    })
     await chinese.goto(host.url + '?session=' + firstSession.id)
     const chineseTrigger = chinese.locator('.chat-session-stats-trigger')
     await chineseTrigger.waitFor()
@@ -444,6 +448,7 @@ test('Chrome session stats popover covers entry, metrics, i18n, keyboard, narrow
     assert.equal((await trigger.textContent()).trim(), view.entry)
 
     const missing = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await missing.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     const missingSnapshot = {
       ...firstSnapshot,
       stats: { turns: 1, steps: 1, modelDurationMs: 2000, toolDurationMs: 0 },

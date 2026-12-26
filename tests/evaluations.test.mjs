@@ -334,6 +334,7 @@ test('one-click import from chat feedback & trace, plus Chrome Evaluations UI', 
   })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
   await page.goto(env.host.url)
 
   // Click Sidebar Evaluations entry

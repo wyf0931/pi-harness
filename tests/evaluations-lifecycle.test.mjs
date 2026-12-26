@@ -457,6 +457,7 @@ test('#91 Baselines & Compare + #98 Harness² Propose-Probe-Compose + Chrome 4-t
   })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
   await page.goto(env.host.url)
 
   await page.getByRole('button', { name: 'Evaluations' }).click()
