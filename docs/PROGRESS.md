@@ -1,3 +1,12 @@
+## 2026-12-26 · #208 收口编码/测试/采集角色的 `publish_artifact` 权限并新增文件库类型筛选
+
+任务分支 `refactor-208-artifact-signal-noise`（`164de8f`）已以 `git merge --no-ff` 合入本地 `develop`。
+
+- **权限最小化与去噪**：由于普通 `write` 落盘的工作区文件已自动支持 `TeamProgressTree`、`Chat files → Output` 与 `Library` 实时预览，从 [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json) 与本机 `preferences.json` 的 **`coder`**、**`QA & Eval Engineer`**、**`Data Collector`** 移除冗余的 `publish_artifact`（保留在 `Chat` / `Researcher` / `Standardization Researcher` / `AI Newser` / `Product Manager` / `Project Manager` / `UI/UX Designer` / `Chief of Staff` / `Harness Analyst` 等报告/决策类角色上），避免编码与测试场景重复输出文本交付物浪费 Token。
+- **Library 按类型一键降噪筛选**：[ArtifactsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ArtifactsPage.tsx)、[styles.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles.css)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 新增无边框类型筛选胶囊（**全部 / 报告与文档 / 代码 / 图片**，持久化于 `?libraryKind=`），可在编程项目中一键屏蔽 `.py`/`.ts`/`test_*` 代码文件，专注查看报告与决策文档。
+
+验证：`develop` 复跑 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors）、`npm run build`、[team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs)（4/4）与 `git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:desktop`。
+
 ## 2026-12-26 · #207 修复 Orchestrator 子 Agent 文件缺失且点击进度卡文件直达预览
 
 任务分支 `fix-207-team-file-preview`（`7567e3b`）已以 `git merge --no-ff` 合入本地 `develop`（`8604535`）。
