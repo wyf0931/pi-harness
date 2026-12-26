@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { extractTeamTaskSummary } from '../packages/pi-adapter/team.ts'
 import { eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -267,10 +268,65 @@ test('Multi-agent Trace & live TeamProgressTree show member filter, seat badges,
     await opt1.click()
     await page.waitForURL(url => url.searchParams.get('trace') === requestId)
     await runPicker.getByText(/^#1 · /).waitFor()
+
+    // #205: Trace Agents view must use borderless rounded spans & distinct multi-hue colors across agents
+    const agentVisuals = await page.evaluate(() => {
+      const spans = [...document.querySelectorAll('.trace-agent-span')].map(el => ({
+        borderTopWidth: getComputedStyle(el).borderTopWidth,
+        borderRadius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+        background: getComputedStyle(el).backgroundColor,
+      }))
+      const rows = [...document.querySelectorAll('.trace-agent-row')].map(el => ({
+        lane: el.getAttribute('data-lane'),
+        burstBg: el.querySelector('.trace-agent-burst') ? getComputedStyle(el.querySelector('.trace-agent-burst')).backgroundColor : null,
+      }))
+      return { spans, rows }
+    })
+    assert.ok(agentVisuals.spans.length >= 2, 'expected >= 2 agent lane spans')
+    for (const span of agentVisuals.spans) {
+      assert.equal(span.borderTopWidth, '0px', 'trace agent span must be borderless')
+      assert.ok(span.borderRadius >= 8, `trace agent span must be rounded, got ${span.borderRadius}px`)
+    }
+    const burstColors = new Set(agentVisuals.rows.map(r => r.burstBg).filter(Boolean))
+    assert.ok(burstColors.size >= 2, `expected distinct multi-hue agent lane colors, got ${JSON.stringify(agentVisuals.rows)}`)
+
+    // #205: TeamProgressTree on Turn 2 must show Turn 2's request (not Turn 1) and use rounded borderless card styling
+    await page.goto(`${host.url}/?session=${session.id}`)
+    const progressCard = page.locator('.team-progress-tree')
+    await progressCard.waitFor()
+    const cardStyle = await progressCard.evaluate(el => ({
+      borderTopWidth: getComputedStyle(el).borderTopWidth,
+      borderRadius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+    }))
+    assert.equal(cardStyle.borderTopWidth, '0px', 'team-progress-tree card should be borderless')
+    assert.ok(cardStyle.borderRadius >= 10, `team-progress-tree card should have rounded corners, got ${cardStyle.borderRadius}px`)
+
+    // Expand leader details and confirm taskSummary shows Turn 2 prompt, never stale Turn 1 prompt
+    await progressCard.locator('.team-progress-toggle').first().click()
+    await progressCard.getByText('Second turn for multi-run trace picker check.').waitFor()
   } finally {
     await browser?.close()
     endpoint.closeAllConnections()
     endpoint.close()
     await temporary.close()
   }
+})
+
+test('#205: extractTeamTaskSummary picks active User request, Assigned task, or latest live steer over stale Recent conversation', () => {
+  const multiTurnBrief = [
+    'Recent conversation:\nuser: 旧的第一轮消息\nassistant: 旧回复',
+    'User request:\n我们的最终目标是recall@5 x 5 也就是最多 5 次的宽召回',
+    'Configured workflow:\nDo work',
+  ].join('\n\n')
+  assert.equal(extractTeamTaskSummary([multiTurnBrief]), '我们的最终目标是recall@5 x 5 也就是最多 5 次的宽召回')
+
+  const delegatedPrompt = [
+    'Context from parent conversation:\nSome background',
+    'Assigned task:\nRun smoke test on API',
+    'Return your result directly and concisely.',
+  ].join('\n\n')
+  assert.equal(extractTeamTaskSummary([delegatedPrompt]), 'Run smoke test on API')
+
+  const liveSteer = '[User live update while team is running]\n\n先交付 MVP，跳过指标调优\n\n<runtime_context>\ntime\n</runtime_context>'
+  assert.equal(extractTeamTaskSummary([multiTurnBrief, liveSteer]), '先交付 MVP，跳过指标调优')
 })

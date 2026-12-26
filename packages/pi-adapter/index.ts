@@ -29,7 +29,7 @@ import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, ma
 import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup } from './delegation.ts'
-import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
+import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, extractTeamTaskSummary, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import {
   ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
@@ -2331,14 +2331,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
               }
               return undefined
             }
-            const firstUserMsg = childEntries.find(entry => entry.model?.some(msg => msg.role === 'user'))?.model?.find(msg => msg.role === 'user')
-            const rawTaskText = firstUserMsg && typeof firstUserMsg.content === 'string'
-              ? firstUserMsg.content
-              : ''
-            const taskLine = rawTaskText
-              .split('\n')
-              .map(line => line.trim())
-              .find(line => line.length > 0 && !/^(Context from parent|User request|Assigned task|Recent conversation)/i.test(line))
+            const userTexts = childEntries
+              .flatMap(entry => (entry.model ?? []).filter(msg => msg.role === 'user'))
+              .map(msg => typeof msg.content === 'string'
+                ? msg.content
+                : Array.isArray(msg.content)
+                  ? msg.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
+                  : '')
+              .filter(Boolean)
+            const taskLine = extractTeamTaskSummary(userTexts)
             const taskSummary = taskLine ? redactTextFields(taskLine).slice(0, 120) : undefined
             const timestamps = childEntries.flatMap(entry => (entry.model ?? []).map(msg => msg.timestamp).filter((t): t is number => typeof t === 'number' && Number.isFinite(t)))
             const startedAt = timestamps.length ? Math.min(...timestamps) : undefined

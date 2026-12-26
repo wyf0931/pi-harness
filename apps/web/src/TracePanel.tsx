@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, Download, FileText, FlaskConical, History, Stethoscope, X } from 'lucide-react'
 import type { ArtifactPreview, TracePage, TraceStep } from '../../../packages/protocol/index.ts'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
-import { TraceOverview, shortSeatLabel, traceBounds } from './TraceOverview.tsx'
+import { TraceOverview, memberLaneIndices, shortSeatLabel, traceBounds } from './TraceOverview.tsx'
 import type { TraceOverviewMode } from './TraceOverview.tsx'
 import { api } from './api.ts'
 import { controls } from './control-api.ts'
@@ -303,6 +303,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
   const note = run.reason === 'turn-limit' ? undefined : runNote(run)
   const sourceLabel = t(sourceLabelKeys[run.source])
   const inputSummary = run.inputs ? t('trace.sharedInputs', { count: run.inputs }) : t('trace.sourceInput', { source: sourceLabel })
+  const memberLanes = members?.length ? memberLaneIndices(members, steps) : undefined
   const { start, span } = traceBounds(selected)
   const percent = (ms: number) => span ? Math.min(100, Math.max(0, 100 * ms / span)) : 0
 
@@ -350,8 +351,9 @@ function TraceTimeline({ selected, turn, openArtifact }: {
         {members.map(member => {
           const active = selectedSeat === member.seat
           const dur = runDuration(0, member.durationMs)
+          const lane = memberLanes?.get(member.seat) ?? 0
           return <button key={member.seat} type="button" className="trace-member-chip"
-            data-active={active} data-status={member.status} data-kind={member.kind}
+            data-active={active} data-status={member.status} data-kind={member.kind} data-lane={lane}
             aria-pressed={active}
             title={member.truncated ? t('trace.memberTruncatedHint', { seat: member.seat }) : member.seat}
             onClick={() => toggleSeat(member.seat)}>

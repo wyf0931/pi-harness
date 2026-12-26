@@ -118,6 +118,21 @@ function orderedMembers(members: TraceMemberSummary[], steps: TraceStep[]) {
   }).map(entry => entry.member)
 }
 
+export function memberLaneIndices(members: TraceMemberSummary[], steps: TraceStep[]): Map<string, number> {
+  const sorted = orderedMembers(members, steps)
+  const map = new Map<string, number>()
+  let workerSlot = 0
+  for (const member of sorted) {
+    if (member.kind === 'leader') {
+      map.set(member.seat, 0)
+    } else {
+      map.set(member.seat, (workerSlot % 5) + 1)
+      workerSlot += 1
+    }
+  }
+  return map
+}
+
 export function TraceOverview({
   selected,
   active,
@@ -172,6 +187,7 @@ export function TraceOverview({
 
   if (effectiveMode === 'agents' && members?.length) {
     const sorted = orderedMembers(members, steps)
+    const laneMap = memberLaneIndices(members, steps)
     const { start, end, span } = traceBounds(selected)
     const percent = (ms: number) => span ? Math.min(100, Math.max(0, 100 * ms / span)) : 0
     const mergeGapMs = Math.max(1500, span * 0.012)
@@ -201,7 +217,7 @@ export function TraceOverview({
           const displayDur = runDuration(0, member.durationMs ?? spanMs)
           const isSelected = selectedSeat === member.seat
           const shortName = shortSeatLabel(member.seat)
-          const colorIndex = member.kind === 'leader' ? 0 : ((index % 5) + 1)
+          const colorIndex = laneMap.get(member.seat) ?? (member.kind === 'leader' ? 0 : ((index % 5) + 1))
           const hasSpan = start !== undefined && span > 0 && agentStart !== undefined && agentEnd !== undefined
 
           return <div key={member.seat} className="trace-agent-row"
