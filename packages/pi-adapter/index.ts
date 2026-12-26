@@ -13,8 +13,8 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, ContextUsage, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, ContextUsage, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -46,6 +46,15 @@ import { projectSessionStats } from './session-stats.ts'
 import { BusyInputEntry, ChatUploadEntry, CommandEntry, CommandReceipt, AutomationSession, submissionOutcome, TraceAdmission } from './runs.ts'
 import { thinkingTraceExtension } from './thinking-trace.ts'
 import { createGuardrailsExtension } from './guardrails.ts'
+import {
+  TOOL_APPROVAL_TTL_MS,
+  ToolApprovalStateDoc,
+  createToolApprovalExtension,
+  decideToolApproval as decideDurableToolApproval,
+  listPendingApprovalConversationIds,
+} from './tool-approval.ts'
+import type { ToolApprovalRecord } from './tool-approval.ts'
+export { ToolApprovalError } from './tool-approval.ts'
 import { createGovernanceLog } from './governance-log.ts'
 import {
   USER_QUESTION_TOOL_NAME,
@@ -81,6 +90,7 @@ export type PiRuntimeOptions = {
     workerUrl?: URL | string
   }
   clock?: RuntimeClock
+  toolApprovalTtlMs?: number
 }
 
 const ProfileScope = defineDoc<{ skillIds?: string[]; profileId?: string; memoryEnabled?: boolean }>({
@@ -617,6 +627,35 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     (fn, context) => harness.commit(fn, context),
   )
   registry.install(guardrails)
+  const readToolApprovalTtlMs = () => {
+    if (typeof runtime?.toolApprovalTtlMs === 'number' && Number.isFinite(runtime.toolApprovalTtlMs) && runtime.toolApprovalTtlMs > 0) {
+      return runtime.toolApprovalTtlMs
+    }
+    const envRaw = Number(process.env.PI_TOOL_APPROVAL_TTL_MS)
+    if (Number.isFinite(envRaw) && envRaw > 0) return envRaw
+    return TOOL_APPROVAL_TTL_MS
+  }
+  const toolApproval = createToolApprovalExtension({
+    readMode: () => store.read().guardrailPolicy?.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE,
+    readTtlMs: readToolApprovalTtlMs,
+    getSessionMeta: async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      if (!info) return undefined
+      const ws = sessionWorkspaces().find(item => item.id === info.workspace)
+      const agent = await harness.snapshot(AgentDoc, conversationId, context)
+      return {
+        internal: info.internal,
+        automation: info.automation,
+        evalRunId: info.evalRunId,
+        parentConversationId: info.parent,
+        workspaceLabel: ws?.label ?? info.workspace ?? 'Workspace',
+        workspacePath: info.worktree?.path ?? ws?.path,
+        privateCode: hasAuxiliaryModels(agent),
+      }
+    },
+    commit: (fn, context) => harness.commit(fn, context),
+  })
+  registry.install(toolApproval)
   const delegation = delegationExtension(
     listProfiles,
     configureChild,
@@ -746,7 +785,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const memoryEnabled = Boolean(profile.memory?.enabled)
     const memoryDeferred = memoryEnabled && profile.memory?.mode !== 'direct'
     const needsToolSearch = deferred || memoryDeferred
-    return [teamFiles, runLimits, guardrails,
+    return [teamFiles, runLimits, guardrails, toolApproval,
       ...(selection.has('list_workspace_files') ? [inspect] : []),
       ...(selection.has('list_skills') ? [listSkillsExt] : []),
       ...(selection.has('load_skill') ? [loadSkillExt] : []),
@@ -2279,6 +2318,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     ) {
       return replyToUserQuestion(harness, conversation.id, questionId, input, ctx)
     },
+    async decideToolApproval(
+      conversation: NonNullable<Awaited<ReturnType<typeof find>>>,
+      approvalId: string,
+      input: ToolApprovalDecisionInput,
+    ) {
+      return decideDurableToolApproval(harness, conversation.id, approvalId, input, ctx)
+    },
     async history(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, before: number) {
       const page = await conversation.entries({ maxEntryId: before as EntryId }, 100, undefined, ctx)
       const entries = [...page.items].reverse()
@@ -2286,9 +2332,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? (await conversation.entries({ maxEntryId: (entries[0].id - 1) as EntryId }, 1, undefined, ctx)).items[0]?.id
         : undefined
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
-      const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
+      const [uqState, approvalState] = await Promise.all([
+        harness.snapshot(UserQuestionStateDoc, conversation.id, ctx),
+        harness.snapshot(ToolApprovalStateDoc, conversation.id, ctx),
+      ])
       const userQuestions = new Map<string, Readonly<UserQuestionRecord>>(Object.entries(uqState?.items ?? {}))
-      return { messages: projectEntries(entries, undefined, privateCode, userQuestions), before: previous }
+      const toolApprovals = new Map<string, Readonly<ToolApprovalRecord>>(Object.entries(approvalState?.items ?? {}))
+      return { messages: projectEntries(entries, undefined, privateCode, userQuestions, toolApprovals), before: previous }
     },
     async watch(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, publish: (snapshot: Snapshot) => void, end: () => void) {
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
@@ -2644,9 +2694,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             contextUsage = undefined
           }
           let userQuestions = new Map<string, Readonly<UserQuestionRecord>>()
+          let toolApprovals = new Map<string, Readonly<ToolApprovalRecord>>()
           try {
-            const uqState = await harness.snapshot(UserQuestionStateDoc, conversation.id, ctx)
+            const [uqState, approvalState] = await Promise.all([
+              harness.snapshot(UserQuestionStateDoc, conversation.id, ctx),
+              harness.snapshot(ToolApprovalStateDoc, conversation.id, ctx),
+            ])
             userQuestions = new Map(Object.entries(uqState?.items ?? {}))
+            toolApprovals = new Map(Object.entries(approvalState?.items ?? {}))
           } catch {
             // Non-fatal: fall back to entry metadata.
           }
@@ -2686,7 +2741,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             syncTeamPoll(false)
           }
           if (current !== revision) return
-          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride))
+          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride, toolApprovals))
         } finally {
           projecting = false
         }
@@ -2709,8 +2764,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             .map(task => task.conversationId)
           if (!candidates.length) return []
           const unique = [...new Set(candidates)].sort((a, b) => a - b)
-          const pendingMap = await listPendingQuestionConversationIds(tx, unique)
-          return [...pendingMap.keys()]
+          const expanded = new Set<ConversationId>(unique)
+          for (const id of unique) {
+            const info = await tx.doc(SessionInfo, id)
+            if (info.internal && info.parent !== undefined) expanded.add(info.parent)
+          }
+          const allCandidates = [...expanded].sort((a, b) => a - b)
+          const [pendingQuestionMap, pendingApprovalMap] = await Promise.all([
+            listPendingQuestionConversationIds(tx, allCandidates),
+            listPendingApprovalConversationIds(tx, allCandidates),
+          ])
+          return [...new Set([...pendingQuestionMap.keys(), ...pendingApprovalMap.keys()])].sort((a, b) => a - b)
         }, ctx)
         const visibleWaiting: number[] = []
         for (const id of waitingIds) {
@@ -2759,6 +2823,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       }
 
       let queuedInputs = 0
+      let pendingApprovals = 0
       let pendingQuestions = 0
       const visibleIds: ConversationId[] = []
       let cursor: Cursor | undefined
@@ -2778,8 +2843,16 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         cursor = page.next
       } while (cursor)
 
-      const pendingMap = await harness.commit(tx => listPendingQuestionConversationIds(tx, visibleIds), ctx)
-      for (const [id, count] of pendingMap) {
+      const [pendingQuestionMap, pendingApprovalMap] = await harness.commit(async tx => Promise.all([
+        listPendingQuestionConversationIds(tx, visibleIds),
+        listPendingApprovalConversationIds(tx, visibleIds),
+      ]), ctx)
+      for (const [id, count] of pendingApprovalMap) {
+        const info = await harness.snapshot(SessionInfo, id, ctx)
+        pendingApprovals += count
+        items.push({ kind: 'approval', label: info?.title || `Session #${id}`, sessionId: id })
+      }
+      for (const [id, count] of pendingQuestionMap) {
         const info = await harness.snapshot(SessionInfo, id, ctx)
         pendingQuestions += count
         items.push({ kind: 'question', label: info?.title || `Session #${id}`, sessionId: id })
@@ -2793,7 +2866,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return {
         runningSessions: runningSessionCount,
         queuedInputs,
-        pendingApprovals: 0,
+        pendingApprovals,
         pendingQuestions,
         runningDelegations: runningDelegationCount,
         runningEvals: evalIds.length,

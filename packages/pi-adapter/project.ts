@@ -3,7 +3,7 @@ import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, TeamProgress, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, TeamProgress, ToolApprovalMessage, ToolMessage } from '../protocol/index.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -12,6 +12,8 @@ import { isRuntimeContextBlock, stripRuntimeContext } from './runtime-context.ts
 import { StageEntry, isOrchestratorHandoff } from './orchestrator.ts'
 import { UserQuestionEntry, projectUserQuestionMessage } from './user-questions.ts'
 import type { UserQuestionRecord } from './user-questions.ts'
+import { ToolApprovalEntry, projectToolApprovalMessage } from './tool-approval.ts'
+import type { ToolApprovalRecord } from './tool-approval.ts'
 
 function textOf(content: string | readonly { type: string; text?: string }[]) {
   return typeof content === 'string'
@@ -145,10 +147,12 @@ export function projectEntries(
   live?: LiveState,
   privateCode = false,
   userQuestions?: ReadonlyMap<string, Readonly<UserQuestionRecord>>,
+  toolApprovals?: ReadonlyMap<string, Readonly<ToolApprovalRecord>>,
 ): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, ToolMessage>()
   const seenQuestions = new Set<string>()
+  const seenApprovals = new Set<string>()
   let turnUsage: ReplyUsage | undefined
   let pendingCommand: { id: string; command: CommandRun } | undefined
   for (const entry of entries) {
@@ -156,6 +160,12 @@ export function projectEntries(
       if (!seenQuestions.has(entry.data.questionId)) {
         seenQuestions.add(entry.data.questionId)
         messages.push(projectUserQuestionMessage(entry.id, entry.data, userQuestions?.get(entry.data.questionId)))
+      }
+    }
+    if (ToolApprovalEntry.is(entry) && entry.data) {
+      if (!seenApprovals.has(entry.data.approvalId)) {
+        seenApprovals.add(entry.data.approvalId)
+        messages.push(projectToolApprovalMessage(entry.id, entry.data, toolApprovals?.get(entry.data.approvalId)))
       }
     }
     if (GeneratedImageEntry.is(entry) && entry.data) {
@@ -279,14 +289,20 @@ export function projectView(
   userQuestions?: ReadonlyMap<string, Readonly<UserQuestionRecord>>,
   teamProgress?: TeamProgress,
   usageOverride?: ReplyUsage,
+  toolApprovals?: ReadonlyMap<string, Readonly<ToolApprovalRecord>>,
 ): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const thought = live?.generation?.message?.content.at(-1)
   const retry = live?.generation?.retry
   const team = view.entries.findLast(TeamRunEntry.is)?.data?.status
   const usage = usageOverride ?? projectSessionUsage(view.entries, view.docs['pi.usage'])
+  const messages = projectEntries(view.entries, live, privateCode, userQuestions, toolApprovals)
+  const pendingApprovals = messages.filter(
+    (item): item is ToolApprovalMessage => item.kind === 'tool-approval' && item.status === 'pending',
+  )
   return {
-    messages: projectEntries(view.entries, live, privateCode, userQuestions),
+    messages,
+    ...(pendingApprovals.length ? { pendingApprovals } : {}),
     ...(usage ? { usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stats ? { stats } : {}),

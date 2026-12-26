@@ -9,6 +9,7 @@ import { artifactFrom } from './artifacts.ts'
 import { delegationDetailsOf } from './delegation.ts'
 import type { DelegationDetails } from './delegation.ts'
 import { GuardrailEventEntry } from './guardrails.ts'
+import { ToolApprovalEventEntry } from './tool-approval.ts'
 import { UserQuestionEventEntry } from './user-questions.ts'
 import { StageEntry, StageRoutingDoc } from './orchestrator.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
@@ -187,6 +188,32 @@ async function entrySteps(
           event: event.event,
           questionCount: event.questionCount,
           ...(event.cancelledReason ? { cancelledReason: event.cancelledReason } : {}),
+        }),
+      })
+    }
+    if (ToolApprovalEventEntry.is(entry) && entry.data) {
+      const event = entry.data
+      steps.push({
+        id: `${id}-${entry.id}-approval-${event.event}`,
+        kind: 'guardrail',
+        name: publicLabel(`tool-approval:${event.toolName}`),
+        status: event.event === 'requested' ? 'starting'
+          : event.event === 'approved' ? 'succeeded'
+          : event.event === 'cancelled' ? 'stopped'
+          : 'failed',
+        at: event.at,
+        durationMs: event.durationMs,
+        seat,
+        ruleId: 'tool-approval',
+        guardrailStage: 'tool_input',
+        guardrailAction: event.event === 'denied' || event.event === 'expired' || event.event === 'cancelled' ? 'block' : 'audit',
+        guardrailSeverity: event.event === 'denied' || event.event === 'expired' ? 'warn' : 'info',
+        params: structuredDetail({
+          approvalId: event.approvalId,
+          callId: event.callId,
+          toolName: event.toolName,
+          event: event.event,
+          ...(event.decisionNote ? { decisionNote: event.decisionNote } : {}),
         }),
       })
     }
