@@ -30,7 +30,7 @@ test('Chrome dialogs focus the dialog surface and share non-native select stylin
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
     await page.goto(host.url + '/?page=teams')
-    await page.getByRole('button', { name: 'New team', exact: true }).click()
+    await page.getByRole('button', { name: 'New team', exact: true }).first().click()
     const teamDialog = page.getByRole('dialog', { name: 'New team' })
     await teamDialog.waitFor()
     assert.equal(await page.locator('select').count(), 0)

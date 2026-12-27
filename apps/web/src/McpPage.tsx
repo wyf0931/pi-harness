@@ -1,14 +1,18 @@
 import { useId, useState } from 'react'
-import { Check, ChevronDown, Pencil, Plug, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Compass, Pencil, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { McpServerDetails } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 
 export function McpPage() {
   const { t } = useI18n()
+  const toast = useToast()
   const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServerDetails>()
@@ -62,7 +66,14 @@ export function McpPage() {
     {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
       <p className="control-muted">{t('mcp.catalogHint')}</p>
       {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
-      {data?.servers.length === 0 && <p className="control-empty">{t('mcp.empty')}</p>}
+      {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
+      {data?.servers.length === 0 && <EmptyState
+        icon={<Plug size={22} />}
+        title={t('empty.mcpTitle')}
+        description={t('empty.mcpDesc')}
+        primaryAction={{ label: t('mcp.addServerAction'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setAdding(true) }}
+        secondaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
+      />}
       {data && data.servers.length > 0 && <div className="control-grid">
       {data.servers.map(server => {
         return <article key={server.name} className="control-card surface-card mcp-card">
@@ -104,12 +115,15 @@ export function McpPage() {
       })}
       </div>}
     </>}
-    {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false) }} />}
-    {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined) }} />}
+    {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false); toast.success(t('toast.mcpSaved')) }} />}
+    {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined); toast.success(t('toast.mcpSaved')) }} />}
     {deleting && <DeleteDialog title={t('mcp.deleteServerTitle', { name: deleting })}
       description={t('mcp.deleteServerDesc', { name: deleting })}
       close={() => setDeleting(undefined)}
-      remove={async () => { setData(await controls.removeMcp(deleting)) }} />}
+      remove={async () => {
+        setData(await controls.removeMcp(deleting))
+        toast.info(t('toast.mcpDeleted'))
+      }} />}
   </div>
 }
 

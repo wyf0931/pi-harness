@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, Download, Eye, File, FolderOpen } from 'lucide-react'
 import type { ChatFile, ChatFilePreview, Session, SessionGitStatus } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -23,6 +24,24 @@ const fileGroups: readonly { key: ChatFile['group']; labelKey: MessageKey; empty
   { key: 'input', labelKey: 'chat.filesInput', emptyKey: 'chat.filesNoInput' },
   { key: 'output', labelKey: 'chat.filesOutput', emptyKey: 'chat.filesNoOutput' },
 ] as const
+
+const DRAWER_WIDTH_KEY = 'ohmyagent.drawer-width'
+const DRAWER_DEFAULT_WIDTH = 380
+const DRAWER_MIN_WIDTH = 300
+const DRAWER_MAX_WIDTH = 600
+
+function clampDrawerWidth(value: number) {
+  return Math.max(DRAWER_MIN_WIDTH, Math.min(DRAWER_MAX_WIDTH, Math.round(value)))
+}
+
+function readDrawerWidth() {
+  try {
+    const parsed = Number(localStorage.getItem(DRAWER_WIDTH_KEY))
+    return Number.isFinite(parsed) && parsed > 0 ? clampDrawerWidth(parsed) : DRAWER_DEFAULT_WIDTH
+  } catch {
+    return DRAWER_DEFAULT_WIDTH
+  }
+}
 
 export function ChatFiles({ session, id, revision, close, showSource, developerTools, sessionWorktree, initialTab = 'files', requestedFile, onWorktreeChanged }: {
   session: number
@@ -50,7 +69,49 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
   const [activeGroup, setActiveGroup] = useState<ChatFile['group']>(requestedFile ? 'output' : 'input')
   const [selected, setSelected] = useState<ChatFile>()
   const [preview, setPreview] = useState<ChatFilePreview>()
+  const [drawerWidth, setDrawerWidth] = useState(readDrawerWidth)
+  const [resizingDrawer, setResizingDrawer] = useState(false)
   const handledRequestNonce = useRef<number>(0)
+
+  function saveDrawerWidth(width: number) {
+    const clamped = clampDrawerWidth(width)
+    setDrawerWidth(clamped)
+    try { localStorage.setItem(DRAWER_WIDTH_KEY, String(clamped)) } catch { /* ignore */ }
+  }
+
+  function resetDrawerWidth() {
+    setDrawerWidth(DRAWER_DEFAULT_WIDTH)
+    try { localStorage.removeItem(DRAWER_WIDTH_KEY) } catch { /* ignore */ }
+  }
+
+  function startDrawerResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || window.innerWidth <= 960) return
+    event.preventDefault()
+    event.stopPropagation()
+    const startX = event.clientX
+    const startWidth = drawerWidth
+    setResizingDrawer(true)
+    const onMove = (moveEvent: PointerEvent) => {
+      saveDrawerWidth(startWidth + (startX - moveEvent.clientX))
+    }
+    const onEnd = () => {
+      setResizingDrawer(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+  }
+
+  function handleDrawerResizeKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); saveDrawerWidth(drawerWidth + 10) }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); saveDrawerWidth(drawerWidth - 10) }
+    else if (event.key === 'Home') { event.preventDefault(); saveDrawerWidth(DRAWER_MAX_WIDTH) }
+    else if (event.key === 'End') { event.preventDefault(); saveDrawerWidth(DRAWER_MIN_WIDTH) }
+    else if (event.key === 'Enter' || event.key === '0') { event.preventDefault(); resetDrawerWidth() }
+  }
 
   useEffect(() => {
     if (!developerTools) setActiveTab('files')
@@ -170,9 +231,26 @@ export function ChatFiles({ session, id, revision, close, showSource, developerT
   }
 
   return <dialog id={id} ref={panel} className="chat-files" aria-labelledby={id + '-title'} tabIndex={-1}
+    style={{ '--drawer-width': `${drawerWidth}px` } as CSSProperties}
+    data-resizing={resizingDrawer ? 'true' : undefined}
     onClick={event => { if (event.target === panel.current) close() }}
     onCancel={event => { event.preventDefault(); close() }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
+    <div
+      className="resize-handle drawer-resize-handle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('layout.resizeDrawer')}
+      aria-valuenow={drawerWidth}
+      aria-valuemin={DRAWER_MIN_WIDTH}
+      aria-valuemax={DRAWER_MAX_WIDTH}
+      tabIndex={0}
+      title={t('layout.resizeDrawer')}
+      data-active={resizingDrawer ? 'true' : undefined}
+      onPointerDown={startDrawerResize}
+      onDoubleClick={event => { event.stopPropagation(); resetDrawerWidth() }}
+      onKeyDown={handleDrawerResizeKey}
+    />
     <header className="chat-files-header">
       {selected && effectiveTab === 'files' && <button ref={backButton} type="button" className="btn btn-ghost icon-button" aria-label={t('chat.filesBack')} title={t('chat.filesBack')}
         onClick={() => { setSelected(undefined); setPreview(undefined); setActionError('') }}><ArrowLeft size={17} aria-hidden="true" /></button>}

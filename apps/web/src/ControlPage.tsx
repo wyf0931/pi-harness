@@ -13,6 +13,8 @@ import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings.tsx'
 import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 import { setUiPlugin, Slot, useHarnessLab, useUiPlugins } from './plugins.tsx'
@@ -72,7 +74,7 @@ export function ControlFrame(props: ControlProps) {
       <h1>{t(pageNameKeys[props.page])}</h1>
     </header>
     {props.page === 'plugins' ? <PluginPanels {...props} /> :
-      <Suspense fallback={<p className="control-list control-muted" role="status">{t('common.loading')}</p>}>
+      <Suspense fallback={<div className="control-list"><SkeletonList count={4} label={t('common.loading')} /></div>}>
         <Slot name="control.section" props={props} />
       </Suspense>}
   </section>
@@ -110,11 +112,11 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
     </div>
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
-      {tab === active && (tab === 'extensions' ? <Suspense fallback={<p className="control-list control-muted" role="status">{t('plugins.loadingExtensions')}</p>}>
+      {tab === active && (tab === 'extensions' ? <Suspense fallback={<div className="control-list"><SkeletonList count={4} label={t('plugins.loadingExtensions')} /></div>}>
           <ExtensionsPage workspace={workspace} />
         </Suspense>
         : tab === 'commands' ? <CommandsPage workspace={workspace} />
-        : tab === 'discover' ? <Suspense fallback={<p className="control-list control-muted" role="status">{t('discover.loading')}</p>}>
+        : tab === 'discover' ? <Suspense fallback={<div className="control-list"><SkeletonList count={4} label={t('discover.loading')} /></div>}>
           <DiscoverCatalogPage workspace={workspace} onChanged={changed} />
         </Suspense>
         : <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
@@ -143,9 +145,9 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <button className="btn btn-ghost session-item" aria-current={section === 'shortcuts' ? 'page' : undefined} onClick={() => setSection('shortcuts')}><Keyboard size={16} /> {t('settings.shortcuts')}</button>
       {developerTools && <button className="btn btn-ghost session-item" aria-current={section === 'lab' ? 'page' : undefined} onClick={() => setSection('lab')}><FlaskConical size={16} /> {t('settings.harnessLab')}</button>}
     </nav>
-    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingDirectories')}</p>}>
+    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingDirectories')} />}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
-    </Suspense> : section === 'memory' ? <Suspense fallback={<p className="control-muted" role="status">{t('settings.loadingMemory')}</p>}>
+    </Suspense> : section === 'memory' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingMemory')} />}>
       <MemorySettingsSection profiles={profiles} />
     </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
       : section === 'shortcuts' ? <ShortcutsSettings />
@@ -181,6 +183,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
 
 function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; canChooseFolder: boolean }) {
   const { t } = useI18n()
+  const toast = useToast()
   const { data, setData, error, setError } = useLoad(controls.defaultWorkspace)
   const [draft, setDraft] = useState<{ path: string; picked?: boolean }>()
   const [busy, setBusy] = useState(false)
@@ -202,8 +205,13 @@ function WorkspaceSettings({ changed, canChooseFolder }: { changed: () => void; 
       setData(await controls.setDefaultWorkspace(pathToSave))
       setDraft(undefined)
       setSaved(true)
+      toast.success(t('toast.workspaceSaved'))
       changed()
-    } catch (cause) { setError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
+    }
     finally { setBusy(false) }
   }
 
@@ -279,6 +287,7 @@ function ConversationSettingsSection({
   changed: () => void
 }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [advancedOpen, setAdvancedOpen] = useState(developerTools)
   const [mode, setMode] = useState<GuardrailMode>(guardrailPolicy.mode)
   const [toolApprovalMode, setToolApprovalMode] = useState<ToolApprovalMode>(guardrailPolicy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
@@ -314,8 +323,13 @@ function ConversationSettingsSection({
       setTerminateThreshold(String(next.doomLoopTerminateThreshold))
       setSelfHeals(String(next.maxOutputSelfHeals))
       setGuardrailSavedTarget(source)
+      toast.success(t('toast.settingsSaved'))
       changed()
-    } catch (cause) { setGuardrailError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setGuardrailError(msg)
+      toast.error(msg)
+    }
     finally { setGuardrailSaving(false) }
   }
 
@@ -413,6 +427,7 @@ function ConversationSettingsSection({
 
 function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const headingId = useId()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -420,8 +435,15 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
   async function update(next: BusyInputMode) {
     setSaving(true)
     setError('')
-    try { changed((await api.setBusyEnter(next)).mode) }
-    catch (cause) { setError(errorText(cause)) }
+    try {
+      changed((await api.setBusyEnter(next)).mode)
+      toast.success(t('toast.settingsSaved'))
+    }
+    catch (cause) {
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
+    }
     finally { setSaving(false) }
   }
 
@@ -443,6 +465,7 @@ function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: 
 
 function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed: () => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [values, setValues] = useState({
     chat: String(limits?.chat ?? ''), team: String(limits?.team ?? ''),
   })
@@ -458,8 +481,13 @@ function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed:
     try {
       await api.setTurnLimits({ chat: values.chat ? Number(values.chat) : null, team: values.team ? Number(values.team) : null })
       setSaved(true)
+      toast.success(t('toast.settingsSaved'))
       changed()
-    } catch (cause) { setError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
+    }
     finally { setSaving(false) }
   }
 
@@ -502,6 +530,7 @@ function formatDelaySeconds(ms: number) {
 
 function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; changed: () => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [enabled, setEnabled] = useState(policy.enabled)
   const [values, setValues] = useState({
     maxRetries: String(policy.maxRetries),
@@ -545,8 +574,13 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
         timeoutSeconds: secondsText(next.requestTimeoutMs),
       })
       setSaved(true)
+      toast.success(t('toast.settingsSaved'))
       changed()
-    } catch (cause) { setError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
+    }
     finally { setSaving(false) }
   }
 
@@ -598,6 +632,7 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
 
 function TelemetrySettingsSection({ telemetry, changed }: { telemetry: TelemetrySettings; changed: () => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [otlpEnabled, setOtlpEnabled] = useState(telemetry.otlpEnabled)
   const [otlpEndpoint, setOtlpEndpoint] = useState(telemetry.otlpEndpoint)
   const [serviceName, setServiceName] = useState(telemetry.serviceName)
@@ -625,8 +660,13 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
       setServiceName(next.serviceName)
       setAuthHeader('')
       setSaved(true)
+      toast.success(t('toast.settingsSaved'))
       changed()
-    } catch (cause) { setError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
+    }
     finally { setSaving(false) }
   }
 

@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react'
-import { ChevronDown, Eye, EyeOff, Puzzle, RefreshCw, Search } from 'lucide-react'
+import { ChevronDown, Compass, Eye, EyeOff, Puzzle, RefreshCw, Search } from 'lucide-react'
 import type { PiExtensionCompatibility } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { errorText, useLoad } from './control-ui.tsx'
+import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
+import { SkeletonList } from './Skeleton.tsx'
 
 const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
   compatible: 'extensions.compatible',
@@ -96,8 +98,20 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
     {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
     <p className="control-muted">{t('extensions.hint')}</p>
     {error && <p role="alert">{error}</p>}
-    {!data && !error && <p className="control-muted" role="status">{t('plugins.loadingExtensions')}</p>}
-    {items?.length === 0 && <p className="control-empty">{t('extensions.empty')}</p>}
+    {!data && !error && <SkeletonList count={4} label={t('plugins.loadingExtensions')} />}
+    {items?.length === 0 && (query.trim()
+      ? <EmptyState
+        icon={<Search size={20} />}
+        title={t('extensions.empty')}
+        description={t('empty.extensionsDesc')}
+        primaryAction={{ label: t('empty.clearFilters'), variant: 'secondary', onClick: () => setQuery('') }}
+      />
+      : <EmptyState
+        icon={<Puzzle size={22} />}
+        title={t('empty.extensionsTitle')}
+        description={t('empty.extensionsDesc')}
+        primaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
+      />)}
     {items && items.length > 0 && <div className="control-grid">
       {items.map(extension => <article className="control-card surface-card profile-card" key={extension.id}
         data-compatibility={extension.compatibility} data-hidden={extension.hidden ? 'true' : undefined}>

@@ -2087,4 +2087,41 @@ export const zhCN: Record<MessageKey, string> = {
   'discover.filterCommands': '命令',
   'discover.loading': '正在加载目录…',
   'discover.empty': '未找到匹配的目录资源。',
+
+  // Toast notifications
+  'toast.dismiss': '关闭通知',
+  'toast.settingsSaved': '设置已保存',
+  'toast.workspaceSaved': '默认工作区已保存',
+  'toast.agentSaved': '智能体已保存',
+  'toast.agentDeleted': '智能体已删除',
+  'toast.teamSaved': '团队已保存',
+  'toast.teamDeleted': '团队已删除',
+  'toast.automationSaved': '定时任务已保存',
+  'toast.automationDeleted': '定时任务已删除',
+  'toast.mcpSaved': 'MCP 服务器已保存',
+  'toast.mcpDeleted': 'MCP 服务器已移除',
+  'toast.resourceInstalled': '已安装 {name}',
+  'toast.resourceUpgraded': '已升级 {name}',
+  'toast.resourceUninstalled': '已卸载 {name}',
+
+  // Actionable empty states
+  'empty.teamsTitle': '暂无团队',
+  'empty.teamsDesc': '创建团队以协同多个智能体完成任务，或从发现页安装现成团队。',
+  'empty.browseDiscover': '浏览发现',
+  'empty.automationsTitle': '暂无定时任务',
+  'empty.automationsDesc': '安排智能体定期执行巡检、简报生成或维护任务。',
+  'empty.libraryTitle': '暂无文件产物',
+  'empty.libraryDesc': '智能体在对话中写入的文件与发布的产物会自动汇聚到这里。',
+  'empty.startChat': '开始新对话',
+  'empty.clearFilters': '清除筛选',
+  'empty.mcpTitle': '尚未配置 MCP 服务器',
+  'empty.mcpDesc': '通过 MCP 接入外部工具与数据源，或在发现页浏览精选服务。',
+  'empty.skillsTitle': '暂无已安装技能',
+  'empty.skillsDesc': '技能为智能体提供可复用的指令与工作流，前往发现页安装第一个技能。',
+  'empty.extensionsTitle': '暂无已安装扩展',
+  'empty.extensionsDesc': 'Pi 扩展可增加自定义工具、生命周期钩子与命令，前往发现页浏览可用扩展。',
+
+  // Layout resize handles
+  'layout.resizeSidebar': '调整侧栏宽度（双击重置）',
+  'layout.resizeDrawer': '调整右侧抽屉宽度（双击重置）',
 }

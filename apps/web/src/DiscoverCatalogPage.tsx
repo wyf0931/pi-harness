@@ -11,6 +11,8 @@ import { DeleteDialog, errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { KIND_KEYS, KindIcon, RegistryConfirmDialog, RegistrySourcesDialog } from './RegistryDiscover.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 
 type DiscoverFilter = 'all' | RegistryResourceKind
 
@@ -39,6 +41,7 @@ export function DiscoverCatalogPage({
   onChanged: () => void | Promise<void>
 }) {
   const { locale, t } = useI18n()
+  const toast = useToast()
   const [filter, setFilter] = useState<DiscoverFilter>('all')
   const [query, setQuery] = useState('')
   const [catalogs, setCatalogs] = useState<Partial<Record<RegistryResourceKind, RegistryCatalogResponse>>>({})
@@ -165,8 +168,11 @@ export function DiscoverCatalogPage({
       }
       await onChanged()
       await loadAll()
+      toast.success(t(mode === 'upgrade' ? 'toast.resourceUpgraded' : 'toast.resourceInstalled', { name: noticeName }))
     } catch (cause) {
-      setError(errorText(cause))
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
       throw cause
     } finally {
       setBusyId('')
@@ -189,12 +195,16 @@ export function DiscoverCatalogPage({
         } : {}),
         workspace,
       })
+      const uninstalledName = kind === 'skill' ? entry.installRef : entry.name
       setUninstalling(undefined)
-      setNotice(t('registry.uninstalledNotice', { name: kind === 'skill' ? entry.installRef : entry.name }))
+      setNotice(t('registry.uninstalledNotice', { name: uninstalledName }))
       await onChanged()
       await loadAll()
+      toast.info(t('toast.resourceUninstalled', { name: uninstalledName }))
     } catch (cause) {
-      setError(errorText(cause))
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
       throw cause
     } finally {
       setBusyId('')
@@ -260,7 +270,7 @@ export function DiscoverCatalogPage({
         </p>
       ))}
 
-      {loading && !loadedAny && <p className="control-muted" role="status">{t('discover.loading')}</p>}
+      {loading && !loadedAny && <SkeletonList count={4} label={t('discover.loading')} />}
       {loadedAny && visibleEntries.length === 0 && (
         <p className="control-empty">{t('discover.empty')}</p>
       )}

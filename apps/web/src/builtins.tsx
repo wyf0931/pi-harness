@@ -138,7 +138,7 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'library', name: 'Library', description: 'Browse deliverables from all chats.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'library', props => props.page === 'library'
-      ? <ArtifactsPage openSession={props.openSession} workspaces={props.workspaces} /> : null))
+      ? <ArtifactsPage openSession={props.openSession} workspaces={props.workspaces} startChat={props.startChat ?? props.close} /> : null))
   } },
   { id: 'skills', name: 'Skills', description: 'Browse and load installed Pi and workspace skills.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'skills', props =>

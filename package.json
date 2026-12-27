@@ -19,7 +19,7 @@
     "test:session-stats": "npm run build && node --test tests/session-stats.test.mjs",
     "test:stage-routing": "npm run build && node --test tests/stage-routing.test.mjs",
     "verify:feature": "node scripts/verify-feature.mjs",
-    "lint": "oxlint apps packages release scripts tests vite.config.ts",
+    "lint": "oxlint apps packages release scripts tests vite.config.ts && node scripts/check-ui-quality.mjs",
     "test:control": "npm run build && node --test tests/control.test.mjs tests/browser.test.mjs",
     "test:profiles": "npm run build && node --test tests/profiles.test.mjs",
     "test:teams": "npm run build && node --test tests/teams.test.mjs",

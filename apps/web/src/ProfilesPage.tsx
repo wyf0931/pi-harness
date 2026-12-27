@@ -13,6 +13,8 @@ import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, gro
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 import { draftFromOverride, formatSandboxOverrideSummary, overrideFromDraft, SandboxBaselineBanner, SandboxScopeOverrideFields } from './SandboxSettings.tsx'
 import type { ScopeOverrideDraft } from './SandboxSettings.tsx'
 import { SingleModelField, StageMaxReplansField, StageRoutingFields } from './StageRoutingFields.tsx'
@@ -59,6 +61,7 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
   profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void; startChat?: (id: string) => void
 }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
@@ -81,6 +84,7 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
           added(profile)
           changed?.()
           setEditor(undefined)
+          toast.success(t('toast.agentSaved'))
         }}
       />
     </div>
@@ -153,7 +157,11 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
     {deleting && <DeleteDialog title={t('profiles.deleteProfileTitle', { name: deleting.name })}
       description={t('profiles.deleteProfileDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
-      remove={async () => { await controls.removeProfile(deleting.id); changed?.() }} />}
+      remove={async () => {
+        await controls.removeProfile(deleting.id)
+        changed?.()
+        toast.info(t('toast.agentDeleted'))
+      }} />}
   </div>
 }
 
@@ -485,6 +493,7 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
           </label>}
           {!inheritExtensions && <p className="control-muted">{t('profiles.extensionsHint')}</p>}
           {!inheritExtensions && extensions.error && <p role="alert">{extensions.error}</p>}
+          {!inheritExtensions && !extensions.data && !extensions.error && <SkeletonList count={2} layout="rows" label={t('plugins.loadingExtensions')} />}
           {!inheritExtensions && extensionGroups?.length === 0 && !unavailableExtensions?.length && <p className="control-muted">{t('profiles.noGlobalExtensions')}</p>}
           <div className="profile-resource-groups" hidden={inheritExtensions}>
             {extensionGroups?.map(group => {

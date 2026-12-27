@@ -28,6 +28,7 @@ export type ControlProps = {
   diagnoseSession?: (sessionId: number, runId?: string, workspaceId?: string) => void
   useSkill: (content: string) => void
   useProfile: (selection: string) => void
+  startChat?: () => void
 }
 export type WorkspaceSidebarProps = {
   workspace: string

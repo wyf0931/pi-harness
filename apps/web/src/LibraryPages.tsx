@@ -1,12 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
+import { BookOpen, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
+import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select, SelectMenu } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
 export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
@@ -85,7 +88,20 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
     </div>
     {view === 'installed' ? <>
       {error && <p role="alert">{error}</p>}
-      {items?.length === 0 && <p className="control-empty">{t('skills.empty')}</p>}
+      {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
+      {items?.length === 0 && (query.trim()
+        ? <EmptyState
+          icon={<Search size={20} />}
+          title={t('skills.empty')}
+          description={t('empty.skillsDesc')}
+          primaryAction={{ label: t('empty.clearFilters'), variant: 'secondary', onClick: () => setQuery('') }}
+        />
+        : <EmptyState
+          icon={<BookOpen size={22} />}
+          title={t('empty.skillsTitle')}
+          description={t('empty.skillsDesc')}
+          primaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
+        />)}
       {items && items.length > 0 && <div className="control-grid">
         {items.map(skill => <SkillCard key={skill.id} skill={skill} busy={pendingId === skill.id}
           toggleHidden={() => void toggleHidden(skill.id, !skill.hidden)}
@@ -176,6 +192,7 @@ export function AutomationsPage({ workspace, workspaces, profiles, openSession, 
   workspace: string; workspaces: Workspace[]; profiles: AgentProfile[]; openSession: (id: number, trace?: string) => void; changed: () => void
 }) {
   const { t, formatDateTime } = useI18n()
+  const toast = useToast()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Automation>()
   const [busy, setBusy] = useState('')
@@ -190,7 +207,13 @@ export function AutomationsPage({ workspace, workspaces, profiles, openSession, 
   return <div className="control-list">
     <div className="control-heading"><h2>{t('automations.title')}</h2><CollectionAction item="automation" ariaLabel={t('automations.newTask')} onClick={() => setAdding(true)} /></div>
     {error && <p role="alert">{error}</p>}
-    {data?.length === 0 && <p className="control-empty">{t('automations.empty')}</p>}
+    {!data && !error && <SkeletonList count={3} layout="rows" label={t('common.loading')} />}
+    {data?.length === 0 && <EmptyState
+      icon={<Clock size={22} />}
+      title={t('empty.automationsTitle')}
+      description={t('empty.automationsDesc')}
+      primaryAction={{ label: t('automations.newTask'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setAdding(true) }}
+    />}
     {Boolean(data?.length) && <div className="collection-table-scroll" role="region" aria-label={t('automations.scrollAria')} tabIndex={0}>
       <table className="table collection-table" aria-label={t('automations.title')}>
         <thead><tr>
@@ -230,22 +253,27 @@ export function AutomationsPage({ workspace, workspaces, profiles, openSession, 
     {deleting && <DeleteDialog title={t('automations.deleteTaskTitle')}
       description={t('automations.deleteTaskDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)}
-      remove={async () => { setData(await controls.automation(deleting.id, { action: 'delete' })) }} />}
+      remove={async () => {
+        setData(await controls.automation(deleting.id, { action: 'delete' }))
+        toast.info(t('toast.automationDeleted'))
+      }} />}
     {adding && <AutomationDialog workspace={workspace} workspaces={workspaces} profiles={availableProfiles} profilesError={profileError}
       close={() => setAdding(false)}
       saved={result => {
         if (!Array.isArray(result)) setData(current => [...(current ?? []), result])
         setAdding(false)
+        toast.success(t('toast.automationSaved'))
       }} />}
     {editing && <AutomationDialog key={editing.id} initial={editing} workspace={workspace} workspaces={workspaces}
       profiles={availableProfiles} profilesError={profileError} close={() => setEditing(undefined)}
       saved={result => {
         if (Array.isArray(result)) setData(result)
         setEditing(undefined)
+        toast.success(t('toast.automationSaved'))
         changed()
       }} />}
     {history && <Suspense fallback={<Overlay title={t('automations.history')} close={() => setHistory(undefined)}>
-      <p className="control-muted">{t('automations.loadingRuns')}</p>
+      <SkeletonList count={3} layout="rows" label={t('automations.loadingRuns')} />
     </Overlay>}>
       <AutomationHistory item={history} openSession={openSession} close={() => setHistory(undefined)} />
     </Suspense>}
