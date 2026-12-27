@@ -378,6 +378,7 @@ function TraceTimeline({ selected, turn, openArtifact }: {
             onClick={() => toggleSeat(member.seat)}>
             <span className="trace-member-dot" data-status={member.status} aria-hidden="true" />
             <span className="trace-member-name">{shortSeatLabel(member.seat)}</span>
+            {member.external && <span className="trace-ext-badge">{t('externalAgents.cliBadge')}</span>}
             <span className="trace-member-meta">
               {member.steps}
               {member.totalTokens !== undefined ? ` · ${formatCompactTokens(member.totalTokens)}` : ''}

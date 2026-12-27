@@ -123,6 +123,9 @@ export function TeamProgressTree({
                     {node.kind === 'leader' ? t('teams.leader') : node.role}
                   </span>
                   <span className="team-progress-profile">{node.profileName}</span>
+                  {node.external && (
+                    <span className="badge badge-xs badge-soft team-progress-ext-badge">{t('externalAgents.cliBadge')}</span>
+                  )}
                   {node.status === 'running' && (node.currentActivity || node.currentTool) && (
                     <span className="team-progress-tool" title={node.currentActivity ?? node.currentTool}>
                       {node.currentActivity ?? node.currentTool}

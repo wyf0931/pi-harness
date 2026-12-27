@@ -4,6 +4,7 @@ import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, EntryId, EntryRecord, Harness, TaskId } from '@earendil-works/pi-durable'
 import type {
   ContextUsage,
+  ExternalEngineId,
   ReplyUsage,
   SessionStats,
   TeamProgress,
@@ -14,6 +15,8 @@ import type {
 import { artifactFormat, artifactFrom } from './artifacts.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { delegationDetailsFrom, delegationDetailsOf } from './delegation.ts'
+import { ExternalAgentRunEntry, ExternalAgentStepEntry } from './external-agents/bridge.ts'
+import type { ExternalLiveTracker } from './external-agents/bridge.ts'
 import type { ModelManager } from './models.ts'
 import { projectSessionUsage } from './project.ts'
 import { redactTextFields } from './redaction.ts'
@@ -69,9 +72,11 @@ export function createTeamTelemetryProjector(deps: {
   models: Models
   modelManager: ModelManager
   getParentModelChoice: () => Promise<{ provider: string; modelId: string } | undefined>
+  getChildExternalEngineId?: (childId: ConversationId) => Promise<ExternalEngineId | undefined>
+  externalLiveTracker?: ExternalLiveTracker
   collectConversationEntriesAscending: (conversation: NonNullable<Awaited<ReturnType<Harness['conversation']>>>) => Promise<EntryRecord[]>
 }) {
-  const { harness, conversationId, models, modelManager, getParentModelChoice, collectConversationEntriesAscending } = deps
+  const { harness, conversationId, models, modelManager, getParentModelChoice, getChildExternalEngineId, externalLiveTracker, collectConversationEntriesAscending } = deps
 
   // Per-watch caches so active 1.2s telemetry ticks only re-scan running children
   // instead of re-reading every completed historical member's full transcript.
@@ -178,6 +183,84 @@ export function createTeamTelemetryProjector(deps: {
         }
 
         const childEntries = transcript.entries
+        const liveExt = externalLiveTracker?.get(childId)
+        const extRunDatas = childEntries.flatMap(entry => ExternalAgentRunEntry.is(entry) && entry.data ? [entry.data] : [])
+        const extCompleted = extRunDatas.findLast(item => item.phase === 'completed')
+        const extStarted = extRunDatas.find(item => item.phase === 'started')
+        const extEngineId = (await getChildExternalEngineId?.(childId)) ?? liveExt?.engineId ?? extCompleted?.engineId ?? extStarted?.engineId
+        if (extEngineId || liveExt || extStarted || extCompleted) {
+          const extStatus: TeamProgressNode['status'] = liveExt?.status === 'running' || inFlight
+            ? 'running'
+            : extCompleted
+              ? (extCompleted.status === 'done' ? 'done' : 'failed')
+              : latestStatus === 'working'
+                ? (extStarted ? 'running' : 'waiting')
+                : 'failed'
+          const extStepRecords = childEntries.flatMap(entry =>
+            ExternalAgentStepEntry.is(entry) && entry.data?.kind === 'tool' ? [entry.data] : [])
+          const stepMap = new Map<string, TeamProgressStep>()
+          for (const rec of extStepRecords) {
+            const existing = stepMap.get(rec.callId)
+            const mappedStatus: TeamProgressStep['status'] = rec.status === 'running' ? 'running' : rec.status === 'error' ? 'failed' : 'done'
+            if (existing) {
+              existing.status = mappedStatus
+              if (rec.durationMs !== undefined) existing.durationMs = rec.durationMs
+            } else {
+              stepMap.set(rec.callId, {
+                id: rec.callId,
+                kind: 'tool',
+                label: rec.name,
+                ...(rec.summary ? { preview: rec.summary } : {}),
+                status: mappedStatus,
+                at: rec.at,
+                ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}),
+              })
+            }
+          }
+          const recentSteps = liveExt?.recentSteps.length ? liveExt.recentSteps.slice(-6) : [...stepMap.values()].slice(-6)
+          const extUsageRaw = liveExt?.usage ?? extCompleted?.usage
+          const extUsage: ReplyUsage | undefined = extUsageRaw && (extUsageRaw.totalTokens || extUsageRaw.inputTokens || extUsageRaw.outputTokens)
+            ? {
+                provider: `external:${extEngineId ?? 'cli'}`,
+                model: extCompleted?.model ?? liveExt?.engineName ?? profileName,
+                totalTokens: extUsageRaw.totalTokens ?? ((extUsageRaw.inputTokens ?? 0) + (extUsageRaw.outputTokens ?? 0)),
+                input: extUsageRaw.inputTokens ?? 0,
+                output: extUsageRaw.outputTokens ?? 0,
+                cacheRead: extUsageRaw.cacheReadTokens ?? 0,
+                cacheWrite: extUsageRaw.cacheWriteTokens ?? 0,
+              }
+            : undefined
+          const startedAt = liveExt?.startedAt ?? extStarted?.startedAt ?? extCompleted?.startedAt
+          const finishedAt = extStatus === 'done' || extStatus === 'failed'
+            ? (liveExt?.finishedAt ?? extCompleted?.endedAt)
+            : undefined
+          const lastActivityAt = liveExt?.lastActivityAt ?? finishedAt ?? startedAt
+          const taskSummary = liveExt?.taskSummary ?? extStarted?.taskSummary ?? extCompleted?.taskSummary
+          const stepCount = liveExt?.steps || stepMap.size || (extCompleted ? 1 : 0)
+          const extNode: TeamProgressNode = {
+            id,
+            kind,
+            role,
+            profileName,
+            status: extStatus,
+            external: true,
+            ...(extEngineId ? { engineId: extEngineId } : {}),
+            ...(deliverable ? { deliverable } : {}),
+            ...(liveExt?.currentTool ? { currentTool: liveExt.currentTool } : {}),
+            ...(liveExt?.currentActivity ? { currentActivity: liveExt.currentActivity } : {}),
+            ...(taskSummary ? { taskSummary } : {}),
+            ...(stepCount > 0 ? { steps: stepCount } : {}),
+            ...(startedAt !== undefined ? { startedAt } : {}),
+            ...(finishedAt !== undefined ? { finishedAt } : {}),
+            ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
+            ...(extUsage ? { usage: extUsage } : {}),
+            ...(recentSteps.length > 0 ? { recentSteps } : {}),
+          }
+          if (!inFlight && (extStatus === 'done' || extStatus === 'failed')) {
+            terminalNodeCache.set(nodeCacheKey, { lastEntryId: transcript.lastEntryId, handoffId: handoffEntry?.id, node: extNode })
+          }
+          return extNode
+        }
         const childUsage = transcript.usage
         const childConv = await harness.conversation(childId, ctx)
         const childAgent = await harness.snapshot(AgentDoc, childId, ctx)

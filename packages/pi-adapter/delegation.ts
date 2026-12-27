@@ -2,8 +2,8 @@ import type { Context } from '@earendil-works/chord/context'
 import { AgentDoc, defineExtension, defineTool } from '@earendil-works/pi-durable'
 import type { ConversationId, EntryRecord, ModelRef, Tx } from '@earendil-works/pi-durable'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentProfile, StageModelChoice } from '../protocol/index.ts'
+import { DEFAULT_PROFILE_TOOLS, parseExternalEngineId } from '../protocol/index.ts'
+import type { AgentProfile, ExternalEngineId, StageModelChoice } from '../protocol/index.ts'
 import { appendRuntimeContext, buildRuntimeContextBlock } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 
@@ -47,6 +47,51 @@ export type DelegationDetails = {
   profileId: string
   profileName: string
   role: string
+  external?: true
+  engineId?: ExternalEngineId
+  externalSessionId?: string
+}
+
+export type ExternalDelegationTarget = {
+  engineId: ExternalEngineId
+  profileId: string
+  name: string
+  description: string
+  permissionMode: string
+  model?: string
+}
+
+export type ExternalDelegationRunParams = {
+  parentConversationId: ConversationId
+  childConversationId: ConversationId
+  engineId: ExternalEngineId
+  role: string
+  prompt: string
+  taskSummary?: string
+  resumeSessionId?: string
+  context: Context
+}
+
+export type ExternalDelegationRunResult = {
+  ok: boolean
+  status: string
+  text: string
+  error?: string
+  externalSessionId?: string
+}
+
+export type ExternalDelegationBridge = {
+  listEnabled: () => ExternalDelegationTarget[]
+  resolve: (query: string) => (ExternalDelegationTarget & { enabled: boolean }) | undefined
+  configureExternalChild: (
+    tx: Tx,
+    parent: ConversationId,
+    child: ConversationId,
+    engineId: ExternalEngineId,
+    engineName: string,
+    role: string,
+  ) => Promise<void>
+  runExternal: (params: ExternalDelegationRunParams) => Promise<ExternalDelegationRunResult>
 }
 
 type AssistantModelMessage = Extract<NonNullable<EntryRecord['model']>[number], { role: 'assistant' }>
@@ -115,11 +160,15 @@ export function delegationDetailsOf(value: unknown): DelegationDetails | undefin
   ) {
     return undefined
   }
+  const engineId = typeof record.engineId === 'string' ? parseExternalEngineId(record.engineId) : undefined
   return {
     conversationId: record.conversationId,
     profileId: record.profileId,
     profileName: record.profileName,
     role: record.role,
+    ...(record.external === true ? { external: true as const } : {}),
+    ...(engineId ? { engineId } : {}),
+    ...(typeof record.externalSessionId === 'string' && record.externalSessionId ? { externalSessionId: record.externalSessionId } : {}),
   }
 }
 
@@ -153,6 +202,12 @@ function resolveProfile(profiles: AgentProfile[], query: string): AgentProfile |
   return profiles.find(profile => profile.name.trim().toLowerCase() === lower)
 }
 
+function summarizeExternalTarget(target: ExternalDelegationTarget): string {
+  const meta = [`External CLI`, `engine: ${target.engineId}`, `permission: ${target.permissionMode}`]
+  if (target.model) meta.push(`model: ${target.model}`)
+  return `- ${target.name} (id: ${target.profileId}) — [${meta.join(' | ')}] ${target.description}`
+}
+
 const maxDelegatedOutput = 16_000
 
 export function delegationExtension(
@@ -164,6 +219,7 @@ export function delegationExtension(
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
   checkBudget?: (conversationId: ConversationId, taskId: number, context: Context) => Promise<string | undefined>,
   resolveCaller?: (conversationId: ConversationId, context: Context) => Promise<{ profileId?: string; teamLeader?: boolean } | undefined>,
+  externalBridge?: ExternalDelegationBridge,
 ) {
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
@@ -173,27 +229,44 @@ export function delegationExtension(
     const allowed = new Set(roster)
     return all.filter(profile => allowed.has(profile.id))
   }
+  async function scopedExternalTargets(conversationId: ConversationId, context: Context): Promise<ExternalDelegationTarget[]> {
+    if (!externalBridge) return []
+    const enabled = externalBridge.listEnabled()
+    if (!resolveRoster) return enabled
+    const roster = await resolveRoster(conversationId, context)
+    if (!roster) return enabled
+    const allowed = new Set(roster)
+    return enabled.filter(target => allowed.has(target.profileId) || allowed.has(target.engineId))
+  }
   return defineExtension({
     name: 'profile-delegation',
     tools: [
       defineTool({
         name: 'list_agents',
-        description: 'List available agent profiles that can be delegated self-contained subtasks via delegate_agent.',
+        description: 'List available agent profiles and enabled local external CLI agents that can be delegated self-contained subtasks via delegate_agent.',
         parameters: obj({}),
         execute: async (_args, api, context) => {
-          const profiles = await scopedProfiles(api.conversationId, context)
-          const text = profiles.map(summarizeProfile).join('\n')
+          const [profiles, externals] = await Promise.all([
+            scopedProfiles(api.conversationId, context),
+            scopedExternalTargets(api.conversationId, context),
+          ])
+          const lines = [
+            ...profiles.map(summarizeProfile),
+            ...externals.map(summarizeExternalTarget),
+          ]
+          const text = lines.join('\n')
           return { output: [{ type: 'text', text: text.slice(0, maxDelegatedOutput) || 'No agent profiles available.' }] }
         },
       }),
       defineTool({
         name: 'delegate_agent',
-        description: 'Delegate a self-contained subtask to a specialized agent profile in an isolated child conversation. Issue multiple delegate_agent calls in one turn to collaborate in parallel. Pass concise context packs and workspace file pointers instead of pasting full upstream documents.',
+        description: 'Delegate a self-contained subtask to a specialized agent profile or an enabled local external CLI agent (e.g. Antigravity, Codex, Claude Code, Pi) in an isolated child session. Issue multiple delegate_agent calls in one turn to collaborate in parallel. Pass concise context packs and workspace file pointers instead of pasting full upstream documents.',
         parameters: obj({
-          agent: str({ description: 'Target agent profile name or ID (call list_agents first if unsure).' }),
+          agent: str({ description: 'Target agent profile name/ID or enabled local CLI agent (e.g. "codex", "claude-code", "antigravity", "pi", or "external:codex"). Call list_agents first if unsure.' }),
           task: str({ description: 'Clear, self-contained task instructions, acceptance criteria, and expected deliverable for the subagent.' }),
           context: opt(str({ description: 'Concise background context, constraints, and relevant workspace file paths (pointers over full dumps).' })),
-          role: opt(str({ description: 'Optional role label for this delegation (defaults to the target profile name).' })),
+          role: opt(str({ description: 'Optional role label for this delegation (defaults to the target agent name).' })),
+          resume_session_id: opt(str({ description: 'Optional external agent session/thread ID from a previous external delegation to continue that session.' })),
         }),
         replay: 'safe',
         execute: async (args, api, context) => {
@@ -204,13 +277,118 @@ export function delegationExtension(
               output: [{ type: 'text', text: budgetNotice }],
             }
           }
-          const profiles = await scopedProfiles(api.conversationId, context)
-          const profile = resolveProfile(profiles, args.agent)
+          const [profiles, externals] = await Promise.all([
+            scopedProfiles(api.conversationId, context),
+            scopedExternalTargets(api.conversationId, context),
+          ])
+          const explicitExternal = args.agent.trim().startsWith('external:')
+          const profile = explicitExternal ? undefined : resolveProfile(profiles, args.agent)
+          if (!profile && externalBridge) {
+            const matchedExternal = externals.find(item => {
+              const q = args.agent.trim().toLowerCase()
+              return item.profileId.toLowerCase() === q
+                || item.engineId.toLowerCase() === q
+                || item.name.toLowerCase() === q
+            })
+            const resolvedRaw = matchedExternal ?? (() => {
+              const candidate = externalBridge.resolve(args.agent)
+              if (!candidate) return undefined
+              if (!candidate.enabled) return candidate
+              return externals.find(item => item.engineId === candidate.engineId)
+            })()
+            if (resolvedRaw && 'enabled' in resolvedRaw && !resolvedRaw.enabled) {
+              return {
+                isError: true,
+                output: [{
+                  type: 'text',
+                  text: `External CLI "${resolvedRaw.name}" is disabled. Enable it in Agents → Local CLIs before delegating.`,
+                }],
+              }
+            }
+            if (resolvedRaw) {
+              const role = args.role?.trim() || resolvedRaw.name
+              const child = await api.commit(async tx => {
+                const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0]
+                if (existing !== undefined) return existing.id
+                const created = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } })
+                await externalBridge.configureExternalChild(
+                  tx,
+                  api.conversationId,
+                  created.id,
+                  resolvedRaw.engineId,
+                  resolvedRaw.name,
+                  role,
+                )
+                return created.id
+              }, context)
+
+              const initialDetails: DelegationDetails = {
+                conversationId: child,
+                profileId: resolvedRaw.profileId,
+                profileName: resolvedRaw.name,
+                role,
+                external: true,
+                engineId: resolvedRaw.engineId,
+              }
+              await api.details(initialDetails, context)
+
+              const prompt = appendRuntimeContext(
+                [
+                  args.context?.trim() && `Context from parent conversation:\n${args.context.trim()}`,
+                  `Assigned task:\n${args.task.trim()}`,
+                  'Return your result directly and concisely, including modified file paths and verification results.',
+                ].filter(Boolean).join('\n\n'),
+                buildRuntimeContextBlock(clock),
+              )
+
+              const taskSummary = args.task.trim().split(/\r?\n/)[0]?.slice(0, 140)
+              const result = await externalBridge.runExternal({
+                parentConversationId: api.conversationId,
+                childConversationId: child,
+                engineId: resolvedRaw.engineId,
+                role,
+                prompt,
+                taskSummary,
+                resumeSessionId: args.resume_session_id?.trim() || undefined,
+                context,
+              })
+
+              const finalDetails: DelegationDetails = {
+                ...initialDetails,
+                ...(result.externalSessionId ? { externalSessionId: result.externalSessionId } : {}),
+              }
+              if (result.externalSessionId) {
+                await api.details(finalDetails, context)
+              }
+
+              if (!result.ok || !result.text) {
+                return {
+                  isError: true,
+                  details: finalDetails,
+                  output: [{
+                    type: 'text',
+                    text: `External CLI "${resolvedRaw.name}" failed (${result.status})${result.error ? `: ${result.error}` : '.'}`,
+                  }],
+                }
+              }
+              const sessionFooter = result.externalSessionId
+                ? `\n\n[External CLI: ${resolvedRaw.name} · session_id: ${result.externalSessionId}]`
+                : ''
+              const bodyLimit = Math.max(1000, maxDelegatedOutput - sessionFooter.length)
+              const body = result.text.length > bodyLimit
+                ? result.text.slice(0, bodyLimit) + '\n[Output truncated.]'
+                : result.text
+              return { details: finalDetails, output: [{ type: 'text', text: body + sessionFooter }] }
+            }
+          }
           if (!profile) {
-            const available = profiles.map(item => item.name).join(', ')
+            const available = [
+              ...profiles.map(item => item.name),
+              ...externals.map(item => `${item.name} (${item.profileId})`),
+            ].join(', ')
             return {
               isError: true,
-              output: [{ type: 'text', text: `Unknown agent profile "${args.agent}". Available profiles: ${available || 'none'}.` }],
+              output: [{ type: 'text', text: `Unknown agent profile "${args.agent}". Available agents: ${available || 'none'}.` }],
             }
           }
           const caller = await resolveCaller?.(api.conversationId, context)

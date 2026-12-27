@@ -95,12 +95,12 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
   const workspaces = await manageWorkspaces(preferences, data)
   const models = await configureModels(preferences)
   const profiles = manageProfiles(preferences)
-  const teams = manageTeams(preferences, profiles.find)
   const skillDiscovery = manageSkillDiscovery(preferences)
   const commands = manageCommands(preferences, skillDiscovery)
   const pi = await openPi(resolve(data, 'sessions.sqlite'), workspaces.list, (process.env.PI_ENABLE_CODING ?? '1') === '1',
     models, preferences, skillDiscovery.list, () => workspaces.currentDefault().id, options.runtime)
   commands.setExtensionProvider(workspacePath => pi.extensions.commands(workspacePath))
+  const teams = manageTeams(preferences, profiles.find, id => pi.externalAgents.findExternalProfile(id, true))
   const evals = pi.initEvals(snapshot => {
     if (snapshot.targetKind === 'team') {
       const team = teams.find(snapshot.targetId)
@@ -381,7 +381,7 @@ const resourceRegistry = manageResourceRegistry({
   profiles,
   teams,
 })
-registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, automations, profiles, teams, skillDiscovery, resourceRegistry })
+registerControl(server, { workspaces, models, mcp: pi.mcp, memory: pi.memory, extensions: pi.extensions, externalAgents: pi.externalAgents, automations, profiles, teams, skillDiscovery, resourceRegistry })
 registerEvals(server, {
   evals, governanceLog: pi.governanceLog, preferences, workspaces, profiles, teams, models,
   feedbackCandidates: pi.feedbackCandidates,

@@ -510,6 +510,8 @@ export type TeamProgressNode = {
   role: string
   profileName: string
   status: 'waiting' | 'running' | 'done' | 'failed'
+  external?: true
+  engineId?: ExternalEngineId
   deliverable?: string
   currentTool?: string
   currentActivity?: string
@@ -742,6 +744,8 @@ export type TraceStep = {
   kind: 'model' | 'tool' | 'member' | 'handoff' | 'guardrail' | 'stage'
   name: string
   status: 'starting' | 'running' | 'succeeded' | 'failed' | 'stopped' | 'unknown'
+  external?: true
+  engineId?: ExternalEngineId
   stage?: StageRole
   stageAction?: StageAction
   at?: number
@@ -775,6 +779,8 @@ export type TraceMemberSummary = {
   seat: string
   kind: 'leader' | 'member'
   status: TraceStep['status']
+  external?: true
+  engineId?: ExternalEngineId
   steps: number
   modelSteps: number
   toolSteps: number
@@ -2075,4 +2081,160 @@ export type RegistrySourcesUpdate = {
 export function defaultRegistrySources(kind: RegistryResourceKind): RegistrySource[] {
   if (kind === 'skill') return DEFAULT_SKILL_REGISTRIES.map(item => ({ ...item }))
   return [{ id: 'official', name: 'Official Index', kind: 'official', enabled: true }]
+}
+
+export const EXTERNAL_ENGINE_IDS = ['antigravity', 'codex', 'claude-code', 'pi'] as const
+export type ExternalEngineId = typeof EXTERNAL_ENGINE_IDS[number]
+
+export const EXTERNAL_PERMISSION_MODES = ['read-only', 'workspace-write', 'full-access'] as const
+export type ExternalPermissionMode = typeof EXTERNAL_PERMISSION_MODES[number]
+
+export const EXTERNAL_EFFORT_LEVELS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ExternalEffortLevel = typeof EXTERNAL_EFFORT_LEVELS[number]
+
+export type ExternalEngineInstallStatus = 'installed' | 'missing' | 'error'
+export type ExternalEngineAuthStatus = 'ready' | 'unauthenticated' | 'unknown'
+
+export const EXTERNAL_PROFILE_PREFIX = 'external:'
+
+export function externalProfileId(engineId: ExternalEngineId): string {
+  return `${EXTERNAL_PROFILE_PREFIX}${engineId}`
+}
+
+export function parseExternalEngineId(value: string): ExternalEngineId | undefined {
+  const trimmed = value.trim()
+  const raw = trimmed.startsWith(EXTERNAL_PROFILE_PREFIX)
+    ? trimmed.slice(EXTERNAL_PROFILE_PREFIX.length)
+    : trimmed
+  return (EXTERNAL_ENGINE_IDS as readonly string[]).includes(raw) ? raw as ExternalEngineId : undefined
+}
+
+export type ExternalEngineModelOption = {
+  id: string
+  name?: string
+  provider?: string
+}
+
+export type ExternalEngineRecommendedArg = {
+  arg: string
+  description: string
+}
+
+export type ExternalEngineCapabilities = {
+  streaming: boolean
+  resume: boolean
+  toolEvents: boolean
+  usageReporting: boolean
+  modelOverride: boolean
+  effortOverride: boolean
+  permissionModes: ExternalPermissionMode[]
+  extraArgs: boolean
+}
+
+export type ExternalEngineConfig = {
+  enabled: boolean
+  command?: string
+  model?: string
+  effort?: ExternalEffortLevel
+  permissionMode?: ExternalPermissionMode
+  extraArgs?: string[]
+  env?: Record<string, string>
+  timeoutMs?: number
+}
+
+export type ExternalAgentsSettings = {
+  defaultPermissionMode: ExternalPermissionMode
+  maxConcurrent: number
+  defaultTimeoutMs: number
+  engines: Partial<Record<ExternalEngineId, ExternalEngineConfig>>
+}
+
+export const DEFAULT_EXTERNAL_AGENTS_SETTINGS: ExternalAgentsSettings = {
+  defaultPermissionMode: 'workspace-write',
+  maxConcurrent: 3,
+  defaultTimeoutMs: 15 * 60_000,
+  engines: {},
+}
+
+export type ExternalEngineDetection = {
+  installStatus: ExternalEngineInstallStatus
+  resolvedPath?: string
+  version?: string
+  authStatus: ExternalEngineAuthStatus
+  authDetail?: string
+  models: ExternalEngineModelOption[]
+  checkedAt: number
+  error?: string
+}
+
+export type ExternalEnginePublicConfig = {
+  enabled: boolean
+  command: string
+  model: string
+  effort: ExternalEffortLevel
+  permissionMode: ExternalPermissionMode | 'inherit'
+  effectivePermissionMode: ExternalPermissionMode
+  extraArgs: string[]
+  envKeys: string[]
+  envPreview: Record<string, string>
+  timeoutMs?: number
+}
+
+export type ExternalEngineView = {
+  id: ExternalEngineId
+  profileId: string
+  displayName: string
+  vendor: string
+  description: string
+  defaultCommand: string
+  loginHint: string
+  installHint: string
+  homepage: string
+  sandboxNote?: string
+  capabilities: ExternalEngineCapabilities
+  recommendedArgs: ExternalEngineRecommendedArg[]
+  detection: ExternalEngineDetection
+  config: ExternalEnginePublicConfig
+  commandPreview: string
+}
+
+export type ExternalAgentsOverview = {
+  defaultPermissionMode: ExternalPermissionMode
+  maxConcurrent: number
+  defaultTimeoutMs: number
+  detectedCount: number
+  enabledCount: number
+  engines: ExternalEngineView[]
+}
+
+export type ExternalAgentsGlobalUpdateInput = {
+  defaultPermissionMode?: ExternalPermissionMode
+  maxConcurrent?: number
+  defaultTimeoutMs?: number
+}
+
+export type ExternalEngineUpdateInput = {
+  enabled?: boolean
+  command?: string
+  model?: string
+  effort?: ExternalEffortLevel
+  permissionMode?: ExternalPermissionMode | 'inherit'
+  extraArgs?: string[]
+  env?: Record<string, string>
+  removeEnvKeys?: string[]
+  timeoutMs?: number | null
+}
+
+export type ExternalEngineTestCheck = {
+  name: string
+  passed: boolean
+  detail: string
+}
+
+export type ExternalEngineTestResult = {
+  ok: boolean
+  engineId: ExternalEngineId
+  detail: string
+  commandPreview: string
+  checks: ExternalEngineTestCheck[]
 }

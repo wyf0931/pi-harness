@@ -1,9 +1,9 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import { ChevronDown, Compass, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_TEAM_BUDGET, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, TeamBudget } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, ExternalEngineView, TeamBudget } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay } from './control-ui.tsx'
+import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
@@ -34,12 +34,21 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
   const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentTeam>()
   const [deleting, setDeleting] = useState<AgentTeam>()
+  const loadExternal = useCallback(() => controls.externalAgents(false), [])
+  const externalOverview = useLoad(loadExternal)
+  const externalEngines = externalOverview.data?.engines ?? []
   const registry = useRegistryDiscover({
     kind: 'team',
     enabled: view === 'discover',
     onChanged: async () => { changed?.() },
   })
-  const profileName = (id: string) => profiles.find(profile => profile.id === id)?.name ?? t('teams.unavailableProfile')
+  const profileName = (id: string) => {
+    const builtin = profiles.find(profile => profile.id === id)
+    if (builtin) return builtin.name
+    const ext = externalEngines.find(engine => engine.profileId === id)
+    if (ext) return `${ext.displayName} (${t('externalAgents.cliBadge')})`
+    return t('teams.unavailableProfile')
+  }
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
@@ -101,7 +110,7 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
         </article>)}
       </div>
     </>}
-    {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} close={() => setEditor(undefined)}
+    {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} externalEngines={externalEngines} close={() => setEditor(undefined)}
       saved={team => { added(team); setEditor(undefined); toast.success(t('toast.teamSaved')) }} />}
     {deleting && <DeleteDialog title={t('teams.deleteTeamTitle')} action="Delete"
       description={t('teams.deleteTeamDesc', { name: deleting.name })}
@@ -117,8 +126,8 @@ function newMember() {
   return { id: crypto.randomUUID(), profileId: DEFAULT_PROFILE_ID, role: '', artifact: '', handoff: '' }
 }
 
-function TeamDialog({ initial, profiles, close, saved }: {
-  initial?: AgentTeam; profiles: AgentProfile[]; close: () => void; saved: (team: AgentTeam) => void
+function TeamDialog({ initial, profiles, externalEngines, close, saved }: {
+  initial?: AgentTeam; profiles: AgentProfile[]; externalEngines: ExternalEngineView[]; close: () => void; saved: (team: AgentTeam) => void
 }) {
   const { t } = useI18n()
   const [members, setMembers] = useState(() => initial?.members.length
@@ -130,6 +139,27 @@ function TeamDialog({ initial, profiles, close, saved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const choices = profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)
+  const selectableExternals = externalEngines.filter(engine =>
+    engine.config.enabled || members.some(member => member.profileId === engine.profileId))
+  const memberChoices = selectableExternals.length > 0
+    ? <>
+        <optgroup label={t('teams.groupBuiltinAgents')}>{choices}</optgroup>
+        <optgroup label={t('teams.groupLocalClis')}>
+          {selectableExternals.map(engine => (
+            <option key={engine.profileId} value={engine.profileId}>
+              {engine.displayName} · {t('externalAgents.cliBadge')}
+            </option>
+          ))}
+        </optgroup>
+      </>
+    : choices
+  const memberProfileLabel = (id: string) => {
+    const builtin = profiles.find(profile => profile.id === id)
+    if (builtin) return builtin.name
+    const ext = externalEngines.find(engine => engine.profileId === id)
+    if (ext) return `${ext.displayName} · ${t('externalAgents.cliBadge')}`
+    return t('teams.unavailableProfile')
+  }
   const treeLayout = mode === 'parallel' || mode === 'orchestrator'
   const editingIndex = members.findIndex(member => member.id === editingId)
   const editingMember = members[editingIndex]
@@ -290,7 +320,7 @@ function TeamDialog({ initial, profiles, close, saved }: {
                       <span className="team-node-heading">
                         <strong>{member.role || t('teams.memberNumber', { index: index + 1 })}</strong><Pencil size={13} aria-hidden="true" />
                       </span>
-                      <span>{profiles.find(profile => profile.id === member.profileId)?.name ?? t('teams.unavailableProfile')}</span>
+                      <span>{memberProfileLabel(member.profileId)}</span>
                       {member.artifact && <span>{t('teams.deliverable')} · {member.artifact}</span>}
                       {member.handoff && <span>{t('teams.handoff')} · {member.handoff}</span>}
                     </button>
@@ -312,7 +342,7 @@ function TeamDialog({ initial, profiles, close, saved }: {
             <div className="control-form-field">
               <span className="control-form-label">{t('teams.memberProfile')}</span>
               <Select ariaLabel={t('teams.memberProfileAria', { index: editingIndex + 1 })}
-                value={editingMember.profileId} onChange={profileId => updateMember({ profileId })}>{choices}</Select>
+                value={editingMember.profileId} onChange={profileId => updateMember({ profileId })}>{memberChoices}</Select>
             </div>
             <div className="grid gap-1">
               <label>{t('teams.memberName')}<input className="input" autoFocus required maxLength={80} placeholder={t('teams.memberNamePlaceholder')}

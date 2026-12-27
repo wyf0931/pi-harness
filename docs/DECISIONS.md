@@ -1,5 +1,17 @@
 # 设计决策
 
+## 2026-12-27 · 插件式本地外部 Agent 派发层（Antigravity / Codex / Claude Code / Pi）与安全边界（#210 / F67）
+
+面对 Omatelier 内置通用 `Coder` Profile 难以追平原厂重度编码 Harness（LSP、原生工具/MCP 生态、模型-Harness 联合调优与用户既有订阅资产）的现实，确立「**Omatelier 作为控制面（编排、记忆、治理、Trace、Worktree、Library、Evals）+ 本机顶级 CLI 作为可插拔执行面**」的架构演进方向：
+
+1. **原生 Headless Stream 驱动优先 + 插件化抽象（拒绝强制纯 ACP 一刀切）**：实测本机四大首发目标（`agy 1.6.4`、`codex 0.179.0`、`claude 2.1.351`、`pi 1.11.0`）中仅 `agy` 原生提供 ACP，强推纯 ACP 会引入外部 `npx` 包装器依赖并破坏 Bun 单文件 sidecar 体验与原厂参数透传。我们在 `packages/pi-adapter/external-agents/` 建立两层抽象：
+   - **插件驱动层（`ExternalAgentDriver`）**：定义统一探活、模型发现、无 shell 拼接的 argv 编译与有状态 NDJSON 事件解析契约；首发零外部依赖实现 Antigravity（`agy -p --output-format stream-json`）、Codex（`codex exec --json` / `exec resume`）、Claude Code（`claude -p --output-format stream-json --verbose`）与 Pi CLI（`pi -p --mode json`），并保留统一接口供后续接入通用 `acp-stdio`、`custom-cli` 与远程 `a2a-http` 驱动。
+   - **统一监督层（`ExternalAgentSupervisor`）**：集中处理并发信号量（默认 3）、`shell: false` 防注入、POSIX 进程组（`detached: true` + `kill(-pid)` `SIGTERM`→3s→`SIGKILL`）零孤儿终止、超时看门狗、`DesktopActivity` 活跃上报与全链路 `redaction.ts` 输出/参数脱敏。
+2. **诚实安全边界与 Seatbelt 非嵌套原则**：不将外部 CLI 盲目套入 Omatelier 的 `macos-seatbelt`（后者阻断网络与 Keychain 且 macOS 不允许嵌套 `sandbox-exec`，会导致 Codex 原生沙箱与原厂 OAuth 崩溃）。改为四层纵深防御：（a）宿主凭据与内部变量零泄漏（剥离 `OMA_*` / `PI_DATA_DIR` / `OTEL_EXPORTER_OTLP_HEADERS`，不注入 Omatelier BYOK 密钥）；（b）默认 **`workspace-write`** 三档统一权限（`read-only` / `workspace-write` / `full-access`，选 `full-access` 醒目告警）映射至各 CLI 原生沙箱或工具白名单（Pi CLI 诚实标注无 OS 沙箱）；（c）100% 复用本机 CLI 登录态，Omatelier 仅提供可选 per-engine 脱敏 `env` 覆盖；（d）工作区目录严格绑定当前会话工作区/Worktree。
+3. **坚持 `#157` 唯一委派通道与原生可观测融合**：不另造割裂的 `delegate_external_agent`。已启用的本地 CLI 自动进入 `list_agents` 与 `delegate_agent`（新增可选 `resume_session_id` 支持返工续聊），并可直接作为 `Team`（`sequential` / `parallel` / `orchestrator`）成员入选；运行事件持久化至任务归属子会话（`ExternalAgentRunEntry` / `ExternalAgentStepEntry`），原生复用 `Trace`、`TeamProgressTree`（带 `CLI` 徽标）与重启恢复语义。
+4. **修复 macOS Desktop GUI PATH 发现缺口**：`apps/server/executables.ts` 与 `external-agents/probe.ts` 补齐 `~/.local/bin`、`~/.bun/bin`、`~/.cargo/bin`、`~/.npm-global/bin` 等常用目录，确保桌面 App 脱离终端 PATH 仍可自动发现 `agy` / `claude` / `pi` / `codex`；Antigravity 常规探测走轻量本地快速路径，仅在手动刷新模型或 `Test connection` 时触发远端 `agy models`，避免拖慢首屏加载。
+5. **交互落位与分期**：配置页落位 **Agents → Local CLIs** 独立标签页（支持默认权限、开关、命令路径、模型、推理强度、权限覆写、额外参数 Chip 标签与快捷建议如 `--no-skills`、脱敏环境变量与一键自检）；多角色 Profile 派生与并发 Worktree 隔离归入 Phase 2，Direct Chat 与通用 ACP / A2A 驱动归入 Phase 3。
+
 ## 2026-12-25 · 采用 Hub-and-Spoke 总参调度 + 磁盘事实源 + 独立 QA/Eval（替代消息总线与并发 Blackboard）（#169–#173）
 
 结合 Hacker News 工程实践、Anthropic *Building Effective Agents* / *Worse Together*、Martin Fowler *Accidental Blackboard* 与生产级 RAG 评估共识，团队编排与共享上下文做出以下架构决策：

@@ -45,12 +45,16 @@ function normalizeInputBudget(input: TeamInput): TeamInput {
   }
 }
 
-export function manageTeams(store: PreferenceStore, findProfile: (id: string) => AgentProfile | undefined) {
+export function manageTeams(
+  store: PreferenceStore,
+  findProfile: (id: string) => AgentProfile | undefined,
+  findExternalMember?: (id: string) => AgentProfile | undefined,
+) {
   const list = () => store.read().teams ?? []
   function resolve(team: TeamInput) {
     const leader = findProfile(team.leaderProfileId)
     const members = team.members.map(member => {
-      const profile = findProfile(member.profileId)
+      const profile = findProfile(member.profileId) ?? findExternalMember?.(member.profileId)
       return profile ? { ...member, profile } : undefined
     })
     if (!leader || members.some(member => !member)) return

@@ -1,5 +1,6 @@
 import type {
   AnomalySessionSummary, GovernanceEvent, SessionDiagnosticReport,
+  ExternalAgentsGlobalUpdateInput, ExternalAgentsOverview, ExternalEngineId, ExternalEngineTestResult, ExternalEngineUpdateInput, ExternalEngineView,
   AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, FileRevealTarget, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
 import { request } from './api.ts'
@@ -185,6 +186,16 @@ export const controls = {
     request<RegistryInstallResult>(`/registry/${kind}/upgrade`, input),
   registryUninstall: (kind: RegistryResourceKind, input: RegistryUninstallRequest) =>
     request<{ removed: boolean }>(`/registry/${kind}/uninstall`, input),
+  externalAgents: (refresh = false) =>
+    request<ExternalAgentsOverview>(refresh ? '/external-agents?refresh=1' : '/external-agents', undefined, undefined, { cache: 'no-store' }),
+  updateExternalAgentsSettings: (input: ExternalAgentsGlobalUpdateInput) =>
+    request<ExternalAgentsOverview>('/external-agents/settings', input),
+  updateExternalEngine: (id: ExternalEngineId, input: ExternalEngineUpdateInput) =>
+    request<ExternalAgentsOverview>(`/external-agents/${encodeURIComponent(id)}`, input),
+  testExternalEngine: (id: ExternalEngineId) =>
+    request<ExternalEngineTestResult>(`/external-agents/${encodeURIComponent(id)}/test`, {}),
+  refreshExternalEngineModels: (id: ExternalEngineId) =>
+    request<ExternalEngineView>(`/external-agents/${encodeURIComponent(id)}/models`, {}),
 }
 
 function resourceQuery(workspace: string, includeHidden = false) {
