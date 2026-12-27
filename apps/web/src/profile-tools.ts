@@ -1,5 +1,7 @@
 import { PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packages/protocol/index.ts'
+import { translate } from './i18n/index.ts'
+import type { Locale, MessageKey } from './i18n/index.ts'
 
 export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'system' | 'other'
 
@@ -80,28 +82,43 @@ const OTHER_GROUP = {
   description: 'Additional tools',
 }
 
-const TOOL_LABELS: Partial<Record<ProfileTool, string>> = {
-  generate_image: 'Image generation',
-  classify_text: 'Decision model',
-  list_workspace_files: 'List workspace files',
-  list_skills: 'List skills',
-  load_skill: 'Load skill',
-  get_project_cost_report: 'Project cost report',
-  inspect_session_trace: 'Inspect session trace',
-  list_anomaly_sessions: 'List anomaly sessions',
-  list_governance_events: 'List governance events',
-  publish_governance_briefing: 'Publish governance briefing',
-  list_agents: 'List agents',
-  publish_artifact: 'Publish artifact',
-  ask_user: 'Ask user',
-  get_agent: 'Get agent',
-  create_agent: 'Create agent',
-  update_agent: 'Update agent',
-  update_team: 'Update team',
+export const PROFILE_TOOL_LABEL_KEYS: Record<ProfileTool, MessageKey> = {
+  read: 'profiles.toolLabelRead',
+  grep: 'profiles.toolLabelGrep',
+  find: 'profiles.toolLabelFind',
+  ls: 'profiles.toolLabelLs',
+  list_workspace_files: 'profiles.toolLabelListWorkspaceFiles',
+  list_skills: 'profiles.toolLabelListSkills',
+  load_skill: 'profiles.toolLabelLoadSkill',
+  get_project_cost_report: 'profiles.toolLabelGetProjectCostReport',
+  inspect_session_trace: 'profiles.toolLabelInspectSessionTrace',
+  list_anomaly_sessions: 'profiles.toolLabelListAnomalySessions',
+  list_governance_events: 'profiles.toolLabelListGovernanceEvents',
+  write: 'profiles.toolLabelWrite',
+  edit: 'profiles.toolLabelEdit',
+  publish_artifact: 'profiles.toolLabelPublishArtifact',
+  publish_governance_briefing: 'profiles.toolLabelPublishGovernanceBriefing',
+  bash: 'profiles.toolLabelBash',
+  codemode: 'profiles.toolLabelCodemode',
+  delegate_agent: 'profiles.toolLabelDelegateAgent',
+  list_agents: 'profiles.toolLabelListAgents',
+  ask_user: 'profiles.toolLabelAskUser',
+  search_tools: 'profiles.toolLabelSearchTools',
+  generate_image: 'profiles.toolLabelImage',
+  classify_text: 'profiles.toolLabelDecision',
+  get_agent: 'profiles.toolLabelGetAgent',
+  create_agent: 'profiles.toolLabelCreateAgent',
+  update_agent: 'profiles.toolLabelUpdateAgent',
+  update_team: 'profiles.toolLabelUpdateTeam',
 }
 
-export function profileToolLabel(tool: string): string {
-  return TOOL_LABELS[tool as ProfileTool] ?? tool
+export function profileToolLabelKey(tool: ProfileTool): MessageKey {
+  return PROFILE_TOOL_LABEL_KEYS[tool]
+}
+
+export function profileToolLabel(tool: string, locale: Locale = 'en'): string {
+  const key = PROFILE_TOOL_LABEL_KEYS[tool as ProfileTool]
+  return key ? translate(locale, key) : tool
 }
 
 export function groupProfileTools(): ProfileToolGroup<ProfileTool>[]

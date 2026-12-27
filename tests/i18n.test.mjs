@@ -4,6 +4,8 @@ import test from 'node:test'
 import { chromium } from 'playwright-core'
 import { en } from '../apps/web/src/i18n/en.ts'
 import { zhCN } from '../apps/web/src/i18n/zh-CN.ts'
+import { PROFILE_TOOL_LABEL_KEYS, profileToolLabel } from '../apps/web/src/profile-tools.ts'
+import { PROFILE_TOOLS } from '../packages/protocol/index.ts'
 import {
   formatCurrencyForLocale,
   formatDateTimeForLocale,
@@ -48,6 +50,25 @@ test('zh-CN covers every English key without extras', () => {
 test('placeholders match across locales', () => {
   const names = text => [...text.matchAll(/\{(\w+)[,}]/g)].map(match => match[1]).sort().join(',')
   for (const key of Object.keys(en)) assert.equal(names(zhCN[key]), names(en[key]), key)
+})
+
+test('every built-in Profile tool has explicit English and zh-CN i18n labels (#214)', () => {
+  assert.deepEqual(Object.keys(PROFILE_TOOL_LABEL_KEYS).sort(), [...PROFILE_TOOLS].sort())
+  for (const tool of PROFILE_TOOLS) {
+    const key = PROFILE_TOOL_LABEL_KEYS[tool]
+    assert.ok(key in en, `missing English i18n key ${key} for tool ${tool}`)
+    assert.ok(key in zhCN, `missing zh-CN i18n key ${key} for tool ${tool}`)
+    const enLabel = profileToolLabel(tool, 'en')
+    const zhLabel = profileToolLabel(tool, 'zh-CN')
+    assert.ok(enLabel.trim().length > 0, `empty English label for tool ${tool}`)
+    assert.ok(zhLabel.trim().length > 0, `empty zh-CN label for tool ${tool}`)
+    assert.notEqual(enLabel, tool, `English label must not fall back to raw ID for ${tool}`)
+    assert.notEqual(zhLabel, tool, `zh-CN label must not fall back to raw ID for ${tool}`)
+    assert.doesNotMatch(enLabel, /^[a-z]+_[a-z_]+$/, `raw snake_case ID leaked in English label for ${tool}: ${enLabel}`)
+    assert.doesNotMatch(zhLabel, /^[a-z]+_[a-z_]+$/, `raw snake_case ID leaked in zh-CN label for ${tool}: ${zhLabel}`)
+  }
+  assert.equal(profileToolLabel('delegate_agent', 'zh-CN'), '委派智能体')
+  assert.equal(profileToolLabel('delegate_agent', 'en'), 'Delegate agent')
 })
 
 test('user-facing UI strings unify brand to Omatelier and terminology to Agent', () => {
@@ -517,6 +538,24 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
       const bodyText = await page.locator('body').innerText()
       assert.doesNotMatch(bodyText, /\b(?:common|nav|sidebar|settings|profiles|teams|plugins|mcp|skills|commands|memory|trace|evals)\.[a-zA-Z]+\b/)
     }
+
+    // Verify New Agent Tools tab in Chinese renders localized labels for every built-in tool with raw IDs only in tooltip (#214).
+    await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '智能体', exact: true }).click()
+    await page.getByRole('button', { name: '新建智能体' }).click()
+    const newAgentEditor = page.locator('section.profile-full-editor')
+    await newAgentEditor.waitFor()
+    await newAgentEditor.getByRole('tab', { name: '工具', exact: true }).click()
+    const zhToolsPanel = newAgentEditor.getByRole('tabpanel', { name: '工具' })
+    const zhToolsText = await zhToolsPanel.innerText()
+    assert.doesNotMatch(zhToolsText, /\b(?:delegate_agent|ask_user|search_tools|get_agent|create_agent|update_agent|update_team)\b/)
+    for (const tool of PROFILE_TOOLS) {
+      const label = profileToolLabel(tool, 'zh-CN')
+      const item = zhToolsPanel.locator(`label.profile-tool-item[title="${tool}"]`)
+      await item.waitFor()
+      assert.equal((await item.innerText()).trim(), label, `zh-CN tool label mismatch for ${tool}`)
+    }
+    await newAgentEditor.getByRole('button', { name: '取消' }).click()
+    await newAgentEditor.waitFor({ state: 'detached' })
 
     // Enable Harness Lab so Evaluations appears in Sidebar nav, then check Evaluations page, tabs, and dialogs in Chinese
     await page.getByRole('button', { name: '设置', exact: true }).click()
