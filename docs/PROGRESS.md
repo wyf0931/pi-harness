@@ -1,3 +1,15 @@
+## 2026-12-27 · 修复 `TeamProgressTree` 长工具状态胶囊挤换行右侧统计与展开按钮
+
+任务分支 `fix-team-progress-row-wrap`（`a09fa99`）已以 `git merge --no-ff` 合入本地 `develop`（`f5a9084`）。
+
+- **根因**：[TeamProgressTree.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamProgressTree.tsx) 中 `.team-progress-row` 启用了 `flex-wrap: wrap`，而 `.team-progress-tool`（当前运行工具/命令胶囊）仅有 `max-width: 280px` 未配置可压缩收缩（`flex: 0 1 auto; min-width: 0`），导致桌面宽屏下较长命令把右侧统计信息与 `>` 展开按钮单独挤到下一行。
+- **修复**：
+  - 将 `.team-progress-row` 拆分为左组 `.team-progress-main`（状态图标 / 角色 / 智能体 / 当前工具胶囊）与右组 `.team-progress-end`（耗时/步数/Token/上下文与 `>` 展开按钮绑定为不可拆分的整体）。
+  - [chat.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/chat.css) 在桌面保持单行对齐（`.team-progress-tool` 使用 `flex: 0 1 auto; min-width: 0; max-width: 280px` 动态省略截断），`560px` 以下窄屏允许整组折行但保持统计与 `>` 同行不孤立。
+  - [team-trace-and-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-trace-and-progress.test.mjs) 新增 1280×800 单行对齐/不溢出与 390×844 右组同行/无横向溢出 Chrome 几何回归测试。
+
+验证：`develop`（`f5a9084`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`OMA_SKIP_BUILD=1 node --test tests/team-trace-and-progress.test.mjs`（**5/5 PASS**）与 `git diff --check`。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，待用户在 `develop` 启动或重新打包后验收。
+
 ## 2026-12-27 · #214 补齐 New/Edit Agent Tools 区域全部内置工具多语言文案
 
 任务分支 `wyf0931/fix-i18n-new-edit-agent-tools-delegate_agent-id`（`5f30f62`）已以 `git merge --no-ff` 合入本地 `develop`（`3dad26d`）。
