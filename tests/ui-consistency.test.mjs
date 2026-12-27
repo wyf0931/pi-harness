@@ -22,6 +22,32 @@ test('web controls use the shared Select component and Overlay dialog', async ()
     'control dialogs should be rendered through the shared Overlay component')
 })
 
+test('every eval-*-list container used in web pages is defined by shared list styles', async () => {
+  const files = (await readdir('apps/web/src')).filter(file => file.endsWith('.tsx'))
+  const usedLists = new Map()
+  for (const file of files) {
+    const source = await readFile('apps/web/src/' + file, 'utf8')
+    for (const match of source.matchAll(/\b(eval-[a-z0-9-]+-list)\b/g)) {
+      if (!usedLists.has(match[1])) usedLists.set(match[1], new Set())
+      usedLists.get(match[1]).add(file)
+    }
+  }
+  assert.equal(usedLists.has('eval-cases-list'), true, 'evaluation pages should use the shared eval-cases-list container')
+  assert.equal(usedLists.has('eval-case-list'), false, 'eval-case-list is a typo of the shared eval-cases-list container')
+
+  const styleFiles = ['styles.css', ...(await readdir('apps/web/src/styles')).filter(file => file.endsWith('.css')).map(file => 'styles/' + file)]
+  const definedClasses = new Set()
+  for (const file of styleFiles) {
+    const css = await readFile('apps/web/src/' + file, 'utf8')
+    for (const match of css.matchAll(/\.(eval-[a-z0-9-]+)\b/g)) definedClasses.add(match[1])
+  }
+  const missing = [...usedLists.keys()].filter(className => !definedClasses.has(className))
+  assert.deepEqual(missing, [], 'eval list containers must match a CSS class definition')
+
+  const traceEvalsCss = await readFile('apps/web/src/styles/trace-evals.css', 'utf8')
+  assert.match(traceEvalsCss, /\.eval-cases-list[^{]*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*10px/)
+})
+
 test('Chrome dialogs focus the dialog surface and share non-native select styling', { timeout: 45_000 }, async () => {
   const working = await fixture()
   let browser
