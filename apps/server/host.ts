@@ -1,5 +1,5 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
-import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionBranchSendInput, SessionForkInput, SessionPinUpdate, SessionRename } from '../../packages/protocol/index.ts'
+import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionBranchSendInput, SessionForkInput, SessionPinUpdate, SessionRename, WorkspaceFilePreview, WorkspaceFilePreviewFormat, WorkspaceTreeEntry, WorkspaceTreeResponse } from '../../packages/protocol/index.ts'
 import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS, TOOL_APPROVAL_MODES } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
@@ -8,8 +8,8 @@ import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
 import { timingSafeEqual } from 'node:crypto'
-import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { mkdir, open, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { basename, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastify from 'fastify'
 import type { FastifyReply, FastifyRequest } from 'fastify'
@@ -454,6 +454,49 @@ async function listWorkspaceFiles(rootPath: string, query: string, limit: number
   matches.sort((a, b) => a.score - b.score || a.path.length - b.path.length || a.path.localeCompare(b.path))
   return matches.slice(0, limit).map(item => item.path)
 }
+const WORKSPACE_TREE_SKIP = new Set(['.git', 'node_modules', '.DS_Store'])
+const WORKSPACE_TREE_MAX_ENTRIES = 200
+const WORKSPACE_PREVIEW_MAX_BYTES = 128 * 1024
+const WORKSPACE_BINARY_PROBE_BYTES = 8 * 1024
+
+type WorkspacePathResolution =
+  | { ok: true; realRoot: string; realTarget: string; relPath: string }
+  | { ok: false; status: 400 | 404; error: string }
+
+async function resolveWorkspaceBoundedPath(rootPath: string, rawPath: string): Promise<WorkspacePathResolution> {
+  if (/[\0\\]/.test(rawPath) || rawPath.startsWith('/') || /(?:^|\/)\.\.(?:\/|$)/.test(rawPath)) {
+    return { ok: false, status: 400, error: 'Invalid workspace path' }
+  }
+  const normalized = rawPath.replace(/^\/+|\/+$/g, '')
+  let realRoot: string
+  try { realRoot = await realpath(rootPath) }
+  catch { return { ok: false, status: 404, error: 'Workspace directory not found' } }
+  const candidate = normalized ? resolve(realRoot, normalized) : realRoot
+  if (candidate !== realRoot && !candidate.startsWith(realRoot + sep)) {
+    return { ok: false, status: 400, error: 'Path escapes workspace root' }
+  }
+  let realTarget: string
+  try {
+    realTarget = await realpath(candidate)
+  } catch (cause) {
+    const code = cause && typeof cause === 'object' && 'code' in cause ? (cause as { code?: string }).code : undefined
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, status: 404, error: 'Path not found' }
+    return { ok: false, status: 400, error: 'Invalid workspace path' }
+  }
+  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + sep)) {
+    return { ok: false, status: 400, error: 'Path escapes workspace root' }
+  }
+  return { ok: true, realRoot, realTarget, relPath: normalized }
+}
+
+function workspacePreviewFormat(fileName: string): WorkspaceFilePreviewFormat {
+  const ext = extname(fileName).slice(1).toLowerCase()
+  if (ext === 'md' || ext === 'markdown' || ext === 'mdx') return 'markdown'
+  if (ext === 'html' || ext === 'htm') return 'html'
+  if (ext === 'svg') return 'svg'
+  return 'text'
+}
+
 server.get('/api/workspaces/:id/files', async (request, reply) => {
   const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
   const { q = '', limit = 20 } = z.object({
@@ -467,6 +510,112 @@ server.get('/api/workspaces/:id/files', async (request, reply) => {
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
   reply.header('Cache-Control', 'no-store')
   return { files: await listWorkspaceFiles(workspace.path, q, limit) }
+})
+server.get('/api/workspaces/:id/tree', async (request, reply): Promise<WorkspaceTreeResponse | FastifyReply> => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const { path: rawPath = '' } = z.object({ path: z.string().max(1024).optional() }).parse(request.query ?? {})
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  const resolved = await resolveWorkspaceBoundedPath(workspace.path, rawPath)
+  if (!resolved.ok) return reply.code(resolved.status).send({ error: resolved.error })
+  let targetStat
+  try { targetStat = await stat(resolved.realTarget) }
+  catch { return reply.code(404).send({ error: 'Directory not found' }) }
+  if (!targetStat.isDirectory()) return reply.code(400).send({ error: 'Path is not a directory' })
+  let dirEntries
+  try { dirEntries = await readdir(resolved.realTarget, { withFileTypes: true }) }
+  catch { return reply.code(400).send({ error: 'Could not read directory' }) }
+  const entries: WorkspaceTreeEntry[] = []
+  for (const entry of dirEntries) {
+    if (WORKSPACE_TREE_SKIP.has(entry.name)) continue
+    const absPath = join(resolved.realTarget, entry.name)
+    const relPath = resolved.relPath ? `${resolved.relPath}/${entry.name}` : entry.name
+    if (entry.isSymbolicLink()) {
+      try {
+        const realEntry = await realpath(absPath)
+        if (realEntry !== resolved.realRoot && !realEntry.startsWith(resolved.realRoot + sep)) continue
+        const info = await stat(realEntry)
+        if (info.isDirectory()) entries.push({ name: entry.name, path: relPath, kind: 'dir' })
+        else if (info.isFile()) entries.push({ name: entry.name, path: relPath, kind: 'file', size: info.size })
+      } catch {
+        continue
+      }
+      continue
+    }
+    if (entry.isDirectory()) {
+      entries.push({ name: entry.name, path: relPath, kind: 'dir' })
+    } else if (entry.isFile()) {
+      try {
+        const info = await stat(absPath)
+        entries.push({ name: entry.name, path: relPath, kind: 'file', size: info.size })
+      } catch {
+        continue
+      }
+    }
+  }
+  entries.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.name.localeCompare(b.name)
+  })
+  reply.header('Cache-Control', 'no-store')
+  return { path: resolved.relPath, entries: entries.slice(0, WORKSPACE_TREE_MAX_ENTRIES) }
+})
+server.get('/api/workspaces/:id/file-preview', async (request, reply): Promise<WorkspaceFilePreview | FastifyReply> => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const { path: rawPath } = z.object({ path: z.string().min(1).max(1024) }).parse(request.query ?? {})
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  const resolved = await resolveWorkspaceBoundedPath(workspace.path, rawPath)
+  if (!resolved.ok) return reply.code(resolved.status).send({ error: resolved.error })
+  let info
+  try { info = await stat(resolved.realTarget) }
+  catch { return reply.code(404).send({ error: 'File not found' }) }
+  if (!info.isFile()) return reply.code(400).send({ error: 'Path is not a file' })
+  const toRead = Math.min(info.size, WORKSPACE_PREVIEW_MAX_BYTES)
+  const buffer = Buffer.alloc(toRead)
+  let bytesRead = 0
+  if (toRead > 0) {
+    const handle = await open(resolved.realTarget, 'r')
+    try {
+      const readResult = await handle.read(buffer, 0, toRead, 0)
+      bytesRead = readResult.bytesRead
+    } finally {
+      await handle.close()
+    }
+  }
+  const sample = buffer.subarray(0, Math.min(bytesRead, WORKSPACE_BINARY_PROBE_BYTES))
+  const binary = sample.includes(0)
+  const name = basename(resolved.realTarget)
+  const truncated = !binary && info.size > WORKSPACE_PREVIEW_MAX_BYTES
+  reply.header('Cache-Control', 'no-store')
+  if (binary) {
+    return {
+      path: resolved.relPath,
+      name,
+      size: info.size,
+      binary: true,
+      truncated: false,
+      format: 'text',
+    }
+  }
+  return {
+    path: resolved.relPath,
+    name,
+    size: info.size,
+    binary: false,
+    truncated,
+    content: buffer.subarray(0, bytesRead).toString('utf8'),
+    format: workspacePreviewFormat(name),
+  }
+})
+server.get('/api/workspaces/:id/location', async (request, reply) => {
+  const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)
+  const { path: rawPath } = z.object({ path: z.string().min(1).max(1024) }).parse(request.query ?? {})
+  const workspace = workspaces.list().find(item => item.id === workspaceId)
+  if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
+  const resolved = await resolveWorkspaceBoundedPath(workspace.path, rawPath)
+  if (!resolved.ok) return reply.code(resolved.status).send({ error: resolved.error })
+  return { root: resolved.realRoot, path: resolved.realTarget }
 })
 server.get('/api/workspaces/:id/cost-report', async (request, reply) => {
   const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)

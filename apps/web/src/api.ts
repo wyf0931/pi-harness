@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceGitInfo, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceFilePreview, WorkspaceGitInfo, WorkspaceTreeResponse, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal, ...init } : {
@@ -44,6 +44,16 @@ export const api = {
     const suffix = query.toString()
     return request<WorkspaceFileList>(`/workspaces/${encodeURIComponent(workspaceId)}/files${suffix ? '?' + suffix : ''}`, undefined, signal)
   },
+  workspaceTree: (workspaceId: string, path = '', signal?: AbortSignal) => {
+    const query = new URLSearchParams()
+    if (path) query.set('path', path)
+    const suffix = query.toString()
+    return request<WorkspaceTreeResponse>(`/workspaces/${encodeURIComponent(workspaceId)}/tree${suffix ? '?' + suffix : ''}`, undefined, signal)
+  },
+  workspaceFilePreview: (workspaceId: string, path: string, signal?: AbortSignal) =>
+    request<WorkspaceFilePreview>(`/workspaces/${encodeURIComponent(workspaceId)}/file-preview?${new URLSearchParams({ path })}`, undefined, signal),
+  workspaceFileLocation: (workspaceId: string, path: string) =>
+    request<FileRevealTarget>(`/workspaces/${encodeURIComponent(workspaceId)}/location?${new URLSearchParams({ path })}`),
   sessions: () => request<Session[]>('/sessions'),
   create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) =>
     request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}), ...(stageRouting ? { stageRouting } : {}) }),
