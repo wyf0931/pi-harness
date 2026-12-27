@@ -553,7 +553,7 @@ test('UI E2E: Agents -> Local CLIs tab, permission warnings, extraArgs chips, Te
 
     // Verify Teams dialog lists Local CLIs in member selector
     await page.getByRole('button', { name: 'Teams' }).click()
-    await page.getByRole('button', { name: 'New team' }).click()
+    await page.getByRole('button', { name: 'New team' }).first().click()
     await page.locator('.team-node').first().click()
     const memberSelectBtn = page.locator('.team-seat button[aria-haspopup="listbox"]')
     await memberSelectBtn.click()
