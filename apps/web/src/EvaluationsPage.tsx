@@ -242,7 +242,7 @@ export function EvaluationsPage({ workspace, workspaces, profiles, teams, openSe
         <h3>{t('evals.emptyInboxTitle')}</h3>
         <p className="control-muted">{t('evals.emptyInboxDesc')}</p>
       </div>}
-      {anomalies.length > 0 && <div className="eval-case-list">
+      {anomalies.length > 0 && <div className="eval-cases-list">
         {anomalies.map(item => <article className="control-card eval-case-card" key={item.sessionId}>
           <div className="control-row">
             <strong className="grow">#{item.sessionId} · {item.title}</strong>
