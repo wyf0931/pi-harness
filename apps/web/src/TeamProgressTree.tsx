@@ -117,33 +117,37 @@ export function TeamProgressTree({
           return (
             <li key={node.id} className={`team-progress-node is-${node.status}`} data-kind={node.kind} data-status={node.status}>
               <div className="team-progress-row">
-                <NodeIcon status={node.status} />
-                <span className="team-progress-role">
-                  {node.kind === 'leader' ? t('teams.leader') : node.role}
-                </span>
-                <span className="team-progress-profile">{node.profileName}</span>
-                {node.status === 'running' && (node.currentActivity || node.currentTool) && (
-                  <span className="team-progress-tool" title={node.currentActivity ?? node.currentTool}>
-                    {node.currentActivity ?? node.currentTool}
+                <div className="team-progress-main">
+                  <NodeIcon status={node.status} />
+                  <span className="team-progress-role">
+                    {node.kind === 'leader' ? t('teams.leader') : node.role}
                   </span>
-                )}
-                <span className="team-progress-meta">
-                  {nodeElapsed ? nodeElapsed : null}
-                  {node.steps ? `${nodeElapsed ? ' · ' : ''}${node.steps} ${t('teams.stepsShort')}` : null}
-                  {tokens ? ` · ${tokens}` : null}
-                  {pct ? ` · ${pct}` : null}
-                </span>
-                {hasDetails && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs btn-square team-progress-toggle"
-                    aria-expanded={isOpen}
-                    aria-label={t('teams.toggleMemberDetails', { name: node.role })}
-                    onClick={() => setExpanded(current => ({ ...current, [node.id]: !current[node.id] }))}
-                  >
-                    {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
-                  </button>
-                )}
+                  <span className="team-progress-profile">{node.profileName}</span>
+                  {node.status === 'running' && (node.currentActivity || node.currentTool) && (
+                    <span className="team-progress-tool" title={node.currentActivity ?? node.currentTool}>
+                      {node.currentActivity ?? node.currentTool}
+                    </span>
+                  )}
+                </div>
+                <div className="team-progress-end">
+                  <span className="team-progress-meta">
+                    {nodeElapsed ? nodeElapsed : null}
+                    {node.steps ? `${nodeElapsed ? ' · ' : ''}${node.steps} ${t('teams.stepsShort')}` : null}
+                    {tokens ? ` · ${tokens}` : null}
+                    {pct ? ` · ${pct}` : null}
+                  </span>
+                  {hasDetails && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs btn-square team-progress-toggle"
+                      aria-expanded={isOpen}
+                      aria-label={t('teams.toggleMemberDetails', { name: node.role })}
+                      onClick={() => setExpanded(current => ({ ...current, [node.id]: !current[node.id] }))}
+                    >
+                      {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+                    </button>
+                  )}
+                </div>
               </div>
               {node.taskSummary && !isOpen && node.status === 'running' && (
                 <p className="team-progress-task" title={node.taskSummary}>{node.taskSummary}</p>
