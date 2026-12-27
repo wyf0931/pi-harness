@@ -9,7 +9,7 @@ import { useSlashMenu } from './SlashMenu.tsx'
 import { useMentionMenu } from './ComposerMentions.tsx'
 import { OnboardingCard, StarterChips } from './OnboardingCard.tsx'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ClipboardEvent, DragEvent, FormEvent, ReactNode } from 'react'
+import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Search, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
@@ -41,6 +41,24 @@ const stageActionLabelKeys: Record<StageAction, MessageKey> = {
 type SavedDraft = { text: string; attachments: File[]; error?: string }
 const savedDrafts = new Map<string, SavedDraft>()
 
+const SIDEBAR_WIDTH_KEY = 'ohmyagent.sidebar-width'
+const SIDEBAR_DEFAULT_WIDTH = 280
+const SIDEBAR_MIN_WIDTH = 220
+const SIDEBAR_MAX_WIDTH = 400
+
+function clampSidebarWidth(value: number) {
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.round(value)))
+}
+
+function readSidebarWidth() {
+  try {
+    const parsed = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    return Number.isFinite(parsed) && parsed > 0 ? clampSidebarWidth(parsed) : SIDEBAR_DEFAULT_WIDTH
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH
+  }
+}
+
 function draftKey(sessionId?: number) {
   return sessionId !== undefined ? String(sessionId) : 'draft'
 }
@@ -59,6 +77,8 @@ export function App() {
   const [draftWorkspace, setWorkspace] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ohmyagent.sidebar-collapsed') === 'true')
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
+  const [resizingSidebar, setResizingSidebar] = useState(false)
   const [skillDiscoveryRevision, setSkillDiscoveryRevision] = useState(0)
   const [prefill, setPrefill] = useState<{ text: string; id: string; profileId?: string }>({ text: '', id: '' })
   const [error, setError] = useState('')
@@ -362,7 +382,48 @@ export function App() {
     else navigate(draftRoute, {}, true)
   }
 
-  return <div className="app-shell" data-sidebar-collapsed={collapsed}>
+  function saveSidebarWidth(width: number) {
+    const clamped = clampSidebarWidth(width)
+    setSidebarWidth(clamped)
+    try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped)) } catch { /* ignore */ }
+  }
+
+  function resetSidebarWidth() {
+    setSidebarWidth(SIDEBAR_DEFAULT_WIDTH)
+    try { localStorage.removeItem(SIDEBAR_WIDTH_KEY) } catch { /* ignore */ }
+  }
+
+  function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || window.innerWidth <= 768) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    setResizingSidebar(true)
+    const onMove = (moveEvent: PointerEvent) => {
+      saveSidebarWidth(startWidth + (moveEvent.clientX - startX))
+    }
+    const onEnd = () => {
+      setResizingSidebar(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+  }
+
+  function handleSidebarResizeKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowRight') { event.preventDefault(); saveSidebarWidth(sidebarWidth + 10) }
+    else if (event.key === 'ArrowLeft') { event.preventDefault(); saveSidebarWidth(sidebarWidth - 10) }
+    else if (event.key === 'Home') { event.preventDefault(); saveSidebarWidth(SIDEBAR_MIN_WIDTH) }
+    else if (event.key === 'End') { event.preventDefault(); saveSidebarWidth(SIDEBAR_MAX_WIDTH) }
+    else if (event.key === 'Enter' || event.key === '0') { event.preventDefault(); resetSidebarWidth() }
+  }
+
+  return <div className="app-shell" data-sidebar-collapsed={collapsed}
+    style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
+    data-resizing={resizingSidebar ? 'true' : undefined}>
     {drawer && <button className="mobile-backdrop" aria-label={t('nav.closeSidebar')} onClick={() => setDrawer(false)} />}
     <aside id="navigation" className={drawer ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><BrandMark /> <span>Omatelier</span>
@@ -394,6 +455,21 @@ export function App() {
         },
       }} />
       <Slot name="sidebar.footer" props={{ page: showSettings ? 'settings' : page, open: openPage, updateAvailable }} />
+      <div
+        className="resize-handle sidebar-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('layout.resizeSidebar')}
+        aria-valuenow={sidebarWidth}
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH}
+        tabIndex={0}
+        title={t('layout.resizeSidebar')}
+        data-active={resizingSidebar ? 'true' : undefined}
+        onPointerDown={startSidebarResize}
+        onDoubleClick={resetSidebarWidth}
+        onKeyDown={handleSidebarResizeKey}
+      />
     </aside>
 
     <main className="main-pane">
@@ -437,6 +513,7 @@ export function App() {
         },
         useSkill: content => startDraft(content, workspace),
         useProfile: selection => startDraft('', workspace, selection),
+        startChat: () => startDraft('', workspace),
         diagnoseSession,
       }} />}
       {settings && <div className="conversation-host" hidden={Boolean(page)}><Conversation key={session?.id ?? 'draft'}

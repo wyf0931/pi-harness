@@ -2085,4 +2085,41 @@ export const en = {
   'discover.filterCommands': 'Commands',
   'discover.loading': 'Loading catalog…',
   'discover.empty': 'No matching catalog resources found.',
+
+  // Toast notifications
+  'toast.dismiss': 'Dismiss notification',
+  'toast.settingsSaved': 'Settings saved',
+  'toast.workspaceSaved': 'Default workspace saved',
+  'toast.agentSaved': 'Agent saved',
+  'toast.agentDeleted': 'Agent deleted',
+  'toast.teamSaved': 'Team saved',
+  'toast.teamDeleted': 'Team deleted',
+  'toast.automationSaved': 'Automation saved',
+  'toast.automationDeleted': 'Automation deleted',
+  'toast.mcpSaved': 'MCP server saved',
+  'toast.mcpDeleted': 'MCP server removed',
+  'toast.resourceInstalled': 'Installed {name}',
+  'toast.resourceUpgraded': 'Upgraded {name}',
+  'toast.resourceUninstalled': 'Uninstalled {name}',
+
+  // Actionable empty states
+  'empty.teamsTitle': 'No teams yet',
+  'empty.teamsDesc': 'Create a team to coordinate multiple agents on a shared task, or install one from Discover.',
+  'empty.browseDiscover': 'Browse Discover',
+  'empty.automationsTitle': 'No automations yet',
+  'empty.automationsDesc': 'Schedule an agent to run recurring checks, reports, or maintenance automatically.',
+  'empty.libraryTitle': 'No deliverables yet',
+  'empty.libraryDesc': 'Files written by agents and published outputs from your chats appear here automatically.',
+  'empty.startChat': 'Start a chat',
+  'empty.clearFilters': 'Clear filters',
+  'empty.mcpTitle': 'No MCP servers configured',
+  'empty.mcpDesc': 'Connect external tools and data sources via MCP, or browse curated servers in Discover.',
+  'empty.skillsTitle': 'No skills installed',
+  'empty.skillsDesc': 'Skills give agents reusable instructions and workflows. Browse Discover to install your first skill.',
+  'empty.extensionsTitle': 'No extensions installed',
+  'empty.extensionsDesc': 'Pi extensions add custom tools, lifecycle hooks, and commands. Browse Discover to explore available extensions.',
+
+  // Layout resize handles
+  'layout.resizeSidebar': 'Resize sidebar (double-click to reset)',
+  'layout.resizeDrawer': 'Resize drawer (double-click to reset)',
 } as const

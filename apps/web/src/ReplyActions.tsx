@@ -6,6 +6,7 @@ import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { useHarnessLab } from './plugins.tsx'
 import { SaveToEvalDialog } from './SaveToEvalDialog.tsx'
+import { useToast } from './Toast.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 export function ReplyActions({
@@ -24,6 +25,7 @@ export function ReplyActions({
   variant?: 'latest' | 'earlier'
 }) {
   const { locale, t, formatReplyTimestamp } = useI18n()
+  const toast = useToast()
   const developerTools = useHarnessLab()
   const isLatest = variant === 'latest'
   const [vote, setVote] = useState<ReplyVote | null>(null)
@@ -81,7 +83,11 @@ export function ReplyActions({
     try {
       const { feedback } = await api.feedback(sessionId, id, { vote: vote === next ? null : next })
       setVote(feedback?.vote ?? null)
-    } catch (cause) { setFeedbackError(errorText(cause)) }
+    } catch (cause) {
+      const msg = errorText(cause)
+      setFeedbackError(msg)
+      toast.error(msg)
+    }
     finally { setSaving(false) }
   }
 
@@ -93,7 +99,9 @@ export function ReplyActions({
       const child = await api.forkSession(sessionId, id)
       onForked(child)
     } catch (cause) {
-      setForkError(errorText(cause))
+      const msg = errorText(cause)
+      setForkError(msg)
+      toast.error(msg)
     } finally {
       setForking(false)
     }
@@ -106,10 +114,18 @@ export function ReplyActions({
     try {
       await onRegenerate()
     } catch (cause) {
-      setRegenerateError(errorText(cause))
+      const msg = errorText(cause)
+      setRegenerateError(msg)
+      toast.error(msg)
     } finally {
       setRegenerating(false)
     }
+  }
+
+  async function handleCopy() {
+    const ok = await copy(text)
+    if (ok) toast.success(t('chat.replyCopied'))
+    else toast.error(t('chat.copyReplyFailed'))
   }
 
   const forkLabel = forking ? t('chat.forkingReply') : forkDisabledReason ?? t('chat.forkReply')
@@ -122,7 +138,7 @@ export function ReplyActions({
       aria-label={t('chat.replyActionsAria')}
     >
       <button className="btn btn-ghost icon-button" type="button" aria-label={copied ? t('chat.replyCopied') : t('chat.copyReply')}
-        title={copied ? t('chat.replyCopied') : t('chat.copyReply')} onClick={() => void copy(text)}>
+        title={copied ? t('chat.replyCopied') : t('chat.copyReply')} onClick={() => void handleCopy()}>
         {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
       </button>
       {onForked && <button className="btn btn-ghost icon-button" type="button" aria-label={forkLabel}

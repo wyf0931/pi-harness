@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Eye, Folder, FolderOpen, MessageSquare, Search } from 'lucide-react'
+import { Download, Eye, FileText, Folder, FolderOpen, MessageSquare, MessageSquarePlus, Search } from 'lucide-react'
 import type { ArtifactPreview, ArtifactSummary, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { revealInFinder, useDesktopApp } from './desktop.ts'
 import { errorText, Overlay, useLoad } from './control-ui.tsx'
+import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { SelectMenu } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 import { useClipboardFeedback } from './useClipboardFeedback.ts'
 
 import { ArtifactContents, formatSize } from './ArtifactContents.tsx'
@@ -67,7 +70,7 @@ function writeLibraryFilters(filters: ReturnType<typeof readLibraryFilters>) {
   if (url.href !== location.href) history.replaceState(history.state, '', url)
 }
 
-export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: number) => void; workspaces: Workspace[] }) {
+export function ArtifactsPage({ openSession, workspaces, startChat }: { openSession: (id: number) => void; workspaces: Workspace[]; startChat?: () => void }) {
   const { t, formatDateTime } = useI18n()
   const desktop = useDesktopApp()
   const { data, error, setError } = useLoad(controls.artifacts)
@@ -160,10 +163,29 @@ export function ArtifactsPage({ openSession, workspaces }: { openSession: (id: n
       </div>
     </div>
     {error && <p role="alert">{error}</p>}
+    {!data && !error && <SkeletonList count={4} layout="rows" label={t('common.loading')} />}
     {(missingWorkspace || missingWorkspaceNotice) && <p role="status" className="control-muted">{t('library.workspaceRemoved')}</p>}
-    {total === 0 && data && <p className="control-empty">
-      {workspace && !scoped?.length ? t('library.emptyWorkspace') : (needle || kind !== 'all') ? t('library.emptySearch') : t('library.empty')}
-    </p>}
+    {total === 0 && data && ((workspace || needle || kind !== 'all')
+      ? <EmptyState
+        icon={<Search size={20} />}
+        title={workspace && !scoped?.length ? t('library.emptyWorkspace') : t('library.emptySearch')}
+        description={t('empty.libraryDesc')}
+        primaryAction={{
+          label: t('empty.clearFilters'),
+          variant: 'secondary',
+          onClick: () => updateFilters({ workspace: '', query: '', kind: 'all', page: 1 }),
+        }}
+      />
+      : <EmptyState
+        icon={<FileText size={22} />}
+        title={t('empty.libraryTitle')}
+        description={t('empty.libraryDesc')}
+        primaryAction={startChat ? {
+          label: t('empty.startChat'),
+          icon: <MessageSquarePlus size={15} aria-hidden="true" />,
+          onClick: startChat,
+        } : undefined}
+      />)}
     {!!paged?.length && <>
       <div ref={scrollRef} className="collection-table-scroll" role="region" aria-label={t('library.scrollAria')} tabIndex={0}>
         <table className="table collection-table" aria-label={t('library.heading')}>
@@ -218,6 +240,7 @@ export function ArtifactDialog({ preview, close, openSession }: {
   preview: ArtifactPreview; close: () => void; openSession?: (id: number) => void
 }) {
   const { t } = useI18n()
+  const toast = useToast()
   const desktop = useDesktopApp()
   const { copy, status } = useClipboardFeedback()
   const [actionError, setActionError] = useState('')
@@ -240,7 +263,11 @@ export function ArtifactDialog({ preview, close, openSession }: {
       <span role="status">{status === 'copied' ? t('common.copied') : ''}</span>
       {status === 'failed' && <span role="alert">{t('library.copyPreviewFailed')}</span>}
       {actionError && <span role="alert">{actionError}</span>}
-      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={() => void copy(text)}>{t('common.copy')}</button>}
+      {text !== undefined && <button className="btn btn-ghost" type="button" onClick={async () => {
+        const ok = await copy(text)
+        if (ok) toast.success(t('common.copied'))
+        else toast.error(t('library.copyPreviewFailed'))
+      }}>{t('common.copy')}</button>}
       {desktop && preview.source === 'file' && preview.path
         ? <button className="btn btn-ghost" type="button" onClick={() => void openFolder()}>
           <FolderOpen size={15} aria-hidden="true" />{t('common.openFolder')}</button>

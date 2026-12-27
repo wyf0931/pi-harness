@@ -1,12 +1,14 @@
 import { Fragment, useState } from 'react'
-import { ChevronDown, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
+import { ChevronDown, Compass, MessageSquarePlus, Pencil, Plus, Trash2, UsersRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, DEFAULT_TEAM_BUDGET, MAX_TEAM_MEMBERS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, AgentTeam, TeamBudget } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay } from './control-ui.tsx'
+import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+import { useToast } from './Toast.tsx'
 
 function formatBudgetSummary(budget?: TeamBudget) {
   if (!budget) return undefined
@@ -28,6 +30,7 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
   teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
 }) {
   const { t } = useI18n()
+  const toast = useToast()
   const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentTeam>()
   const [deleting, setDeleting] = useState<AgentTeam>()
@@ -51,7 +54,13 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
         : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />}
     </div>
     {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
-      {!teams.length && <p className="control-empty">{t('teams.empty')}</p>}
+      {!teams.length && <EmptyState
+        icon={<UsersRound size={22} />}
+        title={t('empty.teamsTitle')}
+        description={t('empty.teamsDesc')}
+        primaryAction={{ label: t('teams.newTeam'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setEditor('new') }}
+        secondaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
+      />}
       <div className="control-grid">
         {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
           <div className="control-row">
@@ -93,12 +102,13 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
       </div>
     </>}
     {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} close={() => setEditor(undefined)}
-      saved={team => { added(team); setEditor(undefined) }} />}
+      saved={team => { added(team); setEditor(undefined); toast.success(t('toast.teamSaved')) }} />}
     {deleting && <DeleteDialog title={t('teams.deleteTeamTitle')} action="Delete"
       description={t('teams.deleteTeamDesc', { name: deleting.name })}
       close={() => setDeleting(undefined)} remove={async () => {
         await controls.removeTeam(deleting.id)
         removed?.(deleting.id)
+        toast.info(t('toast.teamDeleted'))
       }} />}
   </div>
 }

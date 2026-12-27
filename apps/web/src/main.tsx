@@ -7,6 +7,7 @@ import { installImeCompositionTracking } from './keyboard.ts'
 import { App } from './App.tsx'
 import { builtins } from './builtins.tsx'
 import { startUiPlugins } from './plugins.tsx'
+import { ToastProvider } from './Toast.tsx'
 import './styles.css'
 
 installInputModality()
@@ -16,7 +17,7 @@ applyAppearance()
 applyLocale()
 const stopUiPlugins = startUiPlugins(builtins)
 const root = createRoot(document.getElementById('root')!)
-root.render(<App />)
+root.render(<ToastProvider><App /></ToastProvider>)
 if (import.meta.hot) import.meta.hot.dispose(() => {
   root.unmount()
   stopUiPlugins()

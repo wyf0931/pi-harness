@@ -50,7 +50,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     await themeSelect.click()
     assert.deepEqual(
       await settings.page().getByRole('option').allTextContents(),
-      ['Meta', 'Pinterest', 'Apple'],
+      ['Omatelier', 'Meta', 'Pinterest', 'Apple'],
     )
     await themeSelect.click()
 
@@ -64,7 +64,7 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
     const seenLightRails = new Set()
     const seenDarkBackgrounds = new Set()
 
-    for (const id of ['meta', 'pinterest', 'apple']) {
+    for (const id of ['omatelier', 'meta', 'pinterest', 'apple']) {
       await chooseOption(themeSelect, id)
       assert.equal(await page.locator('html').getAttribute('data-palette'), id)
 
@@ -113,8 +113,8 @@ test('Chrome switches pluggable color themes with consistent DeepSeek typography
       }
     }
 
-    assert.equal(seenLightRails.size, 3)
-    assert.equal(seenDarkBackgrounds.size, 3)
+    assert.equal(seenLightRails.size, 4)
+    assert.equal(seenDarkBackgrounds.size, 4)
 
     // Verify narrow screen (390px), stacked font sliders, and persistence after reload
     await page.setViewportSize({ width: 390, height: 844 })

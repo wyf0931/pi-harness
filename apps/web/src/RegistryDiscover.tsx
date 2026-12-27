@@ -15,6 +15,8 @@ import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } 
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
+import { SkeletonList } from './Skeleton.tsx'
+import { useToast } from './Toast.tsx'
 
 export const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
   skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills' },
@@ -52,6 +54,7 @@ export function useRegistryDiscover({
   enabled?: boolean
 }) {
   const { locale, t } = useI18n()
+  const toast = useToast()
   const [localQuery, setLocalQuery] = useState('')
   const effectiveQuery = query ?? localQuery
   const setEffectiveQuery = onQueryChange ?? setLocalQuery
@@ -152,8 +155,11 @@ export function useRegistryDiscover({
       }
       await onChanged()
       await load()
+      toast.success(t(mode === 'upgrade' ? 'toast.resourceUpgraded' : 'toast.resourceInstalled', { name: noticeName }))
     } catch (cause) {
-      setError(errorText(cause))
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
       throw cause
     } finally {
       setBusyId('')
@@ -175,12 +181,16 @@ export function useRegistryDiscover({
         } : {}),
         workspace,
       })
+      const uninstalledName = kind === 'skill' ? entry.installRef : entry.name
       setUninstalling(undefined)
-      setNotice(t('registry.uninstalledNotice', { name: kind === 'skill' ? entry.installRef : entry.name }))
+      setNotice(t('registry.uninstalledNotice', { name: uninstalledName }))
       await onChanged()
       await load()
+      toast.info(t('toast.resourceUninstalled', { name: uninstalledName }))
     } catch (cause) {
-      setError(errorText(cause))
+      const msg = errorText(cause)
+      setError(msg)
+      toast.error(msg)
       throw cause
     } finally {
       setBusyId('')
@@ -265,7 +275,7 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
       </p>
     ))}
 
-    {loading && !catalog && <p className="control-muted" role="status">{t('registry.loadingRegistries', { kind: pluralLabel })}</p>}
+    {loading && !catalog && <SkeletonList count={4} label={t('registry.loadingRegistries', { kind: pluralLabel })} />}
     {catalog && catalog.entries.length === 0 && (
       <p className="control-empty">{t('registry.empty', { kind: pluralLabel })}</p>
     )}
