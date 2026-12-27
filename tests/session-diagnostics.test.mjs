@@ -210,6 +210,9 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
     // 4. Chrome UI: Evaluations -> Inbox tab & Trace -> Diagnose button
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.addInitScript(() => {
+      localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools')
+    })
     await page.goto(`${host.url}/?page=evaluations`)
     const inboxTab = page.getByRole('tab', { name: /Inbox \(\d+\)/ })
     await inboxTab.click()

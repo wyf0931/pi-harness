@@ -1,3 +1,30 @@
+## 2026-12-27 · Wave 0–3 全面架构、安全、体验与美学升级（20 项全部合入 `develop`）
+
+按 [Pi Roam 对标研究与 Omatelier 全面体检报告](pi-roam-benchmark-and-product-audit.md) 的 4 波次路线图，全部 20 项均已在独立分支/worktree 开发并通过自测，串行以 `git merge --no-ff` 合入本地 `develop`：
+
+- **Wave 0 — 安全、进程锁、扩展诚实度、F03 工具审批与品牌统一**
+  - **W0-4**（合入 `e291a1c`）：清除面向用户的 `Pi` / `profile` 文案残留（统一 `Omatelier` 与 `Agent` / `智能体`），将 `diagnoseSession` 改为基于工具能力的国际化通用模板。
+  - **W0-2 / W0-3 / W0-5**（合入 `38b3e6b`）：新增 `apps/server/data-dir-lock.ts` 独占锁；`resource-registry` 加 `--ignore-scripts`；Eval 命令评分器与 Pi Extension `piApi.exec` 经 `SandboxManager.runCommand()` 沙箱执行；Tauri 启用严格 CSP 并支持可选 `PI_HOST_TOKEN` 鉴权与 `GET /api/health`；修复 `pi-extension-bridge` 死钩子（`before_agent_start` / `agent_start`）与可运行命令注册。
+  - **W0-1 / F03**（合入 `b489200`，验证证据 `cc837b7`）：落地基于 Pi Durable `ToolTask.beforeTool` 的交互式工具审批（`ToolApprovalCard`、脱敏预览、24h TTL、并发序列化、重启恢复、侧栏等待提示与 `Settings → Conversation → Guardrails` 选择器），`npm run verify:feature -- F03` 通过（`passing`，4/4）。
+- **Wave 1 — 前 60 秒引导、现代 Composer、全轮次操作、`⌘K` 与 Studio/Harness Lab 分层**
+  - **W1-1 / W1-2 / W1-3**（合入 `fdd05ff`）：新增 `OnboardingCard` 2 步内联引导与 Starter Chips；附件上限提升至 8 文件 / 10 MiB（body 16 MiB），支持拖拽、`⌘V` 贴图、`GET /api/workspaces/:id/files` 与 IME 安全 `@` 引用；历史助手消息支持 Copy/Fork，最新回复支持 Regenerate，用户消息支持 Edit & Resend（`POST /api/sessions/:id/branch-send`），运行态单按 `Esc` 提示再按停止。
+  - **W1-4 / W1-5 / W1-6**（合入 `9aa585f`）：新增全局 `⌘K` `CommandPalette`；`developer-tools` 重塑为默认关闭的 **Harness Lab**（Studio 模式隐藏 `Evaluations`、`Save to eval`、`Trace`、`Git` worktree、`Session stats`、`Worktree default` 与 `OTLP`，并收敛 `Conversation` 高级调参）；8 标签 Agent 弹窗升级为全页编辑器 + `Advanced settings` 折叠；新增统一 `Plugins → Discover` 资源中心。
+- **Wave 2 — 品牌原生主题、视觉工艺、P0 自动门禁、持久化与性能重构**
+  - **W2-3 / W2-4 / W2-5**（合入 `e0860ff`）：密钥分离至 `0o600` `secrets.json`（`preferences.json` 升为 `schemaVersion: 2`）；Skill mtime 缓存、Governance JSONL 增量索引、`pi.artifacts()` 与 Team 已完成成员缓存及 3s worktree 校验缓存；停止已完成 `TracePanel` 轮询，Eval 忙等替换为 watch/signal 等待；从 `packages/pi-adapter/index.ts` 拆出 `builtin-tools.ts` / `session-files.ts` / `team-telemetry.ts`；归档 `2026-12-24` 之前记录至 [PROGRESS-archive.md](PROGRESS-archive.md)。
+  - **W2-1 / W2-2**（合入 `fa079cd`）：新增并默认启用 `Omatelier` 品牌主题（靛蓝+暖白/深石墨，4 套主题全部通过 `validate:themes`）；上线 `Toast`、`Skeleton`、`EmptyState`、微动效（尊重 `prefers-reduced-motion`）与可拖拽侧栏/抽屉宽；清理组件 CSS 裸 Hex 并按域拆分为 `apps/web/src/styles/{layout,chat,controls,trace-evals,overlays}.css`；在 `npm run lint` 接入 `scripts/check-ui-quality.mjs`。
+- **Wave 3 — 沙箱交互式 Canvas、工作区文件树、Linux 沙箱后端与插件架构 RFC**
+  - **W3-2 / W3-4**（合入 `716c747`）：新增 Linux `bubblewrap`（`linux-bwrap`）后端与纯函数 `buildLinuxBwrapArgs()` 单元测试；输出 [rfc-unified-plugin-architecture.md](rfc-unified-plugin-architecture.md)。
+  - **W3-1 / W3-3**（合入 `0c91292`）：`publish_artifact` 支持 `format: 'markdown' | 'html' | 'svg'`；新增强沙箱 `InteractiveCanvas`（`sandbox="allow-scripts"`、无 `allow-same-origin`、严格 CSP、预览/源码/桌面/390px/全屏/复制/下载），接入代码块、Library 与 ChatFiles；右侧抽屉新增全模式可用的 `Explorer` 文件树与内联预览（支持一键 `@` 提及，后端 `GET /api/workspaces/:id/tree`、`/file-preview`、`/location` 严格 `realpath` 边界校验）。
+
+验证（`develop`）：
+- `npm run validate:themes`：PASS（4 套主题 × 19 tokens × 5 对比度规则）
+- `npm run validate:registry`：PASS（36 skills / 2 commands / 3 mcp / 3 extensions / 12 agents / 2 teams）
+- `npm run check`、`npm run check:rust`、`npm run lint`（含 `check-ui-quality.mjs`：0 warnings / 0 errors、0 raw `<select>`、0 unauthorized `<dialog>`、0 raw hex）：全部 PASS
+- `npm run build` + 13 套核心测试套件（`w0-security-and-lock`、`tool-approval`、`w1-composer-onboarding`、`w1-command-palette-and-ia`、`w2-visual-craft-and-gates`、`w2-persistence-and-perf`、`w3-canvas-and-explorer`、`linux-sandbox-backend`、`themes`、`i18n`、`ui-consistency`、`shortcuts`、`session-diagnostics`）：**49/49 PASS**（修复 2 项旧 Trace 测试 `ohmyagent.enabled-ui-plugins` 使用 `'developer-tools'` 字符串以适配 Studio 默认模式）
+- `npm run verify:feature -- F03`：`F03 passing`（4/4）
+
+未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`（Tauri Rust 已通过 `cargo fmt --check` 与 `cargo test` 12/12）；Linux `bwrap` 仅在 macOS 上通过纯参数构建与 mock 平台验证，未在真实 Linux 内核实跑；未用真实云端模型实跑全流程人工 UAT，待用户在 `develop` 上启动或重新打包后验收。
+
 ## 2026-12-26 · #209 修复点击外部 HTTP/HTTPS 链接在应用内跳转导致页面被劫持（统一交系统浏览器打开）
 
 任务分支 `fix-209-external-links-browser`（`b69cb5a`）已以 `git merge --no-ff` 合入本地 `develop`（`edc62a4`）。

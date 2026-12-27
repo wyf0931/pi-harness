@@ -6,6 +6,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Durable interactive tool approval (`F03`, W0-1)**: inline Tonal Minimalism `ToolApprovalCard` gated via Pi Durable `ToolTask.beforeTool` with stable approval IDs, redacted arguments, 24-hour TTL auto-expiry, atomic concurrent decision serialization, restart recovery, sidebar waiting indicator, and `Settings → Conversation → Guardrails` mode selector (`off` / `destructive` / `side-effects`).
+- **First-run 2-step inline onboarding & starter chips (W1-1)**: unconfigured users complete provider credentials and default model selection directly inside the empty chat canvas; configured canvases show `chat.heroSubtitle` and 4 clickable starter prompt chips.
+- **Modern Composer (W1-2)**: drag-and-drop uploads, `⌘V` screenshot/file paste, raised limits (`8` files / `10 MiB`, `16 MiB` request body limit), `GET /api/workspaces/:id/files`, and IME-safe `@` workspace file & skill mention autocomplete.
+- **Full-turn transcript actions (W1-3)**: hover/focus Copy & Fork on every earlier assistant message, Regenerate on the latest reply, inline Edit & Resend on user messages (`POST /api/sessions/:id/branch-send`), and a subtle `Press Esc again to stop` pill hint on single `Esc` while running.
+- **Global `⌘K` Command Palette (W1-4)**: centered fuzzy-searchable palette (`Overlay`) for quick actions, navigation (including `Evaluations` in Studio Mode), starting chats with any Agent/Team, switching workspaces, jumping to recent chats, and opening Settings sections.
+- **Full-Page Agent Editor & Unified Discover Catalog (W1-6)**: replaced the 8-tab Agent modal with a spacious full-page editor (collapsible `Advanced settings` disclosure, sticky footer) and added a unified `Plugins → Discover` catalog with live search and filter pills across all 6 resource types.
+- **Signature `Omatelier` default theme & visual craft polish (W2-1)**: added the indigo/alabaster/charcoal `Omatelier` palette (now default across Light/Dark, passing all 19 tokens and 5 WCAG contrast rules), global `ToastProvider`, `Skeleton` loaders, actionable `EmptyState` CTAs, subtle reduced-motion-safe transitions, and resizable desktop Sidebar & right drawer handles with double-click reset.
+- **Sandboxed Interactive Canvas & Workspace File Explorer (W3-1, W3-3)**: added `format: 'markdown' | 'html' | 'svg'` support to `publish_artifact`; built strictly isolated `InteractiveCanvas` (`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` with zero `allow-same-origin` and injected strict CSP, Preview/Source, Desktop/Mobile 390px, Fullscreen, Copy, Download) accessible from fenced `html`/`svg` code blocks, `Library`, and `ChatFiles`; added lazy-expanding `Explorer` tab in the right drawer with inline preview and one-click `@` mention insertion (`GET /api/workspaces/:id/tree`, `/file-preview`, `/location`).
+- **Linux `bubblewrap` OS sandbox backend & unified plugin RFC (W3-4, W3-2)**: added pure, auditable `buildLinuxBwrapArgs()` and `createLinuxBwrapBackend()` auto-selected on Linux, plus `docs/rfc-unified-plugin-architecture.md`.
+
+### Changed
+
+- **Studio Mode vs. Harness Lab progressive disclosure & Settings consolidation (W1-5)**: `developer-tools` (Harness Lab) now defaults to OFF for fresh users, hiding `Evaluations` nav, `Save to eval` reply icon, `Trace`, `Git` worktrees, `Session stats`, `Worktree default`, and `OpenTelemetry (OTLP)` (moved out of `General` into `Settings → Harness Lab`); Conversation numeric tuning knobs collapse into `Advanced tuning`.
+- **Brand & copy unification (W0-4)**: replaced user-facing `Pi` chat/workbench copy with `Omatelier`, standardized `profile` UI strings to `Agent` / `智能体`, and replaced hardcoded personal `diagnoseSession` prompts with localized capability-based selection.
+- **Persistence modernization, caching & modularization (W2-3, W2-4, W2-5)**: separated secrets into `0o600` `secrets.json` with transparent migration and `schemaVersion: 2` on `preferences.json`; added mtime cache for skill discovery, incremental version index for `governance/events.jsonl`, `(conversationId, lastEntryId)` caching for `pi.artifacts()` and completed Team children, and 3s TTL worktree validation cache; stopped unconditional `TracePanel` polling on terminal runs and replaced Eval 150ms busy-wait with watch/signal wait; extracted `builtin-tools.ts`, `session-files.ts`, and `team-telemetry.ts` from `packages/pi-adapter/index.ts`; archived pre-`2026-12-24` entries from `docs/PROGRESS.md` into `docs/PROGRESS-archive.md`.
+- **Modular CSS & automated P0 UI quality lint gate (W2-2)**: extracted raw hex colors into semantic tokens, split `styles.css` into `apps/web/src/styles/{layout,chat,controls,trace-evals,overlays}.css`, and added `scripts/check-ui-quality.mjs` to `npm run lint`.
+
+### Fixed
+
+- **Pi Extension Bridge honesty & dead wiring (W0-5)**: actually invoke `before_agent_start` and `agent_start` hooks in `GenerationTask.beforeRequest`, wire runnable `registerCommand` entries into `manageCommands` / `POST /api/commands/run`, remove dead `server.registerCommand` decorator, and accurately report unsupported `on:<event>` hooks and metadata-only commands.
+
+### Security
+
+- **`dataDir` exclusive process lock (W0-3)**: `apps/server/data-dir-lock.ts` atomically locks `<dataDir>/.host.lock` (`0o600`, PID liveness check, stale lock recovery, clean release) to prevent concurrent Host corruption or double-fired automations.
+- **Sandbox, supply-chain, CSP & optional auth hardening (W0-2)**: added `--ignore-scripts` to `npm install`/`npm uninstall` in `resource-registry.ts`; routed Eval command/outcome graders and Pi Extension `piApi.exec` through `SandboxManager.runCommand(...)` (fail-closed); replaced Tauri `csp: null` with a strict CSP; added optional `PI_HOST_TOKEN` Bearer / `HttpOnly; SameSite=Strict` cookie authentication and `GET /api/health` wired into the Tauri desktop shell.
+
 ## [0.10.1] - 2026-12-26
 
 ### Changed

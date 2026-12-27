@@ -357,6 +357,9 @@ test('W2-4.1: TracePanel stops polling terminal runs and polls only while active
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (existsSync(chrome) ? chrome : undefined) })
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.addInitScript(() => {
+    localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools')
+  })
 
   const now = 1_800_000_000_000
   let traceRequests = 0
