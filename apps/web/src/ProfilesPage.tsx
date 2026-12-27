@@ -9,7 +9,7 @@ import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
 import { useHarnessLab } from './plugins.tsx'
-import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
+import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabelKey } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
@@ -726,14 +726,7 @@ function ToolChoices({
   const id = useId()
   const groups = groupProfileTools(PROFILE_TOOLS)
   function toolName(tool: ProfileTool) {
-    if (tool === 'generate_image') return t('profiles.toolLabelImage')
-    if (tool === 'classify_text') return t('profiles.toolLabelDecision')
-    if (tool === 'list_workspace_files') return t('profiles.toolLabelListWorkspaceFiles')
-    if (tool === 'list_skills') return t('profiles.toolLabelListSkills')
-    if (tool === 'load_skill') return t('profiles.toolLabelLoadSkill')
-    if (tool === 'list_agents') return t('profiles.toolLabelListAgents')
-    if (tool === 'publish_artifact') return t('profiles.toolLabelPublishArtifact')
-    return profileToolLabel(tool)
+    return t(profileToolLabelKey(tool))
   }
   const memorySummary = memoryEnabled
     ? (memoryMode === 'direct' ? t('profiles.toolsExternalMemoryDirect') : t('profiles.toolsExternalMemoryDeferred'))
@@ -751,7 +744,7 @@ function ToolChoices({
           <span className="profile-tool-group-description">{t(toolGroupKeys[group.id].desc)}</span>
         </div>
         <div className="profile-tool-grid">
-          {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool}>
+          {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool} title={tool}>
             <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
               defaultChecked={selected.includes(tool)} />
             <span>{toolName(tool)}</span>

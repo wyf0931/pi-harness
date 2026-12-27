@@ -66,7 +66,10 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   assert.equal(profileToolLabel('list_agents'), 'List agents')
   assert.equal(profileToolLabel('publish_artifact'), 'Publish artifact')
   assert.equal(profileToolLabel('ask_user'), 'Ask user')
-  assert.equal(profileToolLabel('search_tools'), 'search_tools')
+  assert.equal(profileToolLabel('search_tools'), 'Search tools')
+  assert.equal(profileToolLabel('delegate_agent'), 'Delegate agent')
+  assert.equal(profileToolLabel('delegate_agent', 'zh-CN'), '委派智能体')
+  assert.equal(profileToolLabel('search_tools', 'zh-CN'), '搜索工具')
 })
 
 test('groupProfileSkills and groupProfileExtensions group cleanly without duplicates and simplify 0-tool / TUI extensions', () => {
@@ -318,11 +321,11 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await page.setViewportSize({ width: 1280, height: 800 })
 
     // Select and deselect tools across every group (no System group).
-    await panel.getByRole('checkbox', { name: 'grep', exact: true }).uncheck()
-    await panel.getByRole('checkbox', { name: 'write', exact: true }).uncheck()
-    await panel.getByRole('checkbox', { name: 'bash', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'Search text', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'Write file', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'Shell command', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).uncheck()
-    await panel.getByRole('checkbox', { name: 'search_tools', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Search tools', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Image generation', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Decision model', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'List agents', exact: true }).uncheck()
@@ -351,7 +354,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     }
 
     // Toggle across groups again, save, reload, and verify persistence.
-    await editPanel.getByRole('checkbox', { name: 'write', exact: true }).check()
+    await editPanel.getByRole('checkbox', { name: 'Write file', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'Decision model', exact: true }).uncheck()
     await editPanel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'List agents', exact: true }).check()
