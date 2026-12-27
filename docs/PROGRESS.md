@@ -1,3 +1,12 @@
+## 2026-12-27 · #214 补齐 New/Edit Agent Tools 区域全部内置工具多语言文案
+
+任务分支 `wyf0931/fix-i18n-new-edit-agent-tools-delegate_agent-id`（`5f30f62`）已以 `git merge --no-ff` 合入本地 `develop`（`3dad26d`）。
+
+- **根因与修复**：在 [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 为 `PROFILE_TOOLS` 全集 27 个内置工具补齐 `profiles.toolLabel*` key（含 `delegate_agent`、`ask_user`、`search_tools`、`get_agent`、`create_agent`、`update_agent`、`update_team` 以及核心文件/脚本短词）；在 [profile-tools.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/profile-tools.ts) 建立类型完备的 `PROFILE_TOOL_LABEL_KEYS: Record<ProfileTool, MessageKey>` 统一中英文来源，移除重复 `TOOL_LABELS` 字典；在 [ProfilesPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ProfilesPage.tsx) 将 7 分支 `if` 链替换为 `t(profileToolLabelKey(tool))`，并在工具标签上加 `title={tool}` 保留悬停查看原始 ID。
+- **回归测试**：[tests/i18n.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/i18n.test.mjs) 新增全集覆盖与禁止原始 snake_case ID 泄漏断言，并在中文 Chrome 用例中核对新建智能体 Tools 面板全部 27 个工具的中文标签与 `title` 提示；同步更新 [tests/profile-tools-groups.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/profile-tools-groups.test.mjs) 与 [tests/profiles.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/profiles.test.mjs) 的英文标签断言。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 通过）、`npm run build`、`git diff --check` 以及 `tests/i18n.test.mjs`、`tests/profile-tools-groups.test.mjs`（**16/16 PASS**，含 Chrome 端到端中英文校验）；合入 `develop` 后复跑 `npm run check`、`npm run lint`、`git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，`tests/profiles.test.mjs` 仅同步更新了 4 处复选框文案选择器未全量实跑，待用户在 `develop` 做 UAT。
+
 ## 2026-12-27 · #213 修复 Evaluations → Inbox 异常会话卡片之间缺少纵向间距
 
 任务分支 `fix-evaluations-inbox-gap-eval-case-list-eval-ca`（`1f99946`）已以 `git merge --no-ff` 合入本地 `develop`（`a6c182f`）。
