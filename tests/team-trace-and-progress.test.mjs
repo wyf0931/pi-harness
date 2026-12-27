@@ -579,3 +579,116 @@ test('#207: Orchestrator worker write files appear in Chat files/Library and cli
     await temporary.close()
   }
 })
+
+test('TeamProgressTree keeps long running tool pill from wrapping right-side stats and toggle', { timeout: 60_000 }, async () => {
+  const temporary = await fixture()
+  let browser
+  try {
+    const host = await temporary.start({ coding: false })
+    const { workspaces } = await json(host, '/settings')
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id },
+    })
+
+    const now = Date.now()
+    const snapshot = {
+      session,
+      busy: true,
+      hasOlder: false,
+      messages: [
+        { id: 'u1', kind: 'user', text: 'Run all requested changes and verify.' },
+      ],
+      inbox: [],
+      teamProgress: {
+        teamId: 'team-wrap-check',
+        teamName: 'Engineering & RAG Squad',
+        mode: 'orchestrator',
+        status: 'working',
+        startedAt: now - 1_733_000,
+        lastActivityAt: now,
+        nodes: [
+          {
+            id: 'worker-long',
+            kind: 'delegated',
+            role: 'Architect & Engineer',
+            profileId: 'coder',
+            profileName: 'coder',
+            status: 'running',
+            startedAt: now - 1_733_000,
+            lastActivityAt: now,
+            steps: 50,
+            currentTool: 'bash',
+            currentActivity: 'bash · cd /Users/scott/.pi-harness/worktrees/very-long-workspace-name && git diff --cached --stat',
+            taskSummary: 'Implement requested features, verify tests, and prepare clean commit.',
+            usage: { inputTokens: 3_000_000, outputTokens: 666_000, totalTokens: 3_666_000 },
+            contextUsage: { totalTokens: 11_000, contextWindow: 100_000, systemTokens: 1_000, toolTokens: 2_000, messageTokens: 8_000 },
+          },
+        ],
+      },
+    }
+
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.route(`**/api/sessions/${session.id}/events`, route => {
+      route.fulfill({
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache',
+        },
+        body: `data: ${JSON.stringify(snapshot)}\n\n`,
+      })
+    })
+
+    await page.goto(`${host.url}/?session=${session.id}`)
+    const node = page.locator('.team-progress-node').first()
+    await node.waitFor()
+
+    // Desktop 1280x800: role, tool pill, meta stats, and toggle chevron stay on ONE single line.
+    const desktopMetrics = await node.evaluate(el => {
+      const card = el.closest('.team-progress-tree').getBoundingClientRect()
+      const role = el.querySelector('.team-progress-role').getBoundingClientRect()
+      const tool = el.querySelector('.team-progress-tool').getBoundingClientRect()
+      const meta = el.querySelector('.team-progress-meta').getBoundingClientRect()
+      const toggle = el.querySelector('.team-progress-toggle').getBoundingClientRect()
+      return {
+        cardLeft: card.left,
+        cardRight: card.right,
+        roleTop: role.top,
+        toolTop: tool.top,
+        toolRight: tool.right,
+        toolLeft: tool.left,
+        metaTop: meta.top,
+        metaRight: meta.right,
+        toggleTop: toggle.top,
+        toggleRight: toggle.right,
+        scrollWidth: document.documentElement.scrollWidth,
+      }
+    })
+    assert.ok(Math.abs(desktopMetrics.roleTop - desktopMetrics.toolTop) <= 8, `role and tool should align on one line: ${JSON.stringify(desktopMetrics)}`)
+    assert.ok(Math.abs(desktopMetrics.roleTop - desktopMetrics.metaTop) <= 8, `role and meta should align on one line: ${JSON.stringify(desktopMetrics)}`)
+    assert.ok(Math.abs(desktopMetrics.roleTop - desktopMetrics.toggleTop) <= 8, `role and toggle should align on one line: ${JSON.stringify(desktopMetrics)}`)
+    assert.ok(desktopMetrics.toolRight <= desktopMetrics.cardRight && desktopMetrics.toolLeft >= desktopMetrics.cardLeft, `tool pill must stay within card bounds: ${JSON.stringify(desktopMetrics)}`)
+    assert.ok(desktopMetrics.toggleRight <= desktopMetrics.cardRight, `toggle chevron must stay within card bounds: ${JSON.stringify(desktopMetrics)}`)
+    assert.ok(desktopMetrics.scrollWidth <= 1280, `desktop must have no horizontal overflow: ${desktopMetrics.scrollWidth}`)
+
+    // Mobile 390x844: meta stats and toggle chevron stay glued on the same line (never orphan '>'), zero horizontal overflow.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(150)
+    const mobileMetrics = await node.evaluate(el => {
+      const meta = el.querySelector('.team-progress-meta').getBoundingClientRect()
+      const toggle = el.querySelector('.team-progress-toggle').getBoundingClientRect()
+      return {
+        metaTop: meta.top,
+        toggleTop: toggle.top,
+        scrollWidth: document.documentElement.scrollWidth,
+      }
+    })
+    assert.ok(Math.abs(mobileMetrics.metaTop - mobileMetrics.toggleTop) <= 8, `meta and toggle must stay on same line at 390px: ${JSON.stringify(mobileMetrics)}`)
+    assert.ok(mobileMetrics.scrollWidth <= 390, `390px mobile must have no horizontal overflow: ${mobileMetrics.scrollWidth}`)
+  } finally {
+    await browser?.close()
+    await temporary.close()
+  }
+})
