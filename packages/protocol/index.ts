@@ -253,6 +253,26 @@ export type SessionBranchSendInput = {
   preserveFiles?: boolean
 }
 export type WorkspaceFileList = { files: string[] }
+export type WorkspaceTreeEntry = {
+  name: string
+  path: string
+  kind: 'dir' | 'file'
+  size?: number
+}
+export type WorkspaceTreeResponse = {
+  path: string
+  entries: WorkspaceTreeEntry[]
+}
+export type WorkspaceFilePreviewFormat = 'markdown' | 'html' | 'svg' | 'text'
+export type WorkspaceFilePreview = {
+  path: string
+  name: string
+  size: number
+  binary: boolean
+  truncated: boolean
+  content?: string
+  format: WorkspaceFilePreviewFormat
+}
 export type Session = {
   team?: ProfileRef
   profile?: ProfileRef
@@ -1106,7 +1126,8 @@ export type TeamInput = {
 export type AgentTeam = TeamInput & { id: string }
 export type TeamArtifact = { id: string; kind: 'team-artifact'; label: string; role: string; text: string; failed: boolean; upstream?: string[] }
 
-export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'html' | 'unsupported' | 'image'
+export type ArtifactFormat = 'markdown' | 'html' | 'svg'
+export type ArtifactKind = 'markdown' | 'code' | 'csv' | 'text' | 'html' | 'svg' | 'unsupported' | 'image'
 export type ArtifactSummary = {
   id: number
   sessionId: number
@@ -1118,6 +1139,7 @@ export type ArtifactSummary = {
   createdAt?: number
   size?: number
   kind: ArtifactKind
+  format?: ArtifactFormat
   mime: string
   path?: string
   excerpt?: boolean
@@ -1133,6 +1155,7 @@ export type ChatFile = {
   group: 'input' | 'output'
   title: string
   kind: ArtifactKind
+  format?: ArtifactFormat
   size?: number
   path?: string
   available: boolean

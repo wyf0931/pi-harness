@@ -4,6 +4,7 @@ import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, EntryId, EntryRecord, Harness, TaskId } from '@earendil-works/pi-durable'
 import type {
+  ArtifactFormat,
   ArtifactPreview,
   ArtifactSummary,
   ChatFile,
@@ -142,7 +143,11 @@ export function createSessionFiles(deps: {
     const file = content.source === 'file' ? await artifactFile(workspacePath, content.path) : undefined
     await file?.file.close()
     const size = content.source === 'file' ? file?.size : record.excerpt ? undefined : Buffer.byteLength(text)
-    return { id, ...source, ...record, size, ...artifactFormat(record.path ?? record.title, text, record.source) }
+    const explicitFormat = 'format' in record ? record.format : undefined
+    const detected = artifactFormat(record.path ?? record.title, text, record.source, explicitFormat)
+    const format: ArtifactFormat | undefined = explicitFormat
+      ?? (detected.kind === 'markdown' || detected.kind === 'html' || detected.kind === 'svg' ? detected.kind : undefined)
+    return { id, ...source, ...record, ...(format ? { format } : {}), size, ...detected }
   }
 
   async function readArtifact(id: number): Promise<ArtifactRecord | undefined> {
@@ -171,8 +176,15 @@ export function createSessionFiles(deps: {
       if (!opened) return
       return { name: content.title, body: opened.file.createReadStream() }
     }
-    const format = artifactFormat(content.title, content.text, content.source)
-    const fallbackExtension = format.kind === 'markdown' ? '.md' : format.kind === 'html' ? '.html' : '.txt'
+    const explicitFormat = 'format' in content ? content.format : undefined
+    const format = artifactFormat(content.title, content.text, content.source, explicitFormat)
+    const fallbackExtension = format.kind === 'markdown'
+      ? '.md'
+      : format.kind === 'html'
+        ? '.html'
+        : format.kind === 'svg'
+          ? '.svg'
+          : '.txt'
     const name = /\.[a-z0-9]{1,12}$/i.test(content.title) ? content.title : content.title + fallbackExtension
     return { name, body: content.text }
   }
@@ -197,12 +209,13 @@ export function createSessionFiles(deps: {
   }
 
   function outputFile(summary: ArtifactSummary, messageId?: string): ChatFile {
-    const { id, title, kind, size, path } = summary
+    const { id, title, kind, format, size, path } = summary
     return {
       id: 'output-' + id,
       group: 'output',
       title,
       kind,
+      ...(format ? { format } : {}),
       size,
       path,
       messageId,

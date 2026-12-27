@@ -409,6 +409,7 @@ pre { line-height: var(--markdown-code-line); }
 .chat-files:focus, .chat-files:focus-visible { outline: none; }
 .chat-files-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex: none;
@@ -468,6 +469,245 @@ pre { line-height: var(--markdown-code-line); }
 .topbar-git[data-invalid="true"] { color: var(--error); }
 .chat-drawer-mode-tabs { flex: none; margin: 0; }
 .git-panel { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+
+/* W3-1: Sandboxed Interactive Canvas & Markdown Code Block Preview Action */
+.markdown .md-code-block__btn--canvas {
+  width: auto;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.interactive-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.interactive-canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.interactive-canvas-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.interactive-canvas-action {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+.interactive-canvas-stage {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--surface-control);
+  transition: padding 160ms ease;
+}
+.interactive-canvas-stage[data-viewport="mobile"] {
+  padding: 12px 8px;
+}
+.interactive-canvas-frame {
+  width: 100%;
+  max-width: 100%;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.interactive-canvas-stage[data-viewport="mobile"] .interactive-canvas-frame {
+  width: min(390px, 100%);
+  box-shadow: var(--shadow-sm, 0 2px 10px color-mix(in srgb, var(--ink) 8%, transparent));
+}
+.interactive-canvas--compact .interactive-canvas-frame {
+  height: min(44dvh, 360px);
+  min-height: 240px;
+}
+.interactive-canvas--fullscreen .interactive-canvas-frame {
+  height: min(76dvh, 760px);
+  min-height: 420px;
+}
+
+/* W3-3: Workspace File Explorer in Right Drawer */
+.explorer-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.explorer-tree-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 8px 12px;
+}
+.explorer-panel[data-has-preview="true"] .explorer-tree-pane {
+  flex: 0 1 42%;
+  border-bottom: .5px solid var(--line);
+}
+.explorer-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.explorer-tree-item {
+  min-width: 0;
+}
+.explorer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.explorer-row:hover {
+  background: var(--hover);
+}
+.explorer-row[data-selected="true"] {
+  background: var(--selected);
+  font-weight: 550;
+}
+.explorer-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted);
+  transition: transform 140ms ease;
+}
+.explorer-chevron[data-expanded="true"] {
+  transform: rotate(90deg);
+}
+.explorer-icon {
+  flex: none;
+  color: var(--muted);
+}
+.explorer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.explorer-size {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.explorer-loading {
+  padding-block: 4px;
+}
+.explorer-empty,
+.explorer-error {
+  padding-block: 6px;
+  font-size: 12px;
+}
+.explorer-preview-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 58%;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+}
+.explorer-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-bottom: .5px solid var(--line);
+  background: var(--surface-control);
+  flex: none;
+}
+.explorer-preview-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.explorer-preview-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.explorer-preview-path {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.explorer-preview-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.explorer-mention-btn {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 12px;
+}
+.explorer-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px 14px;
+  font-size: 12.5px;
+}
+.explorer-truncated-note {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+}
+.explorer-code-preview {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-control);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.explorer-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .git-card {
   display: flex; flex-direction: column; gap: 10px;
   padding: 12px; border-radius: var(--radius-box); background: var(--surface);

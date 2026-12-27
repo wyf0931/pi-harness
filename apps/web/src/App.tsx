@@ -1483,7 +1483,25 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     </div>
     {session && visible && !tracing && filesOpen && <ChatFiles id={tabsId + '-files'} session={session.id}
       revision={filesRevision} close={() => { setRequestedFile(undefined); closeFiles() }} showSource={showFileSource}
-      developerTools={developerTools} sessionWorktree={session.worktree} initialTab={drawerTab}
+      developerTools={developerTools} sessionWorktree={session.worktree} workspaceId={session.workspace}
+      onMentionFile={relPath => {
+        const token = `@${relPath} `
+        const textarea = slash.input.current
+        const current = draft
+        const start = textarea?.selectionStart ?? current.length
+        const end = textarea?.selectionEnd ?? current.length
+        const needsLeadingSpace = start > 0 && !/\s/.test(current[start - 1] ?? '')
+        const inserted = (needsLeadingSpace ? ' ' : '') + token
+        const next = current.slice(0, start) + inserted + current.slice(end)
+        const caret = start + inserted.length
+        slash.update(next, caret)
+        mention.syncDraft(caret)
+        requestAnimationFrame(() => {
+          slash.input.current?.focus()
+          slash.input.current?.setSelectionRange(caret, caret)
+        })
+      }}
+      initialTab={drawerTab}
       requestedFile={requestedFile}
       onWorktreeChanged={refresh} />}
     </div>
