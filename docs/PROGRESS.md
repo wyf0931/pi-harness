@@ -1,3 +1,12 @@
+## 2026-12-27 · #213 修复 Evaluations → Inbox 异常会话卡片之间缺少纵向间距
+
+任务分支 `fix-evaluations-inbox-gap-eval-case-list-eval-ca`（`1f99946`）已以 `git merge --no-ff` 合入本地 `develop`（`a6c182f`）。
+
+- **根因与修复**：[EvaluationsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvaluationsPage.tsx) 的 Inbox 异常列表容器误写为单数 `eval-case-list`，未命中 [trace-evals.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/trace-evals.css) 中 `.eval-cases-list, .eval-runs-list { display: flex; flex-direction: column; gap: 10px; }`，改为统一的 `eval-cases-list` 后与 Cases / Runs 列表保持一致的 10px 间距。
+- **回归测试**：[tests/ui-consistency.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/ui-consistency.test.mjs) 新增静态结构断言，检查 Web 页面使用的所有 `eval-*-list` 容器类名均存在对应 CSS 定义、禁止 `eval-case-list` 拼写漂移，并验证 `.eval-cases-list` 具备 flex 列布局与 `10px` gap。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 通过）、`npm run build`、`tests/ui-consistency.test.mjs`（3/3，含 Chrome 对话框流程）与 `tests/evaluations.test.mjs`（2/2，含 Chrome Evaluations UI）及 `git diff --check`；合入 `develop` 后复跑 `npm run check`、`npm run lint`、`git diff --check` 全部通过。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，未在真实异常会话数据下做视觉截图复验，待用户在 `develop` 或新构建中 UAT。
+
 ## 2026-12-27 · Wave 0–3 全面架构、安全、体验与美学升级（20 项全部合入 `develop`）
 
 按 [Pi Roam 对标研究与 Omatelier 全面体检报告](pi-roam-benchmark-and-product-audit.md) 的 4 波次路线图，全部 20 项均已在独立分支/worktree 开发并通过自测，串行以 `git merge --no-ff` 合入本地 `develop`：

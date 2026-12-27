@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Fix Evaluations → Inbox anomaly cards stacking without vertical gaps by aligning the list container class (`eval-case-list` → `eval-cases-list`) with the shared `10px` column gap styles, and add a static regression test that verifies every `eval-*-list` container has a matching CSS definition ([#213](https://github.com/wyf0931/pi-harness/issues/213)).
 - **Pi Extension Bridge honesty & dead wiring (W0-5)**: actually invoke `before_agent_start` and `agent_start` hooks in `GenerationTask.beforeRequest`, wire runnable `registerCommand` entries into `manageCommands` / `POST /api/commands/run`, remove dead `server.registerCommand` decorator, and accurately report unsupported `on:<event>` hooks and metadata-only commands.
 
 ### Security
