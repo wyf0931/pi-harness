@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Add **pluggable local external CLI agent delegation** for **Antigravity (`agy`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, and **Pi (`pi`)** ([#210](https://github.com/wyf0931/pi-harness/issues/210)):
+  - Introduced the two-layer external agent adapter (`packages/pi-adapter/external-agents/`): `ExternalAgentDriver` plugin contract with zero-dependency native streaming drivers + `ExternalAgentSupervisor` (process-group zero-orphan cancellation, concurrency throttling, timeout watchdog, Host secret stripping, mandatory `redaction.ts` scrubbing, and `DesktopActivity` tracking).
+  - Expanded GUI executable PATH discovery (`apps/server/executables.ts` and `external-agents/probe.ts`) to cover `~/.local/bin`, `~/.bun/bin`, `~/.cargo/bin`, and `~/.npm-global/bin` alongside Node version managers and Homebrew.
+  - Integrated enabled local CLIs directly into Omatelier's single delegation channel (`list_agents` + `delegate_agent` with optional `resume_session_id`) and **Teams** member selection (`sequential` / `parallel` / `orchestrator`), persisting tool/usage milestones into Pi Durable child sessions so **Trace** and **`TeamProgressTree`** display external steps, tokens, and `CLI` badges natively.
+  - Added the **Agents → Local CLIs** management tab (`apps/web/src/ExternalAgentsTab.tsx`) with automatic CLI/version/auth/model detection, global & per-engine 3-tier permissions (`Read-only` / `Workspace write` default / `Full access` with warning), interactive extra-arguments chips (with quick flags like `--no-skills`, `--no-lens`, `--ephemeral`, `--bare`), masked per-engine environment overrides, one-click **Test connection**, full en/zh-CN i18n, and 390px responsive layout.
+
 ## [0.10.1] - 2026-12-26
 
 ### Changed

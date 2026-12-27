@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { Children, Fragment, isValidElement, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { isImeComposing } from './keyboard.ts'
 import { usePointerBlurGuard } from './popover-guard.ts'
@@ -159,20 +159,27 @@ function parseGroups(children: ReactNode): SelectMenuGroup[] {
       loose = []
     }
   }
-  Children.forEach(children, child => {
-    if (!isValidElement(child)) return
-    if (child.type === 'optgroup') {
-      flush()
-      const group = child as GroupElement
-      const options: SelectMenuOption[] = []
-      Children.forEach(group.props.children, option => {
-        if (isValidElement(option) && option.type === 'option') options.push(optionFrom(option as OptionElement))
-      })
-      groups.push({ label: group.props.label, options })
-      return
-    }
-    if (child.type === 'option') loose.push(optionFrom(child as OptionElement))
-  })
+  const visit = (nodes: ReactNode) => {
+    Children.forEach(nodes, child => {
+      if (!isValidElement(child)) return
+      if (child.type === Fragment) {
+        visit((child as ReactElement<{ children?: ReactNode }>).props.children)
+        return
+      }
+      if (child.type === 'optgroup') {
+        flush()
+        const group = child as GroupElement
+        const options: SelectMenuOption[] = []
+        Children.forEach(group.props.children, option => {
+          if (isValidElement(option) && option.type === 'option') options.push(optionFrom(option as OptionElement))
+        })
+        groups.push({ label: group.props.label, options })
+        return
+      }
+      if (child.type === 'option') loose.push(optionFrom(child as OptionElement))
+    })
+  }
+  visit(children)
   flush()
   return groups
 }

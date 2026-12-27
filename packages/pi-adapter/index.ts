@@ -14,7 +14,7 @@ import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { arr, bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, ContextUsage, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, ContextUsage, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ArtifactPreview, ArtifactSummary, ChatFile, ChatFilePreview, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, TeamProgressArtifact, TeamProgressNode, TeamProgressStep, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -28,7 +28,9 @@ import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension, artifactFormat, artifactFrom, locateArtifactFile, maxArtifactPreview, openArtifactFile, redactArtifact } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
 import { delegationDetailsFrom, delegationDetailsOf, delegationExtension } from './delegation.ts'
-import type { ChildConversationSetup } from './delegation.ts'
+import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
+import { ExternalAgentRunEntry, ExternalAgentStepEntry, ExternalAgentsManager } from './external-agents/index.ts'
+import type { ExternalAgentDriver, LiveExternalChildState } from './external-agents/index.ts'
 import { TeamArtifactEntry, TeamRunEntry, TeamState, evaluateTeamBudget, extractTeamTaskSummary, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
 import {
@@ -81,6 +83,9 @@ export type PiRuntimeOptions = {
     workerUrl?: URL | string
   }
   clock?: RuntimeClock
+  externalAgentDrivers?: readonly ExternalAgentDriver[]
+  externalAgentsEnv?: NodeJS.ProcessEnv
+  externalAgentsHomeDir?: string
 }
 
 const ProfileScope = defineDoc<{ skillIds?: string[]; profileId?: string; memoryEnabled?: boolean }>({
@@ -126,6 +131,7 @@ const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & {
   teamRoster?: string[]
   teamMaxChildTurns?: number
   maxChildTurns?: number
+  externalEngineId?: ExternalEngineId
 }>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
@@ -600,6 +606,222 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       instructions: [profile.instructions, roleGuidance, memoryHintFor(profile)].filter(Boolean).join('\n\n'),
     })
   }
+  const externalAgents = new ExternalAgentsManager(store, {
+    drivers: runtime?.externalAgentDrivers,
+    env: runtime?.externalAgentsEnv,
+    homeDir: runtime?.externalAgentsHomeDir,
+  })
+  const externalBridge: ExternalDelegationBridge = {
+    listEnabled: () => externalAgents.listEnabledEngines().map(({ driver, config, profileId }) => ({
+      engineId: driver.id,
+      profileId,
+      name: driver.displayName,
+      description: driver.description,
+      permissionMode: config.permissionMode,
+      model: config.model,
+    })),
+    resolve: (query: string) => {
+      const target = externalAgents.resolveTarget(query)
+      if (!target) return undefined
+      return {
+        engineId: target.driver.id,
+        profileId: target.profileId,
+        name: target.driver.displayName,
+        description: target.driver.description,
+        permissionMode: target.config.permissionMode,
+        model: target.config.model,
+        enabled: target.config.enabled,
+      }
+    },
+    configureExternalChild: async (tx, parent, child, engineId, engineName, role) => {
+      const parentInfo = await tx.doc(SessionInfo, parent)
+      const childInfo = await tx.doc(SessionInfo, child)
+      Object.assign(childInfo, {
+        workspace: parentInfo.workspace,
+        ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
+        internal: true,
+        parent,
+        profile: { id: `external:${engineId}`, name: engineName },
+        title: `${engineName} · ${role}`.slice(0, 120),
+        externalEngineId: engineId,
+      })
+    },
+    runExternal: async ({ parentConversationId, childConversationId, engineId, role, prompt, taskSummary, resumeSessionId, context }) => {
+      const parentInfo = await harness.snapshot(SessionInfo, parentConversationId, context)
+      let effectiveCwd: string | undefined
+      if (parentInfo?.worktree) {
+        const validity = await validateSessionWorktree(parentInfo.worktree)
+        if (!validity.ok) {
+          return { ok: false, status: 'failed', text: '', error: validity.detail ?? 'Bound worktree is unavailable.' }
+        }
+        effectiveCwd = parentInfo.worktree.path
+      } else {
+        const workspaceRecord = sessionWorkspaces().find(item => item.id === parentInfo?.workspace)
+        effectiveCwd = workspaceRecord?.path
+      }
+      if (!effectiveCwd) {
+        return { ok: false, status: 'failed', text: '', error: 'Workspace is unavailable for external CLI delegation.' }
+      }
+
+      const driver = externalAgents.getDriver(engineId)
+      if (!driver) {
+        return { ok: false, status: 'failed', text: '', error: `Unknown external agent "${engineId}".` }
+      }
+      const resolvedCfg = externalAgents.resolveEngineConfig(engineId)
+      const commandPreview = driver.formatCommandPreview(resolvedCfg)
+      const startedAt = Date.now()
+      const liveState: LiveExternalChildState = {
+        conversationId: childConversationId,
+        engineId,
+        engineName: driver.displayName,
+        role,
+        status: 'running',
+        taskSummary,
+        steps: 0,
+        startedAt,
+        lastActivityAt: startedAt,
+        recentSteps: [],
+      }
+      externalAgents.liveTracker.set(childConversationId, liveState)
+
+      await harness.commit(async tx => {
+        await tx.appendEntry(ExternalAgentRunEntry, childConversationId, {
+          data: {
+            phase: 'started',
+            engineId,
+            engineName: driver.displayName,
+            role,
+            permissionMode: resolvedCfg.permissionMode,
+            commandPreview,
+            ...(taskSummary ? { taskSummary } : {}),
+            status: 'running',
+            startedAt,
+          },
+        })
+      }, context)
+
+      let pendingCommitChain: Promise<void> = Promise.resolve()
+      const enqueueStepCommit = (record: {
+        kind: 'tool' | 'thinking' | 'file'
+        callId: string
+        name: string
+        status: 'running' | 'done' | 'error'
+        summary?: string
+        input?: string
+        output?: string
+        at: number
+        durationMs?: number
+      }) => {
+        pendingCommitChain = pendingCommitChain.then(async () => {
+          await harness.commit(async tx => {
+            await tx.appendEntry(ExternalAgentStepEntry, childConversationId, { data: record })
+          }, ctx)
+        }).catch(() => {})
+      }
+
+      const result = await externalAgents.execute(engineId, {
+        runId: `ext-${childConversationId}-${startedAt}`,
+        cwd: effectiveCwd,
+        prompt,
+        role,
+        resumeSessionId,
+        signal: context.abortSignal,
+        onEvent: event => {
+          const now = event.at || Date.now()
+          liveState.lastActivityAt = now
+          if (event.type === 'tool_start') {
+            liveState.steps += 1
+            liveState.currentTool = event.toolName
+            liveState.currentActivity = event.summary ? `${event.toolName} · ${event.summary}` : event.toolName
+            liveState.recentSteps = [
+              ...liveState.recentSteps.slice(-5),
+              {
+                id: event.callId,
+                kind: 'tool',
+                label: event.toolName,
+                ...(event.summary ? { preview: event.summary } : {}),
+                status: 'running',
+                at: now,
+              },
+            ]
+            enqueueStepCommit({
+              kind: 'tool',
+              callId: event.callId,
+              name: event.toolName,
+              status: 'running',
+              ...(event.summary ? { summary: event.summary } : {}),
+              ...(event.input ? { input: event.input } : {}),
+              at: now,
+            })
+          } else if (event.type === 'tool_end') {
+            const matched = liveState.recentSteps.find(item => item.id === event.callId)
+            if (matched) {
+              matched.status = event.status === 'error' ? 'failed' : 'done'
+              if (event.durationMs !== undefined) matched.durationMs = event.durationMs
+            }
+            if (liveState.currentTool === event.toolName) {
+              liveState.currentTool = undefined
+            }
+            enqueueStepCommit({
+              kind: 'tool',
+              callId: event.callId,
+              name: event.toolName ?? 'tool',
+              status: event.status,
+              ...(event.output ? { output: event.output } : {}),
+              ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+              at: now,
+            })
+          } else if (event.type === 'thinking') {
+            const preview = redactTextFields(event.text).replace(/\s+/g, ' ').trim().slice(0, 100)
+            if (preview) liveState.currentActivity = preview
+          } else if (event.type === 'usage') {
+            liveState.usage = event.usage
+          }
+        },
+      })
+
+      await pendingCommitChain
+
+      const endedAt = Date.now()
+      liveState.status = result.ok ? 'done' : 'failed'
+      liveState.finishedAt = endedAt
+      liveState.lastActivityAt = endedAt
+      liveState.currentTool = undefined
+      if (result.usage) liveState.usage = result.usage
+
+      await harness.commit(async tx => {
+        await tx.appendEntry(ExternalAgentRunEntry, childConversationId, {
+          data: {
+            phase: 'completed',
+            engineId,
+            engineName: driver.displayName,
+            role,
+            permissionMode: resolvedCfg.permissionMode,
+            commandPreview: result.commandPreview,
+            ...(taskSummary ? { taskSummary } : {}),
+            status: result.status,
+            startedAt,
+            endedAt,
+            durationMs: result.durationMs,
+            exitCode: result.exitCode,
+            ...(result.externalSessionId ? { externalSessionId: result.externalSessionId } : {}),
+            ...(result.model ? { model: result.model } : {}),
+            ...(result.usage ? { usage: result.usage } : {}),
+            ...(result.text ? { outputPreview: result.text.slice(0, 8000) } : {}),
+            ...(result.error ? { error: result.error } : {}),
+          },
+        })
+      }, ctx)
+
+      return {
+        ok: result.ok,
+        status: result.status,
+        text: result.text,
+        error: result.error,
+        externalSessionId: result.externalSessionId,
+      }
+    },
+  }
   const guardrails = createGuardrailsExtension(
     () => ({ ...DEFAULT_GUARDRAIL_POLICY, ...store.read().guardrailPolicy }),
     (fn, context) => harness.commit(fn, context),
@@ -671,6 +893,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const info = await harness.snapshot(SessionInfo, conversationId, context)
       return info ? { profileId: info.profile?.id, teamLeader: info.teamLeader } : undefined
     },
+    externalBridge,
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
@@ -806,6 +1029,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         await computeProjectCostReport(info.workspace, { scope: 'workspace', persist: true })
       })().catch(() => {})
     },
+    externalBridge,
   )
   registry.install(teamRunner.extension)
 
@@ -1354,6 +1578,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     memory,
     governanceLog,
     osSandbox,
+    externalAgents,
     extensions: piExtensions,
     initEvals(resolveTarget: EvalRuntimeBridge['resolveTarget']): EvalManager {
       if (evalManager) return evalManager
@@ -2336,6 +2561,81 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
               return { id, kind, role, profileName, status: latestStatus === 'working' ? 'waiting' : 'failed', deliverable }
             }
             const childEntries = await collectConversationEntriesAscending(childConv)
+            const childInfo = await harness.snapshot(SessionInfo, childId, ctx)
+            const liveExt = externalAgents.liveTracker.get(childId)
+            const extRunDatas = childEntries.flatMap(entry => ExternalAgentRunEntry.is(entry) && entry.data ? [entry.data] : [])
+            const extCompleted = extRunDatas.findLast(item => item.phase === 'completed')
+            const extStarted = extRunDatas.find(item => item.phase === 'started')
+            const extEngineId = childInfo?.externalEngineId ?? liveExt?.engineId ?? extCompleted?.engineId ?? extStarted?.engineId
+            if (extEngineId || liveExt || extStarted || extCompleted) {
+              const extStatus: TeamProgressNode['status'] = liveExt?.status === 'running' || inFlight
+                ? 'running'
+                : extCompleted
+                  ? (extCompleted.status === 'done' ? 'done' : 'failed')
+                  : latestStatus === 'working'
+                    ? (extStarted ? 'running' : 'waiting')
+                    : 'failed'
+              const extStepRecords = childEntries.flatMap(entry =>
+                ExternalAgentStepEntry.is(entry) && entry.data?.kind === 'tool' ? [entry.data] : [])
+              const stepMap = new Map<string, TeamProgressStep>()
+              for (const rec of extStepRecords) {
+                const existing = stepMap.get(rec.callId)
+                const mappedStatus: TeamProgressStep['status'] = rec.status === 'running' ? 'running' : rec.status === 'error' ? 'failed' : 'done'
+                if (existing) {
+                  existing.status = mappedStatus
+                  if (rec.durationMs !== undefined) existing.durationMs = rec.durationMs
+                } else {
+                  stepMap.set(rec.callId, {
+                    id: rec.callId,
+                    kind: 'tool',
+                    label: rec.name,
+                    ...(rec.summary ? { preview: rec.summary } : {}),
+                    status: mappedStatus,
+                    at: rec.at,
+                    ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}),
+                  })
+                }
+              }
+              const recentSteps = liveExt?.recentSteps.length ? liveExt.recentSteps.slice(-6) : [...stepMap.values()].slice(-6)
+              const extUsageRaw = liveExt?.usage ?? extCompleted?.usage
+              const extUsage: ReplyUsage | undefined = extUsageRaw && (extUsageRaw.totalTokens || extUsageRaw.inputTokens || extUsageRaw.outputTokens)
+                ? {
+                    provider: `external:${extEngineId ?? 'cli'}`,
+                    model: extCompleted?.model ?? liveExt?.engineName ?? profileName,
+                    totalTokens: extUsageRaw.totalTokens ?? ((extUsageRaw.inputTokens ?? 0) + (extUsageRaw.outputTokens ?? 0)),
+                    input: extUsageRaw.inputTokens ?? 0,
+                    output: extUsageRaw.outputTokens ?? 0,
+                    cacheRead: extUsageRaw.cacheReadTokens ?? 0,
+                    cacheWrite: extUsageRaw.cacheWriteTokens ?? 0,
+                  }
+                : undefined
+              const startedAt = liveExt?.startedAt ?? extStarted?.startedAt ?? extCompleted?.startedAt
+              const finishedAt = extStatus === 'done' || extStatus === 'failed'
+                ? (liveExt?.finishedAt ?? extCompleted?.endedAt)
+                : undefined
+              const lastActivityAt = liveExt?.lastActivityAt ?? finishedAt ?? startedAt
+              const taskSummary = liveExt?.taskSummary ?? extStarted?.taskSummary ?? extCompleted?.taskSummary
+              const stepCount = liveExt?.steps || stepMap.size || (extCompleted ? 1 : 0)
+              return {
+                id,
+                kind,
+                role,
+                profileName,
+                status: extStatus,
+                external: true,
+                ...(extEngineId ? { engineId: extEngineId } : {}),
+                ...(deliverable ? { deliverable } : {}),
+                ...(liveExt?.currentTool ? { currentTool: liveExt.currentTool } : {}),
+                ...(liveExt?.currentActivity ? { currentActivity: liveExt.currentActivity } : {}),
+                ...(taskSummary ? { taskSummary } : {}),
+                ...(stepCount > 0 ? { steps: stepCount } : {}),
+                ...(startedAt !== undefined ? { startedAt } : {}),
+                ...(finishedAt !== undefined ? { finishedAt } : {}),
+                ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
+                ...(extUsage ? { usage: extUsage } : {}),
+                ...(recentSteps.length > 0 ? { recentSteps } : {}),
+              }
+            }
             const childLive = await harness.snapshot(LiveDoc, childId, ctx)
             const childAgent = await harness.snapshot(AgentDoc, childId, ctx)
             const childUsage = projectSessionUsage(childEntries, undefined)
@@ -2770,6 +3070,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         items.push({ kind: 'eval', label: `Evaluation ${evalId.slice(0, 8)}` })
       }
 
+      const activeExternal = externalAgents.activeRuns()
+      for (const run of activeExternal) {
+        runningDelegationCount += 1
+        items.push({
+          kind: 'delegation',
+          label: `${run.engineName}${run.role && run.role !== run.engineName ? ` · ${run.role}` : ''} (Local CLI)`,
+        })
+      }
+
       return {
         runningSessions: runningSessionCount,
         queuedInputs,
@@ -2780,6 +3089,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         items,
       }
     },
-    async close() { await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await osSandbox.close(); await mcp.close(); await memory.close() },
+    async close() { await externalAgents.close(); await evalManager?.close(); await harness.close(ctx); await telemetry.close(); await sandbox?.close(); await osSandbox.close(); await mcp.close(); await memory.close() },
   }
 }

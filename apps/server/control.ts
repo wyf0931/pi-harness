@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify'
-import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, DEFAULT_PROFILE_ID, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type ProfileStageRouting, type RegistryEntryPayload, type StageModelDefaults, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
+import { AUXILIARY_MODEL_KINDS, CUSTOM_PROVIDER_APIS, DEFAULT_PROFILE_ID, EXTERNAL_EFFORT_LEVELS, EXTERNAL_ENGINE_IDS, EXTERNAL_PERMISSION_MODES, MEMORY_BACKENDS, MEMORY_CATEGORIES, MODEL_INPUT_MODALITIES, THINKING_LEVELS, REGISTRY_RESOURCE_KINDS, type CustomProviderInput, type ExternalAgentsGlobalUpdateInput, type ExternalEngineUpdateInput, type FetchCustomModelsInput, type McpInput, type McpUpdateInput, type MemoryBackendSettingsInput, type MemoryEntryInput, type ProfileStageRouting, type RegistryEntryPayload, type StageModelDefaults, type WorkspaceFolderSelection, type WorkspaceRemoval, type WorkspaceRename } from '../../packages/protocol/index.ts'
 import { z } from 'zod'
 import type { manageMcp } from '../../packages/pi-adapter/mcp.ts'
 import type { MemoryManager } from '../../packages/pi-adapter/memory.ts'
 import { sanitizeMemoryError } from '../../packages/pi-adapter/memory.ts'
 import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
+import type { ExternalAgentsManager } from '../../packages/pi-adapter/external-agents/index.ts'
 import { CustomModelFetchError, type ModelManager } from '../../packages/pi-adapter/models.ts'
 import type { manageAutomations } from './automations.ts'
 import { defaultProfileInput, profileInput, profileToolsInput } from './profiles.ts'
@@ -94,12 +95,32 @@ const memoryEntryInput = z.object({
   tags: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
 }) satisfies z.ZodType<MemoryEntryInput>
 
-export function registerControl(server: FastifyInstance, { workspaces, models, mcp, memory, extensions, automations, profiles, teams, skillDiscovery, resourceRegistry }: {
+const externalEngineIdParam = z.object({ id: z.enum(EXTERNAL_ENGINE_IDS) })
+const externalEnvMap = z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,95}$/), z.string().max(8192))
+const externalGlobalUpdateInput = z.object({
+  defaultPermissionMode: z.enum(EXTERNAL_PERMISSION_MODES).optional(),
+  maxConcurrent: z.number().int().min(1).max(8).optional(),
+  defaultTimeoutMs: z.number().int().min(10_000).max(3_600_000).optional(),
+}) satisfies z.ZodType<ExternalAgentsGlobalUpdateInput>
+const externalEngineUpdateInput = z.object({
+  enabled: z.boolean().optional(),
+  command: z.string().trim().max(1024).refine(v => !/[\0\r\n]/.test(v), 'Command must not contain control characters.').optional(),
+  model: z.string().trim().max(240).optional(),
+  effort: z.enum(EXTERNAL_EFFORT_LEVELS).optional(),
+  permissionMode: z.enum(['inherit', ...EXTERNAL_PERMISSION_MODES] as const).optional(),
+  extraArgs: z.array(z.string().trim().min(1).max(512).refine(v => !/[\0\r\n]/.test(v), 'Argument must not contain control characters.')).max(64).optional(),
+  env: externalEnvMap.optional(),
+  removeEnvKeys: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,95}$/)).max(64).optional(),
+  timeoutMs: z.number().int().min(10_000).max(3_600_000).nullable().optional(),
+}) satisfies z.ZodType<ExternalEngineUpdateInput>
+
+export function registerControl(server: FastifyInstance, { workspaces, models, mcp, memory, extensions, externalAgents, automations, profiles, teams, skillDiscovery, resourceRegistry }: {
   workspaces: Awaited<ReturnType<typeof manageWorkspaces>>
   models: ModelManager
   mcp: ReturnType<typeof manageMcp>
   memory: MemoryManager
   extensions: ReturnType<typeof managePiExtensions>
+  externalAgents: ExternalAgentsManager
   automations: Awaited<ReturnType<typeof manageAutomations>>
   profiles: ReturnType<typeof manageProfiles>
   teams: ReturnType<typeof manageTeams>
@@ -749,5 +770,33 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       }
       return reply.code(400).send({ error: error instanceof Error ? error.message : `Failed to uninstall ${kind}.` })
     }
+  })
+
+  server.get('/api/external-agents', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const query = z.object({ refresh: z.enum(['0', '1', 'true', 'false']).optional() }).parse(request.query)
+    const force = query.refresh === '1' || query.refresh === 'true'
+    return externalAgents.overview(force)
+  })
+  server.post('/api/external-agents/settings', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const input = externalGlobalUpdateInput.parse(request.body)
+    return externalAgents.updateGlobal(input)
+  })
+  server.post('/api/external-agents/:id', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const { id } = externalEngineIdParam.parse(request.params)
+    const input = externalEngineUpdateInput.parse(request.body)
+    return externalAgents.updateEngine(id, input)
+  })
+  server.post('/api/external-agents/:id/test', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const { id } = externalEngineIdParam.parse(request.params)
+    return externalAgents.testEngine(id)
+  })
+  server.post('/api/external-agents/:id/models', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const { id } = externalEngineIdParam.parse(request.params)
+    return externalAgents.refreshModels(id)
   })
 }

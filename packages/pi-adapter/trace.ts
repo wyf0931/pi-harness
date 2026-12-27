@@ -9,6 +9,7 @@ import { artifactFrom } from './artifacts.ts'
 import { delegationDetailsOf } from './delegation.ts'
 import type { DelegationDetails } from './delegation.ts'
 import { GuardrailEventEntry } from './guardrails.ts'
+import { ExternalAgentRunEntry, ExternalAgentStepEntry } from './external-agents/bridge.ts'
 import { UserQuestionEventEntry } from './user-questions.ts'
 import { StageEntry, StageRoutingDoc } from './orchestrator.ts'
 import { AuxiliaryModelEntry, submissionOutcome, TraceAdmission } from './runs.ts'
@@ -119,17 +120,44 @@ async function entrySteps(
       : details.profileName)
     const childTask = (await tx.scanTasks({ conversationId: childId, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
     const childEntries = await tx.scanEntries({ conversationId: childId, order: 'ascending' }, teamStepLimit)
-    const childLive = childTask && childTask.state.status !== 'terminal' ? await tx.doc(LiveDoc, childId) : undefined
+    const extRunDatas = childEntries.items.flatMap(entry => ExternalAgentRunEntry.is(entry) && entry.data ? [entry.data] : [])
+    const externalRunCompleted = extRunDatas.findLast(item => item.phase === 'completed')
+    const externalRunStarted = extRunDatas.find(item => item.phase === 'started')
+    const isExternal = Boolean(details.external || externalRunStarted || externalRunCompleted)
+    const externalEngineId = details.engineId ?? externalRunCompleted?.engineId ?? externalRunStarted?.engineId
+    const childLive = !isExternal && childTask && childTask.state.status !== 'terminal' ? await tx.doc(LiveDoc, childId) : undefined
     const response = childEntries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
-    const startedAt = timestamp(childEntries.items.find(entry => entry.model?.some(message => message.role === 'user'))) ?? childTask?.startedAt
-    const endedAt = childTask?.endedAt
-    const durationMs = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined
-    const status: TraceStep['status'] = childTask?.state.status === 'terminal'
-      ? (childTask.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
-      : childTask?.startedAt !== undefined ? 'running' : fallbackStatus
+    const startedAt = externalRunStarted?.startedAt
+      ?? externalRunCompleted?.startedAt
+      ?? timestamp(childEntries.items.find(entry => entry.model?.some(message => message.role === 'user')))
+      ?? childTask?.startedAt
+    const endedAt = externalRunCompleted?.endedAt ?? childTask?.endedAt
+    const durationMs = externalRunCompleted?.durationMs
+      ?? (startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined)
+    const status: TraceStep['status'] = isExternal
+      ? (externalRunCompleted
+        ? (externalRunCompleted.status === 'done'
+          ? 'succeeded'
+          : externalRunCompleted.status === 'aborted'
+            ? 'stopped'
+            : 'failed')
+        : fallbackStatus)
+      : childTask?.state.status === 'terminal'
+        ? (childTask.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
+        : childTask?.startedAt !== undefined ? 'running' : fallbackStatus
     const priorSameSeat = steps.filter(step => step.kind === 'member' && (step.seat === childSeat || step.seat?.startsWith(`${childSeat} (#`))).length
     const uniqueSeat = priorSameSeat > 0 ? publicLabel(`${childSeat} (#${priorSameSeat + 1})`) : childSeat
-    steps.push({ id: `subagent-${childId}`, kind: 'member', name: uniqueSeat, seat: uniqueSeat, status, at: startedAt, durationMs })
+    steps.push({
+      id: `subagent-${childId}`,
+      kind: 'member',
+      name: uniqueSeat,
+      seat: uniqueSeat,
+      status,
+      at: startedAt,
+      durationMs,
+      ...(isExternal ? { external: true as const } : {}),
+      ...(externalEngineId ? { engineId: externalEngineId } : {}),
+    })
     steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, uniqueSeat, seen))
   }
   for (const entry of entries) {
@@ -189,6 +217,71 @@ async function entrySteps(
           ...(event.cancelledReason ? { cancelledReason: event.cancelledReason } : {}),
         }),
       })
+    }
+    if (ExternalAgentStepEntry.is(entry) && entry.data) {
+      const extStep = entry.data
+      if (extStep.kind === 'tool' || extStep.kind === 'file') {
+        const existing = toolCalls.get(extStep.callId)
+        const mappedStatus: TraceStep['status'] = extStep.status === 'running'
+          ? 'running'
+          : extStep.status === 'error'
+            ? 'failed'
+            : 'succeeded'
+        if (existing) {
+          existing.status = mappedStatus
+          if (extStep.durationMs !== undefined) existing.durationMs = extStep.durationMs
+          if (extStep.output) existing.output = limitDetail(redactOutput(extStep.output))
+        } else {
+          const step: TraceStep = {
+            id: `${id}-${entry.id}-ext-tool`,
+            kind: 'tool',
+            name: publicLabel(extStep.name),
+            status: mappedStatus,
+            external: true,
+            at: extStep.at,
+            durationMs: extStep.durationMs,
+            seat,
+            input: extStep.input ? limitDetail(redactOutput(extStep.input)) : extStep.summary ? limitDetail(extStep.summary) : undefined,
+            output: extStep.output ? limitDetail(redactOutput(extStep.output)) : undefined,
+          }
+          toolCalls.set(extStep.callId, step)
+          steps.push(step)
+        }
+      }
+      continue
+    }
+    if (ExternalAgentRunEntry.is(entry) && entry.data) {
+      const extRun = entry.data
+      if (extRun.phase === 'completed') {
+        const totalTokens = availableTokens(extRun.usage?.totalTokens)
+        const inputTokens = availableTokens(extRun.usage?.inputTokens)
+        const outputTokens = availableTokens(extRun.usage?.outputTokens)
+        steps.push({
+          id: `${id}-${entry.id}-ext-run`,
+          kind: 'model',
+          name: publicLabel(extRun.model || extRun.engineName),
+          provider: publicLabel(`external:${extRun.engineId}`),
+          status: extRun.status === 'done' ? 'succeeded' : extRun.status === 'aborted' ? 'stopped' : 'failed',
+          external: true,
+          engineId: extRun.engineId,
+          at: extRun.startedAt,
+          durationMs: extRun.durationMs,
+          totalTokens,
+          inputTokens,
+          outputTokens,
+          seat,
+          params: structuredDetail({
+            engineId: extRun.engineId,
+            permissionMode: extRun.permissionMode,
+            command: extRun.commandPreview,
+            ...(extRun.externalSessionId ? { externalSessionId: extRun.externalSessionId } : {}),
+            ...(extRun.exitCode !== undefined && extRun.exitCode !== null ? { exitCode: extRun.exitCode } : {}),
+            ...(extRun.usage?.costUsd !== undefined ? { costUsd: extRun.usage.costUsd } : {}),
+          }),
+          output: limitDetail(redactOutput(extRun.outputPreview || extRun.error || '')),
+        })
+      }
+      continue
     }
     if (AuxiliaryModelEntry.is(entry) && entry.data) {
       const { kind, provider, model, at, durationMs, status, totalTokens, cost, billed } = entry.data
@@ -281,6 +374,8 @@ function summarizeMembers(steps: TraceStep[], truncatedSeats?: ReadonlySet<strin
       seat,
       kind: seat === 'Team leader' ? 'leader' : 'member',
       status: header.status,
+      ...(header.external ? { external: true as const } : {}),
+      ...(header.engineId ? { engineId: header.engineId } : {}),
       steps: scoped.length,
       modelSteps: modelSteps.length,
       toolSteps: toolSteps.length,
@@ -470,16 +565,39 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
       const seat = publicLabel(role)
       const task = (await tx.scanTasks({ conversationId: child.id, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
       const entries = await tx.scanEntries({ conversationId: child.id, order: 'ascending' }, teamStepLimit)
-      const childLive = task && task.state.status !== 'terminal' ? await tx.doc(LiveDoc, child.id) : undefined
+      const extRunDatas = entries.items.flatMap(entry => ExternalAgentRunEntry.is(entry) && entry.data ? [entry.data] : [])
+      const extCompleted = extRunDatas.findLast(item => item.phase === 'completed')
+      const extStarted = extRunDatas.find(item => item.phase === 'started')
+      const isExternal = Boolean(extStarted || extCompleted)
+      const extEngineId = extCompleted?.engineId ?? extStarted?.engineId
+      const childLive = !isExternal && task && task.state.status !== 'terminal' ? await tx.doc(LiveDoc, child.id) : undefined
       const handoff = handoffs.find(item => item.seat === seat)
       const response = entries.items.findLast(entry => entry.model?.some(message => message.role === 'assistant' && message.stopReason === 'stop'))
-      const startedAt = timestamp(entries.items.find(entry => entry.model?.some(message => message.role === 'user'))) ?? task?.startedAt
-      const endedAt = task?.endedAt
-      const durationMs = startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined
-      const status = handoff?.status ?? (index === 0 && run.status === 'succeeded' ? 'succeeded'
-        : task?.state.status === 'terminal' ? (task.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
-          : task?.startedAt !== undefined ? 'running' : run.status === 'running' ? 'starting' : 'unknown')
-      steps.push({ id: `member-${child.id}`, kind: 'member', name: seat, seat, status, at: startedAt, durationMs })
+      const startedAt = extStarted?.startedAt
+        ?? extCompleted?.startedAt
+        ?? timestamp(entries.items.find(entry => entry.model?.some(message => message.role === 'user')))
+        ?? task?.startedAt
+      const endedAt = extCompleted?.endedAt ?? task?.endedAt
+      const durationMs = extCompleted?.durationMs
+        ?? (startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined)
+      const status = handoff?.status ?? (isExternal
+        ? (extCompleted
+          ? (extCompleted.status === 'done' ? 'succeeded' : extCompleted.status === 'aborted' ? 'stopped' : 'failed')
+          : run.status === 'running' ? 'running' : 'stopped')
+        : index === 0 && run.status === 'succeeded' ? 'succeeded'
+          : task?.state.status === 'terminal' ? (task.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
+            : task?.startedAt !== undefined ? 'running' : run.status === 'running' ? 'starting' : 'unknown')
+      steps.push({
+        id: `member-${child.id}`,
+        kind: 'member',
+        name: seat,
+        seat,
+        status,
+        at: startedAt,
+        durationMs,
+        ...(isExternal ? { external: true as const } : {}),
+        ...(extEngineId ? { engineId: extEngineId } : {}),
+      })
       steps.push(...await entrySteps(tx, child.id, entries.items, childLive, seat))
       if (entries.next) {
         truncated = true

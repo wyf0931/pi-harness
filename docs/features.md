@@ -964,6 +964,14 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
       "pass": 7,
       "fail": 0
     }
+  },
+  {
+    "id": "F67",
+    "issue": 210,
+    "stage": "active",
+    "behavior": "支持插件式接入本机第三方 CLI 智能体（Antigravity / Codex / Claude Code / Pi）：在 Agents 页新增 Local CLIs 标签页，自动发现本机已安装 CLI（含 ~/.local/bin、~/.nvm、/opt/homebrew/bin 等 GUI PATH）、版本、登录态与模型，提供默认权限（默认工作区写入 workspace-write，可切换只读 read-only 与带告警的完全访问 full-access）、单引擎开关/命令路径/模型/推理强度/权限覆写/额外参数 Chip（如 --no-skills、--no-lens 及快捷建议）/脱敏环境变量与一键 Test connection；启用的本地 CLI 自动进入唯一委派通道 list_agents 与 delegate_agent（支持可选 resume_session_id 返工续聊）及 Team 成员选择器（Local CLIs 分组），执行严格限定在会话工作区或 Worktree，剥离 Omatelier 宿主内部环境变量并对全部输出与工具参数脱敏，取消/超时通过进程组终止确保零孤儿进程，流式步骤与用量同步投影至 Trace 与 TeamProgressTree（显示 CLI 标识），并注册到 DesktopActivity；覆盖 en/zh-CN i18n、浅/深色与 390px 窄屏无横向溢出。",
+    "verification": "npm run test:external-agents",
+    "state": "pending"
   }
 ]
 ```

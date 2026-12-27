@@ -67,6 +67,7 @@
     "test:artifact-markdown": "npm run build && node --test tests/artifact-markdown-preview.test.mjs",
     "test:markdown-table": "npm run build && node --test tests/markdown-table.test.mjs",
     "test:agent-delegation": "node --test tests/agent-delegation.test.mjs",
+    "test:external-agents": "npm run build && node --test tests/external-agents.test.mjs",
     "test:guardrails-trace": "node --test tests/guardrails-and-trace-export.test.mjs",
     "test:evaluations": "npm run build && node --test tests/evaluations.test.mjs",
     "test:evaluations-lifecycle": "npm run build && node --test tests/evaluations-lifecycle.test.mjs",

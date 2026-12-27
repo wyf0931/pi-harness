@@ -1,9 +1,11 @@
 import { AssistantEntry, UserEntry, defineDoc, defineEntry, defineExtension, defineTask } from '@earendil-works/pi-durable'
 import type { ConversationId, ModelRef, TaskId, Tx } from '@earendil-works/pi-durable'
+import { parseExternalEngineId } from '../protocol/index.ts'
 import type { AgentProfile, ChatUpload, CommandRun, StageModelChoice, TeamBudget, TeamMember, TeamMode } from '../protocol/index.ts'
 import { projectSessionUsage } from './project.ts'
 import { runChildConversation } from './delegation.ts'
-import type { ChildConversationSetup } from './delegation.ts'
+import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
+import { appendRuntimeContext, buildRuntimeContextBlock } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 import { BusyInputEntry, ChatUploadEntry } from './runs.ts'
 
@@ -156,11 +158,15 @@ function handoffText(artifact: Artifact) {
 }
 
 function buildOrchestratorRoster(members: TeamConfiguration['members']) {
-  return members.map(member => [
-    `- **${member.role}** — agent profile: \`${member.profile.name}\` (id: \`${member.profile.id}\`)`,
-    `  - Deliverable: ${member.artifact}`,
-    member.handoff ? `  - Handoff / focus: ${member.handoff}` : '',
-  ].filter(Boolean).join('\n')).join('\n')
+  return members.map(member => {
+    const extId = parseExternalEngineId(member.profile.id)
+    const tag = extId ? ` [External CLI · ${extId}]` : ''
+    return [
+      `- **${member.role}** — agent: \`${member.profile.name}\` (id: \`${member.profile.id}\`)${tag}`,
+      `  - Deliverable: ${member.artifact}`,
+      member.handoff ? `  - Handoff / focus: ${member.handoff}` : '',
+    ].filter(Boolean).join('\n')
+  }).join('\n')
 }
 
 export function teamWorkflow(
@@ -168,6 +174,7 @@ export function teamWorkflow(
   clock?: RuntimeClock,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
   onRunSettled?: (conversationId: ConversationId) => void,
+  externalBridge?: ExternalDelegationBridge,
 ) {
   const task = defineTask<TeamTaskInput, TeamCheckpoint, null>({
     name: 'app.team-workflow',
@@ -211,13 +218,25 @@ export function teamWorkflow(
           const members: ConversationId[] = []
           for (const [index, member] of config.members.entries()) {
             const child = await tx.createConversation({ ownership: owner })
-            await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team', {
-              allowAskUser: false,
-              allowSubagents: false,
-              allowAgentAdmin: false,
-              ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
-              resolvedModel: memberResolvedModels[index],
-            })
+            const extEngineId = parseExternalEngineId(member.profile.id)
+            if (extEngineId && externalBridge) {
+              await externalBridge.configureExternalChild(
+                tx,
+                work.conversationId,
+                child.id,
+                extEngineId,
+                member.profile.name,
+                member.role,
+              )
+            } else {
+              await configureChild(tx, work.conversationId, child.id, member.profile, work.input.model, member.role, 'team', {
+                allowAskUser: false,
+                allowSubagents: false,
+                allowAgentAdmin: false,
+                ...(maxChildTurns !== undefined ? { maxChildTurns } : {}),
+                resolvedModel: memberResolvedModels[index],
+              })
+            }
             members.push(child.id)
           }
           return { status: 'running', checkpoint: { phase: 'run', leader: leader.id, members } }
@@ -276,17 +295,39 @@ export function teamWorkflow(
         async function memberResult(member: TeamConfiguration['members'][number], index: number, previous: Artifact[]) {
           const handoffs = previous.map(handoffText).join('\n\n')
           const liveUpdates = formatLiveUpdates(await readPendingSteers(false))
-          const answer = await delegate(children.members[index], String(index), [
+          const memberPrompt = [
             brief,
             liveUpdates,
             `Your role: ${member.role}`, `Deliverable: ${member.artifact}`,
             member.handoff && `Handoff requirements: ${member.handoff}`,
             handoffs && `Upstream handoffs:\n${handoffs}`,
             'Prefer saving large deliverables to workspace files and returning a concise summary (key decisions, file paths, open risks, and verification status).',
-          ].filter(Boolean).join('\n\n'))
-          const result = answer?.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('').trim()
+          ].filter(Boolean).join('\n\n')
+
+          const extEngineId = parseExternalEngineId(member.profile.id)
+          let result: string | undefined
+          let failureText: string | undefined
+          if (extEngineId && externalBridge) {
+            const extResult = await externalBridge.runExternal({
+              parentConversationId: work.conversationId,
+              childConversationId: children.members[index],
+              engineId: extEngineId,
+              role: member.role,
+              prompt: appendRuntimeContext(memberPrompt, buildRuntimeContextBlock(clock)),
+              taskSummary: `${member.role}: ${member.artifact}`.slice(0, 140),
+              context,
+            })
+            if (extResult.ok && extResult.text) {
+              result = extResult.text
+            } else {
+              failureText = extResult.error || `External CLI "${member.profile.name}" failed (${extResult.status}).`
+            }
+          } else {
+            const answer = await delegate(children.members[index], String(index), memberPrompt)
+            result = answer?.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('').trim()
+          }
           const artifact: Artifact = { label: member.artifact, role: member.role, upstream: previous.map(item => item.label),
-            text: result || 'This member did not return a deliverable.', failed: !result }
+            text: result || failureText || 'This member did not return a deliverable.', failed: !result }
           await runtime.commit(async tx => {
             const state = await tx.doc(TeamState, work.conversationId)
             if (state.active?.requestId !== work.input.requestId || state.active.recorded.includes(index)) return

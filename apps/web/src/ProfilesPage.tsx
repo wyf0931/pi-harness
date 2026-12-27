@@ -8,6 +8,7 @@ import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, Fiel
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ProfileMemoryDialog } from './MemoryPanel.tsx'
+import { ExternalAgentsTab } from './ExternalAgentsTab.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabel } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
@@ -58,7 +59,7 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
   profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void; startChat?: (id: string) => void
 }) {
   const { t } = useI18n()
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
+  const [view, setView] = useState<'installed' | 'local' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
   const [deleting, setDeleting] = useState<AgentProfile>()
@@ -69,20 +70,28 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
     enabled: view === 'discover',
     onChanged: async () => { changed?.() },
   })
+  const heading = view === 'discover'
+    ? t('registry.discoverAgents')
+    : view === 'local'
+      ? t('externalAgents.heading')
+      : t('profiles.heading')
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverAgents') : t('profiles.heading')}</h2>
+        <h2>{heading}</h2>
         <div className="app-tabs" role="tablist" aria-label={t('registry.profilesViewsAria')}>
           <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
+          <button type="button" role="tab" aria-selected={view === 'local'} onClick={() => setView('local')}>{t('externalAgents.tabLocalClis')}</button>
           <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
       {view === 'discover'
         ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />}
+        : view === 'installed'
+          ? <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />
+          : null}
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <div className="control-grid">
+    {view === 'discover' ? <RegistryDiscover controller={registry} /> : view === 'local' ? <ExternalAgentsTab /> : <div className="control-grid">
       {profiles.map(profile => {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
         return <article className="control-card surface-card profile-card" key={profile.id}>

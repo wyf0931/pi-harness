@@ -14,6 +14,8 @@ export type ResolveExternalExecutableOptions = {
 export type ResolvedExternalExecutable = {
   command: string
   env: NodeJS.ProcessEnv
+  found?: boolean
+  resolvedPath?: string
 }
 
 function normalizedPathEntry(entry: string): string {
@@ -68,7 +70,11 @@ function commonPathEntries(homeDir: string, env: NodeJS.ProcessEnv): string[] {
   const fnmDir = env.FNM_DIR?.trim()
   const asdfDataDir = env.ASDF_DATA_DIR?.trim()
   const entries = [
+    join(homeDir, '.local', 'bin'),
     join(homeDir, '.local', 'share', 'pi-node', 'current', 'bin'),
+    join(homeDir, '.bun', 'bin'),
+    join(homeDir, '.cargo', 'bin'),
+    join(homeDir, '.npm-global', 'bin'),
     join(homeDir, '.volta', 'bin'),
     join(homeDir, '.nvm', 'current', 'bin'),
     ...nvmVersionBinDirs(homeDir),
@@ -85,7 +91,7 @@ function commonPathEntries(homeDir: string, env: NodeJS.ProcessEnv): string[] {
   if (asdfDataDir) {
     entries.push(join(asdfDataDir, 'shims'))
   }
-  entries.push('/opt/homebrew/bin', '/usr/local/bin')
+  entries.push('/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/local/sbin')
   return entries
 }
 
@@ -136,9 +142,19 @@ export function resolveExternalExecutable(
   const extraPaths = options.extraPaths ?? commonPathEntries(homeDir, env)
   env.PATH = mergePathEntries(env.PATH, extraPaths)
   const override = overrideExecutable(name, env)
-  if (override) return { command: override, env }
+  if (override) {
+    const found = override.includes('/') || override.includes('\\')
+      ? isExecutableFile(override)
+      : Boolean(findExecutableOnPath(override, env.PATH ?? ''))
+    return { command: override, env, found, resolvedPath: found ? override : undefined }
+  }
+  if (name.includes('/') || name.includes('\\')) {
+    const expanded = name.startsWith('~/') ? join(homeDir, name.slice(2)) : name
+    const found = isExecutableFile(expanded)
+    return { command: expanded, env, found, resolvedPath: found ? expanded : undefined }
+  }
   const resolved = findExecutableOnPath(name, env.PATH ?? '')
-  return { command: resolved ?? name, env }
+  return { command: resolved ?? name, env, found: Boolean(resolved), resolvedPath: resolved }
 }
 
 export function isMissingExecutableError(error: unknown): boolean {
