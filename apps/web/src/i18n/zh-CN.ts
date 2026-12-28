@@ -742,6 +742,7 @@ export const zhCN: Record<MessageKey, string> = {
   'profiles.toolLabelListAgents': '列出智能体',
   'profiles.toolLabelAskUser': '向用户提问',
   'profiles.toolLabelSearchTools': '搜索工具',
+  'profiles.toolLabelListMcpServers': '查看 MCP 状态',
   'profiles.toolLabelImage': '图像生成',
   'profiles.toolLabelDecision': '决策模型',
   'profiles.toolLabelGetAgent': '获取智能体',

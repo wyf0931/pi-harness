@@ -885,6 +885,7 @@ export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
 export const PROFILE_TOOLS = [
   ...NEW_AGENT_DEFAULT_TOOLS,
   'search_tools',
+  'list_mcp_servers',
   'get_project_cost_report',
   'inspect_session_trace',
   'list_anomaly_sessions',

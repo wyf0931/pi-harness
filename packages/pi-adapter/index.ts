@@ -4,10 +4,12 @@ import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
 import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
+import type { Context } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, GenerationTask, Harness, hook,
+  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook, section,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import { obj, oneOf, opt } from '@earendil-works/pi-schema'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
@@ -199,6 +201,67 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024, ...runtime?.codemode }) : undefined
   const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
   const auxiliary = createAuxiliaryModelExtensions(modelManager)
+  const osSandbox = new SandboxManager(dirname(file))
+  const mcp = manageMcp(store, registry)
+  const resolveProfileForConversation = async (
+    conversationId: ConversationId,
+    context: Context,
+    reader?: DocumentReader,
+  ): Promise<AgentProfile | undefined> => {
+    const source = reader ?? harness
+    const [scope, info] = await Promise.all([
+      source.snapshot(ProfileScope, conversationId, context),
+      source.snapshot(SessionInfo, conversationId, context),
+    ])
+    const profileId = scope?.profileId ?? info?.profile?.id ?? DEFAULT_PROFILE_ID
+    return listProfiles().find(item => item.id === profileId)
+  }
+  const formatMcpAlertCode = (status: 'failed' | 'unconfigured' | 'invalid') => (
+    status === 'unconfigured' ? 'UNCONFIGURED' : status === 'invalid' ? 'INVALID_CONFIG' : 'CONNECT_FAILED'
+  )
+  const mcpStatusExt = defineExtension({
+    name: 'mcp-status',
+    sections: [section('mcp-status', async (input, context) => {
+      const profile = await resolveProfileForConversation(
+        input.conversationId,
+        context,
+        input.read,
+      )
+      if (!profile?.mcpServers.length) return undefined
+      const statuses = await mcp.statusForServers(profile.mcpServers)
+      const issues = statuses.filter(item => item.status === 'failed' || item.status === 'unconfigured' || item.status === 'invalid')
+      if (!issues.length) return undefined
+      return [
+        'MCP server status alerts (do not grep workspace config files to guess MCP tools; call list_mcp_servers to inspect status):',
+        ...issues.map(item => `- ${item.name}: ${formatMcpAlertCode(item.status as 'failed' | 'unconfigured' | 'invalid')} (${item.lastError ?? 'Unavailable'})`),
+      ].join('\n')
+    })],
+  })
+  const listMcpServersExt = defineExtension({
+    name: 'profile-tool-list_mcp_servers',
+    tools: [defineTool({
+      name: 'list_mcp_servers',
+      description: 'Inspect runtime MCP server connection status (name, status, transport, source, toolCount, tools, lastError, mapped) without exposing credentials or secrets.',
+      parameters: obj({
+        scope: opt(oneOf(['profile', 'all'] as const, { description: 'Show only servers mapped to this profile (default) or all locally configured servers.' })),
+      }),
+      replay: 'safe',
+      execute: async (args, api, context) => {
+        const profile = await resolveProfileForConversation(api.conversationId, context)
+        const mappedServers = profile?.mcpServers ?? []
+        const mappedSet = new Set(mappedServers)
+        const names = args.scope === 'all'
+          ? [...new Set([...(await mcp.list()).servers.map(server => server.name), ...mappedServers])].sort((a, b) => a.localeCompare(b))
+          : mappedServers
+        const statuses = await mcp.statusForServers(names)
+        const payload = {
+          scope: args.scope === 'all' ? 'all' : 'profile',
+          servers: statuses.map(server => ({ ...server, mapped: mappedSet.has(server.name) })),
+        }
+        return { output: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] }
+      },
+    })],
+  })
   const baseToolSearch = createToolSearchTool()
   const toolSearch = defineExtension({
     name: 'tool-search',
@@ -208,9 +271,52 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       description: baseToolSearch.description
         .replaceAll(TOOL_SEARCH_TOOL_NAME, 'search_tools')
         .replace('such as tools of MCP servers', 'such as MCP server tools or persistent memory tools'),
+      execute: async (args, api, context) => {
+        const result = await baseToolSearch.execute(args as Parameters<typeof baseToolSearch.execute>[0], api as Parameters<typeof baseToolSearch.execute>[1], context)
+        if ('kind' in result) return result
+        const loaded = ((result.details as { loaded?: string[] } | undefined)?.loaded) ?? []
+        const profile = await resolveProfileForConversation(api.conversationId, context)
+        const statuses = profile?.mcpServers.length ? await mcp.statusForServers(profile.mcpServers) : []
+        const unavailable = statuses.filter(item => item.status === 'failed' || item.status === 'unconfigured' || item.status === 'invalid')
+        const notes: string[] = []
+        if (loaded.length === 0) {
+          const tokens = String((args as { query?: unknown }).query ?? '')
+            .toLowerCase()
+            .split(/[^a-z0-9_]+/)
+            .filter(token => token.length >= 3 && !['mcp', 'server', 'servers', 'tool', 'tools'].includes(token))
+          if (tokens.length > 0) {
+            const activeTools = (await api.agent(context)).tools
+            const activeMatches = activeTools
+              .filter(tool => tool.name !== 'search_tools' && tool.name !== 'list_mcp_servers')
+              .filter(tool => {
+                const haystack = `${tool.name} ${tool.description ?? ''}`.toLowerCase()
+                return tokens.some(token => haystack.includes(token))
+              })
+              .map(tool => tool.name)
+            if (activeMatches.length > 0) {
+              notes.push(`Already active matching tools (no need to load via search_tools): ${activeMatches.slice(0, 12).join(', ')}.`)
+            }
+          }
+        }
+        if (unavailable.length > 0) {
+          const summary = unavailable.map(item => `${item.name} (${item.lastError ?? formatMcpAlertCode(item.status as 'failed' | 'unconfigured' | 'invalid')})`).join('; ')
+          notes.push(`Unavailable mapped MCP servers: ${summary}. Call list_mcp_servers for full status.`)
+        }
+        if (!notes.length) return result
+        const baseText = (result.output ?? [])
+          .filter((item): item is { type: 'text'; text: string } => item.type === 'text')
+          .map(item => item.text)
+          .join('\n')
+        return {
+          ...result,
+          output: [{ type: 'text', text: [baseText, ...notes].filter(Boolean).join('\n') }],
+        }
+      },
     }],
   })
   registry.install(toolSearch)
+  registry.install(listMcpServersExt)
+  registry.install(mcpStatusExt)
   const memory = manageMemory(dirname(file), store, async (conversationId, context) => {
     const [scope, info] = await Promise.all([
       harness.snapshot(ProfileScope, conversationId, context),
@@ -231,8 +337,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     registry.install(codemode)
     for (const extension of Object.values(auxiliary)) registry.install(extension)
   }
-  const osSandbox = new SandboxManager(dirname(file))
-  const mcp = manageMcp(store, registry)
   const piExtensions = managePiExtensions(store, registry, sessionWorkspaces, {
     resolveSandbox(workspaceRoot) {
       const allWorkspaces = sessionWorkspaces()
@@ -738,6 +842,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     listTeams: () => store.read().teams ?? [],
     listSkills: async workspacePath => readSkills(workspacePath),
     listExtensions: async workspacePath => (await piExtensions.list(workspacePath)).map(item => ({ id: item.id, name: item.name })),
+    listMcpServers: async () => (await mcp.list()).servers,
     getSessionMeta: async (conversationId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
       if (!info) return undefined
@@ -791,6 +896,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
       ...(needsToolSearch ? [toolSearch] : []),
+      ...(selection.has('list_mcp_servers') || selection.has('search_tools') || profile.mcpServers.length > 0 ? [listMcpServersExt] : []),
+      ...(profile.mcpServers.length > 0 ? [mcpStatusExt] : []),
       ...(memoryEnabled ? [memoryDeferred ? memory.deferredExtension : memory.directExtension] : []),
       ...mcp.forServers(profile.mcpServers, deferred),
       ...piExtensions.forProfile(profile, workspacePath), thinkingTrace]

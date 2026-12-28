@@ -49,6 +49,7 @@ export type AgentManagementDeps = {
   listTeams?: () => AgentTeam[]
   listSkills: (workspacePath?: string) => Promise<Skill[]>
   listExtensions: (workspacePath?: string) => Promise<{ id: string; name: string }[]>
+  listMcpServers?: () => Promise<{ name: string }[]>
   getSessionMeta: (conversationId: ConversationId, context: Context) => Promise<AgentManagementSessionMeta | undefined>
 }
 
@@ -98,17 +99,23 @@ function resolveNamedIds(
 function resolveMcpNames(
   requested: readonly string[],
   configuredNames: readonly string[],
-): { names: string[]; warnings: string[] } {
+): { names: string[]; unresolved: string[]; warnings: string[] } {
   const names: string[] = []
+  const unresolved: string[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
+  const seenUnresolved = new Set<string>()
   const lookup = new Map(configuredNames.map(name => [name.toLowerCase(), name]))
   for (const raw of requested) {
     const token = raw.trim()
     if (!token) continue
     const canonical = lookup.get(token.toLowerCase())
     if (!canonical) {
-      warnings.push(`MCP server "${token}" is not configured locally and was skipped.`)
+      if (!seenUnresolved.has(token.toLowerCase())) {
+        seenUnresolved.add(token.toLowerCase())
+        unresolved.push(token)
+        warnings.push(`MCP server "${token}" is not configured locally and was skipped.`)
+      }
       continue
     }
     if (!seen.has(canonical)) {
@@ -116,7 +123,14 @@ function resolveMcpNames(
       names.push(canonical)
     }
   }
-  return { names, warnings }
+  return { names, unresolved, warnings }
+}
+
+async function configuredMcpServerNames(deps: AgentManagementDeps): Promise<string[]> {
+  if (deps.listMcpServers) {
+    return (await deps.listMcpServers()).map(server => server.name)
+  }
+  return Object.keys(deps.store.read().mcp ?? {})
 }
 
 function validateRequestedTools(
@@ -265,6 +279,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       extensions: opt(arr(str(), { description: 'Optional Pi extension names or 24-hex IDs to attach.' })),
       memory: opt(MemoryParam),
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
+      force: opt(bool({ description: 'When true, allow dropping unresolved mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -292,13 +307,23 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       const toolCheck = validateRequestedTools(requestedTools, callerTools, { targetIsCaller: false })
       if (!toolCheck.ok) return { isError: true, output: [{ type: 'text', text: toolCheck.error }] }
 
-      const [skills, extensions] = await Promise.all([
+      const [skills, extensions, configuredMcp] = await Promise.all([
         deps.listSkills(meta?.workspacePath),
         deps.listExtensions(meta?.workspacePath),
+        configuredMcpServerNames(deps),
       ])
       const skillRes = resolveNamedIds(args.skills ?? [], skills, 'Skill')
       const extRes = resolveNamedIds(args.extensions ?? [], extensions, 'Extension')
-      const mcpRes = resolveMcpNames(args.mcpServers ?? [], Object.keys(deps.store.read().mcp ?? {}))
+      const mcpRes = resolveMcpNames(args.mcpServers ?? [], configuredMcp)
+      if ((args.mcpServers?.length ?? 0) > 0 && mcpRes.unresolved.length > 0 && !args.force) {
+        return {
+          isError: true,
+          output: [{
+            type: 'text',
+            text: `Aborted create_agent: unresolved MCP server(s): ${mcpRes.unresolved.join(', ')}. Configured servers: ${configuredMcp.length ? configuredMcp.join(', ') : 'none'}. Fix the server names or pass force: true to drop unresolved entries.`,
+          }],
+        }
+      }
       const warnings = [...skillRes.warnings, ...extRes.warnings, ...mcpRes.warnings]
 
       const now = Date.now()
@@ -377,6 +402,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
       expectedRevision: opt(int({ description: 'Optimistic concurrency guard: revision returned by get_agent.' })),
       confirmProtected: opt(bool({ description: 'Required to update tools or instructions on the reserved default Chat agent (after user confirmation).' })),
+      force: opt(bool({ description: 'When true, allow dropping unresolved mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -431,9 +457,10 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
         validatedTools = toolCheck.tools
       }
 
-      const [skills, extensions] = await Promise.all([
+      const [skills, extensions, configuredMcp] = await Promise.all([
         deps.listSkills(meta?.workspacePath),
         deps.listExtensions(meta?.workspacePath),
+        args.mcpServers !== undefined ? configuredMcpServerNames(deps) : Promise.resolve<string[]>([]),
       ])
       const warnings: string[] = []
       const changedFields: string[] = []
@@ -451,13 +478,21 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
             return res.ids
           })()
         : undefined
-      const nextMcp = args.mcpServers !== undefined
-        ? (() => {
-            const res = resolveMcpNames(args.mcpServers, Object.keys(deps.store.read().mcp ?? {}))
-            warnings.push(...res.warnings)
-            return res.names
-          })()
-        : undefined
+      let nextMcp: string[] | undefined
+      if (args.mcpServers !== undefined) {
+        const res = resolveMcpNames(args.mcpServers, configuredMcp)
+        if (res.unresolved.length > 0 && !args.force) {
+          return {
+            isError: true,
+            output: [{
+              type: 'text',
+              text: `Aborted update_agent: unresolved MCP server(s): ${res.unresolved.join(', ')}. Existing mcpServers on "${target.name}" were preserved (${target.mcpServers.length ? target.mcpServers.join(', ') : 'none'}). Configured servers: ${configuredMcp.length ? configuredMcp.join(', ') : 'none'}. Pass force: true to explicitly drop unresolved entries.`,
+            }],
+          }
+        }
+        warnings.push(...res.warnings)
+        nextMcp = res.names
+      }
 
       const now = Date.now()
       const nextRevision = currentRevision + 1
