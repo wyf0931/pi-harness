@@ -499,8 +499,8 @@ export function UsageSettingsSection() {
                     >
                       <div className="usage-row-identity">
                         <div className="usage-row-title">
-                          <span className="usage-row-name" title={row.label}>{row.label}</span>
-                          {row.sublabel && <span className="usage-row-badge">{row.sublabel}</span>}
+                          <span className="usage-row-name" title={row.sublabel ? `${row.label} (${row.sublabel})` : row.label}>{row.label}</span>
+                          {row.sublabel && <span className="usage-row-badge" title={row.sublabel}>{row.sublabel}</span>}
                           {row.deleted && <span className="usage-row-badge usage-row-badge-deleted">{t('usage.deleted')}</span>}
                         </div>
                         <div className="usage-row-share-wrap">

@@ -196,6 +196,46 @@ test('buildUsageReport aggregates multi-day chats, teams without double-counting
   assert.equal(filtered.breakdown.workspace.length, 2)
 })
 
+test('buildUsageReport resolves custom provider/model names and hides deleted custom UUIDs', () => {
+  const nowUtc = Date.UTC(2026, 11, 28, 10, 0, 0)
+  const day28 = Date.UTC(2026, 11, 28, 9, 0, 0)
+  const activeCustomId = 'custom-cd05ba33-4380-4b8a-950a-a3509fa7d88d'
+  const deletedCustomId = 'custom-f660be82-0545-45b4-b3ae-f5ade3551b7f'
+
+  const report = buildUsageReport({
+    range: '7d',
+    tzOffsetMinutes: 0,
+    now: nowUtc,
+    providerNames: new Map([[activeCustomId, 'My Relay Provider']]),
+    modelNames: new Map([[`${activeCustomId}/glm-5.1`, 'GLM 5.1 Relay']]),
+    conversations: [
+      {
+        conversationId: 10,
+        rootSessionId: 10,
+        isRoot: true,
+        workspaceId: 'ws-main',
+        workspaceLabel: 'Main App',
+        entries: [
+          assistantEntry(101, day28, { input: 100, output: 50, cacheRead: 200, cacheWrite: 0, totalTokens: 350 }, activeCustomId, 'glm-5.1'),
+          assistantEntry(102, day28, { input: 200, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 300 }, deletedCustomId, 'legacy-model-x'),
+        ],
+      },
+    ],
+  })
+
+  const activeRow = report.breakdown.model.find(row => row.id === `${activeCustomId}/glm-5.1`)
+  assert.ok(activeRow)
+  assert.equal(activeRow.label, 'GLM 5.1 Relay')
+  assert.equal(activeRow.sublabel, 'My Relay Provider')
+  assert.equal(activeRow.deleted, undefined)
+
+  const deletedRow = report.breakdown.model.find(row => row.id === `${deletedCustomId}/legacy-model-x`)
+  assert.ok(deletedRow)
+  assert.equal(deletedRow.label, 'legacy-model-x')
+  assert.equal(deletedRow.sublabel, undefined)
+  assert.equal(deletedRow.deleted, true)
+})
+
 test('GET /api/usage and Settings Usage UI render cleanly across desktop, 390px, and zh-CN', { skip: !executablePath }, async () => {
   const temporary = await fixture()
   const browser = await chromium.launch({ executablePath, headless: true })
@@ -221,6 +261,65 @@ test('GET /api/usage and Settings Usage UI render cleanly across desktop, 390px,
     await page.getByRole('button', { name: '12M' }).click()
     await page.getByRole('button', { name: '12M', pressed: true }).waitFor({ state: 'visible' })
     await page.getByText('No usage recorded yet').waitFor({ state: 'visible' })
+
+    // Verify long model/provider names truncate cleanly without hiding the model name or overlapping columns
+    await page.route('**/api/usage?*', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          schemaVersion: 1,
+          generatedAt: new Date().toISOString(),
+          range: '30d',
+          granularity: 'day',
+          tzOffsetMinutes: 0,
+          windowStartAt: Date.now() - 86_400_000,
+          windowEndAt: Date.now(),
+          totals: { totalTokens: 217_400_000, input: 5_500_000, output: 1_800_000, cacheRead: 210_000_000, cacheWrite: 0, cacheHitRate: 0.97, calls: 42, sessions: 16, chats: 10, teamRuns: 6, externalRuns: 0, delegations: 0 },
+          series: [{ key: '2026-12-28', label: '12-28', startAt: Date.now() - 3600_000, endAt: Date.now(), totalTokens: 217_400_000, input: 5_500_000, output: 1_800_000, cacheRead: 210_000_000, cacheWrite: 0, cacheHitRate: 0.97, calls: 42, sessions: 16 }],
+          breakdown: {
+            agent: [],
+            workspace: [],
+            team: [],
+            model: [
+              {
+                id: 'custom-cd05ba33-4380-4b8a-950a-a3509fa7d88d/glm-5.1-turbo',
+                label: 'GLM 5.1 Turbo Preview',
+                sublabel: 'custom-cd05ba33-4380-4b8a-950a-a3509fa7d88d',
+                share: 1,
+                totalTokens: 217_400_000,
+                input: 5_500_000,
+                output: 1_800_000,
+                cacheRead: 210_000_000,
+                cacheWrite: 0,
+                cacheHitRate: 0.97,
+                calls: 42,
+                sessions: 16,
+              },
+            ],
+          },
+        }),
+      })
+    })
+    await page.getByRole('button', { name: '30D' }).click()
+    await page.getByRole('tab', { name: 'Model' }).click()
+    await page.locator('.usage-breakdown-row').first().waitFor({ state: 'visible' })
+    const layout = await page.evaluate(() => {
+      const row = document.querySelector('.usage-breakdown-row')
+      const identity = row?.querySelector('.usage-row-identity')?.getBoundingClientRect()
+      const name = row?.querySelector('.usage-row-name')?.getBoundingClientRect()
+      const badge = row?.querySelector('.usage-row-badge')?.getBoundingClientRect()
+      const firstNum = row?.querySelector('.usage-num')?.getBoundingClientRect()
+      return {
+        nameWidth: name?.width ?? 0,
+        badgeFitsIdentity: Boolean(badge && identity && badge.right <= identity.right + 1),
+        identityNoOverlapNum: Boolean(identity && firstNum && identity.right <= firstNum.left + 1),
+      }
+    })
+    assert.ok(layout.nameWidth > 40, `Expected visible model name width > 40px, got ${layout.nameWidth}`)
+    assert.equal(layout.badgeFitsIdentity, true, 'Provider badge must stay within the identity column')
+    assert.equal(layout.identityNoOverlapNum, true, 'Identity column must not overlap Total Tokens column')
+    await page.unroute('**/api/usage?*')
 
     // Switch to zh-CN via localStorage and check 390px narrow screen for no overflow
     await page.setViewportSize({ width: 390, height: 844 })

@@ -311,6 +311,8 @@ export function buildUsageReport(options: {
   tzOffsetMinutes?: number
   now?: number
   filter?: UsageFilterInput
+  providerNames?: ReadonlyMap<string, string>
+  modelNames?: ReadonlyMap<string, string>
   conversations: readonly UsageConversationInput[]
 }): UsageReport {
   const tzOffsetMinutes = normalizeTzOffset(options.tzOffsetMinutes)
@@ -358,8 +360,19 @@ export function buildUsageReport(options: {
       if (bucketIdx < 0) continue
 
       const modelId = `${sample.provider}/${sample.model}`
-      const modelLabel = sample.model || 'unknown'
-      const modelSublabel = sample.provider && sample.provider !== 'unknown' ? sample.provider : undefined
+      const modelLabel = options.modelNames?.get(modelId) || sample.model || 'unknown'
+      let modelSublabel: string | undefined
+      let modelDeleted = false
+      if (options.providerNames?.has(sample.provider)) {
+        modelSublabel = options.providerNames.get(sample.provider)
+      } else if (sample.provider.startsWith('external:')) {
+        modelSublabel = sample.provider.slice('external:'.length) || 'CLI'
+      } else if (sample.provider.startsWith('custom-')) {
+        modelSublabel = undefined
+        modelDeleted = true
+      } else if (sample.provider && sample.provider !== 'unknown') {
+        modelSublabel = sample.provider
+      }
 
       convMatchedUnfilteredInWindow = true
 
@@ -391,6 +404,7 @@ export function buildUsageReport(options: {
       addSample(
         getOrCreateDimension(breakdownMaps.model, modelId, modelLabel, {
           sublabel: modelSublabel,
+          ...(modelDeleted ? { deleted: true } : {}),
         }).metrics,
         sample,
         conv.rootSessionId,

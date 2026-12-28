@@ -2128,21 +2128,29 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
   align-items: center;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
 }
 .usage-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .usage-row-badge {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--canvas);
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-row-badge-deleted {
   background: color-mix(in srgb, var(--error, var(--muted)) 12%, transparent);
