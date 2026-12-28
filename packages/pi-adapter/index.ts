@@ -1252,6 +1252,15 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       })
     }
 
+    const providerNames = new Map<string, string>()
+    const modelNames = new Map<string, string>()
+    for (const provider of models.getProviders()) {
+      providerNames.set(provider.id, provider.name ?? provider.id)
+      for (const model of models.getModels(provider.id)) {
+        modelNames.set(`${provider.id}/${model.id}`, model.name || model.id)
+      }
+    }
+
     return buildUsageReport({
       range: options?.range ?? '7d',
       tzOffsetMinutes: options?.tzOffsetMinutes,
@@ -1259,6 +1268,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       filter: options?.filterDimension && options?.filterId
         ? { dimension: options.filterDimension, id: options.filterId }
         : undefined,
+      providerNames,
+      modelNames,
       conversations: inputs,
     })
   }
