@@ -1,3 +1,13 @@
+## 2026-12-28 · #186 Settings 新增 Usage 用量统计标签页
+
+任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`dc9cb2c`）已以 `git merge --no-ff` 合入本地 `develop`（`5c001ed`）。
+
+- **需求审查与架构增强**：对齐 Codex / Claude Code / Antigravity 的本地成本透明体验，在 issue 描述基础上补齐三项关键能力：(1) 同时聚合内置模型消息与 `#210` 本地外部 CLI（`ExternalAgentRunEntry` completed）用量，避免委派消耗静默丢失；(2) 按单条消息 / 单次外部运行自身时间戳与客户端 `tzOffsetMinutes` 归桶，跨天会话准确拆分；(3) 折线图支持 **Total / Breakdown（未缓存输入、缓存读取、输出）** 双模式与可移除筛选 Chip 联动。
+- **协议与后端**：在 [packages/protocol/index.ts](packages/protocol/index.ts) 定义 `UsageRange` / `UsageDimension` / `UsageReport`；新增纯聚合模块 [packages/pi-adapter/usage-stats.ts](packages/pi-adapter/usage-stats.ts)（零双计跳过 Team root 镜像摘要、保留已删除 Workspace / Agent / Team 历史名称与 `deleted` 标识、零外部依赖）；在 [packages/pi-adapter/index.ts](packages/pi-adapter/index.ts) 暴露 `usageReport()`，并在 [apps/server/host.ts](apps/server/host.ts) 注册 `GET /api/usage`。
+- **前端与入口**：新增 [apps/web/src/UsageSettings.tsx](apps/web/src/UsageSettings.tsx)（零重型图表依赖的响应式 SVG 折线图、悬停/键盘聚焦 Tooltip、4 张核心 KPI 卡片、`Agent / Workspace / Team / Model` 四维排行表与占比条，遵循主题令牌且无裸 hex）；接入 [ControlPage.tsx](apps/web/src/ControlPage.tsx)、[CommandPalette.tsx](apps/web/src/CommandPalette.tsx)、[navigation.ts](apps/web/src/navigation.ts)（支持 `?page=settings&section=usage`）、[controls.css](apps/web/src/styles/controls.css) 与中英文 i18n。
+
+验证：合入 `develop`（解决与 `#216` macOS 通知设置页的 5 处小冲突，同时保留 `notifications` 与 `usage`）后通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 以及 [tests/usage-stats.test.mjs](tests/usage-stats.test.mjs) 与 [tests/i18n.test.mjs](tests/i18n.test.mjs)（**14/14 PASS**，涵盖 7D/30D/12M 时区补零、多天会话、Team 去重、外部 CLI 归集、已删除对象、筛选联动、Chrome 1280px/390px 与中英文切换）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，未在真实多天生产历史数据库下做人工视觉 UAT，待用户在 `develop` 上验收。
+
 ## 2026-12-28 · #217（F48）清理已删除智能体的沙箱覆盖并截断长名称
 
 修复提交 `c142e26` 已合入本地 `develop`（合入提交 `fb0a2a4`）。
