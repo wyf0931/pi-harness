@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod notifications;
+mod power;
 mod updater;
 
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,7 @@ struct AppState {
     log_path: PathBuf,
     data_dir: PathBuf,
     host_token: String,
+    power: Arc<power::PowerManager>,
     shutting_down: AtomicBool,
     allow_exit: AtomicBool,
     confirming_exit: AtomicBool,
@@ -133,6 +135,7 @@ impl AppState {
             log_path,
             data_dir,
             host_token,
+            power: Arc::new(power::PowerManager::new()),
             shutting_down: AtomicBool::new(false),
             allow_exit: AtomicBool::new(false),
             confirming_exit: AtomicBool::new(false),
@@ -770,6 +773,7 @@ fn kill_child_now(state: &AppState) {
 
 fn shutdown_sidecar(state: &AppState) {
     state.shutting_down.store(true, Ordering::SeqCst);
+    state.power.release_on_shutdown();
     let Ok(mut guard) = state.child.lock() else {
         return;
     };
@@ -957,6 +961,39 @@ fn spawn_sidecar(app: AppHandle, state: Arc<AppState>) -> io::Result<()> {
     Ok(())
 }
 
+fn sync_keep_awake_from_host(state: &AppState) {
+    let Some(url) = state.current_url() else {
+        return;
+    };
+    let Some(body) = http_get_local(
+        &url,
+        "/api/settings/keep-awake",
+        Some(&state.host_token),
+        ACTIVITY_TIMEOUT,
+    ) else {
+        state.log("[desktop] could not query /api/settings/keep-awake");
+        return;
+    };
+    let Some(pref) = power::parse_keep_awake_preference(&body) else {
+        state.log("[desktop] failed to parse /api/settings/keep-awake response");
+        return;
+    };
+    match state.power.set_enabled(pref.enabled) {
+        Ok(status) => {
+            state.log(&format!(
+                "[desktop] keep-awake synced from Host: enabled={}, active={}, supported={}",
+                status.enabled, status.active, status.supported
+            ));
+        }
+        Err(error) => {
+            state.log(&format!(
+                "[desktop] failed to apply keep-awake preference ({}): {error}",
+                pref.enabled
+            ));
+        }
+    }
+}
+
 fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String>) {
     let deadline = Instant::now() + STARTUP_TIMEOUT;
     let mut handshake: Option<String> = None;
@@ -985,6 +1022,7 @@ fn wait_for_host(app: AppHandle, state: Arc<AppState>, rx: mpsc::Receiver<String
             if probe_http(url, Some(&state.host_token)) {
                 state.set_ready(url);
                 state.log(&format!("[desktop] Host ready at {url}"));
+                sync_keep_awake_from_host(&state);
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
                     let authenticated_url = state.bootstrap_url(url);
                     match tauri::Url::parse(&authenticated_url) {
@@ -1409,6 +1447,33 @@ fn open_notification_settings() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn keep_awake_status(state: State<'_, Arc<AppState>>) -> power::KeepAwakeStatus {
+    state.power.status()
+}
+
+#[tauri::command]
+fn set_keep_awake(
+    enabled: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<power::KeepAwakeStatus, String> {
+    match state.power.set_enabled(enabled) {
+        Ok(status) => {
+            state.log(&format!(
+                "[desktop] keep-awake updated: enabled={}, active={}, supported={}",
+                status.enabled, status.active, status.supported
+            ));
+            Ok(status)
+        }
+        Err(error) => {
+            state.log(&format!(
+                "[desktop] keep-awake update failed (enabled={enabled}): {error}"
+            ));
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle, _state: State<'_, Arc<AppState>>) {
     request_quit(&app, "command");
 }
@@ -1512,7 +1577,9 @@ fn main() {
             notification_permission_status,
             request_notification_permission,
             send_desktop_notification,
-            open_notification_settings
+            open_notification_settings,
+            keep_awake_status,
+            set_keep_awake
         ])
         .setup(move |app| {
             let state = Arc::new(AppState::new());
