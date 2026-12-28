@@ -748,6 +748,7 @@ export const en = {
   'profiles.toolLabelListAgents': 'List agents',
   'profiles.toolLabelAskUser': 'Ask user',
   'profiles.toolLabelSearchTools': 'Search tools',
+  'profiles.toolLabelListMcpServers': 'List MCP servers',
   'profiles.toolLabelImage': 'Image generation',
   'profiles.toolLabelDecision': 'Decision model',
   'profiles.toolLabelGetAgent': 'Get agent',

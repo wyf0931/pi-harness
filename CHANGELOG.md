@@ -13,7 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **MCP failure observability, fault isolation, GUI PATH lookup, and profile write protection ([#220](https://github.com/wyf0931/pi-harness/issues/220))**: enriched stdio MCP spawning with `resolveCliExecutable()` PATH discovery; added read-only `list_mcp_servers` tool (`PROFILE_TOOLS` / Discovery) and dynamic `mcp-status` prompt alerts (`CONNECT_FAILED` / `UNCONFIGURED` / `INVALID_CONFIG`); enhanced `search_tools` to surface already-active matching tools and unavailable mapped MCP servers alongside healthy tool results; updated `create_agent` / `update_agent` to resolve MCP servers from both `harness` and `pi` (`~/.pi/agent/mcp.json`) sources and abort instead of silently clearing `mcpServers` unless `force: true` is passed.
 - Settings → Sandbox removes saved overrides for deleted agents and truncates long names with the full name on hover ([#217](https://github.com/wyf0931/pi-harness/issues/217)).
+
+### Changed
+
+- Renamed official Registry agent `Harness Analyst` (`official/agent-harness-analyst@1.0.0`) to `Inspector` (`official/agent-inspector@1.0.0`, 督察员) and granted `list_mcp_servers`.
 
 ## [0.11.0] - 2026-12-28
 

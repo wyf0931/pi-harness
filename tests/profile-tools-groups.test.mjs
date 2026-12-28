@@ -21,7 +21,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'],
     ['bash', 'codemode'],
     ['delegate_agent', 'list_agents', 'ask_user'],
-    ['search_tools'],
+    ['search_tools', 'list_mcp_servers'],
     ['generate_image', 'classify_text'],
     ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   ])
@@ -276,7 +276,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'] },
       { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
-      { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
+      { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools', 'list_mcp_servers'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
       { name: 'System', description: 'Manage agents (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]

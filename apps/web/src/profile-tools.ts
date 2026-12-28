@@ -60,7 +60,7 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     id: 'discovery',
     label: 'Discovery',
     description: 'Find MCP and memory tools',
-    tools: ['search_tools'],
+    tools: ['search_tools', 'list_mcp_servers'],
   },
   {
     id: 'models',
@@ -104,6 +104,7 @@ export const PROFILE_TOOL_LABEL_KEYS: Record<ProfileTool, MessageKey> = {
   list_agents: 'profiles.toolLabelListAgents',
   ask_user: 'profiles.toolLabelAskUser',
   search_tools: 'profiles.toolLabelSearchTools',
+  list_mcp_servers: 'profiles.toolLabelListMcpServers',
   generate_image: 'profiles.toolLabelImage',
   classify_text: 'profiles.toolLabelDecision',
   get_agent: 'profiles.toolLabelGetAgent',
