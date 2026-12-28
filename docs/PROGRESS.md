@@ -1,3 +1,9 @@
+## 2026-12-28 · #219 评测治理日志长文本横向溢出
+
+修复提交 `4ed33bd` 已合入本地 `develop`（合入提交 `f4f3f42`）。治理卡片的长标题、路径、URL、工具名和验证摘要在卡片内换行。前后快照在窄屏按单列显示。
+
+任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 和定向测试（11/11）。合入后复跑静态检查、F46（2/2）、F47（3/3）及治理日志测试（3/3）。Chrome 覆盖 1440px / 390px、中英文、亮暗主题、快照开合、事件与目标筛选、会话跳转、Issue 链接和回滚。待在 `develop` 进行人工 UAT，桌面打包尚未执行。
+
 ## 2026-12-28 · #220 修复 MCP 故障可观测性、search_tools 诊断隔离、GUI PATH 查找与 Profile 写入保护，并重命名 Harness Analyst → Inspector
 
 任务分支 `wyf0931/mcp-server-search_tools-profile-mcp`（`72598c5`）已以 `git merge --no-ff` 合入本地 `develop`（`19fe53a`）。
