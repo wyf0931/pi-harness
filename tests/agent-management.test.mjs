@@ -125,11 +125,15 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
         { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server'], expectedRevision: 2 } },
         // 11: update_agent aborts unresolved mcpServers and preserves existing value
         { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server', 'nonexistent-mcp'], expectedRevision: 3 } },
-        // 12: get_agent confirms pi_only_server was preserved
+        // 12: update_agent symmetrically aborts unresolved skills & extensions and preserves existing bindings
+        { name: 'update_agent', args: { agent: 'Eval Specialist', skills: ['demo-audit-skill', 'ghost-skill'], extensions: ['ghost-ext'], expectedRevision: 3 } },
+        // 13: update_agent with force: true explicitly drops unresolved mcpServers with warning
+        { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server', 'nonexistent-mcp'], expectedRevision: 3, force: true } },
+        // 14: get_agent confirms pi_only_server and demo-audit-skill were preserved
         { name: 'get_agent', args: { agent: 'Eval Specialist' } },
-        // 13: list_agents includes new agent
+        // 15: list_agents includes new agent
         { name: 'list_agents', args: {} },
-        // 14: delegate_agent verifies child cannot see admin tools
+        // 16: delegate_agent verifies child cannot see admin tools
         { name: 'delegate_agent', args: { agent: 'Eval Specialist', task: 'Run smoke check.' } },
       ]
       if (step < calls.length) {
@@ -226,10 +230,16 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
     assert.equal(mcpUpdatedPayload.revision, 3)
     assert.deepEqual(mcpUpdatedPayload.diff.after.mcpServers, ['pi_only_server'])
     assert.match(observed.results[11], /Aborted update_agent: unresolved MCP server\(s\): nonexistent-mcp/i)
-    const preservedPayload = JSON.parse(observed.results[12])
+    assert.match(observed.results[12], /Aborted update_agent: unresolved Skill\(s\): ghost-skill; Extension\(s\): ghost-ext/i)
+    const forcedUpdate = JSON.parse(observed.results[13])
+    assert.equal(forcedUpdate.revision, 4)
+    assert.deepEqual(forcedUpdate.diff.after.mcpServers, ['pi_only_server'])
+    assert.ok(forcedUpdate.warnings.some(w => w.includes('nonexistent-mcp')))
+    const preservedPayload = JSON.parse(observed.results[14])
     assert.deepEqual(preservedPayload.mcpServers, ['pi_only_server'])
-    assert.match(observed.results[13], /Eval Specialist/)
-    assert.match(observed.results[14], /WORKER_V2_OK/)
+    assert.deepEqual(preservedPayload.skills.map(s => s.name), ['demo-audit-skill'])
+    assert.match(observed.results[15], /Eval Specialist/)
+    assert.match(observed.results[16], /WORKER_V2_OK/)
 
     // Delegated child MUST NOT receive admin tools
     assert.equal(observed.childTools.includes('get_agent'), false)
