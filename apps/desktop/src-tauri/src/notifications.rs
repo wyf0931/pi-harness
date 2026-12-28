@@ -13,6 +13,8 @@ pub struct NotificationPayload {
     pub body: String,
     #[serde(default = "default_sound")]
     pub sound: bool,
+    #[serde(default)]
+    pub auto_request_permission: bool,
     pub session_id: Option<u64>,
     pub target_page: Option<String>,
     pub trace_run_id: Option<String>,
@@ -95,6 +97,30 @@ pub fn map_authorization_status(status: isize) -> &'static str {
     }
 }
 
+pub fn can_deliver_with_status(status: &str) -> bool {
+    matches!(status, "authorized" | "provisional")
+}
+
+pub fn decide_send_action(
+    status: &str,
+    auto_request: bool,
+    already_auto_requested: bool,
+) -> &'static str {
+    if can_deliver_with_status(status) {
+        "send"
+    } else if status == "notDetermined" && auto_request && !already_auto_requested {
+        "request_then_send"
+    } else if status == "notDetermined" {
+        "notDetermined"
+    } else if status == "denied" {
+        "denied"
+    } else if status == "timeout" {
+        "timeout"
+    } else {
+        "unsupported"
+    }
+}
+
 pub fn build_click_payload(
     id: String,
     session_id: Option<&str>,
@@ -120,6 +146,7 @@ mod macos {
     use objc2::{class, define_class, msg_send, ClassType};
     use objc2_foundation::{NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, OnceLock};
     use std::time::Duration;
     use tauri::AppHandle;
@@ -128,10 +155,19 @@ mod macos {
     extern "C" {}
 
     type ClickHandler = Box<dyn Fn(NotificationClickPayload) + Send + Sync + 'static>;
+    type LogHandler = Box<dyn Fn(&str) + Send + Sync + 'static>;
 
     static CLICK_HANDLER: OnceLock<ClickHandler> = OnceLock::new();
+    static LOG_HANDLER: OnceLock<LogHandler> = OnceLock::new();
+    static AUTO_REQUESTED: AtomicBool = AtomicBool::new(false);
     // UNUserNotificationCenter keeps only a weak reference to its delegate.
     static DELEGATE_HOLDER: OnceLock<usize> = OnceLock::new();
+
+    fn log_msg(message: &str) {
+        if let Some(logger) = LOG_HANDLER.get() {
+            logger(message);
+        }
+    }
 
     const UN_AUTH_OPTION_BADGE: usize = 1 << 0;
     const UN_AUTH_OPTION_SOUND: usize = 1 << 1;
@@ -253,14 +289,21 @@ mod macos {
             .unwrap_or(false)
     }
 
-    pub fn install_delegate<F>(app: AppHandle, on_click: F)
+    pub fn install_delegate<F, L>(app: AppHandle, on_click: F, on_log: L)
     where
         F: Fn(&AppHandle, &NotificationClickPayload) + Send + Sync + 'static,
+        L: Fn(&str) + Send + Sync + 'static,
     {
+        let _ = LOG_HANDLER.set(Box::new(on_log));
         if !has_bundle_identifier() {
+            log_msg("delegate skipped: missing CFBundleIdentifier");
             return;
         }
         let _ = CLICK_HANDLER.set(Box::new(move |payload| {
+            log_msg(&format!(
+                "notification clicked: id={} session_id={:?} target_page={:?}",
+                payload.id, payload.session_id, payload.target_page
+            ));
             on_click(&app, &payload);
         }));
         DELEGATE_HOLDER.get_or_init(|| unsafe {
@@ -271,6 +314,9 @@ mod macos {
                 msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
             if !center.is_null() {
                 let _: () = msg_send![center, setDelegate: ptr];
+                log_msg("UNUserNotificationCenter delegate installed");
+            } else {
+                log_msg("UNUserNotificationCenter returned null");
             }
             ptr as *mut c_void as usize
         });
@@ -298,18 +344,30 @@ mod macos {
             }
             let _: () = msg_send![center, getNotificationSettingsWithCompletionHandler: &*block];
         }
-        rx.recv_timeout(Duration::from_secs(2))
-            .unwrap_or_else(|_| "unsupported".to_string())
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(status) => status,
+            Err(_) => {
+                log_msg("permission_status timed out after 2s");
+                "timeout".to_string()
+            }
+        }
     }
 
     pub fn request_permission() -> Result<String, String> {
         if !has_bundle_identifier() {
+            log_msg("request_permission skipped: missing CFBundleIdentifier");
             return Ok("unsupported".to_string());
         }
         let current = permission_status();
         if current == "authorized" || current == "denied" || current == "provisional" {
+            log_msg(&format!(
+                "request_permission short-circuit: status={current}"
+            ));
             return Ok(current);
         }
+        log_msg(
+            "request_permission invoking UNUserNotificationCenter.requestAuthorizationWithOptions",
+        );
         let (tx, rx) = mpsc::sync_channel::<Result<bool, String>>(1);
         let block = RcBlock::new(move |granted: Bool, error: *mut NSError| {
             if !error.is_null() {
@@ -333,10 +391,23 @@ mod macos {
             ];
         }
         match rx.recv_timeout(Duration::from_secs(60)) {
-            Ok(Ok(true)) => Ok("authorized".to_string()),
-            Ok(Ok(false)) => Ok("denied".to_string()),
-            Ok(Err(err)) => Err(err),
-            Err(_) => Ok(permission_status()),
+            Ok(Ok(true)) => {
+                log_msg("request_permission result: authorized");
+                Ok("authorized".to_string())
+            }
+            Ok(Ok(false)) => {
+                log_msg("request_permission result: denied");
+                Ok("denied".to_string())
+            }
+            Ok(Err(err)) => {
+                log_msg(&format!("request_permission error: {err}"));
+                Err(err)
+            }
+            Err(_) => {
+                let after = permission_status();
+                log_msg(&format!("request_permission timed out; status={after}"));
+                Ok(after)
+            }
         }
     }
 
@@ -344,12 +415,26 @@ mod macos {
         if !has_bundle_identifier() {
             return Ok("unsupported".to_string());
         }
-        let status = permission_status();
-        if status == "denied" {
-            return Ok("denied".to_string());
+        let mut status = permission_status();
+        let action = decide_send_action(
+            &status,
+            payload.auto_request_permission,
+            AUTO_REQUESTED.load(Ordering::SeqCst),
+        );
+        if action == "request_then_send" {
+            AUTO_REQUESTED.store(true, Ordering::SeqCst);
+            log_msg(&format!(
+                "send_notification auto-requesting permission (id={})",
+                sanitize_identifier(&payload.id)
+            ));
+            status = request_permission()?;
         }
-        if status == "unsupported" {
-            return Ok("unsupported".to_string());
+        if !can_deliver_with_status(&status) {
+            log_msg(&format!(
+                "send_notification skipped delivery: id={} status={status}",
+                sanitize_identifier(&payload.id)
+            ));
+            return Ok(status);
         }
         let id = sanitize_identifier(&payload.id);
         let title = sanitize_text(&payload.title, 80);
@@ -437,18 +522,35 @@ mod macos {
             ];
         }
         match rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => Ok("sent".to_string()),
-            Ok(Err(err)) => Err(err),
-            Err(_) => Ok("sent".to_string()),
+            Ok(Ok(())) => {
+                log_msg(&format!(
+                    "send_notification delivered to center: id={id} status={status} sound={}",
+                    payload.sound
+                ));
+                Ok("sent".to_string())
+            }
+            Ok(Err(err)) => {
+                log_msg(&format!("send_notification failed: id={id} error={err}"));
+                Err(err)
+            }
+            Err(_) => {
+                log_msg(&format!("send_notification timed out: id={id}"));
+                Ok("timeout".to_string())
+            }
         }
     }
 
     pub fn open_settings() -> Result<(), String> {
+        log_msg("opening macOS Notifications system settings");
         Command::new("/usr/bin/open")
             .arg(NOTIFICATION_SETTINGS_URL)
             .spawn()
             .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| {
+                let message = error.to_string();
+                log_msg(&format!("open_settings failed: {message}"));
+                message
+            })
     }
 }
 
@@ -458,9 +560,10 @@ pub use macos::{
 };
 
 #[cfg(not(target_os = "macos"))]
-pub fn install_delegate<F>(_app: tauri::AppHandle, _on_click: F)
+pub fn install_delegate<F, L>(_app: tauri::AppHandle, _on_click: F, _on_log: L)
 where
     F: Fn(&tauri::AppHandle, &NotificationClickPayload) + Send + Sync + 'static,
+    L: Fn(&str) + Send + Sync + 'static,
 {
 }
 
@@ -548,5 +651,29 @@ mod tests {
     fn reports_unsupported_when_unbundled() {
         // Test binaries have no CFBundleIdentifier, so UNUserNotificationCenter must not panic.
         assert_eq!(permission_status(), "unsupported");
+    }
+
+    #[test]
+    fn decides_honest_send_actions_without_false_sent() {
+        assert_eq!(decide_send_action("authorized", false, false), "send");
+        assert_eq!(decide_send_action("provisional", false, true), "send");
+        assert_eq!(
+            decide_send_action("notDetermined", true, false),
+            "request_then_send"
+        );
+        assert_eq!(
+            decide_send_action("notDetermined", true, true),
+            "notDetermined"
+        );
+        assert_eq!(
+            decide_send_action("notDetermined", false, false),
+            "notDetermined"
+        );
+        assert_eq!(decide_send_action("denied", true, false), "denied");
+        assert_eq!(decide_send_action("timeout", true, false), "timeout");
+        assert_eq!(
+            decide_send_action("unsupported", true, false),
+            "unsupported"
+        );
     }
 }

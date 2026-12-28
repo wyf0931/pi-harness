@@ -201,6 +201,7 @@ export type NotificationPermissionState =
   | 'authorized'
   | 'denied'
   | 'provisional'
+  | 'timeout'
   | 'unsupported'
 
 export type KeepAwakeSettings = {

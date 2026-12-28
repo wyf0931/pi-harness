@@ -100,6 +100,23 @@ export function notificationTitleKey(kind: DesktopNotificationEvent['kind']): Me
   }
 }
 
+export function notificationReasonKey(reason?: string): MessageKey | undefined {
+  switch (reason) {
+    case 'workspace-unavailable': return 'notification.reason.workspaceUnavailable'
+    case 'profile-unavailable': return 'notification.reason.profileUnavailable'
+    case 'dispatch-failed': return 'notification.reason.dispatchFailed'
+    case 'model-unavailable': return 'notification.reason.modelUnavailable'
+    case 'model-failed': return 'notification.reason.modelFailed'
+    case 'turn-limit': return 'notification.reason.turnLimit'
+    case 'context-reset': return 'notification.reason.contextReset'
+    case 'runtime-failed': return 'notification.reason.runtimeFailed'
+    case 'restart': return 'notification.reason.restart'
+    case 'no-answer': return 'notification.reason.noAnswer'
+    case 'not-admitted': return 'notification.reason.notAdmitted'
+    default: return undefined
+  }
+}
+
 export function formatNotificationText(
   event: DesktopNotificationEvent,
   t: (key: MessageKey, params?: Record<string, string | number>) => string,
@@ -109,7 +126,8 @@ export function formatNotificationText(
   const duration = formatNotificationDuration(event.durationMs)
   const parts = [subject]
   if (event.reason && event.kind !== 'chat_succeeded' && event.kind !== 'team_succeeded' && event.kind !== 'automation_succeeded') {
-    parts.push(event.reason)
+    const reasonKey = notificationReasonKey(event.reason)
+    parts.push(reasonKey ? t(reasonKey) : event.reason)
   }
   if (duration) {
     parts.push(duration)
@@ -213,6 +231,7 @@ export function useDesktopNotifications({
         title,
         body,
         sound: activeSettings.sound,
+        autoRequestPermission: true,
         ...(event.sessionId !== undefined ? { sessionId: event.sessionId } : {}),
         ...(event.targetPage ? { targetPage: event.targetPage } : {}),
         ...(event.traceRunId ? { traceRunId: event.traceRunId } : {}),
