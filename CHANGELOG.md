@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Elevated default & built-in agent baseline tools and reorganized tool groups ([#221](https://github.com/wyf0931/pi-harness/issues/221))**: unified `DEFAULT_PROFILE_TOOLS` and `NEW_AGENT_DEFAULT_TOOLS` to 17 essentials (adding `codemode`, `search_tools`, and `list_mcp_servers` alongside `list_skills` / `load_skill`, files, artifacts, delegation, `ask_user`, and `bash`); expanded `create_agent` omitted-`tools` fallback (still bounded by `callerTools`); aligned all 12 official Registry agents (`Chat@1.2.0`, `Project Manager@1.4.0`, `UI/UX Designer@1.2.0`, `Chief of Staff@1.3.0`, `Inspector@1.2.0`) while keeping non-shell `bash` limits and saved user overrides intact; and reorganized **Agents → Tools** into 8 balanced groups by merging **Skills & MCP** (`discovery`) and extracting observability/governance tools into an opt-in **Governance** (`governance`) group alongside **Models** and **System**.
 - Renamed official Registry agent `Harness Analyst` (`official/agent-harness-analyst@1.0.0`) to `Inspector` (`official/agent-inspector@1.1.0`, 督察员) and granted `list_mcp_servers` across official MCP-using agents.
 
 ## [0.11.0] - 2026-12-28

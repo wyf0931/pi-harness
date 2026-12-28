@@ -21,6 +21,12 @@
 4. **修复 macOS Desktop GUI PATH 发现缺口**：`apps/server/executables.ts` 与 `external-agents/probe.ts` 补齐 `~/.local/bin`、`~/.bun/bin`、`~/.cargo/bin`、`~/.npm-global/bin` 等常用目录，确保桌面 App 脱离终端 PATH 仍可自动发现 `agy` / `claude` / `pi` / `codex`；Antigravity 常规探测走轻量本地快速路径，仅在手动刷新模型或 `Test connection` 时触发远端 `agy models`，避免拖慢首屏加载。
 5. **交互落位与分期**：配置页落位 **Agents → Local CLIs** 独立标签页（支持默认权限、开关、命令路径、模型、推理强度、权限覆写、额外参数 Chip 标签与快捷建议如 `--no-skills`、脱敏环境变量与一键自检）；多角色 Profile 派生与并发 Worktree 隔离归入 Phase 2，Direct Chat 与通用 ACP / A2A 驱动归入 Phase 3。
 
+## 2026-12-28 · 统一内置 Agent 基础工具基线并抽离独立 `Governance` 工具分组（#221）
+
+1. **开箱即用的 17 项基础工具基线**：将 `DEFAULT_PROFILE_TOOLS` 与 `NEW_AGENT_DEFAULT_TOOLS` 统一为 17 项核心能力（文件读写检索、`list_skills` / `load_skill`、`publish_artifact`、`ask_user`、`list_agents` / `delegate_agent`、`bash` / `codemode`、`search_tools` / `list_mcp_servers`），同步升级 `registry/agents.json` 全部 12 个官方内置 Agent（`Chat@1.2.0`、`Project Manager@1.4.0`、`UI/UX Designer@1.2.0`、`Chief of Staff@1.3.0`、`Inspector@1.2.0`），并更新 `create_agent` 省略 `tools` 时的回退集合（按 `callerTools` 过滤以守住防提权边界）。已有用户显式保存 `tools` 列表的 Agent 保持原值不被静默扩大。
+2. **MCP 默认按需发现**：`search_tools` 进入 `DEFAULT_PROFILE_TOOLS` 后，默认 `Chat` 及未显式声明 `tools` 的 Agent 以延迟模式加载 MCP 工具（`agent.deferred` + `agent.callable`），兼顾开箱即用与上下文精简；显式指定不包含 `search_tools` 的 `tools` 子集仍保留直挂语义。
+3. **独立 `Governance` 分组与 8 组对称布局**：将 5 项治理与可观测性工具（`get_project_cost_report`、`inspect_session_trace`、`list_anomaly_sessions`、`list_governance_events`、`publish_governance_briefing`）从 **Read** / **Write** 抽离为独立 opt-in 分组 **Governance（治理与诊断）**，与 **System** 同级；**Skills & MCP** 合并为统一能力组，前 5 组为默认核心能力、后 3 组（`Models` / `Governance` / `System`）按需 opt-in。
+
 ## 2026-12-25 · 采用 Hub-and-Spoke 总参调度 + 磁盘事实源 + 独立 QA/Eval（替代消息总线与并发 Blackboard）（#169–#173）
 
 结合 Hacker News 工程实践、Anthropic *Building Effective Agents* / *Worse Together*、Martin Fowler *Accidental Blackboard* 与生产级 RAG 评估共识，团队编排与共享上下文做出以下架构决策：

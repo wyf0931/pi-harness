@@ -548,6 +548,8 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     const zhToolsPanel = newAgentEditor.getByRole('tabpanel', { name: '工具' })
     const zhToolsText = await zhToolsPanel.innerText()
     assert.doesNotMatch(zhToolsText, /\b(?:delegate_agent|ask_user|search_tools|get_agent|create_agent|update_agent|update_team)\b/)
+    await zhToolsPanel.getByRole('group', { name: '技能与 MCP', exact: true }).waitFor()
+    await zhToolsPanel.getByRole('group', { name: '治理与诊断', exact: true }).waitFor()
     for (const tool of PROFILE_TOOLS) {
       const label = profileToolLabel(tool, 'zh-CN')
       const item = zhToolsPanel.locator(`label.profile-tool-item[title="${tool}"]`)

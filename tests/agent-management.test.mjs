@@ -135,6 +135,8 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
         { name: 'list_agents', args: {} },
         // 16: delegate_agent verifies child cannot see admin tools
         { name: 'delegate_agent', args: { agent: 'Eval Specialist', task: 'Run smoke check.' } },
+        // 17: create_agent with omitted tools uses baseline fallback filtered by callerTools
+        { name: 'create_agent', args: { name: 'Default Fallback Agent', description: 'Fallback baseline', instructions: 'FALLBACK_MARKER' } },
       ]
       if (step < calls.length) {
         return sseReply(response, model, {
@@ -193,7 +195,7 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
         name: 'Chief Admin',
         description: 'Governance leader',
         instructions: 'CHIEF_ADMIN_MARKER',
-        tools: ['read', 'grep', 'list_agents', 'delegate_agent', 'get_agent', 'create_agent', 'update_agent'],
+        tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'codemode', 'search_tools', 'list_mcp_servers', 'list_agents', 'delegate_agent', 'get_agent', 'create_agent', 'update_agent'],
         skillIds: [],
         mcpServers: [],
       },
@@ -240,6 +242,13 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
     assert.deepEqual(preservedPayload.skills.map(s => s.name), ['demo-audit-skill'])
     assert.match(observed.results[15], /Eval Specialist/)
     assert.match(observed.results[16], /WORKER_V2_OK/)
+    const fallbackCreated = JSON.parse(observed.results[17])
+    assert.equal(fallbackCreated.status, 'created')
+    assert.deepEqual(fallbackCreated.profile.tools, [
+      'read', 'grep', 'find', 'ls', 'list_workspace_files',
+      'list_skills', 'load_skill',
+      'codemode', 'search_tools', 'list_mcp_servers',
+    ])
 
     // Delegated child MUST NOT receive admin tools
     assert.equal(observed.childTools.includes('get_agent'), false)
