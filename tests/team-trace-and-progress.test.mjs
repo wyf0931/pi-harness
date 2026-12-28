@@ -602,7 +602,7 @@ test('TeamProgressTree keeps long running tool pill from wrapping right-side sta
       inbox: [],
       teamProgress: {
         teamId: 'team-wrap-check',
-        teamName: 'Engineering & RAG Squad',
+        teamName: 'Engineering Squad',
         mode: 'orchestrator',
         status: 'working',
         startedAt: now - 1_733_000,

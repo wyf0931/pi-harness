@@ -15,7 +15,7 @@ async function loadLiveRegistry() {
 test('live official registry passes all Shift-Left structural invariants (#222)', async () => {
   const byKind = await loadLiveRegistry()
   const counts = validateRegistryData(byKind)
-  assert.equal(counts.skill, 38)
+  assert.equal(counts.skill, 40)
   assert.equal(counts.agent, 12)
   assert.equal(counts.team, 2)
   assert.ok(BASELINE_AGENT_TOOLS.includes('codemode'))
@@ -31,7 +31,7 @@ test('validateRegistryData rejects real past mistake classes (#222)', async () =
     copy.team.entries[0].payload.leaderRef = 'official/agent-chief-of-staff@1.2.0'
     assert.throws(
       () => validateRegistryData(copy),
-      /leaderRef drift.*official\/agent-chief-of-staff@1\.2\.0.*expected "official\/agent-chief-of-staff@1\.4\.0"/,
+      /leaderRef drift.*official\/agent-chief-of-staff@1\.2\.0.*expected "official\/agent-chief-of-staff@2\.0\.0"/,
     )
   }
 
@@ -42,7 +42,7 @@ test('validateRegistryData rejects real past mistake classes (#222)', async () =
     coderMember.agentRef = 'official/agent-coder@1.4.0'
     assert.throws(
       () => validateRegistryData(copy),
-      /agentRef drift for "coder".*official\/agent-coder@1\.4\.0.*expected "official\/agent-coder@1\.6\.0"/,
+      /agentRef drift for "coder".*official\/agent-coder@1\.4\.0.*expected "official\/agent-coder@2\.0\.0"/,
     )
   }
 

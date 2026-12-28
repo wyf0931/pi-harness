@@ -36,8 +36,8 @@ test('Team registry discovers, installs with auto-resolved agents, protects loca
     const catalog = await apiJson(host.url, `/api/registry/team/catalog?workspace=${workspaceId}`)
     assert.equal(catalog.status, 200)
     assert.equal(catalog.json.entries.length, 2)
-    const studio = catalog.json.entries.find(e => e.name === 'Agent & RAG Delivery Studio')
-    const squad = catalog.json.entries.find(e => e.name === 'Engineering & RAG Squad')
+    const studio = catalog.json.entries.find(e => e.name === 'Product Delivery Studio')
+    const squad = catalog.json.entries.find(e => e.name === 'Engineering Squad')
     assert.ok(studio && squad)
     assert.equal(studio.payload.mode, 'orchestrator')
     assert.equal(studio.payload.leader, 'Chief of Staff')
@@ -63,7 +63,7 @@ test('Team registry discovers, installs with auto-resolved agents, protects loca
 
     const teamsAfter = await json(host, '/teams')
     assert.equal(teamsAfter.length, 1)
-    assert.equal(teamsAfter[0].name, 'Agent & RAG Delivery Studio')
+    assert.equal(teamsAfter[0].name, 'Product Delivery Studio')
     assert.equal(teamsAfter[0].mode, 'orchestrator')
     assert.equal(teamsAfter[0].members.length, 6)
 
@@ -79,10 +79,10 @@ test('Team registry discovers, installs with auto-resolved agents, protects loca
     host = await temporary.start({ home: fakeHome, providerEnv: { PI_CODING_AGENT_DIR: join(fakeHome, '.pi', 'agent') } })
     const teamsRestored = await json(host, '/teams')
     assert.equal(teamsRestored.length, 1)
-    assert.equal(teamsRestored[0].name, 'Agent & RAG Delivery Studio')
+    assert.equal(teamsRestored[0].name, 'Product Delivery Studio')
 
     const catalogAfter = await apiJson(host.url, `/api/registry/team/catalog?workspace=${workspaceId}`)
-    const studioAfter = catalogAfter.json.entries.find(e => e.name === 'Agent & RAG Delivery Studio')
+    const studioAfter = catalogAfter.json.entries.find(e => e.name === 'Product Delivery Studio')
     assert.equal(studioAfter.installed, true)
     assert.equal(studioAfter.missingDependencies?.length ?? 0, 0)
 
@@ -103,6 +103,98 @@ test('Team registry discovers, installs with auto-resolved agents, protects loca
   }
 })
 
+test('legacy Agent & RAG Delivery Studio and Engineering & RAG Squad migrate idempotently in preferences.json (#211)', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const temporary = await fixture()
+  const fakeHome = await mkdtemp(join(tmpdir(), 'oma-team-migrate-home-'))
+  try {
+    await mkdir(temporary.data, { recursive: true })
+    await writeFile(join(temporary.data, 'preferences.json'), JSON.stringify({
+      schemaVersion: 2,
+      workspaces: [],
+      mcp: {},
+      mcpEnabled: [],
+      automations: [],
+      teams: [
+        {
+          id: 'legacy-studio-id',
+          name: 'Agent & RAG Delivery Studio',
+          workflow: 'custom studio workflow',
+          mode: 'orchestrator',
+          leaderProfileId: 'default',
+          members: [{ profileId: 'default', role: 'Builder', artifact: 'Out', handoff: '' }],
+          budget: { maxTotalTokens: 3_000_000 },
+        },
+        {
+          id: 'legacy-squad-id',
+          name: 'Engineering & RAG Squad',
+          workflow: 'custom squad workflow',
+          mode: 'orchestrator',
+          leaderProfileId: 'default',
+          members: [{ profileId: 'default', role: 'Engineer', artifact: 'Code', handoff: '' }],
+          budget: { maxDelegations: 8 },
+        },
+      ],
+      registryInstalls: {
+        'team:user:agent & rag delivery studio': {
+          kind: 'team',
+          name: 'Agent & RAG Delivery Studio',
+          sourceId: 'official',
+          sourceName: 'Official Index',
+          sourceKind: 'official',
+          installRef: 'official/team-agent-customization-studio@1.3.0',
+          version: '1.3.0',
+          contentHash: 'legacy-hash-studio',
+          scope: 'user',
+          targetId: 'legacy-studio-id',
+          installedAt: 1000,
+          updatedAt: 1000,
+        },
+        'team:user:engineering & rag squad': {
+          kind: 'team',
+          name: 'Engineering & RAG Squad',
+          sourceId: 'official',
+          sourceName: 'Official Index',
+          sourceKind: 'official',
+          installRef: 'official/team-engineering-squad@1.3.0',
+          version: '1.3.0',
+          contentHash: 'legacy-hash-squad',
+          scope: 'user',
+          targetId: 'legacy-squad-id',
+          installedAt: 1000,
+          updatedAt: 1000,
+        },
+      },
+    }, null, 2))
+
+    let host = await temporary.start({ home: fakeHome, providerEnv: { PI_CODING_AGENT_DIR: join(fakeHome, '.pi', 'agent') } })
+    const teamsFirst = await json(host, '/teams')
+    assert.deepEqual(teamsFirst.map(t => ({ id: t.id, name: t.name, budget: t.budget })), [
+      { id: 'legacy-studio-id', name: 'Product Delivery Studio', budget: { maxTotalTokens: 3_000_000 } },
+      { id: 'legacy-squad-id', name: 'Engineering Squad', budget: { maxDelegations: 8 } },
+    ])
+    const catalog = await apiJson(host.url, '/api/registry/team/catalog')
+    const studioEntry = catalog.json.entries.find(e => e.name === 'Product Delivery Studio')
+    const squadEntry = catalog.json.entries.find(e => e.name === 'Engineering Squad')
+    assert.equal(studioEntry.installed, true)
+    assert.equal(studioEntry.upgradeAvailable, true)
+    assert.equal(squadEntry.installed, true)
+    assert.equal(squadEntry.upgradeAvailable, true)
+
+    // Restarting must be idempotent
+    await host.stop()
+    host = await temporary.start({ home: fakeHome, providerEnv: { PI_CODING_AGENT_DIR: join(fakeHome, '.pi', 'agent') } })
+    const teamsSecond = await json(host, '/teams')
+    assert.deepEqual(teamsSecond.map(t => ({ id: t.id, name: t.name })), [
+      { id: 'legacy-studio-id', name: 'Product Delivery Studio' },
+      { id: 'legacy-squad-id', name: 'Engineering Squad' },
+    ])
+  } finally {
+    await temporary.close()
+    await rm(fakeHome, { recursive: true, force: true })
+  }
+})
+
 test('Chrome Teams Discover tab previews, installs official squad, and fits 390px viewport', { timeout: 60_000 }, async () => {
   const temporary = await fixture()
   const fakeHome = await mkdtemp(join(tmpdir(), 'oma-team-ui-home-'))
@@ -117,21 +209,21 @@ test('Chrome Teams Discover tab previews, installs official squad, and fits 390p
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url + '/?page=teams')
     await page.getByRole('tab', { name: 'Discover' }).click()
-    await page.locator('article').filter({ hasText: 'Agent & RAG Delivery Studio' }).waitFor()
-    await page.locator('article').filter({ hasText: 'Engineering & RAG Squad' }).waitFor()
+    await page.locator('article').filter({ hasText: 'Product Delivery Studio' }).waitFor()
+    await page.locator('article').filter({ hasText: 'Engineering Squad' }).waitFor()
 
     // Check 390px mobile viewport
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
 
     await page.setViewportSize({ width: 1280, height: 800 })
-    const squadCard = page.locator('article').filter({ hasText: 'Engineering & RAG Squad' })
+    const squadCard = page.locator('article').filter({ hasText: 'Engineering Squad' })
     await squadCard.getByRole('button', { name: 'Install' }).click()
-    const dialog = page.getByRole('dialog', { name: /Review & install Engineering & RAG Squad/ })
+    const dialog = page.getByRole('dialog', { name: /Review & install Engineering Squad/ })
     await dialog.getByRole('button', { name: 'Confirm install' }).click()
     await dialog.waitFor({ state: 'hidden' })
     await page.getByRole('tab', { name: 'Installed' }).click()
-    await page.getByRole('heading', { name: 'Engineering & RAG Squad' }).waitFor()
+    await page.getByRole('heading', { name: 'Engineering Squad' }).waitFor()
   } finally {
     await browser?.close()
     await temporary.close()
