@@ -707,7 +707,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:os-sandbox",
-      "verifiedAt": "2026-12-23T15:54:27.783Z",
+      "verifiedAt": "2026-12-28T08:04:05.298Z",
       "exitCode": 0
     }
   },

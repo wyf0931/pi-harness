@@ -1,3 +1,12 @@
+## 2026-12-28 · #217（F48）清理已删除智能体的沙箱覆盖并截断长名称
+
+修复提交 `c142e26` 已合入本地 `develop`（合入提交 `fb0a2a4`）。
+
+- 删除智能体时在同一次偏好写入中清理其沙箱覆盖。Host 启动时清理历史孤立条目，保存旧设置时也会丢弃已失效的覆盖。核对委派代码后确认，内置委派复用已保存的智能体，外部 CLI 标识只写入子会话，两条路径均不写入沙箱覆盖。
+- Settings → Sandbox 仅显示仍能解析为智能体的条目。长名称单行省略，悬停可查看全名，桌面宽度下下拉控件保持同行。
+
+任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与沙箱测试（6/6）。合入后通过静态检查与 `npm run verify:feature -- F48`（6/6），包括删除后持久化、历史数据清理、旧设置重存以及 Chrome 长名称布局。扩展跑的 `tests/profiles.test.mjs` 有两个失败，在合入前的 `develop`（`773947a`）同样复现，分别涉及默认智能体 `worktreeDefault` 比较与 Chrome 键盘焦点断言。人工 UAT 与桌面打包尚未执行。
+
 ## 2026-12-28 · #216 支持 macOS 原生系统消息通知（任务完成 / 待审批 / 待回答 / 定时任务完成）
 
 任务分支 `wyf0931/feat-desktop-notifications-macos`（`e6e60de`）已以 `git merge --no-ff` 合入本地 `develop`（`37298cf`）。
