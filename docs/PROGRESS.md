@@ -1,3 +1,23 @@
+## 2026-12-28 · #220 修复 MCP 故障可观测性、search_tools 诊断隔离、GUI PATH 查找与 Profile 写入保护，并重命名 Harness Analyst → Inspector
+
+任务分支 `wyf0931/mcp-server-search_tools-profile-mcp`（`72598c5`）已以 `git merge --no-ff` 合入本地 `develop`（`19fe53a`）。
+
+- **真实会话复盘根因（`900d1d9e-f801-41ae-9958-97c134978b48`，conv `38479` / child `38574`）**：
+  1. `chrome-devtools-mcp` 实际安装在 `/Users/scott/.nvm/versions/node/v24.23.0/bin/chrome-devtools-mcp`，但 [packages/pi-adapter/mcp.ts](packages/pi-adapter/mcp.ts) 仅透传宿主 `process.env.PATH`，macOS GUI 桌面端缺少 nvm Node `bin` 目录导致 stdio 启动找不到命令。
+  2. MCP 连接失败仅写入 `failures` map，未注入模型上下文，也无只读自检工具。
+  3. `pi-durable` 的 `search_tools` 仅检索 `agent.deferred`（未加载工具），当失败 server 0 工具且另一 server 工具已激活时返回裸 `"No matching tools found."`。
+  4. [packages/pi-adapter/agent-management.ts](packages/pi-adapter/agent-management.ts) 仅对比 `preferences.mcp`（`harness` 来源），忽略 `~/.pi/agent/mcp.json`（`pi` 来源），且解析失败时静默降级写入 `[]`。
+  5. 本地存在重复 Agent：`Inspector`（`4e07c380-6527-4969-a085-1b752d06ea4b`，保留记忆、`deepseek-tools` 与默认模型）与 `Harness Analyst`（`8fa69a03-46b5-4ba6-9d4f-37cad504e9a2`，官方 Registry 安装的新版指令与 3 个 `skillIds`，无记忆）。
+- **改动**：
+  - [packages/pi-adapter/mcp.ts](packages/pi-adapter/mcp.ts)：stdio 启动接入 `resolveCliExecutable()` 补全 GUI `PATH`；新增脱敏只读状态接口 `statusForServers()`（`McpServerRuntimeStatus`）。
+  - [packages/protocol/index.ts](packages/protocol/index.ts)、[apps/web/src/profile-tools.ts](apps/web/src/profile-tools.ts)、[apps/web/src/i18n/en.ts](apps/web/src/i18n/en.ts)、[apps/web/src/i18n/zh-CN.ts](apps/web/src/i18n/zh-CN.ts)、[packages/pi-adapter/project.ts](packages/pi-adapter/project.ts)：注册内置工具 `list_mcp_servers`（Discovery 分组与双语文案）。
+  - [packages/pi-adapter/index.ts](packages/pi-adapter/index.ts)：新增 `list_mcp_servers` 工具、动态 `mcp-status` 提示词告警段（`CONNECT_FAILED` / `UNCONFIGURED` / `INVALID_CONFIG`），并增强 `search_tools` 在返回同时提示已激活匹配工具及不可用已映射 MCP server；向 `agentManagementExtension` 传入完整 `mcp.list()`。
+  - [packages/pi-adapter/agent-management.ts](packages/pi-adapter/agent-management.ts)：`create_agent` / `update_agent` 解析范围覆盖 `harness` 与 `pi` 双来源，未解析成功时默认中止写入并保留原 `mcpServers`（仅显式 `force: true` 才允许丢弃）。
+  - [registry/agents.json](registry/agents.json)：将官方 `Harness Analyst`（`official/agent-harness-analyst@1.0.0`）重命名为 `Inspector`（`official/agent-inspector@1.0.0`，督察员）并授予 `list_mcp_servers`。
+  - 测试：[tests/mcp-diagnostics.test.mjs](tests/mcp-diagnostics.test.mjs) 新增 #220 端到端测试（故障隔离、`CONNECT_FAILED` 提示、`list_mcp_servers` 无凭据泄露、`search_tools` 诊断）；[tests/agent-management.test.mjs](tests/agent-management.test.mjs) 覆盖 `pi` 来源解析与写入保护；[tests/profile-tools-groups.test.mjs](tests/profile-tools-groups.test.mjs) 同步 `list_mcp_servers`。
+
+验证：`develop`（`19fe53a`）通过 `npm run validate:registry`、`npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 以及 `OMA_SKIP_BUILD=1 node --test tests/mcp-diagnostics.test.mjs tests/agent-management.test.mjs tests/profile-tools-groups.test.mjs tests/i18n.test.mjs`（**21/21 PASS**）。另查得 `tests/resource-registry.test.mjs` 存在 2 处历史基线数量断言过时（预期 11 agent / 35 skill，当前为 12 / 36），本次未改动。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；因运行中的桌面 Host（PID `54678`，端口 `4317`）启用了鉴权（`401`）且内存持有配置，**未直接改动本机运行中的 `preferences.json`**——需用户退出应用后合并 `Inspector`/`Harness Analyst` 并恢复 `coder.mcpServers`，再重启新版本做真实 `chrome-devtools` 启动与人工 UAT。
+
 ## 2026-12-28 · #218 新增 macOS 运行时防休眠能力（原生 IOKit 断言）与 Settings 开关
 
 任务分支 `wyf0931/feat-desktop-macos-settings-on-off-off-orca-caff`（`cdbd3a2`）已以 `git merge --no-ff` 合入本地 `develop`（`d2ad3f8`）。
