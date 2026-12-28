@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, Message, NotificationSettings, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceFilePreview, WorkspaceGitInfo, WorkspaceTreeResponse, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, KeepAwakeSettings, Message, NotificationSettings, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceFilePreview, WorkspaceGitInfo, WorkspaceTreeResponse, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal, ...init } : {
@@ -36,6 +36,8 @@ export const api = {
   setTelemetry: (telemetry: TelemetrySettingsInput) => request<TelemetrySettings>('/settings/telemetry', telemetry),
   notificationSettings: () => request<NotificationSettings>('/settings/notifications'),
   setNotificationSettings: (settings: NotificationSettings) => request<NotificationSettings>('/settings/notifications', settings),
+  keepAwakeSettings: () => request<KeepAwakeSettings>('/settings/keep-awake'),
+  setKeepAwakeSettings: (settings: KeepAwakeSettings) => request<KeepAwakeSettings>('/settings/keep-awake', settings),
   settings: () => request<Settings>('/settings'),
   workspaceGit: (workspaceId: string, signal?: AbortSignal) =>
     request<WorkspaceGitInfo>(`/workspaces/${encodeURIComponent(workspaceId)}/git`, undefined, signal),

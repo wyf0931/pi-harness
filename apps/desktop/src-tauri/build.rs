@@ -18,6 +18,8 @@ fn main() {
             "request_notification_permission",
             "send_desktop_notification",
             "open_notification_settings",
+            "keep_awake_status",
+            "set_keep_awake",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

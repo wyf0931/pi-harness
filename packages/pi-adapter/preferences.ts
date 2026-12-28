@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Credential } from '@earendil-works/pi-ai'
-import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, NotificationSettings, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import { DEFAULT_AGENT_PROFILE, DEFAULT_KEEP_AWAKE_SETTINGS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
+import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, KeepAwakeSettings, McpConfig, MemoryBackendId, ModelChoice, NotificationSettings, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
 import {
   SECRETS_SCHEMA_VERSION,
   hasAnySecrets,
@@ -15,6 +15,12 @@ import {
 import type { StoredSecrets } from './secrets.ts'
 
 export const PREFERENCES_SCHEMA_VERSION = 2
+
+export function normalizeKeepAwakeSettings(input?: Partial<KeepAwakeSettings> | null): KeepAwakeSettings {
+  return {
+    enabled: typeof input?.enabled === 'boolean' ? input.enabled : DEFAULT_KEEP_AWAKE_SETTINGS.enabled,
+  }
+}
 
 const LEGACY_DEFAULT_DESCRIPTIONS = new Set([
   'General coding assistant with workspace skills and selected MCP servers.',
@@ -178,6 +184,7 @@ export type Preferences = {
   externalAgents?: ExternalAgentsSettings
   telemetry?: StoredTelemetrySettings
   notifications?: NotificationSettings
+  keepAwake?: KeepAwakeSettings
   memory?: StoredMemorySettings
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]

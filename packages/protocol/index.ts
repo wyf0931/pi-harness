@@ -203,6 +203,14 @@ export type NotificationPermissionState =
   | 'provisional'
   | 'unsupported'
 
+export type KeepAwakeSettings = {
+  enabled: boolean
+}
+
+export const DEFAULT_KEEP_AWAKE_SETTINGS: KeepAwakeSettings = {
+  enabled: false,
+}
+
 export type Settings = {
   configured: boolean
   model: string
@@ -220,6 +228,8 @@ export type Settings = {
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
   notifications: NotificationSettings
+  keepAwake: KeepAwakeSettings
+  hostPlatform: string
   stageRouting: StageRoutingSettings
 }
 export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const

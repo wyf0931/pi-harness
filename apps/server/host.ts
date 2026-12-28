@@ -20,7 +20,7 @@ import { z } from 'zod'
 import { openPi, SessionForkError, ToolApprovalError, UserQuestionError } from '../../packages/pi-adapter/index.ts'
 import type { PiRuntimeOptions } from '../../packages/pi-adapter/index.ts'
 import { configureModels } from '../../packages/pi-adapter/models.ts'
-import { openPreferences } from '../../packages/pi-adapter/preferences.ts'
+import { normalizeKeepAwakeSettings, openPreferences } from '../../packages/pi-adapter/preferences.ts'
 import { manageAutomations } from './automations.ts'
 import { registerControl } from './control.ts'
 import { acquireDataDirLock, HostLockError } from './data-dir-lock.ts'
@@ -296,6 +296,8 @@ server.get('/api/settings', async () => {
     sandboxStatus: await pi.osSandbox.status(sandboxPolicy.backend),
     telemetry: publicTelemetrySettings(preferences.read().telemetry),
     notifications: normalizeNotificationSettings(preferences.read().notifications),
+    keepAwake: normalizeKeepAwakeSettings(preferences.read().keepAwake),
+    hostPlatform: process.platform,
     stageRouting: await models.stageRoutingSettings(),
   }
 })
@@ -401,6 +403,18 @@ server.get('/api/settings/notifications', async (_request, reply) => {
 server.post('/api/settings/notifications', async request => {
   const parsed = normalizeNotificationSettings(notificationSettingsInput.parse(request.body))
   await preferences.update(draft => { draft.notifications = parsed })
+  return parsed
+})
+const keepAwakeSettingsInput = z.object({
+  enabled: z.boolean(),
+})
+server.get('/api/settings/keep-awake', async (_request, reply) => {
+  reply.header('Cache-Control', 'no-store')
+  return normalizeKeepAwakeSettings(preferences.read().keepAwake)
+})
+server.post('/api/settings/keep-awake', async request => {
+  const parsed = normalizeKeepAwakeSettings(keepAwakeSettingsInput.parse(request.body))
+  await preferences.update(draft => { draft.keepAwake = parsed })
   return parsed
 })
 server.post('/api/settings/telemetry', async request => {

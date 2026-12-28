@@ -166,6 +166,26 @@ export async function openNotificationSettings(): Promise<void> {
   await invokeDesktop<void>('open_notification_settings')
 }
 
+export type KeepAwakeStatus = {
+  supported: boolean
+  enabled: boolean
+  active: boolean
+}
+
+export async function getKeepAwakeStatus(): Promise<KeepAwakeStatus> {
+  if (!isDesktopApp()) return { supported: false, enabled: false, active: false }
+  try {
+    return await invokeDesktop<KeepAwakeStatus>('keep_awake_status')
+  } catch {
+    return { supported: false, enabled: false, active: false }
+  }
+}
+
+export async function setKeepAwake(enabled: boolean): Promise<KeepAwakeStatus> {
+  if (!isDesktopApp()) return { supported: false, enabled, active: false }
+  return await invokeDesktop<KeepAwakeStatus>('set_keep_awake', { enabled })
+}
+
 export function useDesktopUpdates(desktop: boolean) {
   const [state, setState] = useState<UpdateStateSnapshot | null>(null)
 

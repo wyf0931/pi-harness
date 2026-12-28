@@ -288,3 +288,9 @@ Omatelier 仅维护一套原生子代理与团队委派通道，不引入或兼�
 - **仅保留本地存储**：保留 `LocalMarkdownMemoryBackend`（`<PI_DATA_DIR>/memories/<profileId>/*.md` + `MEMORY.md` + `memory-index.sqlite` FTS5 BM25/CJK 混合检索）、四个受控工具（`search_memory` / `read_memory` / `save_memory` / `delete_memory`）、`deferred` / `direct` 发现模式与严格 Profile 隔离。
 - **无损兼容迁移**：启动加载旧版 `preferences.json` 时，若存在 `backend: 'mem0'` 或 `mem0BaseUrl` / `mem0UserId` / `mem0TimeoutMs` / `mem0ApiKey` 等字段，自动迁移回 `{ backend: 'local' }` 并立即原子重写以清除遗留凭据字段；绝不发起外部网络请求，也不删除既有本地 `memories/` 与 `memory-index.sqlite` 数据。
 - **界面收敛**：`Settings → Memory` 仅展示本地存储状态、目录路径、**Check index** 索引自检/刷新按钮以及跨 Profile 记忆浏览器。
+
+## 2026-12-28 · macOS 运行时防休眠采用 Tauri 单一所有者原生 IOKit 断言（#218）
+
+- **唯一所有者与原生 API**：在 `apps/desktop/src-tauri/src/power.rs` 直接链接 macOS `IOKit` 与 `CoreFoundation`（零新增 Cargo 依赖），调用 `IOPMAssertionCreateWithName` 持有 `kIOPMAssertionTypePreventUserIdleSystemSleep`（`PreventUserIdleSystemSleep`），并在关闭开关或应用退出时通过 `IOPMAssertionRelease` 立即释放，同时在 `shutdown_sidecar()` 与 `Drop` 上双保险清理；相比拉起 `caffeinate` 子进程，无额外子进程与孤儿进程风险。
+- **断言语义与默认策略**：默认 `Off`（`keepAwake.enabled: false`），不改变既有用户节能行为；不叠加 `PreventUserIdleDisplaySleep`（允许屏幕正常熄灭省电），也不阻止用户手动睡眠、重启或关机。关闭/隐藏主窗口时保持断言，真正退出应用时释放。
+- **状态同步**：Host 通过 `preferences.json` 持久化并提供 `GET/POST /api/settings/keep-awake`（及 `GET /api/settings` 中的 `keepAwake` 与 `hostPlatform`）；桌面启动就绪后由 Tauri 主动拉取同步，Settings 开关切换时同步写入 Host 并即时调用 `set_keep_awake` 命令生效。非 macOS 宿主隐藏该设置且原生模块为安全空操作。

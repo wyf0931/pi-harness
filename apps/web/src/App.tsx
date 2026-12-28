@@ -31,7 +31,7 @@ import { resolveStageRoutingClient } from './StageRoutingFields.tsx'
 import { useAppearance } from './Appearance.tsx'
 import { emitShortcutAction, formatShortcut, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
-import { CHECK_FOR_UPDATES_EVENT, useDesktopApp, useDesktopUpdates } from './desktop.ts'
+import { CHECK_FOR_UPDATES_EVENT, setKeepAwake, useDesktopApp, useDesktopUpdates } from './desktop.ts'
 import { useDesktopNotifications } from './notifications.ts'
 import { useToast } from './Toast.tsx'
 
@@ -175,6 +175,11 @@ export function App() {
     t,
     onNavigate: handleNotificationClick,
   })
+
+  useEffect(() => {
+    if (!desktopApp || !settings || settings.hostPlatform !== 'darwin') return
+    void setKeepAwake(settings.keepAwake.enabled).catch(() => {})
+  }, [desktopApp, settings?.hostPlatform, settings?.keepAwake.enabled])
 
   useEffect(() => {
     if (viewing === null) return
@@ -566,6 +571,9 @@ export function App() {
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
       notifications: settings.notifications,
       notificationsChanged: next => setSettings(current => current && { ...current, notifications: next }),
+      keepAwake: settings.keepAwake,
+      keepAwakeChanged: next => setSettings(current => current && { ...current, keepAwake: next }),
+      hostPlatform: settings.hostPlatform,
       canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection ?? (route.kind === 'settings' ? route.section : undefined),
       activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}

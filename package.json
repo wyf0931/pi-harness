@@ -86,6 +86,7 @@
     "build:desktop": "node scripts/build-desktop.mjs",
     "test:desktop": "node --test tests/desktop.test.mjs",
     "test:notifications": "npm run build && node --test tests/notifications.test.mjs",
+    "test:keep-awake": "npm run build && node --test tests/keep-awake.test.mjs",
     "test:ops": "node --test tests/ops.test.mjs",
     "test:ime": "npm run build && node --test tests/ime.test.mjs",
     "test:user-questions": "npm run build && node --test tests/user-questions.test.mjs",

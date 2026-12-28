@@ -373,6 +373,16 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .notifications-group:disabled { opacity: .6; }
 .notifications-group-legend { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 10px; }
 .notifications-option-row { display: grid; gap: 4px; }
+.keep-awake-toggle-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.keep-awake-status-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 500;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  white-space: nowrap;
+}
+.keep-awake-status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--success); flex: none; }
+.keep-awake-hint { margin: 0; font-size: 12.5px; line-height: 1.45; }
 .settings-section-divider { height: .5px; background: var(--line); }
 .general-settings:not(:has(.software-update-section)) > .software-update-divider { display: none; }
 .software-update-section { gap: 12px; }

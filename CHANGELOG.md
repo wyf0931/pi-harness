@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - **macOS system notifications for task completion, approvals, questions, and automations ([#216](https://github.com/wyf0931/pi-harness/issues/216))**: added native `UNUserNotificationCenter` integration in the Tauri desktop shell (permission query/request, background delivery, sound toggle, click-to-focus target session/Automations routing, and Open System Settings button), Host notification broker with redaction (secrets, URL query tokens, absolute paths) and bounded TTL deduplication over `GET /api/notifications/events`, persisted `notifications` preferences (`GET/POST /api/settings/notifications`), `Settings → Notifications` UI with full en/zh-CN i18n, and graceful in-app toast fallback when denied or in browser mode.
+- **macOS keep-awake assertion and Settings toggle ([#218](https://github.com/wyf0931/pi-harness/issues/218))**: added a native macOS IOKit `PreventUserIdleSystemSleep` assertion manager (`apps/desktop/src-tauri/src/power.rs`, zero new Cargo dependencies) with single-owner lifecycle cleanup on quit/SIGTERM/SIGINT/update restart/drop, persisted `keepAwake` preference (default `false`) via `GET/POST /api/settings/keep-awake`, startup sync from Host to Tauri, and a `Settings → General → Keep system awake` switch (macOS-only, en/zh-CN i18n, live Active badge, browser-mode note). Display sleep and manual sleep/shutdown remain unaffected.
 
 ### Fixed
 
