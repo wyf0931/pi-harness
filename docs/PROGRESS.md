@@ -1,3 +1,17 @@
+## 2026-12-29 · #223 陪伴式学习导师 `Learning Buddy`、自适应教学 / ZPD 认知盲区双技能与 `/zpd-daily` 命令
+
+任务分支 `feat-223-learning-buddy-agent`（`543d308`）已以 `git merge --no-ff` 合入本地 `develop`（`67e7255`）。
+
+- **双官方学习技能（[registry/skills.json](file:///Users/scott/orca/projects/pi-harness/registry/skills.json)，40 → 42 项）**：
+  - **`adaptive-learning-companion@1.0.0`**（`official/skill-adaptive-learning-companion@1.0.0`）：强制意图与起点分级门禁（L0–L1 完全新手走 **Primer 科普模式**，严禁盲目苏格拉底猜谜；L2–L3 引导式练习 + 间隔提取 + **`InteractiveCanvas`** 单文件 HTML 交互实验；L4–L5 严格苏格拉底与对抗性追问、0–5 ASCII 技能图、一次一问、严格升级与零阿谀）；内置 `wait what` 大白话重讲协议、Memory + `learning/`（`GLOSSARY.md` / `records/` / `lessons/`）状态化沉淀与学习控制指令。
+  - **`zpd-blindspot-briefing@1.0.0`**（`official/skill-zpd-blindspot-briefing@1.0.0`）：融合维果茨基最近发展区（ZPD）× **Max32 决策改变滤网** × 行动闭环（1 项立即可用成果 + 1 个 ≤15 分钟可验证实验 + 3 道 `[原理]`/`[决策]`/`[迁移]` 非开放题），支持领域聚焦与 20–30% 跨学科惊喜破茧、`deepseek-tools`/`arxiv-hub`/`wikipedia-hub`/`hackernews-hub` 核实真实来源（零幻觉链接）、Persistent Memory 与 `learning/zpd-log.md` 防重复（支持连续多日深挖）以及 Scheduled Tasks（Automations）无人值守折叠解析输出。
+- **官方 Agent 与命令**：
+  - [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json)（12 → 13 项）新增 **`Learning Buddy@1.0.0`**（`official/agent-learning-buddy@1.0.0`）：16 项最小权限工具（含 5 项基线工具、`ask_user`、`publish_artifact`、`delegate_agent`，不含 `bash`/`Models`/`Governance`/`System`）；开启 `memory: { enabled: true, mode: "deferred" }`；绑定 `recommendedMcpServers: ["deepseek-tools"]` 与 6 项官方技能（无同名多包歧义，支持 `allowUnresolvedDependencies: false` 零歧义一键安装）。`socratic-tutor`/`teach`/`wait-what`/`grill-me` 仅在 `instructions` 作为可选 `skills.sh` 参考。
+  - [registry/commands.json](file:///Users/scott/orca/projects/pi-harness/registry/commands.json)（2 → 3 项）新增 **`zpd-daily@1.0.0`**（`official/command-zpd-daily@1.0.0`，支持可选关注领域参数）。
+- **测试与文档**：同步更新 [tests/registry-validation.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/registry-validation.test.mjs)、[tests/resource-registry.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/resource-registry.test.mjs)（新增 `Learning Buddy` 严格零歧义一键安装与依赖绑定端到端测试）、[registry/README.md](file:///Users/scott/orca/projects/pi-harness/registry/README.md)、[docs/DECISIONS.md](file:///Users/scott/orca/projects/pi-harness/docs/DECISIONS.md) 与 [CHANGELOG.md](file:///Users/scott/orca/projects/pi-harness/CHANGELOG.md)。
+
+验证：任务分支通过 `npm run validate:registry`（42 skills / 3 commands / 13 agents / 2 teams）、`npm run check`、`npm run lint`（280 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 3 套测试 **15/15 PASS**；`develop`（`67e7255`）复跑静态检查、`npm run verify:feature -- F52 F66`（`F52` 10/10 PASS、`F66` 10/10 PASS）以及 [registry-validation.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/registry-validation.test.mjs) + [team-registry.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-registry.test.mjs)（**5/5 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；`deepseek-tools` 实时检索需用户本机配置 `DEEPSEEK_API_KEY`；每日 ZPD 定时推送需用户在 **Automations** 中按需创建定时任务；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-28 · #211 通用角色与垂直能力分层：将 RAG/技术栈限制从 Agent/Team 下沉到 Skill（新增 macOS & JVM 技能）
 
 任务分支 `refactor-211-generalize-agents-teams`（`8546447`）已以 `git merge --no-ff` 合入本地 `develop`（`84a344e`）。
