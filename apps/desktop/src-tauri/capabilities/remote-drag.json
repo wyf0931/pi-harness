@@ -17,6 +17,10 @@
     "allow-cancel-update-download",
     "allow-install-update",
     "allow-set-update-channel",
-    "allow-open-update-url"
+    "allow-open-update-url",
+    "allow-notification-permission-status",
+    "allow-request-notification-permission",
+    "allow-send-desktop-notification",
+    "allow-open-notification-settings"
   ]
 }

@@ -4,6 +4,7 @@ import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEF
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
+import { buildNotificationEvent, createNotificationBroker, normalizeNotificationSettings } from '../../packages/pi-adapter/notifications.ts'
 import { manageTeams } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
@@ -135,6 +136,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
     }
   })
   await evals.resumePendingRuns()
+  const notificationBroker = createNotificationBroker()
   const server = fastify({ logger: options.logger ?? true })
   const automations = await manageAutomations(preferences, {
     async dispatch(item, runId) {
@@ -149,7 +151,31 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
     evidence: pi.automationEvidence,
     visible: async id => Boolean(await pi.find(id)),
     logError: error => server.log.error(error),
+    onRunFinished(run) {
+      const kind = run.status === 'succeeded'
+        ? 'automation_succeeded'
+        : run.status === 'failed'
+          ? 'automation_failed'
+          : 'automation_interrupted'
+      const durationMs = run.startedAt && run.endedAt ? Math.max(0, run.endedAt - run.startedAt) : undefined
+      notificationBroker.publish(buildNotificationEvent({
+        dedupeKey: `automation:${run.id}:${kind}`,
+        kind,
+        title: run.name,
+        summary: run.name,
+        sessionId: run.sessionId,
+        automationId: run.automationId,
+        automationRunId: run.id,
+        targetPage: 'automations',
+        durationMs,
+        reason: run.reason,
+      }))
+    },
   })
+  const stopNotificationWatch = await pi.watchNotifications(
+    event => { notificationBroker.publish(event) },
+    () => {},
+  )
   const streams = new Map<() => void, number | undefined>()
   const dev = options.dev ?? false
 
@@ -269,6 +295,7 @@ server.get('/api/settings', async () => {
     sandboxPolicy,
     sandboxStatus: await pi.osSandbox.status(sandboxPolicy.backend),
     telemetry: publicTelemetrySettings(preferences.read().telemetry),
+    notifications: normalizeNotificationSettings(preferences.read().notifications),
     stageRouting: await models.stageRoutingSettings(),
   }
 })
@@ -357,6 +384,23 @@ server.post('/api/settings/guardrail-policy', async request => {
     draft.guardrailPolicy = saved
   })
   return saved
+})
+const notificationSettingsInput = z.object({
+  enabled: z.boolean(),
+  taskCompletion: z.boolean(),
+  needsAttention: z.boolean(),
+  automation: z.boolean(),
+  notifyWhenForeground: z.boolean(),
+  sound: z.boolean(),
+})
+server.get('/api/settings/notifications', async (_request, reply) => {
+  reply.header('Cache-Control', 'no-store')
+  return normalizeNotificationSettings(preferences.read().notifications)
+})
+server.post('/api/settings/notifications', async request => {
+  const parsed = normalizeNotificationSettings(notificationSettingsInput.parse(request.body))
+  await preferences.update(draft => { draft.notifications = parsed })
+  return parsed
 })
 server.post('/api/settings/telemetry', async request => {
   const body = telemetryInput.parse(request.body)
@@ -1171,6 +1215,12 @@ async function serveSse(
 server.get('/api/sessions/events', async (request, reply) =>
   serveSse(request, reply, undefined, (send, close) => pi.watchActivity(send, close)))
 
+server.get('/api/notifications/events', async (request, reply) =>
+  serveSse(request, reply, undefined, async send => {
+    const unsubscribe = notificationBroker.subscribe(send)
+    return async () => { unsubscribe() }
+  }))
+
 server.get('/api/sessions/:id/events', async (request, reply) => {
   const sessionId = params.parse(request.params).id
   const conversation = await pi.find(sessionId)
@@ -1238,7 +1288,11 @@ server.get('/api/sessions/:id/events', async (request, reply) => {
     await server.register(serveStatic, { root: resolve(root, 'dist/web') })
   }
 
-  server.addHook('onClose', async () => { await automations.close(); await pi.close() })
+  server.addHook('onClose', async () => {
+    await stopNotificationWatch()
+    await automations.close()
+    await pi.close()
+  })
   let closing: Promise<void> | undefined
   close = () => {
     if (closing) return closing

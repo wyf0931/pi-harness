@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { FileRevealTarget } from '../../../packages/protocol/index.ts'
+import type { FileRevealTarget, NotificationPermissionState } from '../../../packages/protocol/index.ts'
 
 export type UpdateChannel = 'stable' | 'beta'
 export type UpdatePhase =
@@ -48,6 +48,24 @@ export type UpdateStateSnapshot = {
 
 export const UPDATE_STATE_EVENT = 'omatelier:update-state'
 export const CHECK_FOR_UPDATES_EVENT = 'omatelier:check-for-updates'
+export const NOTIFICATION_CLICK_EVENT = 'omatelier:notification-click'
+
+export type NotificationClickPayload = {
+  id: string
+  sessionId?: number
+  targetPage?: 'automations'
+  traceRunId?: string
+}
+
+export type DesktopNotificationRequest = {
+  id: string
+  title: string
+  body: string
+  sound: boolean
+  sessionId?: number
+  targetPage?: 'automations'
+  traceRunId?: string
+}
 
 type TauriInternals = {
   invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>
@@ -118,6 +136,34 @@ export async function openUpdateUrl(url: string) {
 
 export async function openExternalUrl(url: string) {
   await invokeDesktop<void>('open_external_url', { url })
+}
+
+export async function getNotificationPermissionStatus(): Promise<NotificationPermissionState> {
+  if (!isDesktopApp()) return 'unsupported'
+  try {
+    return await invokeDesktop<NotificationPermissionState>('notification_permission_status')
+  } catch {
+    return 'unsupported'
+  }
+}
+
+export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
+  if (!isDesktopApp()) return 'unsupported'
+  return await invokeDesktop<NotificationPermissionState>('request_notification_permission')
+}
+
+export async function sendDesktopNotification(
+  payload: DesktopNotificationRequest,
+): Promise<'sent' | 'denied' | 'unsupported' | 'skipped'> {
+  if (!isDesktopApp()) return 'unsupported'
+  return await invokeDesktop<'sent' | 'denied' | 'unsupported' | 'skipped'>(
+    'send_desktop_notification',
+    { payload },
+  )
+}
+
+export async function openNotificationSettings(): Promise<void> {
+  await invokeDesktop<void>('open_notification_settings')
 }
 
 export function useDesktopUpdates(desktop: boolean) {
