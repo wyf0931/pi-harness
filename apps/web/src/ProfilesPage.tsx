@@ -24,10 +24,11 @@ import type { StageRoleValues } from './StageRoutingFields.tsx'
 const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: MessageKey }> = {
   read: { label: 'profiles.toolGroupRead', desc: 'profiles.toolGroupReadDesc' },
   write: { label: 'profiles.toolGroupWrite', desc: 'profiles.toolGroupWriteDesc' },
-  script: { label: 'profiles.toolGroupScript', desc: 'profiles.toolGroupScriptDesc' },
-  delegation: { label: 'profiles.toolGroupDelegation', desc: 'profiles.toolGroupDelegationDesc' },
   discovery: { label: 'profiles.toolGroupDiscovery', desc: 'profiles.toolGroupDiscoveryDesc' },
+  delegation: { label: 'profiles.toolGroupDelegation', desc: 'profiles.toolGroupDelegationDesc' },
+  script: { label: 'profiles.toolGroupScript', desc: 'profiles.toolGroupScriptDesc' },
   models: { label: 'profiles.toolGroupModels', desc: 'profiles.toolGroupModelsDesc' },
+  governance: { label: 'profiles.toolGroupGovernance', desc: 'profiles.toolGroupGovernanceDesc' },
   system: { label: 'profiles.toolGroupSystem', desc: 'profiles.toolGroupSystemDesc' },
   other: { label: 'profiles.toolGroupOther', desc: 'profiles.toolGroupOtherDesc' },
 }

@@ -259,6 +259,12 @@ function normalizeMemory(input: { enabled: boolean; mode?: string }): ProfileMem
   }
 }
 
+const CREATE_AGENT_FALLBACK_TOOLS: readonly ProfileTool[] = [
+  'read', 'grep', 'find', 'ls', 'list_workspace_files',
+  'list_skills', 'load_skill',
+  'codemode', 'search_tools', 'list_mcp_servers',
+]
+
 const MemoryParam = obj({
   enabled: bool({ description: 'Enable persistent isolated local memory for this agent.' }),
   mode: opt(oneOf(MEMORY_DISCOVERY_MODES, { description: 'Memory tool loading mode (deferred or direct).' })),
@@ -300,7 +306,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       name: str({ description: 'Unique agent name (cannot conflict with Chat/Default or existing profiles).' }),
       description: str({ description: 'Short role summary (max 280 chars).' }),
       instructions: str({ description: 'System instructions defining role boundaries, workflow, and output discipline.' }),
-      tools: opt(arr(str(), { description: 'Explicit allowed PROFILE_TOOLS subset. Defaults to least-privilege read/skill discovery if omitted.' })),
+      tools: opt(arr(str(), { description: 'Explicit allowed PROFILE_TOOLS subset. Defaults to read, skill discovery, CodeMode, and MCP discovery/status tools held by the caller if omitted.' })),
       skills: opt(arr(str(), { description: 'Optional skill names or 24-hex IDs to attach.' })),
       mcpServers: opt(arr(str(), { description: 'Optional configured MCP server names to attach.' })),
       extensions: opt(arr(str(), { description: 'Optional Pi extension names or 24-hex IDs to attach.' })),
@@ -330,7 +336,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       const caller = existingProfiles.find(profile => profile.id === meta?.profileId)
       const callerTools = new Set<string>(caller?.tools ?? DEFAULT_PROFILE_TOOLS)
 
-      const requestedTools = args.tools ?? ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill']
+      const requestedTools = args.tools ?? CREATE_AGENT_FALLBACK_TOOLS.filter(tool => callerTools.has(tool))
       const toolCheck = validateRequestedTools(requestedTools, callerTools, { targetIsCaller: false })
       if (!toolCheck.ok) return { isError: true, output: [{ type: 'text', text: toolCheck.error }] }
 
