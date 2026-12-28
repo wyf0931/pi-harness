@@ -305,9 +305,12 @@ server.get('/api/settings/sandbox', async (_request, reply) => {
   return { policy, status: await pi.osSandbox.status(policy.backend) }
 })
 server.post('/api/settings/sandbox', async request => {
-  const parsed = normalizeSandboxPolicy(sandboxPolicyInput.parse(request.body))
-  await preferences.update(draft => { draft.sandboxPolicy = parsed })
-  return { policy: parsed, status: await pi.osSandbox.status(parsed.backend) }
+  const input = sandboxPolicyInput.parse(request.body)
+  const policy = await preferences.update(draft => {
+    draft.sandboxPolicy = normalizeSandboxPolicy(input)
+    return draft.sandboxPolicy
+  })
+  return { policy, status: await pi.osSandbox.status(policy.backend) }
 })
 server.post('/api/settings/sandbox/test', async request => {
   const candidate = request.body && typeof request.body === 'object' && Object.keys(request.body).length > 0
@@ -335,19 +338,17 @@ server.post('/api/settings/sandbox/workspace/:id', async (request, reply) => {
 })
 server.post('/api/settings/sandbox/profile/:id', async (request, reply) => {
   const { id } = z.object({ id: sandboxScopeKey }).parse(request.params)
-  if (!profiles.find(id)) {
-    return reply.code(404).send({ error: 'Profile not found.' })
-  }
   const { override } = sandboxScopedOverrideBody.parse(request.body)
-  let updated!: SandboxPolicy
-  await preferences.update(draft => {
+  const updated = await preferences.update(draft => {
+    if (id !== DEFAULT_PROFILE_ID && !draft.profiles?.some(profile => profile.id === id)) return
     const current = normalizeSandboxPolicy(draft.sandboxPolicy)
     const nextOverrides = { ...current.profileOverrides }
     if (override) nextOverrides[id] = override
     else delete nextOverrides[id]
-    updated = normalizeSandboxPolicy({ ...current, profileOverrides: nextOverrides })
-    draft.sandboxPolicy = updated
+    draft.sandboxPolicy = normalizeSandboxPolicy({ ...current, profileOverrides: nextOverrides })
+    return draft.sandboxPolicy
   })
+  if (!updated) return reply.code(404).send({ error: 'Profile not found.' })
   return { policy: updated, status: await pi.osSandbox.status(updated.backend) }
 })
 server.post('/api/settings/busy-enter', async request => {

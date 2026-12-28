@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { DEFAULT_SANDBOX_POLICY } from '../packages/protocol/index.ts'
+import { DEFAULT_PROFILE_ID, DEFAULT_SANDBOX_POLICY } from '../packages/protocol/index.ts'
 import {
   SandboxManager,
   SandboxUnavailableError,
@@ -467,6 +467,94 @@ test('Host + Pi Durable enforce macOS OS sandbox end-to-end, persist across rest
   }
 })
 
+test('Sandbox removes deleted and legacy profile overrides and drops stale writes (#217)', async () => {
+  const working = await fixture()
+  try {
+    let host = await working.start()
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name: 'Temporary auditor', description: '', instructions: 'Inspect files.', skillIds: [], mcpServers: [],
+    } })
+    const scopedUrl = `/settings/sandbox/profile/${profile.id}`
+    const { policy } = await json(host, scopedUrl, { body: { override: { networkMode: 'off' } } })
+    const validOverrides = { [DEFAULT_PROFILE_ID]: { enabled: true } }
+    const savedPolicy = { ...policy, profileOverrides: { ...policy.profileOverrides, ...validOverrides } }
+    await json(host, '/settings/sandbox', { body: savedPolicy })
+
+    await json(host, `/profiles/${profile.id}/remove`, { body: {} })
+    const preferencesPath = join(working.data, 'preferences.json')
+    let preferences = JSON.parse(await readFile(preferencesPath, 'utf8'))
+    assert.deepEqual(preferences.sandboxPolicy.profileOverrides, validOverrides)
+    assert.deepEqual((await json(host, '/settings')).sandboxPolicy.profileOverrides, validOverrides)
+    await json(host, scopedUrl, { body: { override: { networkMode: 'off' } }, status: 404 })
+    assert.deepEqual((await json(host, '/settings/sandbox', { body: savedPolicy })).policy.profileOverrides, validOverrides)
+
+    await host.stop()
+    preferences.sandboxPolicy = savedPolicy
+    await writeFile(preferencesPath, JSON.stringify(preferences))
+    host = await working.start()
+    assert.deepEqual((await json(host, '/settings/sandbox')).policy.profileOverrides, validOverrides)
+    preferences = JSON.parse(await readFile(preferencesPath, 'utf8'))
+    assert.deepEqual(preferences.sandboxPolicy.profileOverrides, validOverrides)
+  } finally {
+    await working.close()
+  }
+})
+
+test('Chrome keeps long Sandbox agent names on one line and hides unknown IDs (#217)', { skip: !isMacOs }, async () => {
+  const working = await fixture()
+  let browser
+  try {
+    const host = await working.start()
+    const name = 'W'.repeat(80)
+    const profile = await json(host, '/profiles', { status: 201, body: {
+      name, description: '', instructions: 'Inspect files.', skillIds: [], mcpServers: [],
+    } })
+    await json(host, `/settings/sandbox/profile/${profile.id}`, { body: { override: { enabled: true } } })
+
+    const unknownId = randomUUID()
+    const executablePath = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    browser = await chromium.launch({ headless: true, executablePath })
+    const page = await browser.newPage({ viewport: { width: 800, height: 840 } })
+    await page.route('**/api/settings', async route => {
+      const response = await route.fetch()
+      const settings = await response.json()
+      settings.sandboxPolicy.profileOverrides[unknownId] = { enabled: true }
+      await route.fulfill({ response, json: settings })
+    })
+    await page.goto(host.url, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await dialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
+    const label = dialog.locator('.sandbox-override-name', { hasText: name })
+    await label.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    const layout = await label.evaluate(element => {
+      const style = getComputedStyle(element)
+      const row = element.closest('.sandbox-override-row')
+      const identity = row.querySelector('.sandbox-override-identity').getBoundingClientRect()
+      const controls = row.querySelector('.sandbox-override-controls').getBoundingClientRect()
+      const panel = row.closest('.settings-body')
+      return {
+        sameRow: identity.right <= controls.left && identity.top < controls.bottom && controls.top < identity.bottom,
+        clipped: element.scrollWidth > element.clientWidth,
+        panelFits: panel.scrollWidth === panel.clientWidth,
+        ellipsis: style.textOverflow,
+        singleLine: style.whiteSpace,
+      }
+    })
+    assert.deepEqual(layout, { sameRow: true, clipped: true, panelFits: true, ellipsis: 'ellipsis', singleLine: 'nowrap' })
+    assert.equal(await label.getAttribute('title'), name)
+    assert.equal(await dialog.locator('.sandbox-override-row').count(), 1)
+    assert.equal(await dialog.getByText(unknownId, { exact: true }).count(), 0)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await label.evaluate(element => element.scrollWidth > element.clientWidth), true)
+  } finally {
+    await browser?.close()
+    await working.close()
+  }
+})
+
 test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings overrides, and live en/zh-CN i18n (#85 #109)', { skip: !isMacOs, timeout: 90_000 }, async () => {
   const working = await fixture()
   let browser
@@ -478,7 +566,7 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     await page.goto(host.url, { waitUntil: 'networkidle' })
 
     // 1. Open Settings -> Sandbox: verify sparse overrides starts empty (no full workspace/profile dump)
-    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.waitFor()
     await dialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
@@ -520,25 +608,25 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     // 3. Contextual Profile entry: Agents -> New agent -> Sandbox tab
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
     await page.getByRole('button', { name: 'New agent' }).click()
-    const profDialog = page.getByRole('dialog', { name: 'New agent' })
-    await profDialog.waitFor()
-    await profDialog.getByLabel('Name').fill('Strict Auditor')
-    await profDialog.getByLabel('Description').fill('Offline strict sandbox agent')
-    await profDialog.getByLabel('Agent instructions').fill('Inspect files safely.')
-    await profDialog.getByRole('tab', { name: 'Sandbox', exact: true }).click()
-    await profDialog.getByText('Global default:').waitFor()
-    assert.match(await profDialog.innerText(), /Global default:.*Enabled/)
-    await chooseOption(profDialog.getByLabel('Sandbox mode'), 'on')
-    await chooseOption(profDialog.getByRole('combobox', { name: 'Network access', exact: true }), 'on')
-    await profDialog.getByRole('button', { name: 'Create' }).click()
-    await profDialog.waitFor({ state: 'hidden' })
+    const editor = page.getByRole('region', { name: 'New agent' })
+    await editor.getByLabel('Name', { exact: true }).fill('Strict Auditor')
+    await editor.getByLabel('Description').fill('Offline strict sandbox agent')
+    await editor.getByLabel('Agent instructions').fill('Inspect files safely.')
+    await editor.getByText('Advanced settings', { exact: true }).click()
+    const sandbox = editor.getByRole('region', { name: 'OS sandbox' })
+    await sandbox.getByText('Global default:').waitFor()
+    assert.match(await sandbox.innerText(), /Global default:.*Enabled/)
+    await chooseOption(sandbox.getByLabel('Sandbox mode'), 'on')
+    await chooseOption(sandbox.getByRole('combobox', { name: 'Network access', exact: true }), 'on')
+    await editor.getByRole('button', { name: 'Create agent', exact: true }).click()
+    await editor.waitFor({ state: 'hidden' })
 
     const auditorCard = page.locator('article.profile-card', { hasText: 'Strict Auditor' })
     await auditorCard.waitFor()
     assert.match(await auditorCard.innerText(), /Sandbox: Forced on · Network on/)
 
     // 4. Verify Settings -> Sandbox reflects ONLY the 2 active overrides (sparse), persists after reload
-    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await dialog.waitFor()
     await dialog.getByRole('button', { name: 'Sandbox', exact: true }).click()
     await dialog.getByRole('heading', { name: 'Overrides (2)' }).waitFor()
@@ -591,7 +679,7 @@ test('Chrome contextual Workspace/Profile sandbox entrypoints, sparse Settings o
     })
     await page.setViewportSize({ width: 1280, height: 840 })
     await page.goto(host.url, { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const unavailableEnDialog = page.getByRole('dialog', { name: 'Settings' })
     await unavailableEnDialog.waitFor()
     await unavailableEnDialog.getByRole('button', { name: 'Sandbox', exact: true }).click()

@@ -1121,7 +1121,7 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 }
 
 .sandbox-settings { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.sandbox-settings-group { gap: 12px; }
+.sandbox-settings-group { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .sandbox-status-banner {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 10px 12px; border-radius: var(--radius-field);
@@ -1140,7 +1140,7 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .sandbox-add-override-row .select, .sandbox-add-override-row .select-control { flex: 1; min-width: 180px; }
 .sandbox-override-list { display: flex; flex-direction: column; gap: 6px; }
 .sandbox-override-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 8px 12px; border-radius: var(--radius-field); background: var(--surface);
 }
 .sandbox-override-identity { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1149,8 +1149,8 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
   background: var(--surface-control); color: var(--muted);
   font-size: 11px; font-weight: 500; flex: none;
 }
-.sandbox-override-name { font-size: 13px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-.sandbox-override-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sandbox-override-name { font-size: 13px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sandbox-override-controls { display: flex; flex: none; align-items: center; gap: 6px; }
 .sandbox-override-controls .select, .sandbox-override-controls .select-control { width: auto; min-width: 124px; }
 .sandbox-banner-pill { margin-inline-start: auto; }
 .sandbox-scope-fields { display: flex; flex-direction: column; gap: 10px; }
