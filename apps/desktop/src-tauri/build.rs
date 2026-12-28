@@ -14,6 +14,10 @@ fn main() {
             "install_update",
             "set_update_channel",
             "open_update_url",
+            "notification_permission_status",
+            "request_notification_permission",
+            "send_desktop_notification",
+            "open_notification_settings",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

@@ -67,6 +67,8 @@ Library 以写入时归一后的绝对文件路径合并文件行，跨聊天显
 
 macOS 桌面 App 生命周期与退出语义：关闭主窗口（红色 × 或 `⌘W` / Window → Close Window）仅隐藏窗口（若处于原生全屏则先退出全屏再隐藏），WebView、Dock 图标、Host sidecar 与运行中任务保持存活；点击 Dock 图标（`RunEvent::Reopen`）或二次启动（single-instance）恢复同一窗口与现场。启动失败错误窗口关闭时直接退出并清理 sidecar。显式退出（`⌘Q`、菜单 Quit、Dock Quit、系统关机/重启）及应用内更新重启共用 Host 轻量接口 `GET /api/desktop/activity` 查询活跃工作（运行中会话、子代理/Team、排队输入、待审批、运行中 Automations 与运行中评测）；存在活跃工作时弹出原生 `NSAlert` 确认（Cancel 默认，确认后优雅停服）；空闲或确认后向 sidecar 发送 `SIGTERM` 并等待最多 5 秒优雅退出（超时回退 `SIGKILL`）。外部 `SIGTERM`/`SIGINT` 直接优雅停服，不弹确认框。
 
+macOS 系统通知（#216）：Host 通过独立 SSE `GET /api/notifications/events` 推送经过脱敏与有界去重的 `DesktopNotificationEvent`（覆盖 Chat/Team 结束与超限、F03 待审批、`ask_user` 待回答与 Automations 结束，不含凭据、原始工具参数与绝对本地路径），偏好持久化于 `preferences.json` 的 `notifications` 字段并通过 `GET/POST /api/settings/notifications` 读写。桌面壳在 `apps/desktop/src-tauri/src/notifications.rs` 封装原生 `UNUserNotificationCenter`，提供授权查询/请求、通知发送、系统设置打开与点击回调（唤醒同一主窗口并派发 `omatelier:notification-click` 定位目标会话/Automations 页面）；未授权或浏览器模式自动降级为应用内 Toast。Settings 新增 **Notifications / 通知** 分区（支持中英文 i18n、总开关、分类开关、前台策略、声音开关与权限引导）。
+
 ## Host 边界
 
 - 服务商的选择、共享和移除遵循 [BYOK 决策](DECISIONS.md#byok)。`preferences.json` 中的 `managedProviders` 记录已添加的服务商，`removedProviders` 记录显式移除的内置服务商。

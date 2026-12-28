@@ -34,17 +34,18 @@ function trimHistory(runs: AutomationRun[]) {
 }
 
 export async function manageAutomations(store: PreferenceStore, {
-  dispatch, evidence, visible, logError,
+  dispatch, evidence, visible, logError, onRunFinished,
 }: {
   dispatch: (item: Automation, runId: string) => Promise<RunOutcome['reason']>
   evidence: (runId: string) => Promise<{ sessionId: number; outcome?: RunOutcome } | undefined>
   visible: (sessionId: number) => Promise<boolean>
   logError: (error: unknown) => void
+  onRunFinished?: (run: AutomationRun) => void
 }) {
   const dispatching = new Set<string>()
   const schedule = (minutes: number, from = Date.now()) => from + minutes * 60_000
 
-  async function reconcile(run: AutomationRun, missing?: RunOutcome) {
+  async function reconcile(run: AutomationRun, missing?: RunOutcome, notify = true) {
     const record = await evidence(run.id)
     const outcome = record?.outcome ?? missing
     if (!outcome) return
@@ -52,9 +53,9 @@ export async function manageAutomations(store: PreferenceStore, {
     // The new outcome may omit a field that was already observed on a live task.
     next.startedAt ??= run.startedAt
     if (Object.entries(next).every(([key, value]) => run[key as keyof AutomationRun] === value)) return
-    await store.update(draft => {
+    const finished = await store.update(draft => {
       const current = draft.automationRuns?.find(item => item.id === run.id)
-      if (!current || !active(current)) return
+      if (!current || !active(current)) return undefined
       Object.assign(current, next)
       const item = draft.automations.find(entry => entry.id === run.automationId)
       if (item && draft.automationRuns?.find(entry => entry.automationId === item.id)?.id === run.id) {
@@ -66,7 +67,15 @@ export async function manageAutomations(store: PreferenceStore, {
         }
       }
       draft.automationRuns = trimHistory(draft.automationRuns ?? [])
+      return active(current) ? undefined : structuredClone(current)
     })
+    if (notify && finished) {
+      try {
+        onRunFinished?.(finished)
+      } catch (error) {
+        logError(error)
+      }
+    }
   }
 
   if (store.read().automations.some(item => !item.profileId)) {
@@ -76,7 +85,7 @@ export async function manageAutomations(store: PreferenceStore, {
   }
 
   for (const run of store.read().automationRuns?.filter(active) ?? []) {
-    await reconcile(run, { status: 'interrupted', reason: 'not-admitted' })
+    await reconcile(run, { status: 'interrupted', reason: 'not-admitted' }, false)
   }
 
   async function run(id: string, due = false) {

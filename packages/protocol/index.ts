@@ -141,6 +141,68 @@ export const DEFAULT_TELEMETRY_SETTINGS: TelemetrySettings = {
   serviceName: 'ohmyagent',
   hasHeaders: false,
 }
+export type NotificationCategory = 'taskCompletion' | 'needsAttention' | 'automation'
+
+export type NotificationSettings = {
+  enabled: boolean
+  taskCompletion: boolean
+  needsAttention: boolean
+  automation: boolean
+  notifyWhenForeground: boolean
+  sound: boolean
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  taskCompletion: true,
+  needsAttention: true,
+  automation: true,
+  notifyWhenForeground: false,
+  sound: true,
+}
+
+export type DesktopNotificationEventKind =
+  | 'chat_succeeded'
+  | 'chat_failed'
+  | 'chat_stopped'
+  | 'chat_interrupted'
+  | 'chat_turn_limit'
+  | 'team_succeeded'
+  | 'team_failed'
+  | 'team_stopped'
+  | 'team_interrupted'
+  | 'team_turn_limit'
+  | 'approval_pending'
+  | 'question_pending'
+  | 'automation_succeeded'
+  | 'automation_failed'
+  | 'automation_interrupted'
+
+export type DesktopNotificationEvent = {
+  id: string
+  dedupeKey: string
+  kind: DesktopNotificationEventKind
+  category: NotificationCategory
+  createdAt: number
+  title?: string
+  summary?: string
+  sessionId?: number
+  automationId?: string
+  automationRunId?: string
+  traceRunId?: string
+  targetPage?: 'automations'
+  durationMs?: number
+  isTeam?: boolean
+  reason?: string
+}
+
+export type NotificationPermissionState =
+  | 'notDetermined'
+  | 'authorized'
+  | 'denied'
+  | 'provisional'
+  | 'unsupported'
+
 export type Settings = {
   configured: boolean
   model: string
@@ -157,6 +219,7 @@ export type Settings = {
   sandboxPolicy: SandboxPolicy
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
+  notifications: NotificationSettings
   stageRouting: StageRoutingSettings
 }
 export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const

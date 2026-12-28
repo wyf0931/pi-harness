@@ -13,7 +13,7 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -31,8 +31,9 @@ import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
 import { ExternalAgentRunEntry, ExternalAgentStepEntry, ExternalAgentsManager } from './external-agents/index.ts'
 import type { ExternalAgentDriver, LiveExternalChildState } from './external-agents/index.ts'
-import { TeamState, evaluateTeamBudget, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
+import { TeamRunEntry, TeamState, evaluateTeamBudget, normalizeTeamBudget, teamBudgetSoftLandingMessage, teamState, teamWorkflow } from './team.ts'
 import type { TeamConfiguration } from './team.ts'
+import { buildNotificationEvent } from './notifications.ts'
 import {
   ORCHESTRATOR_EXTENSION, StageEntry, StageRoutingDoc, applyStageAgent, createOrchestratorExtension,
   ensureOrchestratorExtension, sessionStageRouting,
@@ -134,7 +135,7 @@ export function nextForkTitle(sourceTitle: string, existingTitles: Iterable<stri
   }
 }
 
-const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & {
+type SessionInfoData = Omit<Session, 'id' | 'originalWorkspace'> & {
   deleted?: boolean
   internal?: boolean
   automation?: boolean
@@ -145,7 +146,8 @@ const SessionInfo = defineDoc<Omit<Session, 'id' | 'originalWorkspace'> & {
   teamMaxChildTurns?: number
   maxChildTurns?: number
   externalEngineId?: ExternalEngineId
-}>({
+}
+const SessionInfo = defineDoc<SessionInfoData>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
 })
@@ -2394,6 +2396,191 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         else end()
       })
       return async () => { await watch.stop() }
+    },
+    async watchNotifications(publish: (event: DesktopNotificationEvent) => void, end: () => void) {
+      const watch = await harness.watchTaskGraph(ctx)
+      let initialized = false
+      let knownRunning = new Set<ConversationId>()
+      let knownApprovals = new Set<string>()
+      let knownQuestions = new Set<string>()
+      let chain: Promise<void> = Promise.resolve()
+
+      const resolveVisibleRoot = async (conversationId: ConversationId) => {
+        let currentId: ConversationId | undefined = conversationId
+        for (let depth = 0; depth < 8 && currentId !== undefined; depth += 1) {
+          const info: Readonly<SessionInfoData> | undefined =
+            await harness.snapshot(SessionInfo, currentId, ctx)
+          if (!info || info.deleted) return undefined
+          if (info.workspace && !info.internal) return { id: currentId, info }
+          currentId = info.parent
+        }
+        return undefined
+      }
+
+      const emitCompletedSession = async (sessionId: ConversationId) => {
+        const info = await harness.snapshot(SessionInfo, sessionId, ctx)
+        if (!info || !info.workspace || info.deleted || info.internal || info.automation || info.evalRunId) return
+        const teamDoc = await harness.snapshot(TeamState, sessionId, ctx)
+        const isTeam = Boolean(teamDoc?.team)
+        const title = (isTeam && teamDoc?.team?.name ? `${teamDoc.team.name}: ${info.title}` : info.title) || `Session #${sessionId}`
+        if (isTeam) {
+          const recent = await harness.commit(async tx =>
+            tx.scanEntries({ conversationId: sessionId, order: 'descending' }, 20), ctx)
+          const runEntry = recent.items.find(entry => entry.kind === TeamRunEntry.kind)
+          const data = runEntry?.data as { status?: string; requestId?: string; at?: number; budgetExceededReason?: string } | undefined
+          if (!data || data.status === 'working') return
+          let kind: DesktopNotificationEventKind = 'team_succeeded'
+          let reason: string | undefined
+          if (data.status === 'aborted') {
+            kind = 'team_stopped'
+          } else if (data.budgetExceededReason) {
+            kind = 'team_turn_limit'
+            reason = data.budgetExceededReason
+          } else if (data.status === 'failed') {
+            kind = 'team_failed'
+            reason = 'runtime-failed'
+          }
+          const durationMs = teamDoc?.active?.startedAt && data.at ? Math.max(0, data.at - teamDoc.active.startedAt) : undefined
+          const runKey = data.requestId ?? String(runEntry?.id ?? data.at ?? 'latest')
+          publish(buildNotificationEvent({
+            dedupeKey: `team:${sessionId}:run:${runKey}:${kind}`,
+            kind,
+            title,
+            summary: info.title,
+            sessionId,
+            isTeam: true,
+            durationMs,
+            reason,
+          }))
+          return
+        }
+        const recent = await storage.scanSubmissions({ conversationId: sessionId, order: 'descending' }, 5, undefined, ctx)
+        const latestInput = recent.items.find(item => item.type === 'input')
+        if (!latestInput || latestInput.type !== 'input') return
+        const outcome = await harness.commit(async tx => {
+          const fresh = await tx.submission(latestInput.id)
+          if (!fresh || fresh.type !== 'input') return undefined
+          return submissionOutcome(tx, fresh, await tx.doc(LiveDoc, sessionId))
+        }, ctx)
+        if (!outcome || outcome.status === 'starting' || outcome.status === 'running' || outcome.status === 'unknown') return
+        let kind: DesktopNotificationEventKind = 'chat_succeeded'
+        if (outcome.status === 'stopped') kind = 'chat_stopped'
+        else if (outcome.status === 'interrupted') kind = 'chat_interrupted'
+        else if (outcome.reason === 'turn-limit') kind = 'chat_turn_limit'
+        else if (outcome.status === 'failed') kind = 'chat_failed'
+        const durationMs = outcome.startedAt && outcome.endedAt ? Math.max(0, outcome.endedAt - outcome.startedAt) : undefined
+        publish(buildNotificationEvent({
+          dedupeKey: `session:${sessionId}:submission:${latestInput.id}:${kind}`,
+          kind,
+          title,
+          summary: info.title,
+          sessionId,
+          durationMs,
+          reason: outcome.reason,
+        }))
+      }
+
+      const processGraph = async (graph: TaskGraph) => {
+        const currentRunning = new Set<ConversationId>((await runningSessions(graph)) as ConversationId[])
+        const finishedIds: ConversationId[] = []
+        if (initialized) {
+          for (const id of knownRunning) {
+            if (!currentRunning.has(id)) finishedIds.push(id)
+          }
+        }
+        knownRunning = currentRunning
+
+        for (const id of finishedIds) {
+          try {
+            await emitCompletedSession(id)
+          } catch {
+            // Best-effort notification emission must not break the watcher.
+          }
+        }
+
+        const candidates = [...new Set(
+          Object.values(graph.tasks)
+            .filter(task => task.state.status === 'sleeping')
+            .map(task => task.conversationId),
+        )].sort((a, b) => a - b)
+
+        const expanded = new Set<ConversationId>(candidates)
+        if (candidates.length > 0) {
+          await harness.commit(async tx => {
+            for (const id of candidates) {
+              const info = await tx.doc(SessionInfo, id)
+              if (info.internal && info.parent !== undefined) expanded.add(info.parent)
+            }
+          }, ctx)
+        }
+
+        const currentApprovals = new Set<string>()
+        const currentQuestions = new Set<string>()
+        const newApprovals: Array<{ approval: ToolApprovalRecord; rootId: number; rootTitle: string }> = []
+        const newQuestions: Array<{ question: UserQuestionRecord; rootId: number; rootTitle: string }> = []
+
+        for (const convId of expanded) {
+          const [approvalState, questionState] = await Promise.all([
+            harness.snapshot(ToolApprovalStateDoc, convId, ctx),
+            harness.snapshot(UserQuestionStateDoc, convId, ctx),
+          ])
+          const pendingApprovals = Object.values(approvalState?.items ?? {}).filter(item => item.status === 'pending')
+          const pendingQuestions = Object.values(questionState?.items ?? {}).filter(item => item.status === 'pending')
+          if (!pendingApprovals.length && !pendingQuestions.length) continue
+          const root = await resolveVisibleRoot(convId)
+          if (!root || root.info.automation || root.info.evalRunId) continue
+          for (const approval of pendingApprovals) {
+            currentApprovals.add(approval.approvalId)
+            if (initialized && !knownApprovals.has(approval.approvalId)) {
+              newApprovals.push({ approval, rootId: root.id, rootTitle: root.info.title || `Session #${root.id}` })
+            }
+          }
+          for (const question of pendingQuestions) {
+            currentQuestions.add(question.questionId)
+            if (initialized && !knownQuestions.has(question.questionId)) {
+              newQuestions.push({ question, rootId: root.id, rootTitle: root.info.title || `Session #${root.id}` })
+            }
+          }
+        }
+
+        knownApprovals = currentApprovals
+        knownQuestions = currentQuestions
+
+        if (initialized) {
+          for (const { approval, rootId, rootTitle } of newApprovals) {
+            publish(buildNotificationEvent({
+              dedupeKey: `approval:${approval.approvalId}`,
+              kind: 'approval_pending',
+              title: rootTitle,
+              summary: approval.summary || approval.action || approval.toolName,
+              sessionId: rootId,
+            }))
+          }
+          for (const { question, rootId, rootTitle } of newQuestions) {
+            const firstQuestion = question.questions[0]
+            publish(buildNotificationEvent({
+              dedupeKey: `question:${question.questionId}`,
+              kind: 'question_pending',
+              title: rootTitle,
+              summary: question.title || firstQuestion?.header || firstQuestion?.question,
+              sessionId: rootId,
+            }))
+          }
+        }
+        initialized = true
+      }
+
+      const enqueue = (graph: TaskGraph) => {
+        chain = chain.then(() => processGraph(graph)).catch(() => {})
+        return chain
+      }
+
+      await enqueue(watch.value)
+      watch.start(async call => {
+        if (call.kind === 'value') await enqueue(call.value)
+        else end()
+      })
+      return async () => { await watch.stop(); await chain }
     },
     async desktopActivity() {
       const watch = await harness.watchTaskGraph(ctx)
