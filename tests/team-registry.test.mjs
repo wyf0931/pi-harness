@@ -42,6 +42,8 @@ test('Team registry discovers, installs with auto-resolved agents, protects loca
     assert.equal(studio.payload.mode, 'orchestrator')
     assert.equal(studio.payload.leader, 'Chief of Staff')
     assert.equal(studio.payload.members.length, 6)
+    assert.equal(squad.payload.members.length, 2)
+    assert.deepEqual(squad.payload.recommendedAgents, ['Chief of Staff', 'coder', 'QA & Eval Engineer'])
     assert.ok(studio.missingDependencies?.some(d => d.includes('Chief of Staff')))
     assert.ok(studio.missingDependencies?.some(d => d.includes('QA & Eval Engineer')))
 

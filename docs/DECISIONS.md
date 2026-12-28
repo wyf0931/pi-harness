@@ -21,6 +21,17 @@
 4. **修复 macOS Desktop GUI PATH 发现缺口**：`apps/server/executables.ts` 与 `external-agents/probe.ts` 补齐 `~/.local/bin`、`~/.bun/bin`、`~/.cargo/bin`、`~/.npm-global/bin` 等常用目录，确保桌面 App 脱离终端 PATH 仍可自动发现 `agy` / `claude` / `pi` / `codex`；Antigravity 常规探测走轻量本地快速路径，仅在手动刷新模型或 `Test connection` 时触发远端 `agy models`，避免拖慢首屏加载。
 5. **交互落位与分期**：配置页落位 **Agents → Local CLIs** 独立标签页（支持默认权限、开关、命令路径、模型、推理强度、权限覆写、额外参数 Chip 标签与快捷建议如 `--no-skills`、脱敏环境变量与一键自检）；多角色 Profile 派生与并发 Worktree 隔离归入 Phase 2，Direct Chat 与通用 ACP / A2A 驱动归入 Phase 3。
 
+## 2026-12-28 · 批判性吸收 `pstack` 工程精华：Shift-Left 注册表强校验、`verify-app-builder`、Proven-Findings QA 与精简 3 人工程小队（#222）
+
+基于对 Lauren Tan（`@poteto`）演讲 *All Code Is Slop (Except Mine)* 与 `cursor/plugins/pstack` 一手源码的第一性原理审查，只吸收经验证适配本地优先 + BYOK 架构的高杠杆机制，坚决摒弃重型仪式与厂商锁定：
+
+1. **Shift-Left 与倒置信任金字塔**：`scripts/validate-registry.mjs` 导出可单测的 `validateRegistryData()`，结构化强制校验 Skill YAML frontmatter、Agent `PROFILE_TOOLS` 合法/无重复/包含 5 项基线工具，以及 `teams.json` ↔ `agents.json` 的 `leaderRef` / `agentRef` / `recommendedAgents` 跨文件一致性（消除手工同步漂移）；`tests/registry-validation.test.mjs` 对每类历史错漏做了反向失效验证。
+2. **薄运行时编排与反盲目并行**：精简 `packages/pi-adapter/team.ts` 硬编码规则为 7 条通用运行时契约（保留 `Hub-and-Spoke Orchestration Rules:` 标题兼容 `extractTeamTaskSummary`），明确**强耦合改动单 Owner 端到端负责，并行 Fan-out 仅用于无文件冲突的独立切片或竞争性产物**，消除与 `teams.json` / `agents.json` 的三层文案重复。
+3. **补强本地验证与工程杠杆**：新增 `verify-app-builder@1.0.0`（为本地项目生成并实跑验证 `.agents/skills/verify-<app>/SKILL.md` 与用户视角 Feature Map）；升级 `session-retro-diagnosis@1.1.0`（Shift-Left 五级修环境阶梯 + 禁止业务任务中途顺手改 Skill）、`qa-eval-verification@1.2.0`（Proven-Findings 铁律 + 测量数字自检）与 `product-prototype-blueprint@1.1.0`（基于 `InteractiveCanvas` 的 2–3 变体单切换器一次性原型契约）；同步增强 7 个核心 Agent（含 `coder` / `Data Collector` 的 `Build the Lever` 与 `Why`-only 注释原则）。
+4. **精简日常工程小队**：`Engineering & RAG Squad@1.3.0` 收敛为 **`Chief of Staff` + `coder` + `QA & Eval Engineer`** 3 人高密小队（由 `Chief of Staff` 直管轻量 `PROGRESS.md` 与 `get_project_cost_report` FinOps），消除与 `Project Manager` 的角色重叠；完整 0→1 的 `Agent & RAG Delivery Studio@1.3.0` 保留 7 角色并同步全部引用。
+5. **本仓 Dogfood 项目级技能（反冗余自审）**：在 `.agents/skills/` 仅沉淀按需加载的 **`verify-omatelier`**（Launch / Doctor / Drive / Evidence / Cleanup + 4 份用户视角 Feature Map，覆盖代码无法表达的安全边界与稳定定位器，已对隔离 Host + Chrome 实跑取证）；自审后**主动删除**了初拟的 `shift-left-omatelier`（因其 ~80% 复述现有 `validate:registry` / `check-ui-quality` / `validate:themes` 门禁，符合“删废话、留约束”原则）。
+6. **明确拒绝项（Non-Goals）**：不引入 Cloud Agents 替代本地工作区/Worktree；不引入 24 原则 + 22 Playbook 重型路由及硬编码厂商模型池；不采用一刀切禁注释（保留解释非显而易见不变量与 *Why* 的注释）；不把 TLA+/Lean 4 形式化验证纳入日常默认栈。
+
 ## 2026-12-28 · 统一内置 Agent 基础工具基线并抽离独立 `Governance` 工具分组（#221）
 
 1. **开箱即用的 17 项基础工具基线**：将 `DEFAULT_PROFILE_TOOLS` 与 `NEW_AGENT_DEFAULT_TOOLS` 统一为 17 项核心能力（文件读写检索、`list_skills` / `load_skill`、`publish_artifact`、`ask_user`、`list_agents` / `delegate_agent`、`bash` / `codemode`、`search_tools` / `list_mcp_servers`），同步升级 `registry/agents.json` 全部 12 个官方内置 Agent（`Chat@1.2.0`、`Project Manager@1.4.0`、`UI/UX Designer@1.2.0`、`Chief of Staff@1.3.0`、`Inspector@1.2.0`），并更新 `create_agent` 省略 `tools` 时的回退集合（按 `callerTools` 过滤以守住防提权边界）。已有用户显式保存 `tools` 列表的 Agent 保持原值不被静默扩大。
