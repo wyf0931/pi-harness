@@ -1,6 +1,6 @@
 import { commandName, customCommand, manageCommands } from './commands.ts'
 import type { CreateSessionWorktreeInput, DesktopActivity, ReplyFeedbackUpdate, SandboxPolicy, SandboxScopeOverride, SessionBranchSendInput, SessionForkInput, SessionPinUpdate, SessionRename, WorkspaceFilePreview, WorkspaceFilePreviewFormat, WorkspaceTreeEntry, WorkspaceTreeResponse } from '../../packages/protocol/index.ts'
-import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS, TOOL_APPROVAL_MODES } from '../../packages/protocol/index.ts'
+import { DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES, SANDBOX_BACKENDS, SANDBOX_FILESYSTEM_MODES, SANDBOX_GIT_CREDENTIALS_MODES, SANDBOX_NETWORK_MODES, THINKING_LEVELS, TOOL_APPROVAL_MODES, USAGE_DIMENSIONS, USAGE_RANGES } from '../../packages/protocol/index.ts'
 import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
@@ -661,6 +661,28 @@ server.get('/api/workspaces/:id/location', async (request, reply) => {
   const resolved = await resolveWorkspaceBoundedPath(workspace.path, rawPath)
   if (!resolved.ok) return reply.code(resolved.status).send({ error: resolved.error })
   return { root: resolved.realRoot, path: resolved.realTarget }
+})
+server.get('/api/usage', async (request, reply) => {
+  const query = z.object({
+    range: z.enum(USAGE_RANGES).default('7d'),
+    tzOffsetMinutes: z.coerce.number().int().min(-840).max(840).default(0),
+    dimension: z.enum(USAGE_DIMENSIONS).optional(),
+    filterId: z.string().trim().min(1).max(240).optional(),
+  }).parse(request.query ?? {})
+  const workspaceLabels = new Map(workspaces.list().map(item => [item.id, item.label]))
+  const profileNames = new Map(profiles.list().map(item => [item.id, item.name]))
+  const teamNames = new Map(teams.list().map(item => [item.id, item.name]))
+  const report = await pi.usageReport({
+    range: query.range,
+    tzOffsetMinutes: query.tzOffsetMinutes,
+    filterDimension: query.dimension,
+    filterId: query.filterId,
+    workspaceLabels,
+    profileNames,
+    teamNames,
+  })
+  reply.header('Cache-Control', 'no-store')
+  return report
 })
 server.get('/api/workspaces/:id/cost-report', async (request, reply) => {
   const { id: workspaceId } = z.object({ id: z.string().min(1).max(128) }).parse(request.params)

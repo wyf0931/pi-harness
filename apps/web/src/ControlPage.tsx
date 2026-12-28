@@ -3,7 +3,7 @@ import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, Notif
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { ArrowLeft, Bell, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
+import { ArrowLeft, BarChart3, Bell, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
 import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
@@ -30,6 +30,8 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
+const UsageSettingsSection = lazy(() => import('./UsageSettings.tsx')
+  .then(module => ({ default: module.UsageSettingsSection })))
 
 const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
   profiles: 'nav.profiles',
@@ -146,6 +148,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> {t('settings.models')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'usage' ? 'page' : undefined} onClick={() => setSection('usage')}><BarChart3 size={16} /> {t('settings.usage')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'shortcuts' ? 'page' : undefined} onClick={() => setSection('shortcuts')}><Keyboard size={16} /> {t('settings.shortcuts')}</button>
       {developerTools && <button className="btn btn-ghost session-item" aria-current={section === 'lab' ? 'page' : undefined} onClick={() => setSection('lab')}><FlaskConical size={16} /> {t('settings.harnessLab')}</button>}
     </nav>
@@ -153,6 +156,8 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
     </Suspense> : section === 'memory' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingMemory')} />}>
       <MemorySettingsSection profiles={profiles} />
+    </Suspense> : section === 'usage' ? <Suspense fallback={<SkeletonList count={3} layout="grid" label={t('common.loading')} />}>
+      <UsageSettingsSection />
     </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
       : section === 'shortcuts' ? <ShortcutsSettings />
       : section === 'lab' && developerTools ? <section className="general-settings lab-settings" aria-label={t('settings.harnessLab')}>

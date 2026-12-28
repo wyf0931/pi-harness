@@ -9,7 +9,7 @@ import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoi
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
 export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands' | 'discover'
 export type ContentPage = Exclude<ControlPage, 'settings'>
-export type SettingsSection = 'general' | 'notifications' | 'conversation' | 'sandbox' | 'models' | 'skills' | 'memory' | 'shortcuts' | 'lab'
+export type SettingsSection = 'general' | 'notifications' | 'conversation' | 'sandbox' | 'models' | 'skills' | 'memory' | 'usage' | 'shortcuts' | 'lab'
 export type ControlProps = {
   page: ContentPage
   pluginTab: PluginTab

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import {
+  BarChart3,
   Blocks,
   BookOpen,
   Brain,
@@ -335,6 +336,14 @@ export function CommandPalette({
         keywords: 'settings memory local markdown sqlite 记忆 设置',
         icon: <Brain size={15} aria-hidden="true" />,
         run: () => { onOpenSettings('memory') },
+      },
+      {
+        id: 'settings:usage',
+        group: 'settings',
+        label: `${t('nav.settings')} → ${t('settings.usage')}`,
+        keywords: 'settings usage tokens cost stats chart agent workspace team model 用量 统计 成本',
+        icon: <BarChart3 size={15} aria-hidden="true" />,
+        run: () => { onOpenSettings('usage') },
       },
       {
         id: 'settings:shortcuts',

@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { ContentPage, PluginTab } from './plugins.tsx'
+import type { ContentPage, PluginTab, SettingsSection } from './plugins.tsx'
 
 const contentPages: readonly ContentPage[] = ['plugins', 'profiles', 'teams', 'evaluations', 'library', 'automations']
 const pluginTabs: readonly PluginTab[] = ['extensions', 'skills', 'integrations', 'commands', 'discover']
-const navigationParams = ['page', 'tab', 'session', 'trace'] as const
+const settingsSections: readonly SettingsSection[] = ['general', 'notifications', 'conversation', 'sandbox', 'models', 'skills', 'memory', 'usage', 'shortcuts', 'lab']
+const navigationParams = ['page', 'tab', 'section', 'session', 'trace'] as const
 
 type ChatRoute = { kind: 'chat'; session?: number; trace?: string }
 type ContentRoute = { kind: 'control'; page: ContentPage; tab?: PluginTab }
-type Route = ChatRoute | ContentRoute | { kind: 'settings' }
+type Route = ChatRoute | ContentRoute | { kind: 'settings'; section?: SettingsSection }
 type NavigationContext = { chat?: ChatRoute; settingsFrom?: ContentRoute }
 
 export const draftRoute: ChatRoute = { kind: 'chat' }
@@ -19,7 +20,10 @@ function readRoute(query: URLSearchParams): Route {
     return { kind: 'control', page, tab }
   }
   if (page) return { kind: 'control', page }
-  if (query.get('page') === 'settings') return { kind: 'settings' }
+  if (query.get('page') === 'settings') {
+    const section = settingsSections.find(value => value === query.get('section'))
+    return { kind: 'settings', ...(section ? { section } : {}) }
+  }
 
   const rawSession = query.get('session')
   if (rawSession && /^\d+$/.test(rawSession)) {
@@ -36,6 +40,7 @@ function routeUrl(route: Route) {
   const values = {
     page: route.kind === 'control' ? route.page : route.kind === 'settings' ? 'settings' : undefined,
     tab: route.kind === 'control' && route.page === 'plugins' ? route.tab ?? 'extensions' : undefined,
+    section: route.kind === 'settings' ? route.section : undefined,
     session: route.kind === 'chat' && route.session ? String(route.session) : undefined,
     trace: route.kind === 'chat' && route.session ? route.trace : undefined,
   }
