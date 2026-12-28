@@ -351,6 +351,7 @@ if (cmd === 'install') {
       'coder',
       'Chief of Staff',
       'QA & Eval Engineer',
+      'Inspector',
     ]
     assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
@@ -372,6 +373,7 @@ if (cmd === 'install') {
     assert.deepEqual(agents.coder.payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     assert.deepEqual(agents['Chief of Staff'].payload.recommendedMcpServers, [])
     assert.deepEqual(agents['QA & Eval Engineer'].payload.recommendedMcpServers, ['chrome-devtools'])
+    assert.deepEqual(agents.Inspector.payload.recommendedMcpServers, [])
     for (const name of expectedAgents) {
       assert.deepEqual(agents[name].payload.recommendedExtensions, [])
       assert.ok(!JSON.stringify(agents[name].payload).includes('/Users/'), `${name} leaks a personal path`)
@@ -401,9 +403,13 @@ if (cmd === 'install') {
     assert.ok(agents['Product Manager'].payload.tools.includes('ask_user'))
     assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 5)
     assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 5)
-    assert.equal(agents.coder.payload.recommendedSkills.length, 16)
-    assert.equal(agents.coder.version, '1.2.0')
-    assert.equal(agents.coder.installRef, 'official/agent-coder@1.2.0')
+    assert.equal(agents.coder.payload.recommendedSkills.length, 17)
+    assert.ok(agents.coder.payload.recommendedSkills.includes('first-principles-review'))
+    assert.equal(agents.coder.version, '1.5.0')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@1.5.0')
+    assert.equal(agents.Inspector.version, '1.1.0')
+    assert.equal(agents.Inspector.installRef, 'official/agent-inspector@1.1.0')
+    assert.ok(agents.Inspector.payload.tools.includes('list_mcp_servers'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('get_agent'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('create_agent'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('update_agent'))
@@ -1042,7 +1048,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 35)
+    assert.equal(skillCatalog.json.entries.length, 37)
 
     const newSkills = [
       'jtbd-odi-opportunity',
@@ -1051,6 +1057,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       'user-story-delivery',
       'ui-ux-design-spec',
       'principal-engineer-delivery',
+      'first-principles-review',
     ]
     for (const name of newSkills) {
       const entry = skillCatalog.json.entries.find(e => e.name === name && e.sourceKind === 'official')
@@ -1112,7 +1119,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     const designer = agentCatalog.json.entries.find(e => e.name === 'UI/UX Designer')
     const coder = agentCatalog.json.entries.find(e => e.name === 'coder')
     assert.ok(pm && pmo && designer && coder)
-    assert.equal(pm.version, '1.2.0')
+    assert.equal(pm.version, '1.3.0')
     assert.ok(!pm.payload.tools.includes('bash'), 'Product Manager must not request bash by default')
     assert.ok(pm.payload.recommendedSkills.includes('product-prototype-blueprint'))
     assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd') || d.includes('product-prototype-blueprint')))
@@ -1161,7 +1168,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       allowUnresolvedDependencies: true,
     })
     assert.equal(upgradedCoder.status, 200, JSON.stringify(upgradedCoder.json))
-    assert.equal(upgradedCoder.json.version, '1.2.0')
+    assert.equal(upgradedCoder.json.version, coder.version)
     assert.ok(upgradedCoder.json.dependencies?.installed?.some(dep => dep.name === 'domain-ip-investigation'))
     assert.ok(upgradedCoder.json.dependencies?.reused?.some(dep => dep.name === 'principal-engineer-delivery'))
 

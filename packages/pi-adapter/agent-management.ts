@@ -74,10 +74,12 @@ function resolveNamedIds(
   requested: readonly string[],
   available: readonly { id: string; name: string }[],
   label: string,
-): { ids: string[]; warnings: string[] } {
+): { ids: string[]; unresolved: string[]; warnings: string[] } {
   const ids: string[] = []
+  const unresolved: string[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
+  const seenUnresolved = new Set<string>()
   for (const raw of requested) {
     const token = raw.trim()
     if (!token) continue
@@ -85,7 +87,11 @@ function resolveNamedIds(
       ? available.find(item => item.id === token)
       : available.find(item => item.name.trim().toLowerCase() === token.toLowerCase())
     if (!match) {
-      warnings.push(`${label} "${token}" was not found and was skipped.`)
+      if (!seenUnresolved.has(token.toLowerCase())) {
+        seenUnresolved.add(token.toLowerCase())
+        unresolved.push(token)
+        warnings.push(`${label} "${token}" was not found and was skipped.`)
+      }
       continue
     }
     if (!seen.has(match.id)) {
@@ -93,7 +99,7 @@ function resolveNamedIds(
       ids.push(match.id)
     }
   }
-  return { ids, warnings }
+  return { ids, unresolved, warnings }
 }
 
 function resolveMcpNames(
@@ -131,6 +137,27 @@ async function configuredMcpServerNames(deps: AgentManagementDeps): Promise<stri
     return (await deps.listMcpServers()).map(server => server.name)
   }
   return Object.keys(deps.store.read().mcp ?? {})
+}
+
+function formatUnresolvedResourcesError(
+  action: 'create_agent' | 'update_agent',
+  unresolved: { skills: readonly string[]; extensions: readonly string[]; mcpServers: readonly string[] },
+  options: { targetName?: string; configuredMcp?: readonly string[] } = {},
+): string | undefined {
+  const parts: string[] = []
+  if (unresolved.skills.length) parts.push(`Skill(s): ${unresolved.skills.join(', ')}`)
+  if (unresolved.extensions.length) parts.push(`Extension(s): ${unresolved.extensions.join(', ')}`)
+  if (unresolved.mcpServers.length) parts.push(`MCP server(s): ${unresolved.mcpServers.join(', ')}`)
+  if (!parts.length) return undefined
+  const details: string[] = [`Aborted ${action}: unresolved ${parts.join('; ')}.`]
+  if (action === 'update_agent' && options.targetName) {
+    details.push(`Existing resource bindings on "${options.targetName}" were preserved.`)
+  }
+  if (unresolved.mcpServers.length && options.configuredMcp !== undefined) {
+    details.push(`Configured MCP servers: ${options.configuredMcp.length ? options.configuredMcp.join(', ') : 'none'}.`)
+  }
+  details.push('Fix the names or pass force: true to explicitly skip unresolved entries.')
+  return details.join(' ')
 }
 
 function validateRequestedTools(
@@ -279,7 +306,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       extensions: opt(arr(str(), { description: 'Optional Pi extension names or 24-hex IDs to attach.' })),
       memory: opt(MemoryParam),
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
-      force: opt(bool({ description: 'When true, allow dropping unresolved mcpServers entries instead of aborting.' })),
+      force: opt(bool({ description: 'When true, allow skipping unresolved skills, extensions, or mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -315,14 +342,15 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       const skillRes = resolveNamedIds(args.skills ?? [], skills, 'Skill')
       const extRes = resolveNamedIds(args.extensions ?? [], extensions, 'Extension')
       const mcpRes = resolveMcpNames(args.mcpServers ?? [], configuredMcp)
-      if ((args.mcpServers?.length ?? 0) > 0 && mcpRes.unresolved.length > 0 && !args.force) {
-        return {
-          isError: true,
-          output: [{
-            type: 'text',
-            text: `Aborted create_agent: unresolved MCP server(s): ${mcpRes.unresolved.join(', ')}. Configured servers: ${configuredMcp.length ? configuredMcp.join(', ') : 'none'}. Fix the server names or pass force: true to drop unresolved entries.`,
-          }],
-        }
+      const unresolvedError = !args.force
+        ? formatUnresolvedResourcesError(
+            'create_agent',
+            { skills: skillRes.unresolved, extensions: extRes.unresolved, mcpServers: mcpRes.unresolved },
+            { configuredMcp },
+          )
+        : undefined
+      if (unresolvedError) {
+        return { isError: true, output: [{ type: 'text', text: unresolvedError }] }
       }
       const warnings = [...skillRes.warnings, ...extRes.warnings, ...mcpRes.warnings]
 
@@ -402,7 +430,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
       expectedRevision: opt(int({ description: 'Optimistic concurrency guard: revision returned by get_agent.' })),
       confirmProtected: opt(bool({ description: 'Required to update tools or instructions on the reserved default Chat agent (after user confirmation).' })),
-      force: opt(bool({ description: 'When true, allow dropping unresolved mcpServers entries instead of aborting.' })),
+      force: opt(bool({ description: 'When true, allow dropping unresolved skills, extensions, or mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -464,35 +492,29 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       ])
       const warnings: string[] = []
       const changedFields: string[] = []
-      const nextSkillIds = args.skills !== undefined
-        ? (() => {
-            const res = resolveNamedIds(args.skills, skills, 'Skill')
-            warnings.push(...res.warnings)
-            return res.ids
-          })()
+      const skillRes = args.skills !== undefined ? resolveNamedIds(args.skills, skills, 'Skill') : undefined
+      const extRes = args.extensions !== undefined ? resolveNamedIds(args.extensions, extensions, 'Extension') : undefined
+      const mcpRes = args.mcpServers !== undefined ? resolveMcpNames(args.mcpServers, configuredMcp) : undefined
+      const unresolvedError = !args.force
+        ? formatUnresolvedResourcesError(
+            'update_agent',
+            {
+              skills: skillRes?.unresolved ?? [],
+              extensions: extRes?.unresolved ?? [],
+              mcpServers: mcpRes?.unresolved ?? [],
+            },
+            { targetName: target.name, configuredMcp },
+          )
         : undefined
-      const nextExtIds = args.extensions !== undefined
-        ? (() => {
-            const res = resolveNamedIds(args.extensions, extensions, 'Extension')
-            warnings.push(...res.warnings)
-            return res.ids
-          })()
-        : undefined
-      let nextMcp: string[] | undefined
-      if (args.mcpServers !== undefined) {
-        const res = resolveMcpNames(args.mcpServers, configuredMcp)
-        if (res.unresolved.length > 0 && !args.force) {
-          return {
-            isError: true,
-            output: [{
-              type: 'text',
-              text: `Aborted update_agent: unresolved MCP server(s): ${res.unresolved.join(', ')}. Existing mcpServers on "${target.name}" were preserved (${target.mcpServers.length ? target.mcpServers.join(', ') : 'none'}). Configured servers: ${configuredMcp.length ? configuredMcp.join(', ') : 'none'}. Pass force: true to explicitly drop unresolved entries.`,
-            }],
-          }
-        }
-        warnings.push(...res.warnings)
-        nextMcp = res.names
+      if (unresolvedError) {
+        return { isError: true, output: [{ type: 'text', text: unresolvedError }] }
       }
+      if (skillRes) warnings.push(...skillRes.warnings)
+      if (extRes) warnings.push(...extRes.warnings)
+      if (mcpRes) warnings.push(...mcpRes.warnings)
+      const nextSkillIds = skillRes?.ids
+      const nextExtIds = extRes?.ids
+      const nextMcp = mcpRes?.names
 
       const now = Date.now()
       const nextRevision = currentRevision + 1

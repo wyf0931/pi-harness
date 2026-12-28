@@ -10,7 +10,7 @@ import {
   StdioTransport, StreamableHttpTransport, toLlmContent, validateMcpServerConfig,
 } from '@earendil-works/pi-mcp'
 import type { McpConfig, McpServer, McpServerDetails, McpUpdateInput } from '../protocol/index.ts'
-import { resolveCliExecutable } from './external-agents/probe.ts'
+import { resolveCliExecutable } from './cli-path.ts'
 import type { PreferenceStore } from './preferences.ts'
 
 export type McpServerRuntimeStatus = {
@@ -214,8 +214,17 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
                 const result = await client.callTool(tool.name, args as Record<string, unknown>, { signal: context.abortSignal })
                 const limited = await limitMcpContent(toLlmContent(result))
                 return { output: limited.content, isError: result.isError === true }
-              } catch {
-                return { output: [{ type: 'text', text: 'The MCP server could not complete this tool call.' }], isError: true }
+              } catch (callError) {
+                const detail = callError instanceof Error ? sanitizeDiagnostic(callError.message, secrets) : ''
+                return {
+                  output: [{
+                    type: 'text',
+                    text: detail
+                      ? `MCP server "${name}" could not complete tool "${tool.name}": ${detail}`
+                      : `MCP server "${name}" could not complete tool "${tool.name}".`,
+                  }],
+                  isError: true,
+                }
               }
             },
           })
