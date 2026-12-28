@@ -759,7 +759,7 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-24T17:11:06.327Z",
+      "verifiedAt": "2026-12-28T13:45:19.009Z",
       "exitCode": 0
     }
   },
@@ -962,11 +962,8 @@ UI/UX 打磨第一批（[#10](https://github.com/wyf0931/pi-harness/issues/10)�
     "state": "passing",
     "evidence": {
       "command": "npm run test:resource-registry",
-      "verifiedAt": "2026-12-24T11:04:03.248Z",
-      "exitCode": 0,
-      "tests": 7,
-      "pass": 7,
-      "fail": 0
+      "verifiedAt": "2026-12-28T13:45:39.255Z",
+      "exitCode": 0
     }
   },
   {
