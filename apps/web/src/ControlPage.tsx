@@ -1,15 +1,16 @@
 import { DEFAULT_TOOL_APPROVAL_MODE } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { ArrowLeft, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
+import { ArrowLeft, BarChart3, Bell, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
 import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { ModelsPage } from './ModelsPage.tsx'
 import { ShortcutsSettings } from './ShortcutsSettings.tsx'
 import { SandboxSettingsSection } from './SandboxSettings.tsx'
+import { NotificationsSettingsSection } from './NotificationsSettings.tsx'
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings.tsx'
 import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
@@ -29,6 +30,8 @@ const ExtensionsPage = lazy(() => import('./ExtensionsPage.tsx')
   .then(module => ({ default: module.ExtensionsPage })))
 const MemorySettingsSection = lazy(() => import('./MemoryPanel.tsx')
   .then(module => ({ default: module.MemorySettingsSection })))
+const UsageSettingsSection = lazy(() => import('./UsageSettings.tsx')
+  .then(module => ({ default: module.UsageSettingsSection })))
 
 const pageNameKeys: Record<Exclude<ControlPage, 'settings'>, MessageKey> = {
   profiles: 'nav.profiles',
@@ -50,6 +53,8 @@ type SettingsProps = {
   sandboxPolicy: SandboxPolicy
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
+  notifications: NotificationSettings
+  notificationsChanged: (next: NotificationSettings) => void
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
@@ -124,7 +129,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, notifications, notificationsChanged, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
   const { t } = useI18n()
   const developerTools = useHarnessLab()
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'models')
@@ -135,6 +140,7 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label={t('settings.sections')}>
       <button className="btn btn-ghost session-item" aria-current={section === 'general' ? 'page' : undefined} onClick={() => setSection('general')}><Palette size={16} /> {t('settings.general')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'notifications' ? 'page' : undefined} onClick={() => setSection('notifications')}><Bell size={16} /> {t('settings.notifications')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'conversation' ? 'page' : undefined}
         onClick={() => setSection('conversation')}><MessageSquare size={16} /> {t('settings.conversation')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'sandbox' ? 'page' : undefined}
@@ -142,13 +148,16 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <button className="btn btn-ghost session-item" aria-current={section === 'models' ? 'page' : undefined} onClick={() => setSection('models')}><Cpu size={16} /> {t('settings.models')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'skills' ? 'page' : undefined} onClick={() => setSection('skills')}><BookOpen size={16} /> {t('settings.skills')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'memory' ? 'page' : undefined} onClick={() => setSection('memory')}><Brain size={16} /> {t('settings.memory')}</button>
+      <button className="btn btn-ghost session-item" aria-current={section === 'usage' ? 'page' : undefined} onClick={() => setSection('usage')}><BarChart3 size={16} /> {t('settings.usage')}</button>
       <button className="btn btn-ghost session-item" aria-current={section === 'shortcuts' ? 'page' : undefined} onClick={() => setSection('shortcuts')}><Keyboard size={16} /> {t('settings.shortcuts')}</button>
       {developerTools && <button className="btn btn-ghost session-item" aria-current={section === 'lab' ? 'page' : undefined} onClick={() => setSection('lab')}><FlaskConical size={16} /> {t('settings.harnessLab')}</button>}
     </nav>
-    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'skills' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingDirectories')} />}>
+    {section === 'models' ? <ModelsPage changed={changed} /> : <div className="settings-body">{section === 'notifications' ? <NotificationsSettingsSection settings={notifications} onChange={notificationsChanged} /> : section === 'skills' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingDirectories')} />}>
       <SkillDiscoverySettings saved={skillDiscoveryChanged} />
     </Suspense> : section === 'memory' ? <Suspense fallback={<SkeletonList count={3} layout="rows" label={t('settings.loadingMemory')} />}>
       <MemorySettingsSection profiles={profiles} />
+    </Suspense> : section === 'usage' ? <Suspense fallback={<SkeletonList count={3} layout="grid" label={t('common.loading')} />}>
+      <UsageSettingsSection />
     </Suspense> : section === 'sandbox' ? <SandboxSettingsSection policy={sandboxPolicy} status={sandboxStatus} workspaces={workspaces} profiles={profiles} changed={changed} />
       : section === 'shortcuts' ? <ShortcutsSettings />
       : section === 'lab' && developerTools ? <section className="general-settings lab-settings" aria-label={t('settings.harnessLab')}>

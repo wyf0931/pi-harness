@@ -32,6 +32,8 @@ import { useAppearance } from './Appearance.tsx'
 import { emitShortcutAction, formatShortcut, matchCustomShortcut, matchesShortcut, SHORTCUT_ACTION_EVENT, useShortcutState } from './shortcuts.ts'
 import type { ModelPickerStageRouting } from './ModelPicker.tsx'
 import { CHECK_FOR_UPDATES_EVENT, useDesktopApp, useDesktopUpdates } from './desktop.ts'
+import { useDesktopNotifications } from './notifications.ts'
+import { useToast } from './Toast.tsx'
 
 const stageActionLabelKeys: Record<StageAction, MessageKey> = {
   enter: 'stage.action.enter', plan: 'stage.action.plan', replan: 'stage.action.replan',
@@ -65,6 +67,7 @@ function draftKey(sessionId?: number) {
 
 export function App() {
   const { t } = useI18n()
+  const toast = useToast()
   const [settings, setSettings] = useState<Settings>()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activityRunning, setActivityRunning] = useState<ReadonlySet<number> | null>(null)
@@ -141,6 +144,37 @@ export function App() {
   }
 
   useEffect(load, [])
+
+  const handleNotificationClick = useCallback((payload: { sessionId?: number; targetPage?: 'automations'; traceRunId?: string }) => {
+    setError('')
+    setDrawer(false)
+    if (typeof payload.sessionId === 'number') {
+      void api.sessions().then(items => {
+        setSessions(items)
+        const target = items.find(item => item.id === payload.sessionId)
+        if (target) {
+          navigate({ kind: 'chat', session: target.id, ...(payload.traceRunId ? { trace: payload.traceRunId } : {}) })
+        } else if (payload.targetPage === 'automations') {
+          navigate({ kind: 'control', page: 'automations' })
+        }
+      }).catch(() => {
+        navigate({ kind: 'chat', session: payload.sessionId, ...(payload.traceRunId ? { trace: payload.traceRunId } : {}) })
+      })
+      return
+    }
+    if (payload.targetPage === 'automations') {
+      navigate({ kind: 'control', page: 'automations' })
+    }
+  }, [navigate])
+
+  useDesktopNotifications({
+    settings: settings?.notifications,
+    desktop: desktopApp,
+    viewingSessionId: viewing,
+    toast,
+    t,
+    onNavigate: handleNotificationClick,
+  })
 
   useEffect(() => {
     if (viewing === null) return
@@ -369,7 +403,7 @@ export function App() {
 
   function openSettingsSection(section?: SettingsSection) {
     setSettingsSection(section)
-    navigate({ kind: 'settings' }, { chat, settingsFrom: control })
+    navigate({ kind: 'settings', ...(section ? { section } : {}) }, { chat, settingsFrom: control })
     setDrawer(false)
   }
 
@@ -530,7 +564,9 @@ export function App() {
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
-      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
+      notifications: settings.notifications,
+      notificationsChanged: next => setSettings(current => current && { ...current, notifications: next }),
+      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection ?? (route.kind === 'settings' ? route.section : undefined),
       activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
     {settings && commandPaletteOpen && (

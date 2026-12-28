@@ -1,3 +1,45 @@
+## 2026-12-28 · #186 修复 Settings → Usage 模型排行显示自定义 Provider UUID 与徽标溢出遮挡
+
+任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`323acd3`）已以 `git merge --no-ff` 合入本地 `develop`（`07aa962`）。
+
+- **根因**：(1) `buildUsageReport()` 直接将原始 `sample.provider` 写入 `sublabel`，未通过 `ModelManager` 映射为人类可读的 Provider / Model 名称，导致自定义服务商显示内部 UUID（`custom-<uuid>`）；(2) `.usage-row-badge` 设置了 `flex: none` 且无 `max-width`/`overflow: hidden`，长 Provider UUID 将 `.usage-row-name` 挤压至 `0px` 并溢出遮挡右侧 `总 Token 数` 列。
+- **修复**：
+  - [packages/pi-adapter/usage-stats.ts](packages/pi-adapter/usage-stats.ts) 支持传入 `providerNames` 与 `modelNames` 映射；已注册 Provider 解析为可读名称，外部 CLI 保留引擎标识，已删除的 `custom-*` Provider 隐藏原始 UUID 并标记 `deleted: true`（模型本身仍保留可读名称或原始模型 ID）。
+  - [packages/pi-adapter/index.ts](packages/pi-adapter/index.ts) 的 `computeUsageReport()` 从 `models.getProviders()` / `models.getModels(provider.id)` 构建并传入两个名称映射。
+  - [apps/web/src/styles/controls.css](apps/web/src/styles/controls.css) 为 `.usage-row-title` 加 `overflow: hidden`，`.usage-row-name` 改为 `flex: 1 1 auto; min-width: 0`，`.usage-row-badge` 改为 `flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`；[apps/web/src/UsageSettings.tsx](apps/web/src/UsageSettings.tsx) 补充完整 `title` 悬停提示。
+  - [tests/usage-stats.test.mjs](tests/usage-stats.test.mjs) 新增自定义/已删除 Provider 映射单测与 Chrome 长 UUID 几何防重叠回归测试。
+
+验证：`develop`（`07aa962`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 与 `OMA_SKIP_BUILD=1 node --test tests/usage-stats.test.mjs`（**4/4 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，待用户在 `develop` 或新构建中视觉 UAT。
+
+## 2026-12-28 · #186 Settings 新增 Usage 用量统计标签页
+
+任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`dc9cb2c`）已以 `git merge --no-ff` 合入本地 `develop`（`5c001ed`）。
+
+- **需求审查与架构增强**：对齐 Codex / Claude Code / Antigravity 的本地成本透明体验，在 issue 描述基础上补齐三项关键能力：(1) 同时聚合内置模型消息与 `#210` 本地外部 CLI（`ExternalAgentRunEntry` completed）用量，避免委派消耗静默丢失；(2) 按单条消息 / 单次外部运行自身时间戳与客户端 `tzOffsetMinutes` 归桶，跨天会话准确拆分；(3) 折线图支持 **Total / Breakdown（未缓存输入、缓存读取、输出）** 双模式与可移除筛选 Chip 联动。
+- **协议与后端**：在 [packages/protocol/index.ts](packages/protocol/index.ts) 定义 `UsageRange` / `UsageDimension` / `UsageReport`；新增纯聚合模块 [packages/pi-adapter/usage-stats.ts](packages/pi-adapter/usage-stats.ts)（零双计跳过 Team root 镜像摘要、保留已删除 Workspace / Agent / Team 历史名称与 `deleted` 标识、零外部依赖）；在 [packages/pi-adapter/index.ts](packages/pi-adapter/index.ts) 暴露 `usageReport()`，并在 [apps/server/host.ts](apps/server/host.ts) 注册 `GET /api/usage`。
+- **前端与入口**：新增 [apps/web/src/UsageSettings.tsx](apps/web/src/UsageSettings.tsx)（零重型图表依赖的响应式 SVG 折线图、悬停/键盘聚焦 Tooltip、4 张核心 KPI 卡片、`Agent / Workspace / Team / Model` 四维排行表与占比条，遵循主题令牌且无裸 hex）；接入 [ControlPage.tsx](apps/web/src/ControlPage.tsx)、[CommandPalette.tsx](apps/web/src/CommandPalette.tsx)、[navigation.ts](apps/web/src/navigation.ts)（支持 `?page=settings&section=usage`）、[controls.css](apps/web/src/styles/controls.css) 与中英文 i18n。
+
+验证：合入 `develop`（解决与 `#216` macOS 通知设置页的 5 处小冲突，同时保留 `notifications` 与 `usage`）后通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 以及 [tests/usage-stats.test.mjs](tests/usage-stats.test.mjs) 与 [tests/i18n.test.mjs](tests/i18n.test.mjs)（**14/14 PASS**，涵盖 7D/30D/12M 时区补零、多天会话、Team 去重、外部 CLI 归集、已删除对象、筛选联动、Chrome 1280px/390px 与中英文切换）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，未在真实多天生产历史数据库下做人工视觉 UAT，待用户在 `develop` 上验收。
+
+## 2026-12-28 · #217（F48）清理已删除智能体的沙箱覆盖并截断长名称
+
+修复提交 `c142e26` 已合入本地 `develop`（合入提交 `fb0a2a4`）。
+
+- 删除智能体时在同一次偏好写入中清理其沙箱覆盖。Host 启动时清理历史孤立条目，保存旧设置时也会丢弃已失效的覆盖。核对委派代码后确认，内置委派复用已保存的智能体，外部 CLI 标识只写入子会话，两条路径均不写入沙箱覆盖。
+- Settings → Sandbox 仅显示仍能解析为智能体的条目。长名称单行省略，悬停可查看全名，桌面宽度下下拉控件保持同行。
+
+任务分支通过 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与沙箱测试（6/6）。合入后通过静态检查与 `npm run verify:feature -- F48`（6/6），包括删除后持久化、历史数据清理、旧设置重存以及 Chrome 长名称布局。扩展跑的 `tests/profiles.test.mjs` 有两个失败，在合入前的 `develop`（`773947a`）同样复现，分别涉及默认智能体 `worktreeDefault` 比较与 Chrome 键盘焦点断言。人工 UAT 与桌面打包尚未执行。
+
+## 2026-12-28 · #216 支持 macOS 原生系统消息通知（任务完成 / 待审批 / 待回答 / 定时任务完成）
+
+任务分支 `wyf0931/feat-desktop-notifications-macos`（`e6e60de`）已以 `git merge --no-ff` 合入本地 `develop`（`37298cf`）。
+
+- **原生 macOS `UNUserNotificationCenter` 封装（零新增 npm/Cargo 依赖）**：新增 [notifications.rs](file:///Users/scott/orca/projects/pi-harness/apps/desktop/src-tauri/src/notifications.rs)（直接通过已缓存的 `objc2`、`block2`、`objc2-foundation` 链接 `UserNotifications.framework`），支持授权状态查询（`notDetermined` / `authorized` / `denied` / `provisional` / `unsupported`）、请求授权、声音开关、打开系统通知设置（`x-apple.systempreferences:com.apple.Notifications-Settings.extension`）及点击 Delegate 回调（唤醒同一主窗口并派发 `omatelier:notification-click` 定位目标会话或 Automations 页面）；非 bundle / 测试进程自动安全降级为 `unsupported`。仅向 `build.rs` 与 `capabilities/remote-drag.json` 新增 4 个最小命令权限，保持非 App Sandbox 约束。
+- **Host 统一事件源、脱敏与有界去重**：新增 [notifications.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/notifications.ts)，集中执行密钥/URL 查询参数/绝对路径/控制字符脱敏与 TTL+容量有界去重；通过 [packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 的 `watchNotifications`（覆盖 Chat/Team 结束与超限、F03 待审批、`ask_user` 待回答，启动初始化基线不补发历史）与 [automations.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/automations.ts) 的 `onRunFinished` 汇入独立 SSE `GET /api/notifications/events`；偏好持久化于 `preferences.json` 并暴露 `GET/POST /api/settings/notifications`。
+- **Web 投递策略与 `Settings → Notifications`**：新增 [apps/web/src/notifications.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/notifications.ts) 与 [NotificationsSettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/NotificationsSettings.tsx)，默认仅后台或非当前会话触发系统通知（前台同会话抑制重复横幅，可开关覆盖），授权被拒或浏览器模式自动降级为应用内 Toast；提供总开关、分类开关（任务完成 / 需要我处理 / 定时任务）、前台策略、提示音开关、授权状态与系统设置直达，完整覆盖 en/zh-CN i18n 与 390px 窄屏无溢出。
+
+验证：任务分支通过 `cargo fmt --check`、`cargo test --offline`（17/17 PASS，含通知清洗/标识符/状态映射/安全点击载荷/非 bundle 安全降级）；解决 `CHANGELOG.md`、`docs/DECISIONS.md`、`packages/pi-adapter/index.ts`、`packages/pi-adapter/preferences.ts` 合并冲突后，`develop`（`37298cf`）完整通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，273 files，UI quality check PASS）、`npm run build`、`git diff --check` 以及 [notifications.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/notifications.test.mjs) + [i18n.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/i18n.test.mjs)（**16/16 PASS**，含脱敏/去重/TTL/全事件文案/Host 重启持久化与 SSE/Chrome 设置 UI 与点击跳转/390px 布局）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；原生 macOS 系统通知弹窗、声音、勿扰模式与点击唤醒需重新打包 `.app` 后在真机做授权 UAT。
+
 ## 2026-12-27 · #210（F67）插件式本地外部 CLI 智能体委派层（Antigravity / Codex / Claude Code / Pi）与 `Agents → Local CLIs`
 
 任务分支 `wyf0931/feat-delegation-agent-codex-claude-code-antigrav`（`7adbbaf`）已以 `git merge --no-ff` 合入本地 `develop`（`73a3fba`），并提交 `F67` 功能验收证据。

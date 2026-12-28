@@ -141,6 +141,68 @@ export const DEFAULT_TELEMETRY_SETTINGS: TelemetrySettings = {
   serviceName: 'ohmyagent',
   hasHeaders: false,
 }
+export type NotificationCategory = 'taskCompletion' | 'needsAttention' | 'automation'
+
+export type NotificationSettings = {
+  enabled: boolean
+  taskCompletion: boolean
+  needsAttention: boolean
+  automation: boolean
+  notifyWhenForeground: boolean
+  sound: boolean
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  taskCompletion: true,
+  needsAttention: true,
+  automation: true,
+  notifyWhenForeground: false,
+  sound: true,
+}
+
+export type DesktopNotificationEventKind =
+  | 'chat_succeeded'
+  | 'chat_failed'
+  | 'chat_stopped'
+  | 'chat_interrupted'
+  | 'chat_turn_limit'
+  | 'team_succeeded'
+  | 'team_failed'
+  | 'team_stopped'
+  | 'team_interrupted'
+  | 'team_turn_limit'
+  | 'approval_pending'
+  | 'question_pending'
+  | 'automation_succeeded'
+  | 'automation_failed'
+  | 'automation_interrupted'
+
+export type DesktopNotificationEvent = {
+  id: string
+  dedupeKey: string
+  kind: DesktopNotificationEventKind
+  category: NotificationCategory
+  createdAt: number
+  title?: string
+  summary?: string
+  sessionId?: number
+  automationId?: string
+  automationRunId?: string
+  traceRunId?: string
+  targetPage?: 'automations'
+  durationMs?: number
+  isTeam?: boolean
+  reason?: string
+}
+
+export type NotificationPermissionState =
+  | 'notDetermined'
+  | 'authorized'
+  | 'denied'
+  | 'provisional'
+  | 'unsupported'
+
 export type Settings = {
   configured: boolean
   model: string
@@ -157,6 +219,7 @@ export type Settings = {
   sandboxPolicy: SandboxPolicy
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
+  notifications: NotificationSettings
   stageRouting: StageRoutingSettings
 }
 export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const
@@ -979,6 +1042,62 @@ export type ProjectCostReport = {
   byAgent: ProjectCostAgentBreakdown[]
   byModel: ProjectCostModelBreakdown[]
   sessions: ProjectCostSessionBreakdown[]
+}
+
+export const USAGE_RANGES = ['7d', '30d', '12m'] as const
+export type UsageRange = typeof USAGE_RANGES[number]
+export const USAGE_DIMENSIONS = ['agent', 'workspace', 'team', 'model'] as const
+export type UsageDimension = typeof USAGE_DIMENSIONS[number]
+
+export type UsageMetrics = {
+  totalTokens: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  cacheHitRate?: number
+  calls: number
+  sessions: number
+}
+
+export type UsageTimePoint = UsageMetrics & {
+  key: string
+  label: string
+  startAt: number
+  endAt: number
+}
+
+export type UsageBreakdownRow = UsageMetrics & {
+  id: string
+  label: string
+  sublabel?: string
+  deleted?: boolean
+  share: number
+}
+
+export type UsageFilter = {
+  dimension: UsageDimension
+  id: string
+  label: string
+}
+
+export type UsageReport = {
+  schemaVersion: 1
+  generatedAt: string
+  range: UsageRange
+  granularity: 'day' | 'month'
+  tzOffsetMinutes: number
+  windowStartAt: number
+  windowEndAt: number
+  activeFilter?: UsageFilter
+  totals: UsageMetrics & {
+    chats: number
+    teamRuns: number
+    externalRuns: number
+    delegations: number
+  }
+  series: UsageTimePoint[]
+  breakdown: Record<UsageDimension, UsageBreakdownRow[]>
 }
 
 export type AgentAuditRecord = {

@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Credential } from '@earendil-works/pi-ai'
 import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, NotificationSettings, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
 import {
   SECRETS_SCHEMA_VERSION,
   hasAnySecrets,
@@ -177,6 +177,7 @@ export type Preferences = {
   sandboxPolicy?: SandboxPolicy
   externalAgents?: ExternalAgentsSettings
   telemetry?: StoredTelemetrySettings
+  notifications?: NotificationSettings
   memory?: StoredMemorySettings
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]
@@ -250,6 +251,20 @@ function splitForDisk(draft: Preferences): { diskPrefs: Record<string, unknown>;
   return { diskPrefs, diskSecrets }
 }
 
+function pruneSandboxProfileOverrides(preferences: Preferences): boolean {
+  const overrides = preferences.sandboxPolicy?.profileOverrides
+  if (!isPlainObject(overrides)) return false
+
+  const profileIds = new Set([DEFAULT_PROFILE_ID, ...(preferences.profiles ?? []).map(profile => profile.id)])
+  let changed = false
+  for (const id of Object.keys(overrides)) {
+    if (profileIds.has(id)) continue
+    delete overrides[id]
+    changed = true
+  }
+  return changed
+}
+
 export async function openPreferences(path: string) {
   const secretsPath = secretsPathFor(path)
   let value: Preferences = { schemaVersion: PREFERENCES_SCHEMA_VERSION, credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
@@ -273,6 +288,9 @@ export async function openPreferences(path: string) {
       }
     }
     if (migrateLegacyDefaultProfile(value)) {
+      needsLegacyCleanup = true
+    }
+    if (pruneSandboxProfileOverrides(value)) {
       needsLegacyCleanup = true
     }
   } catch (error) {
@@ -384,6 +402,7 @@ export async function openPreferences(path: string) {
       const operation = tail.then(async () => {
         const draft = structuredClone(value)
         const result = await change(draft)
+        pruneSandboxProfileOverrides(draft)
         draft.schemaVersion = PREFERENCES_SCHEMA_VERSION
         await writeAtomic(draft)
         value = draft

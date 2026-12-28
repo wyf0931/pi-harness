@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod notifications;
 mod updater;
 
 use serde::{Deserialize, Serialize};
@@ -1046,6 +1047,18 @@ fn emit_update_state(app: &AppHandle, snapshot: &updater::UpdateStateSnapshot) {
     }
 }
 
+fn emit_notification_click(app: &AppHandle, payload: &notifications::NotificationClickPayload) {
+    show_main_window(app);
+    if let Ok(json) = serde_json::to_string(payload) {
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+            let script = format!(
+                "window.dispatchEvent(new CustomEvent('omatelier:notification-click', {{ detail: {json} }}));"
+            );
+            let _ = window.eval(&script);
+        }
+    }
+}
+
 fn schedule_background_update_check(app: AppHandle) {
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(4));
@@ -1370,6 +1383,32 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn notification_permission_status() -> String {
+    notifications::permission_status()
+}
+
+#[tauri::command]
+async fn request_notification_permission() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(notifications::request_permission)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn send_desktop_notification(
+    payload: notifications::NotificationPayload,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || notifications::send_notification(payload))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn open_notification_settings() -> Result<(), String> {
+    notifications::open_settings()
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle, _state: State<'_, Arc<AppState>>) {
     request_quit(&app, "command");
 }
@@ -1469,7 +1508,11 @@ fn main() {
             install_update,
             set_update_channel,
             open_update_url,
-            open_external_url
+            open_external_url,
+            notification_permission_status,
+            request_notification_permission,
+            send_desktop_notification,
+            open_notification_settings
         ])
         .setup(move |app| {
             let state = Arc::new(AppState::new());
@@ -1481,6 +1524,7 @@ fn main() {
             let _ = APP_HANDLE.set(handle.clone());
             #[cfg(target_os = "macos")]
             install_termination_handler();
+            notifications::install_delegate(handle.clone(), emit_notification_click);
             let menu = build_menu(&handle)?;
             handle.set_menu(menu)?;
             #[cfg(unix)]

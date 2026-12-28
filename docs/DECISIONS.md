@@ -1,5 +1,14 @@
 # 设计决策
 
+## 2026-12-27 · macOS 系统通知采用原生 `UNUserNotificationCenter` + Host 事件 SSE（#216）
+
+为支持任务完成、HITL 待审批/待回答与定时任务完成时的后台系统提醒，系统通知采用以下架构取舍：
+
+1. **原生 `UserNotifications.framework`（而非 `tauri-plugin-notification`）**：`tauri-plugin-notification` 在 macOS 上基于已废弃的 `NSUserNotificationCenter`，缺少授权状态查询与可靠的点击回调。我们直接通过已缓存的 `objc2`、`block2` 与 `objc2-foundation` 链接 macOS 系统 `UserNotifications.framework`（零新增 npm/Cargo 依赖），提供授权状态查询（`notDetermined` / `authorized` / `denied` / `provisional` / `unsupported`）、授权请求、点击 Delegate 回调唤起主窗口并跳转目标会话，以及 `x-apple.systempreferences:com.apple.Notifications-Settings.extension` 系统设置直达；调用前检查 `NSBundle.mainBundle().bundleIdentifier`，在非 bundle 或测试进程中安全降级为 `unsupported`。
+2. **Host 为单一事件源，Web/Desktop 壳负责投递与防打扰策略**：Host 通过 `packages/pi-adapter/notifications.ts` 集中负责脱敏（凭据、URL 查询参数、绝对本地路径、控制字符）与去重（有界 TTL map），经独立的 `GET /api/notifications/events` SSE 推送给前端。Chat/Team 完成、F03 工具审批、`ask_user` 与 Automations 完成统一入队，重启时初始化基线不触发历史补发；由于桌面窗口关闭默认隐藏且保持 WebView 存活，后台提醒与单实例点击唤醒天然一致。
+3. **前台防刷屏与优雅降级**：默认仅在应用失焦/隐藏或查看其他会话时发送 macOS 系统通知；前台正在查看同一会话时默认抑制系统横幅（可切换「应用在前台时仍发送系统通知」）。系统通知授权被拒或处于浏览器模式时，优雅降级为应用内 Toast，避免重复弹窗。
+4. **最小权限与不启用 App Sandbox**：仅向 `build.rs` 与 `capabilities/remote-drag.json` 新增 4 个最小通知命令权限（`notification_permission_status`、`request_notification_permission`、`send_desktop_notification`、`open_notification_settings`），保持既有非 App Sandbox 约束。
+
 ## 2026-12-27 · 插件式本地外部 Agent 派发层（Antigravity / Codex / Claude Code / Pi）与安全边界（#210 / F67）
 
 面对 Omatelier 内置通用 `Coder` Profile 难以追平原厂重度编码 Harness（LSP、原生工具/MCP 生态、模型-Harness 联合调优与用户既有订阅资产）的现实，确立「**Omatelier 作为控制面（编排、记忆、治理、Trace、Worktree、Library、Evals）+ 本机顶级 CLI 作为可插拔执行面**」的架构演进方向：
