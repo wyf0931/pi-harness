@@ -369,7 +369,7 @@ export function App() {
 
   function openSettingsSection(section?: SettingsSection) {
     setSettingsSection(section)
-    navigate({ kind: 'settings' }, { chat, settingsFrom: control })
+    navigate({ kind: 'settings', ...(section ? { section } : {}) }, { chat, settingsFrom: control })
     setDrawer(false)
   }
 
@@ -530,7 +530,7 @@ export function App() {
         refresh={reload} workspace={session?.workspace ?? workspace} /></div>}
     </main>
     {settings && showSettings && <Slot name="settings.dialog" props={{ profiles, workspaces: settings.workspaces, busyEnter: settings.busyEnter, turnLimits: settings.turnLimits, retryPolicy: settings.retryPolicy, guardrailPolicy: settings.guardrailPolicy, sandboxPolicy: settings.sandboxPolicy, sandboxStatus: settings.sandboxStatus, telemetry: settings.telemetry,
-      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection,
+      canChooseWorkspaceFolder: settings.canChooseWorkspaceFolder, initialSection: settingsSection ?? (route.kind === 'settings' ? route.section : undefined),
       activeSessionsCount: runningSessions.size, updateFocusNonce,
       busyEnterChanged: mode => setSettings(current => current && { ...current, busyEnter: mode }), close: closeSettings, changed: reload, skillDiscoveryChanged: () => setSkillDiscoveryRevision(current => current + 1) }} />}
     {settings && commandPaletteOpen && (

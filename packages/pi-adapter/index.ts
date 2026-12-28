@@ -13,7 +13,7 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -40,6 +40,8 @@ import {
 import { projectEntries, projectInbox, projectSessionUsage, projectView } from './project.ts'
 import { buildProjectCostReport, persistProjectCostLedger } from './project-cost.ts'
 import type { ConversationCostInput } from './project-cost.ts'
+import { buildUsageReport } from './usage-stats.ts'
+import type { UsageConversationInput } from './usage-stats.ts'
 import { analyzeSessionDiagnostics, summarizeAnomalySession } from './session-diagnostics.ts'
 import type { DiagnosticConversationInput } from './session-diagnostics.ts'
 import { createSessionFiles, createWorktreeValidationCache } from './session-files.ts'
@@ -1160,6 +1162,105 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     return report
   }
 
+  async function computeUsageReport(options?: {
+    range?: UsageRange
+    tzOffsetMinutes?: number
+    filterDimension?: UsageDimension
+    filterId?: string
+    now?: number
+    workspaceLabels?: ReadonlyMap<string, string>
+    profileNames?: ReadonlyMap<string, string>
+    teamNames?: ReadonlyMap<string, string>
+  }): Promise<UsageReport> {
+    const readInfo = (id: ConversationId) => harness.snapshot(SessionInfo, id, ctx)
+    type RawMeta = {
+      id: ConversationId
+      info: NonNullable<Awaited<ReturnType<typeof readInfo>>>
+    }
+    const allMeta = new Map<number, RawMeta>()
+    let cursor: Cursor | undefined
+    do {
+      const page = await harness.commit(tx => tx.scanConversations({ order: 'descending' }, 200, cursor), ctx)
+      for (const record of page.items) {
+        const info = await readInfo(record.id)
+        if (!info || info.deleted || info.evalRunId) continue
+        allMeta.set(record.id, { id: record.id, info })
+      }
+      cursor = page.next
+    } while (cursor)
+
+    const resolveRoot = (id: number): number | undefined => {
+      let current = id
+      const visited = new Set<number>()
+      while (!visited.has(current)) {
+        visited.add(current)
+        const meta = allMeta.get(current)
+        if (!meta) return undefined
+        if (!meta.info.internal) return meta.id
+        if (meta.info.parent === undefined) return undefined
+        current = meta.info.parent
+      }
+      return undefined
+    }
+
+    const activeWorkspaces = options?.workspaceLabels ?? new Map(sessionWorkspaces().map(item => [item.id, item.label]))
+    const profileNames = options?.profileNames
+    const teamNames = options?.teamNames
+
+    const inputs: UsageConversationInput[] = []
+    for (const meta of allMeta.values()) {
+      const rootSessionId = resolveRoot(meta.id)
+      if (rootSessionId === undefined) continue
+      const rootMeta = allMeta.get(rootSessionId)
+      if (!rootMeta) continue
+      const conv = await harness.conversation(meta.id, ctx)
+      if (!conv) continue
+      const entries = await collectConversationEntriesAscending(conv)
+
+      const workspaceId = rootMeta.info.workspace || meta.info.workspace || 'unknown'
+      const workspaceDeleted = !activeWorkspaces.has(workspaceId)
+      const workspaceLabel = activeWorkspaces.get(workspaceId) ?? (workspaceId === 'unknown' ? 'Deleted workspace' : workspaceId)
+
+      const profileId = meta.info.profile?.id
+      const profileDeleted = Boolean(profileId && profileNames && !profileNames.has(profileId))
+      const profileName = (profileId && profileNames?.get(profileId)) ?? meta.info.profile?.name
+
+      const isTeam = Boolean(rootMeta.info.team)
+      const teamId = rootMeta.info.team?.id
+      const teamDeleted = Boolean(teamId && teamNames && !teamNames.has(teamId))
+      const teamName = (teamId && teamNames?.get(teamId)) ?? rootMeta.info.team?.name
+
+      inputs.push({
+        conversationId: meta.id,
+        rootSessionId,
+        isRoot: !meta.info.internal,
+        isTeamLeader: Boolean(meta.info.teamLeader),
+        isTeam,
+        workspaceId,
+        workspaceLabel,
+        ...(workspaceDeleted ? { workspaceDeleted: true } : {}),
+        ...(profileId ? { profileId } : {}),
+        ...(profileName ? { profileName } : {}),
+        ...(profileDeleted ? { profileDeleted: true } : {}),
+        ...(teamId ? { teamId } : {}),
+        ...(teamName ? { teamName } : {}),
+        ...(teamDeleted ? { teamDeleted: true } : {}),
+        ...(meta.info.externalEngineId ? { externalEngineId: meta.info.externalEngineId } : {}),
+        entries,
+      })
+    }
+
+    return buildUsageReport({
+      range: options?.range ?? '7d',
+      tzOffsetMinutes: options?.tzOffsetMinutes,
+      now: options?.now,
+      filter: options?.filterDimension && options?.filterId
+        ? { dimension: options.filterDimension, id: options.filterId }
+        : undefined,
+      conversations: inputs,
+    })
+  }
+
   async function diagnoseSessionById(
     sessionId: number,
     options?: { allowInternal?: boolean },
@@ -1476,6 +1577,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       return { configured: await modelManager.available(choice), modelChoice: choice, thinkingLevel: modelManager.thinkingLevel(choice), model: modelManager.label(choice), coding, workspaces: workspaces().map(({ id, label }) => ({ id, label })) }
     },
     projectCostReport: computeProjectCostReport,
+    usageReport: computeUsageReport,
     diagnoseSession: diagnoseSessionById,
     listAnomalySessions,
     async list() {

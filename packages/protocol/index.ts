@@ -981,6 +981,62 @@ export type ProjectCostReport = {
   sessions: ProjectCostSessionBreakdown[]
 }
 
+export const USAGE_RANGES = ['7d', '30d', '12m'] as const
+export type UsageRange = typeof USAGE_RANGES[number]
+export const USAGE_DIMENSIONS = ['agent', 'workspace', 'team', 'model'] as const
+export type UsageDimension = typeof USAGE_DIMENSIONS[number]
+
+export type UsageMetrics = {
+  totalTokens: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  cacheHitRate?: number
+  calls: number
+  sessions: number
+}
+
+export type UsageTimePoint = UsageMetrics & {
+  key: string
+  label: string
+  startAt: number
+  endAt: number
+}
+
+export type UsageBreakdownRow = UsageMetrics & {
+  id: string
+  label: string
+  sublabel?: string
+  deleted?: boolean
+  share: number
+}
+
+export type UsageFilter = {
+  dimension: UsageDimension
+  id: string
+  label: string
+}
+
+export type UsageReport = {
+  schemaVersion: 1
+  generatedAt: string
+  range: UsageRange
+  granularity: 'day' | 'month'
+  tzOffsetMinutes: number
+  windowStartAt: number
+  windowEndAt: number
+  activeFilter?: UsageFilter
+  totals: UsageMetrics & {
+    chats: number
+    teamRuns: number
+    externalRuns: number
+    delegations: number
+  }
+  series: UsageTimePoint[]
+  breakdown: Record<UsageDimension, UsageBreakdownRow[]>
+}
+
 export type AgentAuditRecord = {
   id: string
   at: number

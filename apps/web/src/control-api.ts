@@ -1,5 +1,5 @@
 import type {
-  AnomalySessionSummary, GovernanceEvent, SessionDiagnosticReport,
+  AnomalySessionSummary, GovernanceEvent, SessionDiagnosticReport, UsageDimension, UsageRange, UsageReport,
   ExternalAgentsGlobalUpdateInput, ExternalAgentsOverview, ExternalEngineId, ExternalEngineTestResult, ExternalEngineUpdateInput, ExternalEngineView,
   AuxiliaryModelInput, AuxiliaryModelKind, ArtifactPreview, ArtifactSummary, AgentProfile, AgentTeam, TeamInput, DefaultProfileInput, ProfileInput, Automation, AutomationInput, AutomationRun, EvalBaseline, EvalBenchmarkTemplate, EvalCase, EvalCaseInput, EvalCompareResult, EvalComposeInput, EvalDataset, EvalDatasetInput, EvalFeedbackCandidate, EvalFileImportInput, EvalGraderPreset, EvalGraderPresetInput, EvalHarnessProposal, EvalHarnessReflection, EvalHfImportInput, EvalHfPreview, EvalHfSplit, EvalImportFromSessionInput, EvalMatrixInput, EvalMatrixRun, EvalPairwiseInput, EvalPairwiseResult, EvalRun, EvalRunInput, EvalSettings, FileRevealTarget, EvalSettingsInput, FetchCustomModelsInput, FetchCustomModelsResult, McpInput, McpServer, McpServerDetails, McpUpdateInput, MemoryBackendSettingsInput, MemoryCategory, MemoryEntry, MemoryEntryInput, MemoryHealth, MemoryListResponse, MemorySettingsResponse, CustomProviderInput, ModelChoice, ModelSettings, PiExtension, RegistryCatalogResponse, RegistryInstallRequest, RegistryInstallResult, RegistryInstallScope, RegistryResourceKind, RegistrySource, RegistryUninstallRequest, RegistryUpgradeRequest, Skill, SkillDiscoveryDirectories, SkillDiscoveryPolicy, SkillInstallRequest, SkillRegistryCatalog, TracePage, WorkspaceDetails, WorkspaceFolderSelection, WorkspaceRemoval, WorkspaceRename,
 } from '../../../packages/protocol/index.ts'
@@ -114,6 +114,16 @@ export const controls = {
     return request<AnomalySessionSummary[]>(`/evals/anomalies?${query}`)
   },
   sessionDiagnostics: (sessionId: number) => request<SessionDiagnosticReport>(`/sessions/${sessionId}/diagnostics`),
+  usage: (options?: { range?: UsageRange; tzOffsetMinutes?: number; dimension?: UsageDimension; filterId?: string }) => {
+    const query = new URLSearchParams()
+    query.set('range', options?.range ?? '7d')
+    query.set('tzOffsetMinutes', String(options?.tzOffsetMinutes ?? new Date().getTimezoneOffset()))
+    if (options?.dimension && options?.filterId) {
+      query.set('dimension', options.dimension)
+      query.set('filterId', options.filterId)
+    }
+    return request<UsageReport>(`/usage?${query}`, undefined, undefined, { cache: 'no-store' })
+  },
   evalRuns: (datasetId?: string) => request<EvalRun[]>(datasetId ? `/evals/runs?datasetId=${encodeURIComponent(datasetId)}` : '/evals/runs'),
   evalRun: (id: string) => request<EvalRun>(`/evals/runs/${encodeURIComponent(id)}`),
   startEvalRun: (input: EvalRunInput) => request<EvalRun>('/evals/runs', input),
