@@ -1086,15 +1086,19 @@ fn emit_update_state(app: &AppHandle, snapshot: &updater::UpdateStateSnapshot) {
 }
 
 fn emit_notification_click(app: &AppHandle, payload: &notifications::NotificationClickPayload) {
-    show_main_window(app);
-    if let Ok(json) = serde_json::to_string(payload) {
-        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-            let script = format!(
-                "window.dispatchEvent(new CustomEvent('omatelier:notification-click', {{ detail: {json} }}));"
-            );
-            let _ = window.eval(&script);
+    let click_app = app.clone();
+    let payload_owned = payload.clone();
+    let _ = app.run_on_main_thread(move || {
+        show_main_window(&click_app);
+        if let Ok(json) = serde_json::to_string(&payload_owned) {
+            if let Some(window) = click_app.get_webview_window(MAIN_WINDOW) {
+                let script = format!(
+                    "window.dispatchEvent(new CustomEvent('omatelier:notification-click', {{ detail: {json} }}));"
+                );
+                let _ = window.eval(&script);
+            }
         }
-    }
+    });
 }
 
 fn schedule_background_update_check(app: AppHandle) {
@@ -1591,7 +1595,10 @@ fn main() {
             let _ = APP_HANDLE.set(handle.clone());
             #[cfg(target_os = "macos")]
             install_termination_handler();
-            notifications::install_delegate(handle.clone(), emit_notification_click);
+            let log_state = Arc::clone(&state);
+            notifications::install_delegate(handle.clone(), emit_notification_click, move |msg| {
+                log_state.log(&format!("[notifications] {msg}"));
+            });
             let menu = build_menu(&handle)?;
             handle.set_menu(menu)?;
             #[cfg(unix)]

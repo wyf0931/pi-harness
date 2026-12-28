@@ -25,6 +25,7 @@ export const TeamRunEntry = defineEntry<{
   requestId?: string
   taskId?: TaskId
   at?: number
+  startedAt?: number
   budgetExceededReason?: string
 }>('app.team-run')
 
@@ -447,6 +448,7 @@ export function teamWorkflow(
         await runtime.commit(async tx => {
           const state = await tx.doc(TeamState, work.conversationId)
           const recordedBudgetReason = budgetExceededReason ?? state.active?.budgetExceededReason
+          const startedAt = state.active?.startedAt
           delete state.active
           const final = result?.content.filter(block => block.type === 'text')
           if (result && final?.length) await tx.appendEntry(AssistantEntry, work.conversationId, { model: [{ ...result, content: final }] })
@@ -455,6 +457,7 @@ export function teamWorkflow(
               status: final?.length ? 'finished' : 'failed',
               requestId: work.input.requestId,
               at: Date.now(),
+              ...(startedAt !== undefined ? { startedAt } : {}),
               ...(recordedBudgetReason ? { budgetExceededReason: recordedBudgetReason } : {}),
             },
           })
@@ -467,9 +470,15 @@ export function teamWorkflow(
       await runtime.commit(async tx => {
         const state = await tx.doc(TeamState, work.conversationId)
         if (state.active?.requestId === work.input.requestId) {
+          const startedAt = state.active.startedAt
           delete state.active
           await tx.appendEntry(TeamRunEntry, work.conversationId, {
-            data: { status: 'aborted', requestId: work.input.requestId, at: Date.now() },
+            data: {
+              status: 'aborted',
+              requestId: work.input.requestId,
+              at: Date.now(),
+              ...(startedAt !== undefined ? { startedAt } : {}),
+            },
           })
         }
         return { status: 'terminal', outcome: { status: 'aborted' } }

@@ -15,6 +15,7 @@ import { DEFAULT_NOTIFICATION_SETTINGS } from '../packages/protocol/index.ts'
 import {
   formatNotificationDuration,
   formatNotificationText,
+  notificationReasonKey,
   shouldDeliverSystemNotification,
   shouldShowInAppToast,
 } from '../apps/web/src/notifications.ts'
@@ -160,6 +161,21 @@ test('notification delivery policy and en/zh-CN formatting prevent duplicate spa
     assert.ok(zhText.title && !zhText.title.startsWith('notification.'), `missing zh-CN title for ${kind}`)
     assert.ok(enText.body.includes('Demo task'))
     assert.ok(zhText.body.includes('3s'))
+  }
+
+  // Internal failure reason codes must be localized instead of leaking raw kebab-case tokens.
+  const failedReasons = [
+    'workspace-unavailable', 'profile-unavailable', 'dispatch-failed', 'model-unavailable',
+    'model-failed', 'turn-limit', 'context-reset', 'runtime-failed', 'restart', 'no-answer', 'not-admitted',
+  ]
+  for (const reason of failedReasons) {
+    const ev = buildNotificationEvent({ dedupeKey: `r:${reason}`, kind: 'chat_failed', title: 'Task', reason })
+    const key = notificationReasonKey(reason)
+    assert.ok(key, `missing reason key for "${reason}"`)
+    const zhText = formatNotificationText(ev, tZh)
+    const enText = formatNotificationText(ev, tEn)
+    assert.equal(zhText.body, `Task · ${zhMessages[key]}`)
+    assert.equal(enText.body, `Task · ${enMessages[key]}`)
   }
 })
 
@@ -340,6 +356,19 @@ test('Settings → Notifications UI, desktop bridge fallback, click navigation, 
       window.__notifCalls.some(call => call.cmd === 'open_notification_settings'),
     )
     assert.equal(openedSettings, true)
+
+    // Verify Send test button appears when authorized/notDetermined, requests permission honestly, and sends.
+    await page.evaluate(() => { window.__permState = 'notDetermined' })
+    await page.getByRole('button', { name: /Refresh permission status|刷新权限状态/ }).click()
+    const testBtn = page.getByRole('button', { name: /Send test|发送测试通知/ })
+    await testBtn.waitFor({ state: 'visible' })
+    await page.evaluate(() => { window.__permState = 'authorized' })
+    await testBtn.click()
+    await page.waitForFunction(() => document.querySelector('.notifications-settings')?.textContent?.match(/Test notification sent|测试通知已发送/))
+    const testPayload = await page.evaluate(() =>
+      window.__notifCalls.find(call => call.cmd === 'send_desktop_notification')?.args?.payload,
+    )
+    assert.equal(testPayload?.autoRequestPermission, true)
 
     // Toggle sound off and verify persisted via API.
     const soundSwitch = page.getByRole('switch', { name: /Play notification sound|播放通知提示音/ })

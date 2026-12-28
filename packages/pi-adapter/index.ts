@@ -2679,7 +2679,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           const recent = await harness.commit(async tx =>
             tx.scanEntries({ conversationId: sessionId, order: 'descending' }, 20), ctx)
           const runEntry = recent.items.find(entry => entry.kind === TeamRunEntry.kind)
-          const data = runEntry?.data as { status?: string; requestId?: string; at?: number; budgetExceededReason?: string } | undefined
+          const data = runEntry?.data as {
+            status?: string
+            requestId?: string
+            at?: number
+            startedAt?: number
+            budgetExceededReason?: string
+          } | undefined
           if (!data || data.status === 'working') return
           let kind: DesktopNotificationEventKind = 'team_succeeded'
           let reason: string | undefined
@@ -2692,7 +2698,18 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             kind = 'team_failed'
             reason = 'runtime-failed'
           }
-          const durationMs = teamDoc?.active?.startedAt && data.at ? Math.max(0, data.at - teamDoc.active.startedAt) : undefined
+          // Prefer startedAt persisted on the terminal entry (state.active is deleted before append);
+          // fall back to the matching working entry for historical runs.
+          const workingEntry = data.requestId
+            ? recent.items.find(entry => {
+              if (entry.kind !== TeamRunEntry.kind) return false
+              const item = entry.data as { status?: string; requestId?: string; at?: number } | undefined
+              return item?.status === 'working' && item.requestId === data.requestId
+            })
+            : undefined
+          const workingAt = (workingEntry?.data as { at?: number } | undefined)?.at
+          const startedAt = data.startedAt ?? workingAt ?? teamDoc?.active?.startedAt
+          const durationMs = startedAt && data.at ? Math.max(0, data.at - startedAt) : undefined
           const runKey = data.requestId ?? String(runEntry?.id ?? data.at ?? 'latest')
           publish(buildNotificationEvent({
             dedupeKey: `team:${sessionId}:run:${runKey}:${kind}`,
@@ -2760,8 +2777,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (candidates.length > 0) {
           await harness.commit(async tx => {
             for (const id of candidates) {
-              const info = await tx.doc(SessionInfo, id)
-              if (info.internal && info.parent !== undefined) expanded.add(info.parent)
+              let currentId: ConversationId | undefined = id
+              for (let depth = 0; depth < 8 && currentId !== undefined; depth += 1) {
+                const info: Readonly<SessionInfoData> = await tx.doc(SessionInfo, currentId)
+                if (!info.internal || info.parent === undefined) break
+                expanded.add(info.parent)
+                currentId = info.parent
+              }
             }
           }, ctx)
         }

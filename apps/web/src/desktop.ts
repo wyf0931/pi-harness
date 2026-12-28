@@ -62,10 +62,19 @@ export type DesktopNotificationRequest = {
   title: string
   body: string
   sound: boolean
+  autoRequestPermission?: boolean
   sessionId?: number
   targetPage?: 'automations'
   traceRunId?: string
 }
+
+export type DesktopNotificationSendResult =
+  | 'sent'
+  | 'denied'
+  | 'notDetermined'
+  | 'timeout'
+  | 'unsupported'
+  | 'skipped'
 
 type TauriInternals = {
   invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>
@@ -154,9 +163,9 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 
 export async function sendDesktopNotification(
   payload: DesktopNotificationRequest,
-): Promise<'sent' | 'denied' | 'unsupported' | 'skipped'> {
+): Promise<DesktopNotificationSendResult> {
   if (!isDesktopApp()) return 'unsupported'
-  return await invokeDesktop<'sent' | 'denied' | 'unsupported' | 'skipped'>(
+  return await invokeDesktop<DesktopNotificationSendResult>(
     'send_desktop_notification',
     { payload },
   )

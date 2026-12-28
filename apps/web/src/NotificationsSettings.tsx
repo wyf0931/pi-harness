@@ -6,6 +6,7 @@ import {
   getNotificationPermissionStatus,
   openNotificationSettings,
   requestNotificationPermission,
+  sendDesktopNotification,
   useDesktopApp,
 } from './desktop.ts'
 import { errorText } from './control-ui.tsx'
@@ -27,6 +28,8 @@ export function NotificationsSettingsSection({
   const [permission, setPermission] = useState<NotificationPermissionState>(desktop ? 'notDetermined' : 'unsupported')
   const [saving, setSaving] = useState(false)
   const [permissionBusy, setPermissionBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testStatus, setTestStatus] = useState('')
   const [error, setError] = useState('')
   const [savedNotice, setSavedNotice] = useState(false)
 
@@ -55,6 +58,7 @@ export function NotificationsSettingsSection({
     const next: NotificationSettings = { ...draft, ...patch }
     setDraft(next)
     setSaving(true)
+    setTestStatus('')
     setSavedNotice(false)
     setError('')
     try {
@@ -99,17 +103,52 @@ export function NotificationsSettingsSection({
     }
   }
 
+  async function handleSendTest() {
+    setTesting(true)
+    setTestStatus('')
+    setError('')
+    try {
+      const result = await sendDesktopNotification({
+        id: `test:${Date.now()}`,
+        title: t('settings.notifications.testTitle'),
+        body: t('settings.notifications.testBody'),
+        sound: draft.sound,
+        autoRequestPermission: true,
+      })
+      await refreshPermission()
+      if (result === 'sent') {
+        setTestStatus(t('settings.notifications.testSent'))
+        toast.success(t('settings.notifications.testSent'))
+      } else if (result === 'denied') {
+        setTestStatus(t('settings.notifications.permDenied'))
+        toast.info(t('settings.notifications.permDenied'))
+      } else if (result === 'notDetermined') {
+        setTestStatus(t('settings.notifications.permNotDetermined'))
+      } else if (result === 'timeout') {
+        setError(t('settings.notifications.permTimeout'))
+      } else {
+        setTestStatus(t('settings.notifications.permUnsupported'))
+      }
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const permissionLabel = permission === 'authorized' || permission === 'provisional'
     ? t('settings.notifications.permAuthorized')
     : permission === 'denied'
       ? t('settings.notifications.permDenied')
       : permission === 'notDetermined'
         ? t('settings.notifications.permNotDetermined')
-        : t('settings.notifications.permUnsupported')
+        : permission === 'timeout'
+          ? t('settings.notifications.permTimeout')
+          : t('settings.notifications.permUnsupported')
 
   const permissionIcon = permission === 'authorized' || permission === 'provisional'
     ? <ShieldCheck size={16} aria-hidden="true" />
-    : permission === 'denied'
+    : permission === 'denied' || permission === 'timeout'
       ? <ShieldAlert size={16} aria-hidden="true" />
       : draft.enabled
         ? <Bell size={16} aria-hidden="true" />
@@ -133,13 +172,23 @@ export function NotificationsSettingsSection({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={permissionBusy}
+              disabled={permissionBusy || testing}
               onClick={() => void handleRequestPermission()}
             >
               {t('settings.notifications.allowButton')}
             </button>
           )}
-          {desktop && (permission === 'denied' || permission === 'authorized' || permission === 'provisional') && (
+          {desktop && (permission === 'authorized' || permission === 'provisional' || permission === 'notDetermined') && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={testing || permissionBusy}
+              onClick={() => void handleSendTest()}
+            >
+              {testing ? t('settings.notifications.testingButton') : t('settings.notifications.testButton')}
+            </button>
+          )}
+          {desktop && (permission === 'denied' || permission === 'authorized' || permission === 'provisional' || permission === 'timeout') && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -268,7 +317,7 @@ export function NotificationsSettingsSection({
 
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
-      <span role="status">{saving ? t('common.saving') : savedNotice ? t('common.saved') : ''}</span>
+      <span role="status">{testStatus || (saving ? t('common.saving') : savedNotice ? t('common.saved') : '')}</span>
     </div>
   </section>
 }
