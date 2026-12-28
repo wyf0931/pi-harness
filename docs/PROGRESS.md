@@ -1,3 +1,20 @@
+## 2026-12-28 · #220 第一性原理深度重构 + 沉淀 `first-principles-review` 反拟合审查协议
+
+任务分支 `wyf0931/mcp-server-search_tools-profile-mcp`（`72c6c9a`）已以 `git merge --no-ff` 合入本地 `develop`（`f54da02`）。
+
+- **元经验沉淀（`first-principles-review`）**：
+  - 在 [registry/skills.json](registry/skills.json) 新增官方技能 **`first-principles-review`**（`official/skill-first-principles-review@1.0.0`，同步安装至本机 `~/.agents/skills/first-principles-review/SKILL.md`），定义分层按需触发机制（Tier S 跳过 / Tier M 60 秒 4 问快检 / Tier L 六维第一性原理与反拟合审查 + 红旗反模式对照表），强调以用户价值与系统不变式（而非 Issue 表象清单）为判据。
+  - 在 [registry/agents.json](registry/agents.json) 为 **`coder`**（`1.5.0`）、**`QA & Eval Engineer`**（`1.3.0`）和 **`Inspector`**（`1.1.0`，同时补齐 `recommendedMcpServers` / `recommendedExtensions` / `shared-context-protocol` 契约一致性）挂接薄触发钩子与推荐技能，并为官方绑定 MCP 的 Agent 显式授予 `list_mcp_servers`。
+- **#220 六项架构级重构**：
+  1. **实证本机 `chrome-devtools-mcp` 握手 + 抽离共享 `cli-path.ts`**：实测本机 `chrome-devtools-mcp` v1.15.0 stdio `initialize` 握手返回 `init_ok`；抽离 [packages/pi-adapter/cli-path.ts](packages/pi-adapter/cli-path.ts) 供 `mcp.ts` 与 `external-agents/probe.ts` 共同依赖（消除反向跨模块耦合），并在 `resolveCliExecutable()` 中将 `dirname(resolvedPath)` **前置**到子进程 `PATH`，确保 `#!/usr/bin/env node|python3` 脚本使用同工具链解释器；[packages/pi-adapter/mcp.ts](packages/pi-adapter/mcp.ts) 同时透出脱敏后的运行时 `callTool` 错误摘要。
+  2. **根治子会话 `modelTools` 泄漏不变式**：[packages/pi-adapter/index.ts](packages/pi-adapter/index.ts) 的 `configureChild` 显式写入 `modelTools: null`，彻底切断父会话已加载延迟工具向委派子会话/Team 成员的泄漏。
+  3. **删除 Demo 级字符串拟合，统一复用 BM25**：移除 `search_tools` 中的纯 ASCII 正则与硬编码英文停用词，直接复用 `@earendil-works/pi-codemode/discovery` 的 `searchCatalog` 且仅检索已激活的延迟来源工具（`tool.deferred === true`），消除核心工具误报噪声；提示语动态遵循当前 Agent 是否实际拥有 `list_mcp_servers`。
+  4. **诚实 UI 开关与最小权限边界**：`extensionsFor()` 严格按 `selection.has('list_mcp_servers')` 挂载（取消勾选即真正移除）；`list_mcp_servers({ scope: 'all' })` 仅允许顶层交互会话且具 agent-admin 权限的 Agent 枚举全量本地 Server，普通/子会话强制收敛为 `profile` 范围并标注 `scopeRestricted: true`；`mcp-status` 告警按 Server 名确定性排序。
+  5. **对称写入保护**：[packages/pi-adapter/agent-management.ts](packages/pi-adapter/agent-management.ts) 统一 `skills`、`extensions` 与 `mcpServers` 的严格校验语义——未解析任何引用时默认中止写入并保留原值，仅显式传 `force: true` 才跳过并记告警。
+  6. **零盲区测试与漂移修复**：[tests/mcp-diagnostics.test.mjs](tests/mcp-diagnostics.test.mjs) 补齐 `resolveCliExecutable` PATH 前置、子会话 `modelTools` 隔离、BM25 已激活工具零误报、`list_mcp_servers` 勾选开关诚实性与 `scope: "all"` 最小权限测试；[tests/agent-management.test.mjs](tests/agent-management.test.mjs) 覆盖三类资源对称中止与 `force: true`；[tests/resource-registry.test.mjs](tests/resource-registry.test.mjs) 同步官方目录断言（12 agents / 37 skills）。
+
+验证：任务分支与 `develop`（`f54da02`）均通过 `npm run validate:registry`（37 skills / 12 agents）、`npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check`；任务分支 6 套测试 **35/35 PASS**，`develop` 复跑 `tests/mcp-diagnostics.test.mjs`、`tests/agent-management.test.mjs`、`tests/external-agents.test.mjs`、`tests/resource-registry.test.mjs` **19/19 PASS**。未验证条件：按用户要求与默认策略未执行 `build:sidecar` / `build:desktop` / `test:desktop` 打包。
+
 ## 2026-12-28 · #219 评测治理日志长文本横向溢出
 
 修复提交 `4ed33bd` 已合入本地 `develop`（合入提交 `f4f3f42`）。治理卡片的长标题、路径、URL、工具名和验证摘要在卡片内换行。前后快照在窄屏按单列显示。
