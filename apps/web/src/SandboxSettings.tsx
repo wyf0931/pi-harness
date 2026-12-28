@@ -447,11 +447,15 @@ export function SandboxSettingsSection({
   }, [initialPolicy, initialStatus])
 
   const activeWorkspaceIds = Object.keys(workspaceOverrides).filter(id => Boolean(cleanSandboxOverride(workspaceOverrides[id])))
-  const activeProfileIds = Object.keys(profileOverrides).filter(id => Boolean(cleanSandboxOverride(profileOverrides[id])))
-  const activeOverrideCount = activeWorkspaceIds.length + activeProfileIds.length
+  const profilesById = new Map(profiles.map(profile => [profile.id, profile]))
+  const activeProfiles = Object.entries(profileOverrides).flatMap(([id, override]) => {
+    const profile = profilesById.get(id)
+    return profile && cleanSandboxOverride(override) ? [profile] : []
+  })
+  const activeOverrideCount = activeWorkspaceIds.length + activeProfiles.length
 
   const availableWorkspaces = workspaces.filter(ws => !activeWorkspaceIds.includes(ws.id))
-  const availableProfiles = profiles.filter(prof => !activeProfileIds.includes(prof.id))
+  const availableProfiles = profiles.filter(profile => !cleanSandboxOverride(profileOverrides[profile.id]))
   const canAddMoreOverrides = availableWorkspaces.length > 0 || availableProfiles.length > 0
 
   function buildPayload(): SandboxPolicy {
@@ -706,7 +710,7 @@ export function SandboxSettingsSection({
               return <div className="sandbox-override-row" key={`ws:${wsId}`}>
                 <div className="sandbox-override-identity">
                   <span className="sandbox-scope-tag">{t('sandbox.scopeWorkspace')}</span>
-                  <span className="sandbox-override-name">{label}</span>
+                  <span className="sandbox-override-name" title={label}>{label}</span>
                 </div>
                 <div className="sandbox-override-controls">
                   <Select size="sm" ariaLabel={t('sandbox.modeAriaWorkspace', { name: label })}
@@ -746,13 +750,12 @@ export function SandboxSettingsSection({
               </div>
             })}
 
-            {activeProfileIds.map(profId => {
+            {activeProfiles.map(({ id: profId, name }) => {
               const override = profileOverrides[profId]
-              const name = profiles.find(item => item.id === profId)?.name ?? profId
               return <div className="sandbox-override-row" key={`prof:${profId}`}>
                 <div className="sandbox-override-identity">
                   <span className="sandbox-scope-tag">{t('sandbox.scopeProfile')}</span>
-                  <span className="sandbox-override-name">{name}</span>
+                  <span className="sandbox-override-name" title={name}>{name}</span>
                 </div>
                 <div className="sandbox-override-controls">
                   <Select size="sm" ariaLabel={t('sandbox.modeAriaProfile', { name })}

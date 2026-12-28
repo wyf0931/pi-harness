@@ -251,6 +251,20 @@ function splitForDisk(draft: Preferences): { diskPrefs: Record<string, unknown>;
   return { diskPrefs, diskSecrets }
 }
 
+function pruneSandboxProfileOverrides(preferences: Preferences): boolean {
+  const overrides = preferences.sandboxPolicy?.profileOverrides
+  if (!isPlainObject(overrides)) return false
+
+  const profileIds = new Set([DEFAULT_PROFILE_ID, ...(preferences.profiles ?? []).map(profile => profile.id)])
+  let changed = false
+  for (const id of Object.keys(overrides)) {
+    if (profileIds.has(id)) continue
+    delete overrides[id]
+    changed = true
+  }
+  return changed
+}
+
 export async function openPreferences(path: string) {
   const secretsPath = secretsPathFor(path)
   let value: Preferences = { schemaVersion: PREFERENCES_SCHEMA_VERSION, credentials: {}, workspaces: [], mcp: {}, mcpEnabled: [], automations: [] }
@@ -274,6 +288,9 @@ export async function openPreferences(path: string) {
       }
     }
     if (migrateLegacyDefaultProfile(value)) {
+      needsLegacyCleanup = true
+    }
+    if (pruneSandboxProfileOverrides(value)) {
       needsLegacyCleanup = true
     }
   } catch (error) {
@@ -385,6 +402,7 @@ export async function openPreferences(path: string) {
       const operation = tail.then(async () => {
         const draft = structuredClone(value)
         const result = await change(draft)
+        pruneSandboxProfileOverrides(draft)
         draft.schemaVersion = PREFERENCES_SCHEMA_VERSION
         await writeAtomic(draft)
         value = draft

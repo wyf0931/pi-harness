@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **macOS system notifications for task completion, approvals, questions, and automations ([#216](https://github.com/wyf0931/pi-harness/issues/216))**: added native `UNUserNotificationCenter` integration in the Tauri desktop shell (permission query/request, background delivery, sound toggle, click-to-focus target session/Automations routing, and Open System Settings button), Host notification broker with redaction (secrets, URL query tokens, absolute paths) and bounded TTL deduplication over `GET /api/notifications/events`, persisted `notifications` preferences (`GET/POST /api/settings/notifications`), `Settings → Notifications` UI with full en/zh-CN i18n, and graceful in-app toast fallback when denied or in browser mode.
 
+### Fixed
+
+- Settings → Sandbox removes saved overrides for deleted agents and truncates long names with the full name on hover ([#217](https://github.com/wyf0931/pi-harness/issues/217)).
+
 ## [0.11.0] - 2026-12-28
 
 ### Added
