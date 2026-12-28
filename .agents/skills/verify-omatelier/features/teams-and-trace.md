@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Official Teams Discover & install (`Engineering & RAG Squad` 3-agent streamlined squad; `Agent & RAG Delivery Studio` 7-agent studio)
+- Official Teams Discover & install (`Engineering Squad` 3-agent streamlined squad; `Product Delivery Studio` 7-agent studio)
 - Orchestrator, Sequential, and Parallel team execution modes
 - Live `TeamProgressTree` (single-line desktop stats, mobile wrap safety, clickable file chips)
 - `TeamBudget` soft-landing (`maxTotalTokens`, `maxDurationMs`, `maxDelegations`, `maxChildTurns`)
@@ -15,7 +15,7 @@
 
 ## Driving it with Playwright / Chrome DevTools MCP
 
-- Team Discover cards: `locator('article').filter({ hasText: 'Engineering & RAG Squad' })`
+- Team Discover cards: `locator('article').filter({ hasText: 'Engineering Squad' })`
 - Install confirmation: `getByRole('dialog', { name: /Review & install/ })`
 - Progress rows: `.team-progress-row`, `.team-progress-tool`, `.team-progress-end`
 - Related automated suites: `tests/registry-validation.test.mjs`, `tests/team-registry.test.mjs`, `tests/team-budget.test.mjs`, `tests/team-trace-and-progress.test.mjs`, `tests/agent-delegation.test.mjs`, `tests/governance-event-bus.test.mjs`

@@ -21,6 +21,12 @@
 4. **修复 macOS Desktop GUI PATH 发现缺口**：`apps/server/executables.ts` 与 `external-agents/probe.ts` 补齐 `~/.local/bin`、`~/.bun/bin`、`~/.cargo/bin`、`~/.npm-global/bin` 等常用目录，确保桌面 App 脱离终端 PATH 仍可自动发现 `agy` / `claude` / `pi` / `codex`；Antigravity 常规探测走轻量本地快速路径，仅在手动刷新模型或 `Test connection` 时触发远端 `agy models`，避免拖慢首屏加载。
 5. **交互落位与分期**：配置页落位 **Agents → Local CLIs** 独立标签页（支持默认权限、开关、命令路径、模型、推理强度、权限覆写、额外参数 Chip 标签与快捷建议如 `--no-skills`、脱敏环境变量与一键自检）；多角色 Profile 派生与并发 Worktree 隔离归入 Phase 2，Direct Chat 与通用 ACP / A2A 驱动归入 Phase 3。
 
+## 2026-12-28 · 通用角色与垂直能力分层：将 RAG/技术栈限制从 Agent/Team 下沉到 Skill（#211）
+
+1. **角色按职责划分、技能按场景挂载**：将官方 `coder@2.0.0`、`QA & Eval Engineer@2.0.0`、`Chief of Staff@2.0.0`、`Product Manager@1.5.0`、`UI/UX Designer@1.4.0` 与 `Project Manager@1.5.0` 从 RAG / Python / daisyUI 偏置中解绑，改为“尊重目标仓库既有栈 + 按需路由垂直 Skill”；从通用角色的默认 `recommendedSkills` 中移出 `sqlite-fts5-vector-rag`、`python-uv-fastapi-service` 与 `daisyui`。
+2. **扩充跨栈垂直技能与统一路由矩阵**：在 `registry/skills.json`（38 → 40 项）新增聚焦高频工程陷阱的 **`macos-app-engineering@1.0.0`**（Swift/Tauri、非 App Sandbox、签名/Gatekeeper 诚实口径、主线程/IOKit 生命周期、GUI PATH、数据目录与 LaunchServices）与 **`jvm-java-groovy-engineering@1.0.0`**（Gradle/Maven wrapper、JDK 版本、`@CompileStatic`/GString、显式超时与有界池、快慢测试分离），并升级 **`software-architecture-design@1.1.0`** 为统一跨栈技能路由矩阵。
+3. **官方 Team 通用化命名与幂等迁移**：`Agent & RAG Delivery Studio` → **`Product Delivery Studio@2.0.0`**、`Engineering & RAG Squad` → **`Engineering Squad@2.0.0`**。在 `packages/pi-adapter/preferences.ts` 的 `openPreferences()` 中新增 `migrateLegacyTeamNames()`，原地平滑迁移本机旧名 Team 与 `registryInstalls` 键（保留 `id`、成员、预算与会话引用，避免重复），并在 **Teams → Discover** 中直接识别为已安装可升级。
+
 ## 2026-12-28 · 批判性吸收 `pstack` 工程精华：Shift-Left 注册表强校验、`verify-app-builder`、Proven-Findings QA 与精简 3 人工程小队（#222）
 
 基于对 Lauren Tan（`@poteto`）演讲 *All Code Is Slop (Except Mine)* 与 `cursor/plugins/pstack` 一手源码的第一性原理审查，只吸收经验证适配本地优先 + BYOK 架构的高杠杆机制，坚决摒弃重型仪式与厂商锁定：

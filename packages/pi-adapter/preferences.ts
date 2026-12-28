@@ -258,6 +258,52 @@ function splitForDisk(draft: Preferences): { diskPrefs: Record<string, unknown>;
   return { diskPrefs, diskSecrets }
 }
 
+const LEGACY_TEAM_RENAMES = new Map<string, string>([
+  ['agent & rag delivery studio', 'Product Delivery Studio'],
+  ['engineering & rag squad', 'Engineering Squad'],
+])
+
+/**
+ * Idempotently renames legacy RAG-bound official team names to their generalized names
+ * (#211) without altering team IDs, members, workflows, budgets, or session references.
+ * Also re-keys matching `registryInstalls` entries so Discover shows installed/upgrade status.
+ */
+function migrateLegacyTeamNames(value: Preferences): boolean {
+  let changed = false
+  const existingNames = new Set((value.teams ?? []).map(team => team.name.trim().toLowerCase()))
+  for (const team of value.teams ?? []) {
+    const legacyKey = team.name.trim().toLowerCase()
+    const nextName = LEGACY_TEAM_RENAMES.get(legacyKey)
+    if (!nextName) continue
+    const nextKey = nextName.toLowerCase()
+    if (existingNames.has(nextKey)) continue
+    team.name = nextName
+    existingNames.delete(legacyKey)
+    existingNames.add(nextKey)
+    changed = true
+  }
+
+  if (isPlainObject(value.registryInstalls)) {
+    const nextInstalls: Record<string, InstalledRegistryRecord> = { ...value.registryInstalls }
+    for (const [key, rec] of Object.entries(value.registryInstalls)) {
+      if (!rec || rec.kind !== 'team') continue
+      const nextName = LEGACY_TEAM_RENAMES.get(rec.name.trim().toLowerCase())
+      if (!nextName) continue
+      const targetKey = `team:${rec.scope}:${nextName.toLowerCase()}`
+      if (!Object.hasOwn(nextInstalls, targetKey)) {
+        nextInstalls[targetKey] = { ...rec, name: nextName }
+      }
+      if (targetKey !== key) {
+        delete nextInstalls[key]
+      }
+      changed = true
+    }
+    value.registryInstalls = nextInstalls
+  }
+
+  return changed
+}
+
 function pruneSandboxProfileOverrides(preferences: Preferences): boolean {
   const overrides = preferences.sandboxPolicy?.profileOverrides
   if (!isPlainObject(overrides)) return false
@@ -295,6 +341,9 @@ export async function openPreferences(path: string) {
       }
     }
     if (migrateLegacyDefaultProfile(value)) {
+      needsLegacyCleanup = true
+    }
+    if (migrateLegacyTeamNames(value)) {
       needsLegacyCleanup = true
     }
     if (pruneSandboxProfileOverrides(value)) {
