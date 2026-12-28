@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
 ### Added
 
 - **Pluggable local external CLI agent delegation (`F67`, [#210](https://github.com/wyf0931/pi-harness/issues/210))**: added a two-layer external agent adapter (`packages/pi-adapter/external-agents/` — `ExternalAgentDriver` plugin contract + `ExternalAgentSupervisor` with process-group zero-orphan cancellation, concurrency throttling, timeout watchdog, Host secret stripping, mandatory `redaction.ts` scrubbing, and `DesktopActivity` tracking) with first-class native streaming drivers for **Antigravity (`agy`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, and **Pi (`pi`)**; expanded macOS GUI PATH discovery (`~/.local/bin`, `~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global/bin`); integrated enabled local CLIs into the unified `list_agents` + `delegate_agent` (with optional `resume_session_id`) channel, **Teams** member selection, **Trace**, and **`TeamProgressTree`** (`CLI` badges); added the **Agents → Local CLIs** management tab with auto-detection, 3-tier permissions (`Read-only` / `Workspace write` default / `Full access` with warning), extra-arguments chips (e.g. `--no-skills`, `--no-lens`), masked per-engine env overrides, and one-click **Test connection**.
@@ -364,7 +366,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/wyf0931/pi-harness/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/wyf0931/pi-harness/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/wyf0931/pi-harness/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wyf0931/pi-harness/compare/v0.8.0...v0.9.0
