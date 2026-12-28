@@ -1,5 +1,12 @@
 # 设计决策
 
+## 2026-12-29 · 陪伴式学习导师 `Learning Buddy`：三档自适应教学门禁、ZPD 认知盲区简报与零歧义一键安装（#223）
+
+1. **起点分级门禁优先于统一苏格拉底追问（Expertise Reversal Effect）**：对完全陌生的新领域（L0–L1）直接运行苏格拉底式猜谜会无限放大搜索空间与认知负荷。`adaptive-learning-companion@1.0.0` 强制先查 Memory / `learning/` 并诊断起点等级：新手走 **Primer 科普模式**（心智模型、核心流程、术语表、底层原则、Worked Examples、温和封闭校验），进阶走引导式练习 + `InteractiveCanvas`（强化 Storage Strength），熟手才进入严格苏格拉底与对抗性追问（ASCII 技能图、一次一问、严格升级、零阿谀）。
+2. **ZPD 认知盲区简报兼顾探索与行动闭环**：`zpd-blindspot-briefing@1.0.0` 与 `/zpd-daily` 融合维果茨基 ZPD × Max32 决策改变滤网 × 行动闭环（1 项立即可用成果 + 1 个 ≤15 分钟可验证实验 + 3 道 `[原理]`/`[决策]`/`[迁移]` 非开放题），支持领域聚焦并保留 20–30% 跨学科惊喜探索；依赖 Persistent Memory（`deferred`）防重复，并绑定 `deepseek-tools` MCP 与 `arxiv-hub`/`wikipedia-hub`/`hackernews-hub` 核实真实来源（严禁编造 URL）。兼容 Scheduled Tasks（Automations）定时推送（无人值守时解析折叠于 `<details>`）。
+3. **拒绝在 `recommendedSkills` 中硬绑定 `skills.sh` 同名多包**：实测 `socratic-tutor`、`teach`、`wait-what`、`grill-me` 在 `skills.sh` 存在多个同名包，硬绑定会导致一键安装弹出歧义选择或离线失败。将其方法论内化为官方双技能，并仅在 `instructions` 中标注为可选外部参考，确保 `Learning Buddy` 在 `allowUnresolvedDependencies: false` 下零歧义一键安装。
+4. **最小权限工具集**：`Learning Buddy` 含 5 项基线工具、`ask_user`、`publish_artifact` 与 `delegate_agent`（共 16 项），刻意不包含 `bash`、`Models`、`Governance` 或 `System`。
+
 ## 2026-12-27 · macOS 系统通知采用原生 `UNUserNotificationCenter` + Host 事件 SSE（#216）
 
 为支持任务完成、HITL 待审批/待回答与定时任务完成时的后台系统提醒，系统通知采用以下架构取舍：

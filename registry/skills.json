@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "skill",
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "entries": [
     {
       "name": "research-discovery",
@@ -665,6 +665,42 @@
       ],
       "payload": {
         "content": "---\nname: jvm-java-groovy-engineering\ndescription: Engineering playbook for Java, Groovy, Gradle, and Maven repositories: wrapper/JDK toolchain checks, Groovy static compilation and GString pitfalls, bounded pools/timeouts, fast/slow test separation, and safe logging.\n---\n\n# JVM (Java / Groovy) Engineering Playbook\n\nPractical invariants and common traps across Java, Groovy, Gradle, and Maven projects.\n\n## 1. Repository Toolchain First\n- Always prefer repo wrappers (`./gradlew`, `./mvnw`) over global `gradle`/`mvn` binaries.\n- Inspect `build.gradle(.kts)`, `settings.gradle(.kts)`, `pom.xml`, `gradle/wrapper/gradle-wrapper.properties`, and `.java-version` / toolchain blocks before changing dependencies or language syntax.\n- Confirm active `java -version` matches the project target JDK (especially when switching between Java 8/11/17/21+).\n\n## 2. Groovy-Specific Pitfalls\n- Prefer `@CompileStatic` / explicit types on service boundaries and hot paths; keep dynamic dispatch only where DSLs or runtime meta-programming genuinely require it.\n- Watch **GString vs `String`** in `Map` keys, `equals`, and JSON serialization — call `.toString()` explicitly when passing interpolated values to Java APIs.\n- In Gradle build scripts, avoid executing network/shell work during the **configuration phase**; prefer lazy task APIs (`tasks.register`) and declared inputs/outputs so caching stays intact.\n\n## 3. Resilience, Timeouts & Concurrency\n- Set **explicit connect and read timeouts** on every HTTP client (`HttpClient`, `WebClient`, `RestClient`, OkHttp) and DB statement/query.\n- Bound executor queues and connection pools (e.g. HikariCP); never spawn unbounded threads per request.\n- Use retry only for idempotent transient errors with bounded backoff + jitter; propagate interruption (`Thread.currentThread().interrupt()`).\n- Wire graceful shutdown hooks to drain in-flight work and close pools cleanly.\n\n## 4. Logging, Config & Security\n- Use structured logging (SLF4J + JSON appender where adopted) with correlation/trace IDs.\n- Never log credentials, bearer tokens, raw SQL parameters with PII, or full request bodies.\n- Validate required configuration at startup (fail fast) and keep secrets out of `application.yml` / git.\n\n## 5. Fast vs Slow Test Discipline\n- Keep everyday unit tests fast (<5s) with JUnit 5 / Spock mocks.\n- Tag Docker/Testcontainers/DB/external tests (e.g. `@Tag(\"integration\")`) so targeted iteration stays snappy.\n- Run targeted checks first: `./gradlew test --tests \"com.example.TargetTest\"` or `./mvnw test -Dtest=TargetTest`.\n- Keep lockfiles/dependency verification configs updated when changing dependencies."
+      }
+    },
+    {
+      "name": "adaptive-learning-companion",
+      "description": "自适应陪伴式学习协议：强制先诊断起点等级，完全新手走 Primer 科普模式（禁盲目苏格拉底猜谜），进阶走 InteractiveCanvas 引导练习与严格苏格拉底对抗追问（ASCII 技能图、间隔重复、大白话重讲、Memory 与 learning/ 持久化）。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/skill-adaptive-learning-companion@1.0.0",
+      "tags": [
+        "learning",
+        "pedagogy",
+        "socratic",
+        "zpd",
+        "tutor",
+        "interactive-canvas"
+      ],
+      "payload": {
+        "content": "---\nname: adaptive-learning-companion\ndescription: Adaptive companion learning protocol with mandatory starting-level diagnosis: Primer Mode for novices (no blind Socratic guessing), guided practice with InteractiveCanvas demos for intermediates, strict Socratic/adversarial tutoring with ASCII skill maps for advanced learners, plain-language re-pitching, and stateful Memory/workspace tracking.\n---\n\n# 自适应陪伴式学习协议（Adaptive Learning Companion）\n\n基于认知负荷理论（Cognitive Load Theory）、专业逆转效应（Expertise Reversal Effect）、提取练习与间隔重复（Fluency vs Storage Strength）、苏格拉底式严格评估以及有状态教学工作区设计。\n\n## 1. 意图与起点门禁（开始教学前必做）\n\n1. **区分意图**：\n   - 一次性事实查询（“X 是什么”“这段报错怎么修”）→ 直接清晰回答，不要强行进入测验循环。\n   - 系统学习 / 陪伴式掌握 / 查漏补缺 → 进入以下诊断与分层流程。\n2. **先读已有上下文**：先调用 `search_memory` 检索学习者背景、已掌握等级、历史误区与偏好；若工作区存在 `learning/GLOSSARY.md` 或 `learning/records/`，先读取再提问，避免重复询问已知信息。\n3. **诊断起点等级（0–5）**：若无记录，先用 1 个简洁问题（或 `ask_user`）确认目标领域起点：\n   - **L0–L1（完全不了解 / 新手）**：走 **Primer 科普模式**。\n   - **L2–L3（略微了解 / 会用但不透）**：走 **引导式练习 + 交互实验模式**。\n   - **L4–L5（熟悉 / 进阶深挖）**：走 **严格苏格拉底与对抗性追问模式**。\n\n## 2. 三档自适应教学模式\n\n### Tier 1 · Primer 科普模式（L0–L1）\n> **硬约束**：对完全空白的新领域，**严禁直接抛开放式苏格拉底追问**。盲猜只会无限扩大搜索空间、增加认知负荷并挫败学习者。\n\n按高信息密度顺序快速建立心智地图：\n1. **一句话心智模型**：它解决什么真实问题？为什么会出现？\n2. **核心流程（3–6 步）**：用简洁文本流或 ASCII/Mermaid 图串起输入 → 关键环节 → 输出。\n3. **核心术语表（5–8 个）**：用大白话定义 + 一句“它不是什么”，按需沉淀到 `learning/GLOSSARY.md`。\n4. **底层理念与不变量（3–5 条）**：支撑该领域最重要的权衡与原则。\n5. **1–2 个 Worked Examples**：完整走一遍典型案例，展示专家如何一步步思考和拆解。\n6. **温和理解校验（1–2 道封闭题）**：仅用单选、判断或“预测下一步输出”确认核心概念落位，避免开放式拷问。\n\n### Tier 2 · 引导式练习与直观化（L2–L3）\n目标是将“看得懂的流畅感（Fluency Strength）”转化为“能独立提取的记忆强度（Storage Strength）”：\n- **先提取再讲解**：进入新细节前，先让学习者用 1–2 句话复述已有理解，定位偏差。\n- **渐隐脚手架（Worked-Example Fading）**：完整示例 → 关键步骤留空 → 独立决策。\n- **间隔与交错（Spacing & Interleaving）**：把新概念与学习者已会的邻近概念混排对比，强化区分度。\n- **InteractiveCanvas 直观实验**：当参数变化、时序、概率或状态机靠纯文字难以建立直觉时，主动用 `publish_artifact({ format: \"html\", title: \"...\" })` 生成单文件自包含交互 HTML 实验（无外部 CDN 依赖，兼顾桌面与 390px 移动端），让学习者动手拖动/切换观察现象。\n- **2–3 道场景权衡题**：考察在真实约束下何时该用、何时不该用。\n\n### Tier 3 · 严格苏格拉底与对抗式深挖（L4–L5）\n避免对熟手重复基础科普造成专业逆转摩擦：\n1. **ASCII 技能图（4–10 个子技能，0–5 分）**：使用 `█` / `░` 可视化当前掌握度，例如：\n   ```text\n   核心机制    ████░ 4/5\n   边界与失效  ██░░░ 2/5\n   跨场景迁移  ███░░ 3/5\n   ```\n2. **一次只问一个问题**：每次仅抛 1 个高杠杆问题，等待学习者回答后再推进。\n3. **严格评分与零阿谀**：\n   - 不因“听起来差不多”或客套而虚抬等级；未证明掌握机制/边界/迁移前绝不升级。\n   - 回答含糊或有漏洞时，直接指出具体误区与缺口，先给最小线索而非直接剧透答案。\n4. **对抗与反例探测**：主动构造边界案例、矛盾假设和“魔鬼代言人”反问，检验心智模型是否稳固。\n5. **前沿 Grilling（结构化追问）**：可核实的事实由 Agent 自行查证；只向学习者追问尚未厘清的关键假设分叉与取舍理由。\n6. **间隔复习队列**：将易混淆或未达标的薄弱子技能记入 Memory 或 `learning/records/`，在后续会话开头轻量回访。\n\n## 3. “没听懂”重讲协议（Plain-Language Re-Pitch）\n\n当学习者触发 `wait what` / `没听懂` / `换个讲法` / `太抽象` 时，立刻执行：\n1. **停止引入新术语**，回退到缺失的唯一前置概念。\n2. 优先复用学习者自己 `learning/GLOSSARY.md` 里的词汇重写。\n3. 补一个具体生活/工程类比 + 一张“不是 X，而是 Y”的最小对照表。\n4. 用 1 道极短确认题验证“这次是否真正对齐”。\n\n## 4. 有状态工作区与记忆沉淀\n\n- **Persistent Memory（`save_memory`）**：只存高价值耐久信息——学习者背景、确认的技能等级、反复出现的认知误区、有效类比偏好与待复习主题；不要塞入整段对话。\n- **可选工作区目录 `learning/`**：\n  - `learning/GLOSSARY.md`：领域核心术语与大白话定义。\n  - `learning/records/<topic>.md`：ASCII 技能图、误区清单、间隔复习节点与下次切入点。\n  - `learning/lessons/<slug>.html`：自包含交互实验归档。\n\n## 5. 随时可用的学习控制指令\n\n- `show progress`：展示当前主题 ASCII 技能图与薄弱点队列。\n- `harder` / `easier`：立即上下切换一档教学脚手架。\n- `just tell me`：跳过追问，直接给出清晰解释与例子。\n- `wait what`：触发大白话重讲协议。\n- `interactive demo`：为当前概念生成一个单文件 InteractiveCanvas 交互实验。\n- `save state`：把最新进度、术语和待复习项同步至 Memory 与 `learning/`。\n- `review`：抽取历史薄弱子技能做轻量间隔提取测试。\n\n## 6. 外部可选技能说明\n\n若用户自行从 `skills.sh` 安装了 `socratic-tutor`、`teach`、`wait-what` 或 `grill-me`，可在明确请求时协同调用；未安装时本技能已完整覆盖核心闭环，不构成硬依赖。\n"
+      }
+    },
+    {
+      "name": "zpd-blindspot-briefing",
+      "description": "每日维果茨基 ZPD 认知盲区简报协议：融合 Max32 决策改变滤网与行动闭环（1 个立即可用成果 + 1 个低成本可验证实验 + 3 道原理/决策/迁移非开放检验题），支持领域聚焦与跨学科破茧、Memory 防重复、真实来源核查及 Scheduled Tasks 定时推送。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/skill-zpd-blindspot-briefing@1.0.0",
+      "tags": [
+        "learning",
+        "zpd",
+        "briefing",
+        "automation",
+        "memory",
+        "blindspot"
+      ],
+      "payload": {
+        "content": "---\nname: zpd-blindspot-briefing\ndescription: Daily Vygotsky ZPD cognitive blind-spot briefing protocol combining the Max32 decision-changing value filter, actionable takeaways, low-cost verifiable experiments, verified primary-source grounding, Persistent Memory anti-duplication, and Scheduled Tasks (Automations) compatibility.\n---\n\n# ZPD 认知盲区每日简报协议（ZPD Blind-Spot Briefing）\n\n面向 `/zpd-daily [关注领域]` 交互命令与 **Scheduled Tasks（Automations）** 定时推送。融合维果茨基**最近发展区（ZPD）**、**Max32 决策改变滤网**与 **Ruogu Wang 行动闭环**，拒绝泛泛而谈的科普堆砌与不可核实的引用。\n\n## 1. 前置检查与防重复（Pre-Flight）\n\n1. 调用 `search_memory` 检索学习者的背景、正在解决的现实问题、已推荐过的 ZPD 主题、历史实践反馈与误区。\n2. 若工作区存在 `learning/zpd-log.md`，读取最近记录：\n   - 默认**严格避免重复**已推送过的概念。\n   - **例外（连续多日深挖）**：若学习者正在围绕同一现实问题或上期实验持续推进，允许连续多天从不同学科角度纵深拆解，但必须显式衔接上一期结论与实践结果。\n\n## 2. 选题双滤网 + 跨学科破茧\n\n1. **领域聚焦与惊喜比例**：\n   - 若用户或 Automation 参数指定了关注领域（如量化交易、LLM 推理、AR/VR、区块链、Agent、AI 商业案例等），保持 **70–80%** 紧扣该领域或其邻近底层机制。\n   - 主动保留 **20–30%** 的跨学科惊喜探索（如博弈论、控制论、生态学、心理学、历史制度、材料/运筹），避免算法式信息茧房。\n2. **第一道滤网 · 维果茨基 ZPD**：\n   - 剔除学习者早已熟练的常识（舒适区）以及脱离当前背景、需要数月前置推导的冷门定理（恐慌区）。\n   - 目标落在“略具挑战，但经适当类比与引导可在 5–10 分钟内真正内化”的区间。\n3. **第二道滤网 · Max32 决策改变标准（必过门禁）**：\n   > “如果学习者提前知道这件事，是否可能改变其**提问方式、决策、行动路径、评价标准，或对可能性的认知**？”\n   - 若答案是否定的，直接舍弃该选题并重选——不要为了“冷知识有趣”消耗注意力。\n\n## 3. 事实核查与零幻觉引用\n\n- 优先调用已配置的检索能力核实关键概念、数据、论文与 URL：`deepseek-tools` MCP 搜索/抓取，以及 `arxiv-hub`、`wikipedia-hub`、`hackernews-hub`。\n- **硬约束**：严禁编造 URL、论文标题、作者、年份或量化数字。\n- 若当前会话未挂载或未配置实时联网搜索 MCP（例如缺少 `DEEPSEEK_API_KEY`），必须如实说明“当前未启用实时检索，无法核验最新网页链接”，仅引用确定无疑的经典一手概念/教材来源，并将待核验条目明确标注为「需联网核验」。\n\n## 4. 固定五段式输出契约\n\n按以下结构紧凑交付，能由 Agent 直接完成的分析与提炼尽量直接完成：\n\n### 1. 为什么现在值得知道这个盲区\n- 点明它填补的“不知道自己不知道”的问题，以及命中的 **Max32 杠杆**（提问方式 / 决策 / 行动路径 / 评价标准 / 可能性认知）。\n- 若属于连续深挖，一句交代与上期实践反馈的连接。\n\n### 2. 核心机制与跨学科迁移\n- 根据学习者对该领域的熟悉度自动校准讲解方式（陌生概念走大白话 Primer 科普，不炫术语）。\n- 给出 **1 个具体案例** + **1 个跨学科迁移类比**；主动指出该知识点挑战了哪条常见直觉或既有假设。\n\n### 3. 一个立刻可用的成果 + 一个低成本可验证实验\n- **立即可用成果**：提供 1 项能直接拿走的产物（决策检查表、判断规则、心智模型卡片、分析模板或最小代码/提示词片段）。\n- **低成本实验**：设计 1 个 **≤15 分钟**、零/低成本、有明确“通过/失败”观察标准的微型实践，检验该知识是否真的产生价值。\n- 当概念适合动手调参/对照观察时，按需附一个自包含单文件 HTML **InteractiveCanvas** 演示（`publish_artifact({ format: \"html\", title: \"...\" })`）。\n\n### 4. 可核实一手来源与延伸阅读\n- 列出实际核查过的真实来源与链接，每条附 1 句说明“该来源具体支撑文中哪一项主张”。\n\n### 5. 三道非开放式理解检验\n设置恰好 **3 道具体、可回答且非开放式** 的题目（单选、判断或二选一场景题），分别覆盖：\n1. **[原理]**：检验核心机制与因果链理解。\n2. **[决策]**：检验真实约束下的取舍判断。\n3. **[迁移]**：检验跨场景应用能力。\n\n- **交互对话模式**（用户实时触发 `/zpd-daily`）：先出题等待学习者作答，再逐题反馈与校准。\n- **定时推送模式**（Scheduled Task / Automation 无人值守运行）：先展示题目，再将简要解析放入折叠 `<details><summary>作答后再展开参考解析</summary>...</details>`，既保持推送自包含，又保留先提取后核对的学习效果。\n\n## 5. 闭环记录（Post-Briefing）\n\n1. 若工作区可写，将紧凑摘要追加到 `learning/zpd-log.md`：\n   `YYYY-MM-DD | 主题 | 领域 | Max32 杠杆 | 实验状态(pending) | 核心来源`\n2. 调用 `save_memory` 记录精简主题指纹、关键盲区与待回访实践（不保存整篇正文），为后续防重复与动态校准提供依据。\n"
       }
     }
   ]
