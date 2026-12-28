@@ -1,3 +1,14 @@
+## 2026-12-28 · #216 第一性原理审查与根因加固（权限诚实语义 / 自动授权 / 主线程点击 / 日志 / Team 耗时 / 文案本地化）
+
+基于 `first-principles-review`（Tier L 六维审查）复盘 `#216` 初版实现后，在任务分支 `fix-216-notifications-hardening`（`a56b98e`）一次性修复 7 项真实缺陷并无冲突合入本地 `develop`（`f6177ca`）：
+
+- **诚实授权与发送语义（消除静默丢弃与假 `"sent"`）**：[notifications.rs](file:///Users/scott/orca/projects/pi-harness/apps/desktop/src-tauri/src/notifications.rs) 新增纯决策函数 `decide_send_action()` 与 `can_deliver_with_status()`；区分 `timeout` 与 `unsupported`；仅在 `authorized`/`provisional` 时真正投递并仅在 `UNUserNotificationCenter` 回调成功时返回 `"sent"`；首次真实通知或测试通知遇到 `notDetermined` 时自动触发一次 `requestAuthorizationWithOptions:`（由 `AUTO_REQUESTED` 防重复弹框），未授权/超时均诚实返回状态并由前端自动降级为 Toast。
+- **macOS 主线程安全与可观测日志**：[main.rs](file:///Users/scott/orca/projects/pi-harness/apps/desktop/src-tauri/src/main.rs) 将通知点击回调 `emit_notification_click` 切至 `app.run_on_main_thread(...)`，避免后台 Delegate 线程调用 AppKit；全链路（delegate 安装、权限查询/请求、发送结果、超时、错误、点击、打开系统设置）写入无正文敏感信息的 `[notifications]` 日志到 `~/Library/Logs/Omatelier/desktop.log`。
+- **修复 Team 耗时永远缺失与多层子代理监听盲区**：[team.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/team.ts) 在删除 `state.active` 前将 `startedAt` 持久化至终态 `TeamRunEntry`；[packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) 的 `watchNotifications` 同时兼容历史 `working` 条目 `at` 回退，并将审批/提问 `parent` 扩展从 1 跳修复为最多 8 跳（与 `resolveVisibleRoot` 对称）。
+- **本地化失败原因 + 一键测试通知**：[apps/web/src/notifications.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/notifications.ts)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 为全部 11 类内部失败码补齐中英文文案（杜绝 `"runtime-failed"` 英文码透出中文正文）；[NotificationsSettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/NotificationsSettings.tsx) 新增「发送测试通知 / Send test」按钮、支持 `timeout` 状态提示与系统设置入口，并在修改设置时清除陈旧测试提示。
+
+验证：任务分支通过 `cargo fmt --check`、`cargo test --offline`（**24/24 PASS**，含 `decides_honest_send_actions_without_false_sent`）；`develop`（`f6177ca`）通过 `npm run check`、`npm run lint`（279 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 以及 [notifications.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/notifications.test.mjs) + [i18n.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/i18n.test.mjs)（**16/16 PASS**）。未验证条件：本机当前安装的 `/Applications/Omatelier.app`（`19:51` 构建）尚未包含本次 `f6177ca` 加固；按默认不打包策略未执行 `build:desktop`，请重新打包安装后在 `Settings → Notifications` 点击「发送测试通知」并在真机验证 macOS 26.5 ad-hoc 签名下的系统授权弹窗、声音、勿扰模式与后台点击唤醒。
+
 ## 2026-12-28 · #220 第一性原理深度重构 + 沉淀 `first-principles-review` 反拟合审查协议
 
 任务分支 `wyf0931/mcp-server-search_tools-profile-mcp`（`72c6c9a`）已以 `git merge --no-ff` 合入本地 `develop`（`f54da02`）。
