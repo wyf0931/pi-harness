@@ -1,3 +1,16 @@
+## 2026-12-28 · #186 修复 Settings → Usage 模型排行显示自定义 Provider UUID 与徽标溢出遮挡
+
+任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`323acd3`）已以 `git merge --no-ff` 合入本地 `develop`（`07aa962`）。
+
+- **根因**：(1) `buildUsageReport()` 直接将原始 `sample.provider` 写入 `sublabel`，未通过 `ModelManager` 映射为人类可读的 Provider / Model 名称，导致自定义服务商显示内部 UUID（`custom-<uuid>`）；(2) `.usage-row-badge` 设置了 `flex: none` 且无 `max-width`/`overflow: hidden`，长 Provider UUID 将 `.usage-row-name` 挤压至 `0px` 并溢出遮挡右侧 `总 Token 数` 列。
+- **修复**：
+  - [packages/pi-adapter/usage-stats.ts](packages/pi-adapter/usage-stats.ts) 支持传入 `providerNames` 与 `modelNames` 映射；已注册 Provider 解析为可读名称，外部 CLI 保留引擎标识，已删除的 `custom-*` Provider 隐藏原始 UUID 并标记 `deleted: true`（模型本身仍保留可读名称或原始模型 ID）。
+  - [packages/pi-adapter/index.ts](packages/pi-adapter/index.ts) 的 `computeUsageReport()` 从 `models.getProviders()` / `models.getModels(provider.id)` 构建并传入两个名称映射。
+  - [apps/web/src/styles/controls.css](apps/web/src/styles/controls.css) 为 `.usage-row-title` 加 `overflow: hidden`，`.usage-row-name` 改为 `flex: 1 1 auto; min-width: 0`，`.usage-row-badge` 改为 `flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`；[apps/web/src/UsageSettings.tsx](apps/web/src/UsageSettings.tsx) 补充完整 `title` 悬停提示。
+  - [tests/usage-stats.test.mjs](tests/usage-stats.test.mjs) 新增自定义/已删除 Provider 映射单测与 Chrome 长 UUID 几何防重叠回归测试。
+
+验证：`develop`（`07aa962`）通过 `npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 与 `OMA_SKIP_BUILD=1 node --test tests/usage-stats.test.mjs`（**4/4 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop`，待用户在 `develop` 或新构建中视觉 UAT。
+
 ## 2026-12-28 · #186 Settings 新增 Usage 用量统计标签页
 
 任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`dc9cb2c`）已以 `git merge --no-ff` 合入本地 `develop`（`5c001ed`）。
