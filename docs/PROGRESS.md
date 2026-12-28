@@ -1,3 +1,14 @@
+## 2026-12-28 · #218 新增 macOS 运行时防休眠能力（原生 IOKit 断言）与 Settings 开关
+
+任务分支 `wyf0931/feat-desktop-macos-settings-on-off-off-orca-caff`（`cdbd3a2`）已以 `git merge --no-ff` 合入本地 `develop`（`d2ad3f8`）。
+
+- **原生 macOS IOKit 断言（零新增 Cargo 依赖）**：新增 [apps/desktop/src-tauri/src/power.rs](apps/desktop/src-tauri/src/power.rs)，在 macOS 上直接链接 `IOKit` / `CoreFoundation` 调用 `IOPMAssertionCreateWithName` 持有 `PreventUserIdleSystemSleep`（`kIOPMAssertionLevelOn`），并通过 `IOPMAssertionRelease` 幂等释放；不影响屏幕正常熄灭，也不阻止用户手动睡眠、重启或关机；非 macOS 平台安全空操作。
+- **单一所有者生命周期**：`PowerManager` 挂载于 `AppState`，在 `wait_for_host` 就绪后从 Host 拉取 `GET /api/settings/keep-awake` 恢复状态；关闭/隐藏主窗口（`CloseAction::Hide`）保持断言，所有退出路径（`shutdown_sidecar`、`SIGTERM`/`SIGINT`、`RunEvent::Exit`、`install_update`）及 `Drop` 自动释放。新增 Tauri 命令 `keep_awake_status` 与 `set_keep_awake`（已注册至 `build.rs` 与 `capabilities/remote-drag.json`）。
+- **协议、Host API 与偏好持久化**：在 [packages/protocol/index.ts](packages/protocol/index.ts) 新增 `KeepAwakeSettings` / `DEFAULT_KEEP_AWAKE_SETTINGS`（默认 `enabled: false`）与 `Settings.keepAwake` / `Settings.hostPlatform`；在 [packages/pi-adapter/preferences.ts](packages/pi-adapter/preferences.ts) 新增 `normalizeKeepAwakeSettings`；在 [apps/server/host.ts](apps/server/host.ts) 新增 `GET/POST /api/settings/keep-awake` 并透出 `keepAwake` / `hostPlatform`。
+- **Settings UI 与 i18n**：新增 [apps/web/src/KeepAwakeSettings.tsx](apps/web/src/KeepAwakeSettings.tsx) 并接入 `Settings → General`（仅 `hostPlatform === 'darwin'` 显示），提供 On/Off 开关、`FieldHelp` 语义说明、桌面端实时 `Active` / `生效中` 状态徽标与浏览器模式回退提示；补齐 `en`/`zh-CN` 文案、语义令牌样式（无裸 hex）与 `390px` 窄屏适配。
+
+验证：任务分支通过 `cargo fmt --check`、`cargo test --offline`（**23/23 PASS**，含真实 macOS `pmset -g assertions` 断言可见与释放验证）、`npm run check`、`npm run lint`（0 warnings / 0 errors，UI quality check 0 violations）、`npm run build`、`git diff --check` 以及 [tests/keep-awake.test.mjs](tests/keep-awake.test.mjs) + [tests/i18n.test.mjs](tests/i18n.test.mjs)（**14/14 PASS**）。合入 `develop`（`d2ad3f8`）后复跑 `npm run check`、`npm run lint`、`npm run build`、`git diff --check` 与 `OMA_SKIP_BUILD=1 node --test tests/keep-awake.test.mjs`（**3/3 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；真机打包 `.app` 后关窗隐藏保持断言与退出释放需用户自行打包后做人工 UAT。
+
 ## 2026-12-28 · #186 修复 Settings → Usage 模型排行显示自定义 Provider UUID 与徽标溢出遮挡
 
 任务分支 `wyf0931/settings-usage-7-30-12-agent-workspace-team-toke`（`323acd3`）已以 `git merge --no-ff` 合入本地 `develop`（`07aa962`）。
