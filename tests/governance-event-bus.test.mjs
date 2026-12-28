@@ -180,12 +180,15 @@ test('Phase 4 (#203): update_agent auto-emits versioned event, publish_governanc
     },
   })
   const hostGovLog = createGovernanceLog(env.data)
+  const sourceSession = await json(host, '/sessions', { status: 201, body: {} })
+  const issueUrl = 'https://example.test/issues/203'
   const v2Event = await hostGovLog.append({
     kind: 'version_applied',
-    actor: { kind: 'agent', name: 'Harness Analyst', sessionId: 7 },
+    actor: { kind: 'agent', name: 'Harness Analyst', sessionId: sourceSession.id },
     target: { kind: 'profile', id: uiProfile.id, name: uiProfile.name },
     title: 'Applied V2 instruction update',
     change: 'Updated instructions from V1 to V2.',
+    issueUrl,
     verification: { tier: 'tier1_smoke', status: 'pending', summary: 'Pending smoke validation.' },
     beforeSnapshot: { kind: 'profile', name: uiProfile.name, description: 'Demo', instructions: 'ORIGINAL_V1_TEXT', tools: ['read'], skillIds: [], extensionIds: [], mcpServers: [] },
     afterSnapshot: { kind: 'profile', name: uiProfile.name, description: 'Demo', instructions: 'MUTATED_V2_TEXT', tools: ['read'], skillIds: [], extensionIds: [], mcpServers: [] },
@@ -226,6 +229,7 @@ test('Phase 4 (#203): update_agent auto-emits versioned event, publish_governanc
     const browser = await chromium.launch({ headless: true, executablePath })
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
+    await page.addInitScript(() => localStorage.setItem('ohmyagent.enabled-ui-plugins', 'developer-tools'))
     await page.goto(host.url)
     await page.getByRole('button', { name: 'Evaluations' }).click()
     await page.getByRole('tab', { name: 'Governance Log', exact: true }).click()
@@ -234,6 +238,16 @@ test('Phase 4 (#203): update_agent auto-emits versioned event, publish_governanc
     await page.getByText('Tokens dropped 34% with identical quality.').waitFor()
     await page.getByText('v1 → v2').waitFor()
 
+    const kindFilter = page.getByRole('combobox', { name: 'Filter by event kind' })
+    await kindFilter.click()
+    await page.getByRole('option', { name: 'Briefing', exact: true }).click()
+    const versionCard = page.locator('article').filter({ hasText: v2Event.title })
+    await versionCard.waitFor({ state: 'hidden' })
+    await kindFilter.click()
+    await page.getByRole('option', { name: 'All events', exact: true }).click()
+    await versionCard.waitFor()
+    assert.equal(await versionCard.getByRole('link', { name: 'Issue' }).getAttribute('href'), issueUrl)
+
     // Click universal Rollback to v1 button in Chrome UI!
     await page.getByRole('button', { name: 'Rollback to v1', exact: true }).click()
     await page.getByText('v2 → v3').waitFor()
@@ -241,10 +255,82 @@ test('Phase 4 (#203): update_agent auto-emits versioned event, publish_governanc
     const profilesAfterRollback = await json(host, '/profiles')
     const restored = profilesAfterRollback.find(p => p.id === uiProfile.id)
     assert.equal(restored.instructions, 'ORIGINAL_V1_TEXT')
+    await versionCard.getByRole('button', { name: '#' + sourceSession.id, exact: true }).click()
+    await page.waitForURL(url => url.searchParams.get('session') === String(sourceSession.id))
   } else {
     await json(host, `/governance/events/${v2Event.id}/rollback`, { body: { reason: 'Test revert' } })
     const profilesAfterRollback = await json(host, '/profiles')
     const restored = profilesAfterRollback.find(p => p.id === uiProfile.id)
     assert.equal(restored.instructions, 'ORIGINAL_V1_TEXT')
+  }
+})
+
+test('#219: Chrome Governance Log keeps long card text and snapshots within the content column', { timeout: 45_000 }, async t => {
+  const work = await fixture()
+  t.after(() => work.close())
+  const log = createGovernanceLog(work.data)
+  const path = `/workspace/${'config-segment'.repeat(65)}/settings.json`
+  const url = `https://example.test/report/${'revision-'.repeat(85)}`
+  const tool = `mcp__chrome-devtools__${'inspect_target_'.repeat(60)}`
+  const jsonToken = JSON.stringify({ result: 'confirmed'.repeat(100) })
+  await log.append({
+    kind: 'version_applied',
+    actor: { kind: 'agent', name: 'Inspector' },
+    target: { kind: 'profile', id: 'layout-fixture', name: 'WorkspaceAudit'.repeat(8) },
+    title: `治理报告 ${'GovernanceRevision'.repeat(13)}`,
+    background: `Background ${path}`,
+    problem: `发现问题 ${tool}`,
+    change: `Review ${url}`,
+    expectedImpact: '保留完整评测记录',
+    verification: { status: 'met', beforeSummary: jsonToken, afterSummary: url, summary: `Verified ${tool}` },
+    risksAndSideEffects: path,
+    nextSteps: tool,
+    beforeSnapshot: { kind: 'profile', name: 'Layout fixture', instructions: `${path}\n${tool}` },
+    afterSnapshot: { kind: 'profile', name: 'Layout fixture', mcpServers: [jsonToken] },
+  })
+
+  const host = await work.start()
+  const browser = await chromium.launch({ executablePath })
+  t.after(() => browser.close())
+  for (const [locale, tabName, filterLabel] of [
+    ['en', 'Governance Log', 'Filter by target'],
+    ['zh-CN', '治理日志', '按目标对象筛选'],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 } })
+    await page.addInitScript(locale => localStorage.setItem('ohmyagent.locale', locale), locale)
+    await page.goto(host.url + '/?page=evaluations')
+    await page.getByRole('tab', { name: tabName, exact: true }).click()
+    const panel = page.getByRole('tabpanel', { name: tabName })
+    const card = panel.locator('article').filter({ hasText: '治理报告' })
+    const snapshot = card.locator('details')
+    await card.waitFor()
+    const targetFilter = panel.getByRole('combobox', { name: filterLabel })
+    await targetFilter.click()
+    await page.getByRole('option', { name: /WorkspaceAudit/ }).click()
+    assert.equal(await targetFilter.getAttribute('data-value'), 'profile:layout-fixture')
+
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme })
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        for (const expanded of [false, true]) {
+          assert.equal(await snapshot.evaluate(element => element.open), expanded)
+          const overflowing = await card.evaluate(element => {
+            const column = element.closest('.eval-page')
+            const columnBounds = column.getBoundingClientRect()
+            const cardBounds = element.getBoundingClientRect()
+            const containers = [document.documentElement, element.closest('.control-page'), column, element]
+            if (element.querySelector('details').open) containers.push(...element.querySelectorAll('pre'))
+            const overflow = containers.filter(node => node.scrollWidth > node.clientWidth)
+              .map(node => `${node.className || node.tagName} (${node.scrollWidth} > ${node.clientWidth})`)
+            if (cardBounds.left < columnBounds.left || cardBounds.right > columnBounds.right) overflow.push('card exceeds content column')
+            return overflow
+          })
+          assert.deepEqual(overflowing, [], `${locale}, ${colorScheme}, ${width}px, snapshot ${expanded ? 'open' : 'closed'}`)
+          await snapshot.locator('summary').click()
+        }
+      }
+    }
+    await page.close()
   }
 })
