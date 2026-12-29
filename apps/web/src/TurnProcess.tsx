@@ -15,7 +15,7 @@ export const toolStatusKeys: Record<ToolMessage['status'], MessageKey> = {
   unknown: 'chat.toolUnknown',
 }
 
-export const isProcess = (message: Message) => message.kind === 'tool' || message.kind === 'thinking'
+export const isProcess = (message: Message) => message.kind === 'tool'
 
 function hasFinalReply(messages: Message[]) {
   const last = messages.findLast(message => message.kind === 'assistant' || message.kind === 'tool' || message.kind === 'user')
@@ -105,25 +105,27 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
     {chevron}
   </button>
 
-  const rows = messages.map(message => <Fragment key={message.id}>
-    {message.kind === 'tool' || message.kind === 'thinking'
-      ? <div hidden={!open} className="turn-process-step" onFocus={() => {
-        pauseFollow()
-        setOpen(true)
-      }}>
-        {message.kind === 'tool' ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>
-          {renderMessage(message)}
-        </div> : <p className="turn-thought">{message.text}</p>}
-      </div>
-      : message.kind === 'user' || message.kind === 'team-artifact' || message.kind === 'generated-image'
-        ? <div className={message.kind === 'user' ? 'chat-file-source user-message-row' : 'chat-file-source'}
-          tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
-        : renderMessage(message)}
-  </Fragment>)
-  if (first || thinking) rows.splice(first ? messages.indexOf(first) : rows.length, 0,
+  const rows = messages.flatMap(message => {
+    if (message.kind === 'thinking') return []
+    return [<Fragment key={message.id}>
+      {message.kind === 'tool'
+        ? <div hidden={!open} className="turn-process-step" onFocus={() => {
+          pauseFollow()
+          setOpen(true)
+        }}>
+          <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>
+            {renderMessage(message)}
+          </div>
+        </div>
+        : message.kind === 'user' || message.kind === 'team-artifact' || message.kind === 'generated-image'
+          ? <div className={message.kind === 'user' ? 'chat-file-source user-message-row' : 'chat-file-source'}
+            tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
+          : renderMessage(message)}
+    </Fragment>]
+  })
+  if (first || thinking) rows.splice(first ? messages.filter(message => message.kind !== 'thinking').indexOf(first) : rows.length, 0,
     <Fragment key="process-toggle">{toggle}</Fragment>)
   return <>{rows}
-    {open && thinking && <p className="turn-thought">{thinking}</p>}
     {!first && !busy && !failure && !hasReply && messages.some(message => message.kind === 'user') &&
       <p className="run-state">{t('chat.noFinalReply')}</p>}
   </>
