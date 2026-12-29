@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Left-align `Settings → Skills` switches**: align directory and registry switches on the left (`[Switch] label [?]`, with custom registry edit/delete actions kept on the right) to match all other Settings pages and prevent accidental destructive clicks.
 - **Hide `bash` steps in chat transcript and localize tool action labels**: omit `bash` tool calls and results from chat transcript projection (`projectEntries`) and defensively hide them in `TurnProcess` (preserving full records in SQLite, **Trace**, artifacts, and interactive tool approvals), and add full English/Simplified Chinese i18n (`chat.toolAction.*`) for all tool step labels (`Read`/`读取`, `Write`/`写入`, `Edit`/`编辑`, `Search`/`搜索`, `Run command`/`运行命令`, `MCP tool`/`MCP 工具`, etc.) with live locale switching in both `TurnProcess` and `ToolCard`.
 - **Chat transcript noise reduction**: omit internal `thinking` / reasoning blocks from chat transcript projection (`projectEntries` / `projectView`, matching existing runtime-context and handoff filters while preserving raw SQLite entries and all human-facing assistant text including intermediate progress notes), defensively skip `.turn-thought` rendering in `TurnProcess`, and stop rendering earlier-turn Copy/Fork action bars under intermediate `final === false` assistant narration messages so single turns no longer look like multiple replies.
 

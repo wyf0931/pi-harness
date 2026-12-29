@@ -1,3 +1,13 @@
+## 2026-12-30 · 统一 `Settings → Skills` 开关左置布局
+
+任务分支 `fix-skills-switch-layout`（`209bbd3`）已以 `git merge --no-ff` 合入本地 `develop`（`c4ad1ab`）。
+
+- [SkillDiscoverySettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/SkillDiscoverySettings.tsx)：将 4 个目录开关统一改为 `[Switch] 标签 [?]`，将 Registry 源行改为 `[Switch] 名称 URL`（左）+ `[编辑] [删除]`（右），与 `Keep Awake` / `Harness Lab` / `Notifications` / `Sandbox` / `Telemetry` 保持一致并避免删除按钮紧贴开关引起误触。
+- [controls.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/controls.css)：`.skill-directory-label` 间距对齐 `.settings-toggle-row`（`gap: 10px`），保留 `.toggle` `1px` 边框规则兼容既有视觉断言。
+- [skill-discovery.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/skill-discovery.test.mjs)：补充 4 个默认目录的 `switch.x < label.x < help.x` 左置断言。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 `Chrome Settings -> Skills` 测试（**1/1 PASS**）；`develop`（`c4ad1ab`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-30 · #225 Agent 新建/编辑页渐进披露优化（#224 已确认在 `develop`）
 
 - **#224 状态确认**：已在 `f97598e` 完整合入 `develop`（`daily`/`cron` 定点调度、7 项 opt-in `Automations` 工具、`callerTools` 防提权、顶层写保护、`automation-task-manager@1.0.0` 与官方 `Steward@1.0.0`），无需重复编码；本机「大管家」/ `Steward` 仍按约定由用户在 **Discover** 安装或手动勾选。
