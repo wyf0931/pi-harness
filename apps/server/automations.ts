@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_PROFILE_ID } from '../../packages/protocol/index.ts'
 import type { Automation, AutomationInput, AutomationRun, RunOutcome } from '../../packages/protocol/index.ts'
+import {
+  automationSchedulesEqual,
+  computeNextAutomationRun,
+  effectiveAutomationSchedule,
+  fallbackIntervalMinutes,
+  normalizeAutomationSchedule,
+  validateAutomationSchedule,
+} from '../../packages/pi-adapter/automation-schedule.ts'
 import type { PreferenceStore } from '../../packages/pi-adapter/preferences.ts'
 
 const retainedRuns = 100
@@ -43,7 +51,24 @@ export async function manageAutomations(store: PreferenceStore, {
   onRunFinished?: (run: AutomationRun) => void
 }) {
   const dispatching = new Set<string>()
-  const schedule = (minutes: number, from = Date.now()) => from + minutes * 60_000
+  const schedule = (item: Pick<AutomationInput, 'intervalMinutes' | 'schedule'>, from = Date.now()) => {
+    const resolved = effectiveAutomationSchedule(item)
+    return computeNextAutomationRun(resolved, from)
+  }
+  const normalizeInput = (input: AutomationInput): AutomationInput => {
+    if (!input.schedule) {
+      return { ...input, profileId: input.profileId ?? DEFAULT_PROFILE_ID }
+    }
+    const normalized = normalizeAutomationSchedule(input.schedule)
+    const err = validateAutomationSchedule(normalized)
+    if (err) throw new Error(err)
+    return {
+      ...input,
+      profileId: input.profileId ?? DEFAULT_PROFILE_ID,
+      schedule: normalized,
+      intervalMinutes: fallbackIntervalMinutes(normalized, input.intervalMinutes),
+    }
+  }
 
   async function reconcile(run: AutomationRun, missing?: RunOutcome, notify = true) {
     const record = await evidence(run.id)
@@ -102,7 +127,7 @@ export async function manageAutomations(store: PreferenceStore, {
           status: 'starting', acceptedAt: now, scheduledFor: due ? item.nextAt : undefined,
         }
         // The schedule and its recorded occurrence have the same commit boundary.
-        if (due) item.nextAt = schedule(item.intervalMinutes, now)
+        if (due) item.nextAt = schedule(item, now)
         const runs = draft.automationRuns ??= []
         runs.unshift(record)
         return { item, record }
@@ -147,28 +172,44 @@ export async function manageAutomations(store: PreferenceStore, {
         next: offset + items.length < runs.length ? items.at(-1)?.id : undefined,
       }
     },
-    add: (input: AutomationInput) => store.update(draft => {
-      const item = { ...input, profileId: input.profileId ?? DEFAULT_PROFILE_ID, id: randomUUID(), enabled: true, nextAt: schedule(input.intervalMinutes) }
-      draft.automations.push(item)
-      return item
-    }),
-    update: (id: string, input: AutomationInput) => store.update(draft => {
-      const item = draft.automations.find(entry => entry.id === id)
-      if (!item) return { status: 'missing' as const }
-      const intervalChanged = item.intervalMinutes !== input.intervalMinutes
-      item.name = input.name
-      item.workspace = input.workspace
-      item.prompt = input.prompt
-      item.intervalMinutes = input.intervalMinutes
-      item.profileId = input.profileId ?? DEFAULT_PROFILE_ID
-      // Keep the existing schedule when the interval is unchanged; only an enabled
-      // task whose interval changed recomputes its next run from now.
-      if (item.enabled && intervalChanged) item.nextAt = schedule(item.intervalMinutes)
-      return { status: 'updated' as const, item }
-    }),
+    async recentRuns(limit = 20, automationId?: string) {
+      const all = store.read().automationRuns ?? []
+      const filtered = automationId ? all.filter(record => record.automationId === automationId) : all
+      return filtered.slice(0, Math.max(1, Math.min(100, limit)))
+    },
+    add: (input: AutomationInput) => {
+      const normalized = normalizeInput(input)
+      return store.update(draft => {
+        const item = { ...normalized, id: randomUUID(), enabled: true, nextAt: schedule(normalized) }
+        draft.automations.push(item)
+        return item
+      })
+    },
+    update: (id: string, input: AutomationInput) => {
+      const normalized = normalizeInput(input)
+      return store.update(draft => {
+        const item = draft.automations.find(entry => entry.id === id)
+        if (!item) return { status: 'missing' as const }
+        const scheduleChanged = !automationSchedulesEqual(
+          effectiveAutomationSchedule(item),
+          effectiveAutomationSchedule(normalized),
+        )
+        item.name = normalized.name
+        item.workspace = normalized.workspace
+        item.prompt = normalized.prompt
+        item.intervalMinutes = normalized.intervalMinutes
+        if (normalized.schedule) item.schedule = normalized.schedule
+        else delete item.schedule
+        item.profileId = normalized.profileId ?? DEFAULT_PROFILE_ID
+        // Keep the existing nextAt when the schedule is unchanged; only an enabled
+        // task whose schedule changed recomputes its next run from now.
+        if (item.enabled && scheduleChanged) item.nextAt = schedule(item)
+        return { status: 'updated' as const, item }
+      })
+    },
     enable: (id: string, enabled: boolean) => store.update(draft => {
       const item = draft.automations.find(entry => entry.id === id)
-      if (item) { item.enabled = enabled; if (enabled) item.nextAt = schedule(item.intervalMinutes) }
+      if (item) { item.enabled = enabled; if (enabled) item.nextAt = schedule(item) }
       return Boolean(item)
     }),
     remove: (id: string) => store.update(draft => {

@@ -3,7 +3,7 @@ import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packag
 import { translate } from './i18n/index.ts'
 import type { Locale, MessageKey } from './i18n/index.ts'
 
-export type ProfileToolGroupId = 'read' | 'write' | 'discovery' | 'delegation' | 'script' | 'models' | 'governance' | 'system' | 'other'
+export type ProfileToolGroupId = 'read' | 'write' | 'discovery' | 'delegation' | 'script' | 'models' | 'governance' | 'automations' | 'system' | 'other'
 
 export type ProfileToolGroup<T extends string = ProfileTool> = {
   id: ProfileToolGroupId
@@ -74,6 +74,12 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     tools: ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'],
   },
   {
+    id: 'automations',
+    label: 'Automations',
+    description: 'Manage scheduled tasks and inspect workspaces (opt-in, writes top-level only)',
+    tools: ['list_automations', 'list_automation_runs', 'list_workspaces', 'create_automation', 'update_automation', 'delete_automation', 'run_automation'],
+  },
+  {
     id: 'system',
     label: 'System',
     description: 'Manage agents and teams (opt-in, top-level only)',
@@ -112,6 +118,13 @@ export const PROFILE_TOOL_LABEL_KEYS: Record<ProfileTool, MessageKey> = {
   list_mcp_servers: 'profiles.toolLabelListMcpServers',
   generate_image: 'profiles.toolLabelImage',
   classify_text: 'profiles.toolLabelDecision',
+  list_automations: 'profiles.toolLabelListAutomations',
+  list_automation_runs: 'profiles.toolLabelListAutomationRuns',
+  list_workspaces: 'profiles.toolLabelListWorkspaces',
+  create_automation: 'profiles.toolLabelCreateAutomation',
+  update_automation: 'profiles.toolLabelUpdateAutomation',
+  delete_automation: 'profiles.toolLabelDeleteAutomation',
+  run_automation: 'profiles.toolLabelRunAutomation',
   get_agent: 'profiles.toolLabelGetAgent',
   create_agent: 'profiles.toolLabelCreateAgent',
   update_agent: 'profiles.toolLabelUpdateAgent',

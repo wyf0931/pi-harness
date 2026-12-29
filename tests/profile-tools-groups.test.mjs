@@ -14,8 +14,8 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Skills & MCP', 'Delegation', 'Script', 'Models', 'Governance', 'System'])
-  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'discovery', 'delegation', 'script', 'models', 'governance', 'system'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Skills & MCP', 'Delegation', 'Script', 'Models', 'Governance', 'Automations', 'System'])
+  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'discovery', 'delegation', 'script', 'models', 'governance', 'automations', 'system'])
   assert.deepEqual(groups.map(group => group.tools), [
     ['read', 'grep', 'find', 'ls', 'list_workspace_files'],
     ['write', 'edit', 'publish_artifact'],
@@ -24,6 +24,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
     ['bash', 'codemode'],
     ['generate_image', 'classify_text'],
     ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'],
+    ['list_automations', 'list_automation_runs', 'list_workspaces', 'create_automation', 'update_automation', 'delete_automation', 'run_automation'],
     ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   ])
   assert.equal(groups.find(group => group.id === 'discovery').description, 'Load skills, discover tools, and inspect MCP servers')
@@ -39,6 +40,7 @@ test('groupProfileTools covers every built-in tool without omissions or duplicat
   for (const optIn of [
     'generate_image', 'classify_text',
     'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing',
+    'list_automations', 'list_automation_runs', 'list_workspaces', 'create_automation', 'update_automation', 'delete_automation', 'run_automation',
     'get_agent', 'create_agent', 'update_agent', 'update_team',
   ]) {
     assert.equal(DEFAULT_PROFILE_TOOLS.includes(optIn), false, `baseline excludes opt-in ${optIn}`)
@@ -293,6 +295,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
       { name: 'Governance', description: 'Audit traces, costs, anomalies, and briefings (opt-in)', tools: ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'] },
+      { name: 'Automations', description: 'Manage scheduled tasks and inspect workspaces (opt-in, writes top-level only)', tools: ['list_automations', 'list_automation_runs', 'list_workspaces', 'create_automation', 'update_automation', 'delete_automation', 'run_automation'] },
       { name: 'System', description: 'Manage agents and teams (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]
 

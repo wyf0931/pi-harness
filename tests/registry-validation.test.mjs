@@ -15,8 +15,8 @@ async function loadLiveRegistry() {
 test('live official registry passes all Shift-Left structural invariants (#222)', async () => {
   const byKind = await loadLiveRegistry()
   const counts = validateRegistryData(byKind)
-  assert.equal(counts.skill, 42)
-  assert.equal(counts.agent, 13)
+  assert.equal(counts.skill, 43)
+  assert.equal(counts.agent, 14)
   assert.equal(counts.command, 3)
   assert.equal(counts.team, 2)
   assert.ok(BASELINE_AGENT_TOOLS.includes('codemode'))

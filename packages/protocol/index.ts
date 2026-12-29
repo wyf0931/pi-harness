@@ -776,7 +776,18 @@ export type McpServer = {
   issue?: string
 }
 export type Skill = { id: string; name: string; description: string; source: string; hidden?: boolean }
-export type AutomationInput = { name: string; workspace: string; prompt: string; intervalMinutes: number; profileId: string }
+export type AutomationSchedule =
+  | { kind: 'interval'; intervalMinutes: number }
+  | { kind: 'daily'; time: string; timezone?: string }
+  | { kind: 'cron'; expression: string; timezone?: string }
+export type AutomationInput = {
+  name: string
+  workspace: string
+  prompt: string
+  intervalMinutes: number
+  profileId: string
+  schedule?: AutomationSchedule
+}
 export type Automation = AutomationInput & {
   id: string
   enabled: boolean
@@ -895,6 +906,22 @@ export const DEFAULT_PROFILE_TOOLS = [
 export const NEW_AGENT_DEFAULT_TOOLS = DEFAULT_PROFILE_TOOLS
 export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent', 'update_team'] as const
 export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
+export const AUTOMATION_READ_TOOLS = [
+  'list_automations',
+  'list_automation_runs',
+  'list_workspaces',
+] as const
+export const AUTOMATION_WRITE_TOOLS = [
+  'create_automation',
+  'update_automation',
+  'delete_automation',
+  'run_automation',
+] as const
+export const AUTOMATION_TOOLS = [
+  ...AUTOMATION_READ_TOOLS,
+  ...AUTOMATION_WRITE_TOOLS,
+] as const
+export type AutomationTool = typeof AUTOMATION_TOOLS[number]
 export const PROFILE_TOOLS = [
   ...DEFAULT_PROFILE_TOOLS,
   'get_project_cost_report',
@@ -904,6 +931,7 @@ export const PROFILE_TOOLS = [
   'publish_governance_briefing',
   'generate_image',
   'classify_text',
+  ...AUTOMATION_TOOLS,
   ...AGENT_ADMIN_TOOLS,
 ] as const
 export type ProfileTool = typeof PROFILE_TOOLS[number]

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Conversational Automations tool group, `daily`/`cron` fixed-time scheduling, and official `Steward` agent ([#224](https://github.com/wyf0931/pi-harness/issues/224))**: added optional `AutomationSchedule` (`interval` / `daily` `HH:mm` / 5-field `cron` + optional IANA `timezone`) with backward compatibility for legacy `intervalMinutes` tasks and DST-safe non-drifting `nextAt` computation (`packages/pi-adapter/automation-schedule.ts`), updated **Automations** UI and en/zh-CN i18n to create/edit/display all three schedule modes, registered the opt-in **Automations** tool group (`list_automations`, `list_automation_runs`, `list_workspaces`, `create_automation`, `update_automation`, `delete_automation`, `run_automation`) in `PROFILE_TOOLS` (strictly excluded from `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`, write tools hard-blocked in delegated/team/automation/eval sessions, `<15 min` interval and deletion confirmation guardrails, governance audit logging), and published portable `automation-task-manager@1.0.0` and `Steward@1.0.0` (`official/agent-steward@1.0.0`) to Discover with zero local path/env/MCP bindings.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

@@ -29,6 +29,7 @@ const toolGroupKeys: Record<ProfileToolGroupId, { label: MessageKey; desc: Messa
   script: { label: 'profiles.toolGroupScript', desc: 'profiles.toolGroupScriptDesc' },
   models: { label: 'profiles.toolGroupModels', desc: 'profiles.toolGroupModelsDesc' },
   governance: { label: 'profiles.toolGroupGovernance', desc: 'profiles.toolGroupGovernanceDesc' },
+  automations: { label: 'profiles.toolGroupAutomations', desc: 'profiles.toolGroupAutomationsDesc' },
   system: { label: 'profiles.toolGroupSystem', desc: 'profiles.toolGroupSystemDesc' },
   other: { label: 'profiles.toolGroupOther', desc: 'profiles.toolGroupOtherDesc' },
 }
