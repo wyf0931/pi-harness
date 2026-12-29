@@ -176,6 +176,11 @@ test('Chrome Settings -> Skills displays ? help tooltips for all four default di
       ['Agents workspace skills', '.agents/skills'],
     ]) {
       const help = dialog.getByRole('button', { name: `${label} path info`, exact: true })
+      const toggle = dialog.getByRole('switch', { name: label, exact: true })
+      const labelEl = dialog.locator('label', { hasText: label }).first()
+      const [toggleBox, labelBox, helpBox] = await Promise.all([toggle.boundingBox(), labelEl.boundingBox(), help.boundingBox()])
+      assert.ok(toggleBox && labelBox && helpBox)
+      assert.ok(toggleBox.x < labelBox.x && labelBox.x < helpBox.x, `${label} switch should appear to the left of label and help icon`)
       await help.focus()
       const tip = dialog.getByRole('tooltip')
       await tip.waitFor({ state: 'visible' })
