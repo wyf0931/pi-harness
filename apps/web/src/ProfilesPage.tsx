@@ -206,6 +206,7 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
   const [selectedSkills, setSelectedSkills] = useState<string[]>(() => initial?.skillIds ?? [])
   const [selectedExtensions, setSelectedExtensions] = useState<string[]>(() => initial?.extensionIds ?? [])
   const [selectedMcp, setSelectedMcp] = useState<string[]>(() => initial?.mcpServers ?? [])
+  const [selectedToolList, setSelectedToolList] = useState<ProfileTool[]>(() => [...(initial?.tools ?? NEW_AGENT_DEFAULT_TOOLS)])
   const [memoryEnabled, setMemoryEnabled] = useState<boolean>(() => Boolean(initial?.memory?.enabled))
   const [memoryMode, setMemoryMode] = useState<MemoryDiscoveryMode>(() => initial?.memory?.mode === 'direct' ? 'direct' : 'deferred')
   const [worktreeDefault, setWorktreeDefault] = useState<ProfileWorktreeDefault>(() => initial?.worktreeDefault === 'new' ? 'new' : 'off')
@@ -328,7 +329,7 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
         }
         const input = {
           description: fieldValue(form, 'description'), instructions: fieldValue(form, 'instructions'),
-          tools: selectedTools(form),
+          tools: PROFILE_TOOLS.filter(tool => selectedToolList.includes(tool)),
           skillIds: inheritSkills ? [] : selectedSkills,
           extensionIds: inheritExtensions ? [] : selectedExtensions,
           mcpServers: selectedMcp,
@@ -391,15 +392,26 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
             setCapTab(capabilityTabs[next].id)
             event.currentTarget.querySelectorAll('button')[next]?.focus()
           }}>
-            {capabilityTabs.map(({ id: tab, labelKey }) => <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
-              aria-controls={`${id}-${tab}-panel`} aria-selected={capTab === tab} tabIndex={capTab === tab ? 0 : -1}
-              onClick={() => setCapTab(tab)}>{t(labelKey)}</button>)}
+            {capabilityTabs.map(({ id: tab, labelKey }) => {
+              const badge = tab === 'Tools'
+                ? String(selectedToolList.length)
+                : tab === 'Skills'
+                  ? (inheritSkills ? t('profiles.tabInherited') : String(selectedSkills.length))
+                  : tab === 'MCP'
+                    ? String(selectedMcp.length)
+                    : (inheritExtensions ? t('profiles.tabInherited') : String(selectedExtensions.length))
+              return <button type="button" role="tab" key={tab} id={`${id}-${tab}-tab`}
+                aria-controls={`${id}-${tab}-panel`} aria-selected={capTab === tab} tabIndex={capTab === tab ? 0 : -1}
+                onClick={() => setCapTab(tab)}>{t(labelKey)}<span className="profile-tab-count" aria-hidden="true">{badge}</span></button>
+            })}
           </div>
         </div>
 
         <div {...capPanel('Tools')}>
           <ToolChoices
-            selected={initial?.tools}
+            selected={selectedToolList}
+            onToggle={(tool, checked) => setSelectedToolList(current =>
+              checked ? [...new Set([...current, tool])] : current.filter(item => item !== tool))}
             memoryEnabled={memoryEnabled}
             memoryMode={memoryMode}
             mcpCount={selectedMcp.length}
@@ -576,7 +588,11 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
         <summary className="surface-disclosure-summary">
           <div className="surface-disclosure-heading">
             <span>{t('profiles.advancedSettings')}</span>
-            <span className="control-muted">{t('profiles.advancedSettingsHint')}</span>
+            <span className="control-muted">{t('profiles.advancedSummary', {
+              routing: routingEnabled ? t('profiles.advancedStateOn') : t('profiles.advancedStateOff'),
+              memory: memoryEnabled ? t('profiles.advancedStateOn') : t('profiles.advancedStateOff'),
+              sandbox: overrideFromDraft(sandboxDraft) !== null ? t('profiles.advancedStateCustom') : t('profiles.advancedStateDefault'),
+            })}</span>
           </div>
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
@@ -713,13 +729,11 @@ function ProfileFullEditor({ initial, sandboxSettings, close, saved }: {
   </section>
 }
 
-function selectedTools(form: FormData) {
-  const checked = form.getAll('tool')
-  return PROFILE_TOOLS.filter(tool => checked.includes(tool))
-}
+const OPT_IN_TOOL_GROUP_IDS = new Set(['models', 'governance', 'automations', 'system', 'other'])
 
 function ToolChoices({
   selected = NEW_AGENT_DEFAULT_TOOLS,
+  onToggle,
   memoryEnabled = false,
   memoryMode = 'deferred',
   mcpCount = 0,
@@ -727,6 +741,7 @@ function ToolChoices({
   inheritExtensions = false,
 }: {
   selected?: readonly ProfileTool[]
+  onToggle: (tool: ProfileTool, checked: boolean) => void
   memoryEnabled?: boolean
   memoryMode?: MemoryDiscoveryMode
   mcpCount?: number
@@ -736,9 +751,33 @@ function ToolChoices({
   const { t } = useI18n()
   const id = useId()
   const groups = groupProfileTools(PROFILE_TOOLS)
+  const baselineGroups = groups.filter(group => !OPT_IN_TOOL_GROUP_IDS.has(group.id))
+  const optInGroups = groups.filter(group => OPT_IN_TOOL_GROUP_IDS.has(group.id))
+  const optInSelectedCount = optInGroups.reduce(
+    (sum, group) => sum + group.tools.filter(tool => selected.includes(tool)).length,
+    0,
+  )
+  const [optInOpen, setOptInOpen] = useState(() => optInSelectedCount > 0)
   function toolName(tool: ProfileTool) {
     return t(profileToolLabelKey(tool))
   }
+  const renderGroup = (group: (typeof groups)[number]) => (
+    <section className="profile-tool-group" role="group" aria-labelledby={`${id}-${group.id}`}
+      data-wide={group.tools.length > 2 || undefined} key={group.id}>
+      <div className="profile-tool-group-header">
+        <h3 className="profile-tool-group-title" id={`${id}-${group.id}`}>{t(toolGroupKeys[group.id].label)}</h3>
+        <span className="profile-tool-group-description">{t(toolGroupKeys[group.id].desc)}</span>
+      </div>
+      <div className="profile-tool-grid">
+        {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool} title={tool}>
+          <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
+            checked={selected.includes(tool)}
+            onChange={event => onToggle(tool, event.target.checked)} />
+          <span>{toolName(tool)}</span>
+        </label>)}
+      </div>
+    </section>
+  )
   const memorySummary = memoryEnabled
     ? (memoryMode === 'direct' ? t('profiles.toolsExternalMemoryDirect') : t('profiles.toolsExternalMemoryDeferred'))
     : t('profiles.toolsExternalMemoryOff')
@@ -748,21 +787,24 @@ function ToolChoices({
   return <>
     <p className="control-muted">{t('profiles.toolsHint')}</p>
     <div className="profile-tool-groups">
-      {groups.map(group => <section className="profile-tool-group" role="group" aria-labelledby={`${id}-${group.id}`}
-        data-wide={group.tools.length > 2 || undefined} key={group.id}>
-        <div className="profile-tool-group-header">
-          <h3 className="profile-tool-group-title" id={`${id}-${group.id}`}>{t(toolGroupKeys[group.id].label)}</h3>
-          <span className="profile-tool-group-description">{t(toolGroupKeys[group.id].desc)}</span>
-        </div>
-        <div className="profile-tool-grid">
-          {group.tools.map(tool => <label className="check-field profile-tool-item" key={tool} title={tool}>
-            <input className="checkbox checkbox-sm" type="checkbox" name="tool" value={tool}
-              defaultChecked={selected.includes(tool)} />
-            <span>{toolName(tool)}</span>
-          </label>)}
-        </div>
-      </section>)}
+      {baselineGroups.map(renderGroup)}
     </div>
+    {optInGroups.length > 0 && (
+      <details
+        className="profile-tool-group profile-extension-secondary profile-optin-tools"
+        open={optInOpen}
+        onToggle={event => setOptInOpen(event.currentTarget.open)}
+      >
+        <summary className="profile-tool-group-summary">
+          <span className="profile-tool-group-title">{t('profiles.optInToolsTitle')}</span>
+          <span className="profile-tool-group-description">{t('profiles.optInToolsDesc', { count: optInSelectedCount })}</span>
+          <ChevronDown size={15} aria-hidden="true" />
+        </summary>
+        <div className="profile-tool-groups">
+          {optInGroups.map(renderGroup)}
+        </div>
+      </details>
+    )}
     <details className="profile-tool-group profile-extension-secondary" style={{ marginTop: 8 }}>
       <summary className="profile-tool-group-summary">
         <span className="profile-tool-group-title">{t('profiles.toolsExternalTitle')}</span>

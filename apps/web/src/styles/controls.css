@@ -1313,6 +1313,19 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .profile-cap-tabs {
   margin: 0;
 }
+.profile-tab-count {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.profile-optin-tools {
+  margin-top: 10px;
+}
+.profile-optin-tools[open] > .profile-tool-groups {
+  margin-top: 10px;
+}
 .profile-cap-panel {
   min-width: 0;
 }
