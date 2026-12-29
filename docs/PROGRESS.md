@@ -1,3 +1,19 @@
+## 2026-12-30 · #226 统一 Settings Optimistic UI 与显式 Save 规范、补齐优雅降级与 `dirty` 校验
+
+任务分支 `refactor-226-settings-interaction`（`5cab971`）已以 `git merge --no-ff` 合入本地 `develop`（`0cff77c`）。
+
+- **共享 Optimistic Hook**：新增 [useOptimisticSetting.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/useOptimisticSetting.ts)（含版本竞态保护 `versionRef`、草稿即时更新、失败回滚、Toast 与行内错误状态），供 `Notifications`、`Keep Awake`、`Busy Enter`、`Guardrails` 主下拉复用；[SkillDiscoverySettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/SkillDiscoverySettings.tsx) 策略更新同步补齐乐观更新、失败回滚与 Toast。
+- **收敛 `Conversation` 设置页（[ControlPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ControlPage.tsx)）**：
+  - `Busy Enter` 与 `Guardrails` 主表单（`Guardrail mode` / `Tool approval`）改为 Optimistic UI 即时生效并失败回滚，移除 `Save guardrails` 按钮；
+  - `Guardrail mode` 与 `Tool approval` 下拉下方常驻当前选中项的一句话说明（关键安全语义不再只依赖 Tooltip）；
+  - `Advanced Tuning` 折叠区内的 `Turn Limits` / `Retry Policy` / `Guardrail Thresholds` 合并为单个显式 `Save tuning` 按钮（仅在 `dirty` 时可点，仅提交实际改动的子项），彻底隔离错误状态，修复原 `guardrailError` 串台。
+- **`dirty` 保护与优雅降级**：
+  - `TelemetrySettingsSection`（`Harness Lab`）新增 `dirty` 检测，未改动时禁用 `Save telemetry`；
+  - [KeepAwakeSettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/KeepAwakeSettings.tsx) 不再静默吞掉 `getKeepAwakeStatus()` 读取失败，新增可见提示与 `Retry` 按钮；
+  - 保留 `Workspace`、`Sandbox`、`Models`、`Memory` 条目、`Telemetry` 的显式 `Save`；同步更新 [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（**11/11 PASS**）、`tests/keep-awake.test.mjs`（**3/3 PASS**）、`tests/notifications.test.mjs`（**5/5 PASS**）、`tests/retry-policy.test.mjs`（**2/2 PASS**）、`tests/settings-field-help.test.mjs`（**1/1 PASS**，含 500 回滚与 `Save tuning` `dirty` 校验）、`tests/tool-approval.test.mjs`（**4/4 PASS**）、`tests/w2-visual-craft-and-gates.test.mjs`（**2/2 PASS**）；`develop`（`0cff77c`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。未通过项（均确认与本次改动无关的既有问题）：`tests/skill-discovery.test.mjs` 中 `explain-fixture` 在打开 Settings 前以过期 `heading` 选择器等待 `Plugins → Skills` 超时（`Chrome Settings -> Skills` 子用例 PASS）；`tests/turn-limits.test.mjs` 的 UI/保存/重启限次校验（`T3`–`T8`）全部通过，仅尾部 `T9` `entered.promise` 因 `messages[input]?.content === 'Start a held run'` 字符串匹配与运行时上下文数组块不一致而超时。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-29 · 聊天过程继续降噪：过滤 `bash` 命令步骤并为工具动作文案接入中英文 i18n
 
 任务分支 `fix-hide-bash-steps`（`1e4f612`）已以 `git merge --no-ff` 合入本地 `develop`（`8e4156f`）。
