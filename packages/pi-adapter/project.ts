@@ -28,6 +28,8 @@ function userTextOf(content: string | readonly { type: string; text?: string }[]
   return stripRuntimeContext(textOf(visible))
 }
 
+const isHiddenTranscriptTool = (name: string) => name === 'bash'
+
 const toolActions: Record<string, readonly [string, string?]> = {
   read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
   grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
@@ -226,8 +228,8 @@ export function projectEntries(
             interrupted: message.stopReason === 'aborted' || message.stopReason === 'error' ? true : undefined,
             usage: usage.totalTokens > 0 ? usage : undefined,
           })
-          // Omit internal reasoning/thinking blocks from the chat transcript; keep human-facing assistant text.
-          if (call.type !== 'toolCall') continue
+          // Omit internal reasoning/thinking blocks and noisy shell tool steps from the chat transcript.
+          if (call.type !== 'toolCall' || isHiddenTranscriptTool(call.name)) continue
           const progress = live?.tools?.find(slot => slot.callId === call.id)
           const tool: ToolMessage = {
             id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
@@ -245,6 +247,7 @@ export function projectEntries(
         }
       }
       if (message.role === 'toolResult') {
+        if (isHiddenTranscriptTool(message.toolName)) continue
         const stopped = ToolResultEntry.is(entry) && entry.data?.diagnostics.some(item => item.code === 'aborted')
         const result = {
           kind: 'tool' as const, name: message.toolName,
