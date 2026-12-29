@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
 ### Added
 
 - **Official `Learning Buddy` agent, adaptive/ZPD learning skills, and `/zpd-daily` command ([#223](https://github.com/wyf0931/pi-harness/issues/223))**: added `Learning Buddy@1.0.0` (`official/agent-learning-buddy@1.0.0`, 16 minimal-privilege tools without `bash`, deferred Persistent Memory, `deepseek-tools` MCP), `adaptive-learning-companion@1.0.0` (level-first pedagogy gate: Primer Mode for L0–L1 novices, `InteractiveCanvas` guided practice for L2–L3, strict Socratic/adversarial tutoring with ASCII skill maps for L4–L5, plain-language re-pitching), `zpd-blindspot-briefing@1.0.0` (Vygotsky ZPD × Max32 decision-changing filter, 20–30% cross-disciplinary serendipity, 1 usable takeaway + 1 verifiable experiment + 3 closed-form mechanism/decision/transfer checks, Automation-ready), and `/zpd-daily@1.0.0`.
@@ -388,7 +390,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/wyf0931/pi-harness/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wyf0931/pi-harness/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/wyf0931/pi-harness/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/wyf0931/pi-harness/compare/v0.9.0...v0.10.0
