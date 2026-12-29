@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { BookOpen, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, Automation, Skill, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, Automation, AutomationSchedule, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
@@ -188,6 +188,21 @@ function SkillCard({ skill, busy, toggleHidden, open }: { skill: Skill; busy: bo
   </div>
 }
 
+function formatScheduleLabel(item: Automation, t: ReturnType<typeof useI18n>['t']): string {
+  const schedule = item.schedule
+  if (!schedule || schedule.kind === 'interval') {
+    return t('automations.everyMinutes', { minutes: schedule?.intervalMinutes ?? item.intervalMinutes })
+  }
+  if (schedule.kind === 'daily') {
+    return schedule.timezone
+      ? t('automations.dailyAtTz', { time: schedule.time, timezone: schedule.timezone })
+      : t('automations.dailyAt', { time: schedule.time })
+  }
+  return schedule.timezone
+    ? t('automations.cronExprTz', { expression: schedule.expression, timezone: schedule.timezone })
+    : t('automations.cronExpr', { expression: schedule.expression })
+}
+
 export function AutomationsPage({ workspace, workspaces, profiles, openSession, changed }: {
   workspace: string; workspaces: Workspace[]; profiles: AgentProfile[]; openSession: (id: number, trace?: string) => void; changed: () => void
 }) {
@@ -225,7 +240,7 @@ export function AutomationsPage({ workspace, workspaces, profiles, openSession, 
           <th scope="row"><span>{item.name}</span>{item.lastError && <p className="automation-error" role="alert">{item.lastError}</p>}</th>
           <td>{workspaces.find(workspace => workspace.id === item.workspace)?.label ?? t('sidebar.unavailableWorkspace')}</td>
           <td>{availableProfiles.find(profile => profile.id === item.profileId)?.name ?? t('teams.unavailableProfile')}</td>
-          <td>{t('automations.everyMinutes', { minutes: item.intervalMinutes })}</td>
+          <td>{formatScheduleLabel(item, t)}</td>
           <td><span className="status-label" data-status={item.enabled ? 'active' : 'paused'}>
             <span className="status status-dot" aria-hidden="true" />{item.enabled ? t('automations.active') : t('automations.paused')}
           </span></td>
@@ -295,6 +310,8 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [profileId, setProfileId] = useState(initial?.profileId ?? DEFAULT_PROFILE_ID)
+  const initialSchedule = initial?.schedule
+  const [scheduleKind, setScheduleKind] = useState<AutomationSchedule['kind']>(initialSchedule?.kind ?? (initial ? 'interval' : 'daily'))
   const profilesUnavailable = Boolean(profilesError) || profiles.length === 0
   return <Overlay title={initial ? t('automations.editTask') : t('automations.newTask')} close={close} busy={busy}>
     <form className="control-form" onSubmit={async event => {
@@ -302,9 +319,24 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
       if (profilesUnavailable) { setError(profilesError || t('automations.noProfiles')); return }
       setBusy(true); setError('')
       try {
+        let schedule: AutomationSchedule
+        let intervalMinutes = initial?.intervalMinutes ?? 1440
+        const timezone = String(form.get('timezone') ?? '').trim() || undefined
+        if (scheduleKind === 'daily') {
+          const time = fieldValue(form, 'dailyTime')
+          schedule = timezone ? { kind: 'daily', time, timezone } : { kind: 'daily', time }
+          intervalMinutes = 1440
+        } else if (scheduleKind === 'cron') {
+          const expression = fieldValue(form, 'cronExpression')
+          schedule = timezone ? { kind: 'cron', expression, timezone } : { kind: 'cron', expression }
+          intervalMinutes = initial?.intervalMinutes ?? 1440
+        } else {
+          intervalMinutes = Number(form.get('interval'))
+          schedule = { kind: 'interval', intervalMinutes }
+        }
         const input = {
           name: fieldValue(form, 'name'), workspace: fieldValue(form, 'workspace'),
-          intervalMinutes: Number(form.get('interval')), prompt: fieldValue(form, 'prompt'), profileId,
+          intervalMinutes, prompt: fieldValue(form, 'prompt'), profileId, schedule,
         }
         saved(initial
           ? await controls.automation(initial.id, { action: 'update', ...input })
@@ -320,20 +352,45 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
           {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </Select>
       </div>
+      <div className="control-form-field automation-agent-field">
+        <span className="control-form-label">{t('chat.agentProfile')}</span>
+        <SelectMenu className="select-control automation-agent-picker" ariaLabel={t('chat.agentProfile')}
+          icon={<UserRound size={16} aria-hidden="true" />} value={profileId}
+          fallbackLabel={t('teams.unavailableProfile')} disabled={profilesUnavailable || busy}
+          groups={[{ label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) }]}
+          onSelect={setProfileId} />
+      </div>
       <div className="automation-schedule-fields">
         <div className="control-form-field automation-agent-field">
-          <span className="control-form-label">{t('chat.agentProfile')}</span>
-          <SelectMenu className="select-control automation-agent-picker" ariaLabel={t('chat.agentProfile')}
-            icon={<UserRound size={16} aria-hidden="true" />} value={profileId}
-            fallbackLabel={t('teams.unavailableProfile')} disabled={profilesUnavailable || busy}
-            groups={[{ label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) }]}
-            onSelect={setProfileId} />
+          <span className="control-form-label">{t('automations.scheduleType')}</span>
+          <Select ariaLabel={t('automations.scheduleType')} name="scheduleKind"
+            value={scheduleKind} onChange={value => setScheduleKind(value as AutomationSchedule['kind'])}>
+            <option value="daily">{t('automations.scheduleDaily')}</option>
+            <option value="interval">{t('automations.scheduleInterval')}</option>
+            <option value="cron">{t('automations.scheduleCron')}</option>
+          </Select>
         </div>
-        <label className="control-form-field automation-interval-field">
+        {scheduleKind === 'interval' && <label className="control-form-field automation-interval-field">
           <span className="control-form-label">{t('automations.repeatEvery')}</span>
-          <input className="input" type="number" name="interval" min="1" max="43200" defaultValue={initial?.intervalMinutes ?? 60} required />
-        </label>
+          <input className="input" type="number" name="interval" min="1" max="43200"
+            defaultValue={initialSchedule?.kind === 'interval' ? initialSchedule.intervalMinutes : (initial?.intervalMinutes ?? 60)} required />
+        </label>}
+        {scheduleKind === 'daily' && <label className="control-form-field automation-interval-field">
+          <span className="control-form-label">{t('automations.dailyTime')}</span>
+          <input className="input" type="time" name="dailyTime"
+            defaultValue={initialSchedule?.kind === 'daily' ? initialSchedule.time : '08:00'} required />
+        </label>}
+        {scheduleKind === 'cron' && <label className="control-form-field automation-interval-field">
+          <span className="control-form-label">{t('automations.cronExpression')}</span>
+          <input className="input" type="text" name="cronExpression" placeholder="0 8 * * 1-5"
+            defaultValue={initialSchedule?.kind === 'cron' ? initialSchedule.expression : '0 8 * * *'} required />
+        </label>}
       </div>
+      {scheduleKind !== 'interval' && <label className="control-form-field">
+        <span className="control-form-label">{t('automations.timezoneOptional')}</span>
+        <input className="input" type="text" name="timezone" placeholder={t('automations.timezonePlaceholder')}
+          defaultValue={initialSchedule && 'timezone' in initialSchedule ? (initialSchedule.timezone ?? '') : ''} />
+      </label>}
       {profilesError && <p role="alert">{profilesError}</p>}
       <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} defaultValue={initial?.prompt} required /></label>
       <p className="control-muted">{t('automations.localHostHint')}</p>

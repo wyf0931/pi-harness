@@ -121,6 +121,10 @@ const SIDE_EFFECT_TOOLS = new Set([
   'create_agent',
   'update_agent',
   'update_team',
+  'create_automation',
+  'update_automation',
+  'delete_automation',
+  'run_automation',
   'generate_image',
 ])
 
@@ -129,6 +133,7 @@ const DESTRUCTIVE_ADMIN_TOOLS = new Set([
   'create_agent',
   'update_agent',
   'update_team',
+  'delete_automation',
 ])
 
 const DESTRUCTIVE_SHELL_PATTERNS: readonly RegExp[] = [
@@ -151,6 +156,10 @@ const TOOL_ACTION_LABELS: Record<string, string> = {
   create_agent: 'Create agent',
   update_agent: 'Update agent',
   update_team: 'Update team',
+  create_automation: 'Create automation',
+  update_automation: 'Update automation',
+  delete_automation: 'Delete automation',
+  run_automation: 'Run automation',
   generate_image: 'Generate image',
 }
 
