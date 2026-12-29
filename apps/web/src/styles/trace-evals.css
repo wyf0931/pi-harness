@@ -300,6 +300,8 @@
 .eval-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .eval-card, .eval-run-row, .eval-case-card, .eval-result-card, .eval-stat-card { border: 0; background: var(--surface); }
 .eval-card, .eval-run-row, .eval-case-card, .eval-result-card { display: flex; flex-direction: column; gap: 10px; }
+.eval-cases-list, .eval-runs-list, .eval-card, .eval-run-row, .eval-case-card,
+.eval-card-head, .eval-run-title-line, .eval-card-actions { min-width: 0; max-width: 100%; }
 .eval-card:hover, .eval-run-row:hover { background: var(--surface-hover); }
 .eval-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .eval-card-title { background: none; border: 0; padding: 0; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
@@ -343,7 +345,7 @@
 .eval-result-body { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
 .eval-result-meta-bar { display: flex; gap: 14px; font-size: 12px; }
 .eval-section-label { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
-.eval-output-pre { margin: 0; padding: 10px 12px; border-radius: var(--radius-field); background: var(--surface-control); font-family: var(--code-font); font-size: var(--code-size); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+.eval-output-pre { margin: 0; padding: 10px 12px; border-radius: var(--radius-field); background: var(--surface-control); font-family: var(--code-font); font-size: var(--code-size); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; max-width: 100%; max-height: 260px; overflow: auto; }
 .eval-case-dialog, .eval-trace-dialog { width: min(720px, calc(100vw - 32px)); }
 .eval-graders-section { display: flex; flex-direction: column; gap: 10px; }
 .eval-graders-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
@@ -357,15 +359,21 @@
 .eval-trace-step { padding: 8px 12px; border-radius: var(--radius-field); background: var(--surface); }
 .eval-trace-step summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; font-size: 13px; }
 .eval-trace-step-body { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
-@media (max-width: 640px) {
-  .eval-run-row { flex-direction: column; align-items: stretch; }
-  .eval-compare-columns { grid-template-columns: 1fr; }
-}
 .eval-tabs-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .eval-warning-banner { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: var(--radius-field); background: color-mix(in srgb, var(--status-warn-tint) 12%, transparent); color: var(--ink); font-size: 13px; }
 .eval-compare-selectors { border: 0; background: var(--surface); }
 .eval-compare-selectors .select-control .select-menu-trigger.btn { background-color: var(--surface-control); }
 .eval-compare-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) {
+  .eval-run-row { flex-direction: column; align-items: stretch; }
+  .eval-compare-columns { grid-template-columns: minmax(0, 1fr); }
+}
+.eval-governance { overflow-wrap: anywhere; }
+.eval-governance .eval-card-head { flex-wrap: wrap; }
+.eval-governance .eval-card-actions .select-control { min-width: min(140px, 100%); max-width: 100%; }
+.eval-governance .eval-chip-row > span,
+.eval-governance .eval-run-title-line > strong { min-width: 0; max-width: 100%; }
+.eval-governance .eval-chip-row > .plugin-meta-tag { display: block; white-space: normal; }
 .eval-harness-diff { border: 0; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
 .eval-diff-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .eval-pairwise-note { margin: 0; font-size: 12.5px; color: var(--ink); padding: 8px 10px; border-radius: var(--radius-field); background: var(--surface-control); }

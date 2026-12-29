@@ -1,68 +1,68 @@
 {
   "schemaVersion": 1,
   "kind": "team",
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-28",
   "entries": [
     {
-      "name": "Agent & RAG Delivery Studio",
-      "description": "世界顶级 Agent 与 RAG 全生命周期交付团队（总参 Orchestrator 模式）：Researcher 前置研究 → PM 过滤澄清/PRD/原型 → UI/UX 复用主题 → Project Manager 无故事点敏捷 → 架构师 coder → 独立 QA & Eval 验收与 UAT 增量迭代。",
+      "name": "Product Delivery Studio",
+      "description": "完整 0→1 通用产品与软件全生命周期交付团队（总参 Orchestrator 模式）：面向 Web、macOS/桌面、后端、CLI 与 AI 系统；按需挂载垂直领域技能（Researcher → PM → UI/UX → Project Manager → coder → QA & Eval Engineer）。",
       "maintainer": "wyf0931",
-      "version": "1.2.0",
-      "installRef": "official/team-agent-customization-studio@1.2.0",
+      "version": "2.0.0",
+      "installRef": "official/team-product-delivery-studio@2.0.0",
       "tags": [
         "orchestrator",
-        "agent",
-        "rag",
+        "product",
+        "delivery",
         "mvp-to-production",
         "studio"
       ],
       "payload": {
         "mode": "orchestrator",
         "leader": "Chief of Staff",
-        "leaderRef": "official/agent-chief-of-staff@1.2.0",
-        "workflow": "采用 Hub-and-Spoke（总参 + 专家 Worker）+ S/M/L 任务分级快路径 + shared-context-protocol 磁盘事实源（HANDBOOK.md + 单写入 PROGRESS.md + .omatelier/project-usage.json）。\n\n快路径规则：S 级（启服务/配置/小修）≤1 次直派 coder；M 级（MVP 演示/先看效果）仅走 coder + QA Smoke（<30s）；L 级（完整产品从 0 到 1/正式发布）走下方完整阶段流：\n1. 启动与检查：先读 HANDBOOK.md / PROGRESS.md；UAT 迭代直接增量分诊，不重跑已完成阶段。\n2. 前置研究（Researcher）：输出 research-brief.md，确立最佳实践、架构模式、合规边界与待确认业务假设。\n3. 过滤式澄清 + PRD + 原型（Product Manager）：过滤常识问题，仅通过总参 ask_user 提出 ≤6 个高价值业务决策题（带推荐默认）；产出 discovery-log.md、PRD.md 与低保真原型。\n4. 设计规范 + 项目建立（并行：UI/UX Designer & Project Manager）：UI/UX 产出 DESIGN.md；Project Manager 产出无故事点 USER_STORIES.md（区分 MVP vs 发布门禁）与单写入 PROGRESS.md（不跑测试）。\n5. 架构与实现（coder）：产出 ARCHITECTURE.md / ADR，最小根因实现并按快慢测试分离纪律自验。\n6. 独立验收与评测（QA & Eval Engineer）：按 smoke/full 分档核验；QA↔coder 最多 2 轮，架构/外部能力上限标记 ESCALATE_TO_HUB 升级 ask_user。\n7. 汇总交付与 FinOps 复盘：更新 PROGRESS.md，可随时由 Project Manager 调用 get_project_cost_report 汇报项目成本、缓存命中率与效率复盘。\n\n治理红线：禁止拍脑袋设整数门禁（所有指标须带推导/统计功效/天花板核验与 Metric SSOT，n<30 禁设硬门禁）；始终以最终产品价值与安全底线为主判据；用户拍板 > 内部流程条款；单次委派 ≤3 目标文件、沙箱受限首次即 fail-fast 记 UNVERIFIED；成本复盘支持按 sessionIds 精确分账。",
+        "leaderRef": "official/agent-chief-of-staff@2.0.0",
+        "workflow": "0→1 通用 Hub-and-Spoke 编队（通用角色 + 按需加载垂直领域/技术栈 Skill）：\n1. 前置研究（Researcher）：输出 research-brief.md（一手证据、竞争假设、合规边界）。\n2. 过滤澄清 + PRD + 一次性原型（Product Manager）：仅通过 ask_user 确认 ≤6 个高价值业务决策；产出 discovery-log.md、PRD.md，方向未收敛时通过 InteractiveCanvas 交付 2–3 变体切换原型（拍板即弃）。\n3. 规范与建账（并行：UI/UX Designer & Project Manager）：产出 DESIGN.md（复用目标项目既有设计系统/平台 HIG）与无故事点 USER_STORIES.md / PROGRESS.md（PM 不跑测试）。\n4. 架构与实现（coder）：尊重目标仓库技术栈并按需挂载专项 Skill（如 macos-app-engineering / jvm-java-groovy-engineering / python-uv-fastapi-service / AI·RAG 技能），耦合功能单 Owner 端到端实现，非琐碎批量操作践行 Build the Lever，按级自验。\n5. 独立验收（QA & Eval Engineer）：优先复用/补建工作区 verify-<app>（verify-app-builder），执行 Proven-Findings 铁律（无实跑复现不立项）；AI/RAG 场景按需加载 qa-eval-verification 评测协议；架构天花板立即 ESCALATE_TO_HUB。\n6. 交付与 FinOps：更新 PROGRESS.md，按需由 Project Manager 调用 get_project_cost_report（传 sessionIds）复盘成本与缓存命中率。",
         "members": [
           {
             "agent": "Researcher",
             "agentRef": "official/agent-researcher@1.1.0",
             "role": "Researcher",
             "artifact": "research-brief.md",
-            "handoff": "输出有观点有证据的行业/技术研究简报与已解决/待确认清单；全文落盘，返回 ≤250 字摘要与路径指针。"
+            "handoff": "输出有观点有证据的行业/技术研究简报与待确认清单；全文落盘，返回 ≤250 字摘要与路径指针。"
           },
           {
             "agent": "Product Manager",
-            "agentRef": "official/agent-product-manager@1.3.0",
+            "agentRef": "official/agent-product-manager@1.5.0",
             "role": "Product Manager",
             "artifact": "PRD.md & prototype",
-            "handoff": "先过滤 research-brief 常识项，仅列出需总参 ask_user 确认的高价值业务决策；产出 discovery-log.md、PRD.md 与可点击低保真原型指针。"
+            "handoff": "过滤常识项，仅列出需 ask_user 确认的业务决策；产出 discovery-log.md、PRD.md 与一次性多变体 InteractiveCanvas 原型指针。"
           },
           {
             "agent": "UI/UX Designer",
-            "agentRef": "official/agent-ui-ux-designer@1.1.0",
+            "agentRef": "official/agent-ui-ux-designer@1.4.0",
             "role": "UI/UX Designer",
             "artifact": "DESIGN.md",
-            "handoff": "优先复用 daisyUI/既有 React 控件与语义主题令牌；产出状态矩阵、a11y 与 390px 验收清单并落盘返回指针。"
+            "handoff": "复用目标项目既有设计系统与平台规范（Web / macOS HIG）；方向未定时先交 InteractiveCanvas 变体拍板，再交付状态矩阵、a11y 与响应式验收清单。"
           },
           {
             "agent": "Project Manager",
-            "agentRef": "official/agent-project-manager@1.3.0",
+            "agentRef": "official/agent-project-manager@1.5.0",
             "role": "Project Manager",
             "artifact": "USER_STORIES.md & PROGRESS.md",
-            "handoff": "无故事点拆解 Epics/Stories（区分 MVP 与发布门禁）、维护单写入 PROGRESS.md，并基于 get_project_cost_report 承担成本汇报与效率复盘（不亲自跑测试）。"
+            "handoff": "无故事点拆解 Epics/Stories（区分 MVP 与发布门禁）、维护单写入 PROGRESS.md，并基于 get_project_cost_report 汇报成本与效率复盘（不跑测试）。"
           },
           {
             "agent": "coder",
-            "agentRef": "official/agent-coder@1.4.0",
+            "agentRef": "official/agent-coder@2.0.0",
             "role": "Architect & Engineer",
             "artifact": "ARCHITECTURE.md & code",
-            "handoff": "产出 ARCHITECTURE.md/ADR 与按级自验结果（快慢测试分离、全量最多 1 次落盘复用），返回摘要与测试证据。"
+            "handoff": "尊重目标仓库技术栈并按需加载垂直 Skill；产出 ARCHITECTURE.md/ADR、Build the Lever 最小脚本与按级自验结果，返回摘要与测试证据。"
           },
           {
             "agent": "QA & Eval Engineer",
-            "agentRef": "official/agent-qa-eval-engineer@1.2.0",
+            "agentRef": "official/agent-qa-eval-engineer@2.0.0",
             "role": "QA & Eval Engineer",
             "artifact": "QA_REPORT.md / EVAL_REPORT.md",
-            "handoff": "独立验证（smoke <30s / full 完整门禁）：核验 AC、安全、RAG/Agent 评测，区分实现 bug 与架构上限（ESCALATE_TO_HUB），诚实标明 PASS/FAIL/UNVERIFIED。"
+            "handoff": "独立验证（smoke <30s / full）：遵守 Proven-Findings 铁律与测量自检，区分实现 bug 与架构上限（ESCALATE_TO_HUB），诚实标明 PASS/FAIL/UNVERIFIED。"
           }
         ],
         "recommendedAgents": [
@@ -83,49 +83,41 @@
       }
     },
     {
-      "name": "Engineering & RAG Squad",
-      "description": "精简高效交付小队（总参 Orchestrator 模式）：面向需求已明确的 Agent/RAG 功能迭代、架构重构与 UAT 修复闭环（Chief of Staff + Project Manager + coder + QA & Eval Engineer）。",
+      "name": "Engineering Squad",
+      "description": "精简高密 3 人通用工程小队（总参 Orchestrator 模式）：面向 Web、macOS/桌面、Python、Node、Java/Groovy、CLI 与 AI 系统的功能迭代、架构重构与 UAT 修复闭环（Chief of Staff + coder + QA & Eval Engineer）。",
       "maintainer": "wyf0931",
-      "version": "1.2.0",
-      "installRef": "official/team-engineering-squad@1.2.0",
+      "version": "2.0.0",
+      "installRef": "official/team-engineering-squad@2.0.0",
       "tags": [
         "orchestrator",
         "engineering",
-        "rag",
+        "fullstack",
         "uat",
         "squad"
       ],
       "payload": {
         "mode": "orchestrator",
         "leader": "Chief of Staff",
-        "leaderRef": "official/agent-chief-of-staff@1.2.0",
-        "workflow": "精简高速 Hub-and-Spoke 工程小队（S/M/L 任务分级快路径 + HANDBOOK.md + 单写入 PROGRESS.md + 成本账本）：\n0. 任务分级（Chief of Staff）：\n   - S 级（启服务/改配置/查状态/单点小修）：≤1 次委派直派 coder，跳过 QA 与 PM。\n   - M 级（快速 MVP / 用户要求“先看效果”）：coder 实现 + QA Smoke（<30s），跳过指标刷榜与 PM 重型核验。\n   - L 级（正式发布/架构重构）：走完整 1→4 流程。\n1. Bootstrap & Triage：先查工作区；缺 HANDBOOK.md 时按 /handbook 自动扫描起草并落盘；L 级由 Project Manager 拆解无故事点 Given/When/Then Story（PM 不跑测试）。\n2. Architecture & Build：coder 输出最小架构/ADR、实现并执行按级自验（快慢测试分离、全量最多 1 次落盘复用）。\n3. Independent Verification：QA & Eval Engineer 按 smoke（<30s）或 full 模式独立核验；区分实现缺陷与架构天花板（QA↔coder 最多 2 轮，架构上限立即升级 ask_user）。\n4. Briefing & FinOps：更新 PROGRESS.md；需要成本/效率复盘时由 Project Manager 调用 get_project_cost_report 汇报总 Token、缓存命中率与角色/模型明细。\n5. 科学指标与反官僚原则：所有量化门禁须带推导来源/统计功效（n<30 禁设硬门禁）/架构天花板探测与 Metric SSOT，始终以端到端产品价值与安全底线为主判据；用户拍板 > 内部流程条款，禁止形式主义签字委派；成本复盘优先传 sessionIds 单项目分账。",
+        "leaderRef": "official/agent-chief-of-staff@2.0.0",
+        "workflow": "精简高密 3 人通用工程闭环（Chief of Staff 直管 S/M/L 分级、轻量 PROGRESS.md 与 get_project_cost_report FinOps；技术栈与垂直能力按需加载 Skill）：\n1. S 级（启服务/配置/单点小修）：≤1 次直派 coder 自检，跳过 QA。\n2. M 级（MVP 迭代/常规修复）：coder 端到端实现（耦合单 Owner，遵循目标仓库栈，Build the Lever + Shift-Left）→ QA Smoke（<30s，Proven-Findings 铁律）。\n3. L 级（架构重构/正式发布）：coder 补 ARCHITECTURE.md/ADR 并按级自验 → QA Full 独立核验（复用或按 verify-app-builder 补建 verify-<app>）→ QA↔coder 最多 2 轮，架构上限立即 ESCALATE_TO_HUB。\n4. 重复错误 ≥2 次必须 Shift-Left（架构/SSOT → 类型 → Lint → 测试），禁止往 Prompt 堆补丁。",
         "members": [
           {
-            "agent": "Project Manager",
-            "agentRef": "official/agent-project-manager@1.3.0",
-            "role": "Project Manager",
-            "artifact": "USER_STORIES.md & PROGRESS.md",
-            "handoff": "拆解无故事点 Given/When/Then Story，维护单写入 PROGRESS.md，并基于 get_project_cost_report 输出成本/缓存命中率与效率复盘（不亲自跑测试）。"
-          },
-          {
             "agent": "coder",
-            "agentRef": "official/agent-coder@1.4.0",
+            "agentRef": "official/agent-coder@2.0.0",
             "role": "Architect & Engineer",
             "artifact": "ARCHITECTURE.md & code",
-            "handoff": "输出最小架构/ADR、实现与按级自验结果（单测快跑、全量最多 1 次落盘复用），返回摘要与路径指针。"
+            "handoff": "遵循目标仓库栈并按需加载垂直 Skill；耦合改动端到端负责，输出最小架构/ADR、Build the Lever 脚本与按级自验结果，返回摘要与证据指针。"
           },
           {
             "agent": "QA & Eval Engineer",
-            "agentRef": "official/agent-qa-eval-engineer@1.2.0",
+            "agentRef": "official/agent-qa-eval-engineer@2.0.0",
             "role": "QA & Eval Engineer",
             "artifact": "QA_REPORT.md / EVAL_REPORT.md",
-            "handoff": "按 smoke（<30s，默认 MVP）或 full 模式独立核验，区分实现缺陷与架构上限（ESCALATE_TO_HUB），返回 PASS/FAIL/UNVERIFIED。"
+            "handoff": "独立核验（smoke <30s / full）：遵守 Proven-Findings 铁律（无实跑复现不立项），区分实现缺陷与架构上限，返回 PASS/FAIL/UNVERIFIED。"
           }
         ],
         "recommendedAgents": [
           "Chief of Staff",
-          "Project Manager",
           "coder",
           "QA & Eval Engineer"
         ],

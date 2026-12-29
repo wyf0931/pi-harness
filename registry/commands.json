@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "command",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-29",
   "entries": [
     {
       "name": "kiss",
@@ -33,6 +33,24 @@
       "payload": {
         "argumentHint": "",
         "body": "提炼内容的 outlines 出来，可以用Markdown 格式输出。\n\n原始内容： \n{{args}}"
+      }
+    },
+    {
+      "name": "zpd-daily",
+      "description": "生成一期基于维果茨基最近发展区（ZPD）与 Max32 决策改变滤网的认知盲区简报，含立即可用成果、低成本实验、可核实来源与三道非开放式检验题。",
+      "maintainer": "wyf0931",
+      "version": "1.0.0",
+      "installRef": "official/command-zpd-daily@1.0.0",
+      "tags": [
+        "learning",
+        "zpd",
+        "daily",
+        "briefing",
+        "blindspot"
+      ],
+      "payload": {
+        "argumentHint": "[可选关注领域，如：量化交易, LLM推理, AR/VR]",
+        "body": "请先加载并使用 `zpd-blindspot-briefing` 技能，为我生成今天的认知盲区简报：\n\n1. 先调用 `search_memory`（以及若存在则读取 `learning/zpd-log.md`）了解我的背景、现实问题与历史已推送主题，避免重复（若正在连续多日深挖同一问题则显式衔接上期反馈）。\n2. 关注领域参数（留空则综合我的背景与跨学科惊喜探索）：{{args}}\n3. 严格执行 ZPD × Max32 决策改变双滤网，并保留 20–30% 跨学科破茧视角。\n4. 优先通过已配置的检索工具（如 `deepseek-tools` MCP、`arxiv-hub`、`wikipedia-hub`、`hackernews-hub`）核实关键事实与真实 URL；未启用实时检索时如实说明，严禁编造链接。\n5. 按固定五段式输出交付（含 1 项立即可用成果、1 个低成本可验证实验、可核实来源与恰好 3 道 `[原理]` / `[决策]` / `[迁移]` 非开放式检验题），并在完成后更新记忆与 `learning/zpd-log.md`。"
       }
     }
   ]

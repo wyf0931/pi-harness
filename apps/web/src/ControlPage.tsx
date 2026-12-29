@@ -1,5 +1,5 @@
 import { DEFAULT_TOOL_APPROVAL_MODE } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, KeepAwakeSettings, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
@@ -11,6 +11,7 @@ import { ModelsPage } from './ModelsPage.tsx'
 import { ShortcutsSettings } from './ShortcutsSettings.tsx'
 import { SandboxSettingsSection } from './SandboxSettings.tsx'
 import { NotificationsSettingsSection } from './NotificationsSettings.tsx'
+import { KeepAwakeSettingsSection } from './KeepAwakeSettings.tsx'
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings.tsx'
 import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
@@ -55,6 +56,9 @@ type SettingsProps = {
   telemetry: TelemetrySettings
   notifications: NotificationSettings
   notificationsChanged: (next: NotificationSettings) => void
+  keepAwake: KeepAwakeSettings
+  keepAwakeChanged: (next: KeepAwakeSettings) => void
+  hostPlatform: string
   busyEnter: BusyInputMode
   busyEnterChanged: (mode: BusyInputMode) => void
   canChooseWorkspaceFolder: boolean
@@ -129,7 +133,7 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
   </>
 }
 
-function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, notifications, notificationsChanged, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
+function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, busyEnter, busyEnterChanged, canChooseWorkspaceFolder, turnLimits, retryPolicy, guardrailPolicy, sandboxPolicy, sandboxStatus, telemetry, notifications, notificationsChanged, keepAwake, keepAwakeChanged, hostPlatform, initialSection, activeSessionsCount, updateFocusNonce }: SettingsProps) {
   const { t } = useI18n()
   const developerTools = useHarnessLab()
   const [section, setSection] = useState<SettingsSection>(initialSection ?? 'models')
@@ -184,6 +188,10 @@ function SettingsPage({ changed, skillDiscoveryChanged, profiles, workspaces, bu
       <Appearance />
       <div className="settings-section-divider" aria-hidden="true" />
       <WorkspaceSettings changed={changed} canChooseFolder={canChooseWorkspaceFolder} />
+      {hostPlatform === 'darwin' && <>
+        <div className="settings-section-divider" aria-hidden="true" />
+        <KeepAwakeSettingsSection settings={keepAwake} hostPlatform={hostPlatform} onChange={keepAwakeChanged} />
+      </>}
       <div className="settings-section-divider" aria-hidden="true" />
       <DeveloperToolsSettings onOpenLab={() => setSection('lab')} />
     </div>}</div>}

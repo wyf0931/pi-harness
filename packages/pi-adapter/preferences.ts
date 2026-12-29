@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Credential } from '@earendil-works/pi-ai'
-import { DEFAULT_AGENT_PROFILE, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
-import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, McpConfig, MemoryBackendId, ModelChoice, NotificationSettings, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
+import { DEFAULT_AGENT_PROFILE, DEFAULT_KEEP_AWAKE_SETTINGS, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_MEMORY, DEFAULT_PROFILE_TOOLS } from '../protocol/index.ts'
+import type { AgentAuditRecord, AuxiliaryModelInput, AuxiliaryModelKind, AgentProfile, AgentTeam, BusyInputMode, Automation, AutomationRun, CustomCommand, CustomProviderInput, DefaultProfileInput, ExternalAgentsSettings, GuardrailPolicy, InstalledRegistryRecord, KeepAwakeSettings, McpConfig, MemoryBackendId, ModelChoice, NotificationSettings, PiExtensionDiscoveryPolicy, RegistryInstallScope, RegistryResourceKind, RegistrySource, RetryPolicy, SandboxPolicy, SkillDiscoveryPolicy, StageModelDefaults, TurnLimits, WorkspaceDetails } from '../protocol/index.ts'
 import {
   SECRETS_SCHEMA_VERSION,
   hasAnySecrets,
@@ -15,6 +15,12 @@ import {
 import type { StoredSecrets } from './secrets.ts'
 
 export const PREFERENCES_SCHEMA_VERSION = 2
+
+export function normalizeKeepAwakeSettings(input?: Partial<KeepAwakeSettings> | null): KeepAwakeSettings {
+  return {
+    enabled: typeof input?.enabled === 'boolean' ? input.enabled : DEFAULT_KEEP_AWAKE_SETTINGS.enabled,
+  }
+}
 
 const LEGACY_DEFAULT_DESCRIPTIONS = new Set([
   'General coding assistant with workspace skills and selected MCP servers.',
@@ -178,6 +184,7 @@ export type Preferences = {
   externalAgents?: ExternalAgentsSettings
   telemetry?: StoredTelemetrySettings
   notifications?: NotificationSettings
+  keepAwake?: KeepAwakeSettings
   memory?: StoredMemorySettings
   mcp: Record<string, McpConfig>
   mcpEnabled: string[]
@@ -251,6 +258,52 @@ function splitForDisk(draft: Preferences): { diskPrefs: Record<string, unknown>;
   return { diskPrefs, diskSecrets }
 }
 
+const LEGACY_TEAM_RENAMES = new Map<string, string>([
+  ['agent & rag delivery studio', 'Product Delivery Studio'],
+  ['engineering & rag squad', 'Engineering Squad'],
+])
+
+/**
+ * Idempotently renames legacy RAG-bound official team names to their generalized names
+ * (#211) without altering team IDs, members, workflows, budgets, or session references.
+ * Also re-keys matching `registryInstalls` entries so Discover shows installed/upgrade status.
+ */
+function migrateLegacyTeamNames(value: Preferences): boolean {
+  let changed = false
+  const existingNames = new Set((value.teams ?? []).map(team => team.name.trim().toLowerCase()))
+  for (const team of value.teams ?? []) {
+    const legacyKey = team.name.trim().toLowerCase()
+    const nextName = LEGACY_TEAM_RENAMES.get(legacyKey)
+    if (!nextName) continue
+    const nextKey = nextName.toLowerCase()
+    if (existingNames.has(nextKey)) continue
+    team.name = nextName
+    existingNames.delete(legacyKey)
+    existingNames.add(nextKey)
+    changed = true
+  }
+
+  if (isPlainObject(value.registryInstalls)) {
+    const nextInstalls: Record<string, InstalledRegistryRecord> = { ...value.registryInstalls }
+    for (const [key, rec] of Object.entries(value.registryInstalls)) {
+      if (!rec || rec.kind !== 'team') continue
+      const nextName = LEGACY_TEAM_RENAMES.get(rec.name.trim().toLowerCase())
+      if (!nextName) continue
+      const targetKey = `team:${rec.scope}:${nextName.toLowerCase()}`
+      if (!Object.hasOwn(nextInstalls, targetKey)) {
+        nextInstalls[targetKey] = { ...rec, name: nextName }
+      }
+      if (targetKey !== key) {
+        delete nextInstalls[key]
+      }
+      changed = true
+    }
+    value.registryInstalls = nextInstalls
+  }
+
+  return changed
+}
+
 function pruneSandboxProfileOverrides(preferences: Preferences): boolean {
   const overrides = preferences.sandboxPolicy?.profileOverrides
   if (!isPlainObject(overrides)) return false
@@ -288,6 +341,9 @@ export async function openPreferences(path: string) {
       }
     }
     if (migrateLegacyDefaultProfile(value)) {
+      needsLegacyCleanup = true
+    }
+    if (migrateLegacyTeamNames(value)) {
       needsLegacyCleanup = true
     }
     if (pruneSandboxProfileOverrides(value)) {

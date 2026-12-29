@@ -49,6 +49,7 @@ export type AgentManagementDeps = {
   listTeams?: () => AgentTeam[]
   listSkills: (workspacePath?: string) => Promise<Skill[]>
   listExtensions: (workspacePath?: string) => Promise<{ id: string; name: string }[]>
+  listMcpServers?: () => Promise<{ name: string }[]>
   getSessionMeta: (conversationId: ConversationId, context: Context) => Promise<AgentManagementSessionMeta | undefined>
 }
 
@@ -73,10 +74,12 @@ function resolveNamedIds(
   requested: readonly string[],
   available: readonly { id: string; name: string }[],
   label: string,
-): { ids: string[]; warnings: string[] } {
+): { ids: string[]; unresolved: string[]; warnings: string[] } {
   const ids: string[] = []
+  const unresolved: string[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
+  const seenUnresolved = new Set<string>()
   for (const raw of requested) {
     const token = raw.trim()
     if (!token) continue
@@ -84,7 +87,11 @@ function resolveNamedIds(
       ? available.find(item => item.id === token)
       : available.find(item => item.name.trim().toLowerCase() === token.toLowerCase())
     if (!match) {
-      warnings.push(`${label} "${token}" was not found and was skipped.`)
+      if (!seenUnresolved.has(token.toLowerCase())) {
+        seenUnresolved.add(token.toLowerCase())
+        unresolved.push(token)
+        warnings.push(`${label} "${token}" was not found and was skipped.`)
+      }
       continue
     }
     if (!seen.has(match.id)) {
@@ -92,23 +99,29 @@ function resolveNamedIds(
       ids.push(match.id)
     }
   }
-  return { ids, warnings }
+  return { ids, unresolved, warnings }
 }
 
 function resolveMcpNames(
   requested: readonly string[],
   configuredNames: readonly string[],
-): { names: string[]; warnings: string[] } {
+): { names: string[]; unresolved: string[]; warnings: string[] } {
   const names: string[] = []
+  const unresolved: string[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
+  const seenUnresolved = new Set<string>()
   const lookup = new Map(configuredNames.map(name => [name.toLowerCase(), name]))
   for (const raw of requested) {
     const token = raw.trim()
     if (!token) continue
     const canonical = lookup.get(token.toLowerCase())
     if (!canonical) {
-      warnings.push(`MCP server "${token}" is not configured locally and was skipped.`)
+      if (!seenUnresolved.has(token.toLowerCase())) {
+        seenUnresolved.add(token.toLowerCase())
+        unresolved.push(token)
+        warnings.push(`MCP server "${token}" is not configured locally and was skipped.`)
+      }
       continue
     }
     if (!seen.has(canonical)) {
@@ -116,7 +129,35 @@ function resolveMcpNames(
       names.push(canonical)
     }
   }
-  return { names, warnings }
+  return { names, unresolved, warnings }
+}
+
+async function configuredMcpServerNames(deps: AgentManagementDeps): Promise<string[]> {
+  if (deps.listMcpServers) {
+    return (await deps.listMcpServers()).map(server => server.name)
+  }
+  return Object.keys(deps.store.read().mcp ?? {})
+}
+
+function formatUnresolvedResourcesError(
+  action: 'create_agent' | 'update_agent',
+  unresolved: { skills: readonly string[]; extensions: readonly string[]; mcpServers: readonly string[] },
+  options: { targetName?: string; configuredMcp?: readonly string[] } = {},
+): string | undefined {
+  const parts: string[] = []
+  if (unresolved.skills.length) parts.push(`Skill(s): ${unresolved.skills.join(', ')}`)
+  if (unresolved.extensions.length) parts.push(`Extension(s): ${unresolved.extensions.join(', ')}`)
+  if (unresolved.mcpServers.length) parts.push(`MCP server(s): ${unresolved.mcpServers.join(', ')}`)
+  if (!parts.length) return undefined
+  const details: string[] = [`Aborted ${action}: unresolved ${parts.join('; ')}.`]
+  if (action === 'update_agent' && options.targetName) {
+    details.push(`Existing resource bindings on "${options.targetName}" were preserved.`)
+  }
+  if (unresolved.mcpServers.length && options.configuredMcp !== undefined) {
+    details.push(`Configured MCP servers: ${options.configuredMcp.length ? options.configuredMcp.join(', ') : 'none'}.`)
+  }
+  details.push('Fix the names or pass force: true to explicitly skip unresolved entries.')
+  return details.join(' ')
 }
 
 function validateRequestedTools(
@@ -218,6 +259,12 @@ function normalizeMemory(input: { enabled: boolean; mode?: string }): ProfileMem
   }
 }
 
+const CREATE_AGENT_FALLBACK_TOOLS: readonly ProfileTool[] = [
+  'read', 'grep', 'find', 'ls', 'list_workspace_files',
+  'list_skills', 'load_skill',
+  'codemode', 'search_tools', 'list_mcp_servers',
+]
+
 const MemoryParam = obj({
   enabled: bool({ description: 'Enable persistent isolated local memory for this agent.' }),
   mode: opt(oneOf(MEMORY_DISCOVERY_MODES, { description: 'Memory tool loading mode (deferred or direct).' })),
@@ -259,12 +306,13 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       name: str({ description: 'Unique agent name (cannot conflict with Chat/Default or existing profiles).' }),
       description: str({ description: 'Short role summary (max 280 chars).' }),
       instructions: str({ description: 'System instructions defining role boundaries, workflow, and output discipline.' }),
-      tools: opt(arr(str(), { description: 'Explicit allowed PROFILE_TOOLS subset. Defaults to least-privilege read/skill discovery if omitted.' })),
+      tools: opt(arr(str(), { description: 'Explicit allowed PROFILE_TOOLS subset. Defaults to read, skill discovery, CodeMode, and MCP discovery/status tools held by the caller if omitted.' })),
       skills: opt(arr(str(), { description: 'Optional skill names or 24-hex IDs to attach.' })),
       mcpServers: opt(arr(str(), { description: 'Optional configured MCP server names to attach.' })),
       extensions: opt(arr(str(), { description: 'Optional Pi extension names or 24-hex IDs to attach.' })),
       memory: opt(MemoryParam),
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
+      force: opt(bool({ description: 'When true, allow skipping unresolved skills, extensions, or mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -288,17 +336,28 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       const caller = existingProfiles.find(profile => profile.id === meta?.profileId)
       const callerTools = new Set<string>(caller?.tools ?? DEFAULT_PROFILE_TOOLS)
 
-      const requestedTools = args.tools ?? ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill']
+      const requestedTools = args.tools ?? CREATE_AGENT_FALLBACK_TOOLS.filter(tool => callerTools.has(tool))
       const toolCheck = validateRequestedTools(requestedTools, callerTools, { targetIsCaller: false })
       if (!toolCheck.ok) return { isError: true, output: [{ type: 'text', text: toolCheck.error }] }
 
-      const [skills, extensions] = await Promise.all([
+      const [skills, extensions, configuredMcp] = await Promise.all([
         deps.listSkills(meta?.workspacePath),
         deps.listExtensions(meta?.workspacePath),
+        configuredMcpServerNames(deps),
       ])
       const skillRes = resolveNamedIds(args.skills ?? [], skills, 'Skill')
       const extRes = resolveNamedIds(args.extensions ?? [], extensions, 'Extension')
-      const mcpRes = resolveMcpNames(args.mcpServers ?? [], Object.keys(deps.store.read().mcp ?? {}))
+      const mcpRes = resolveMcpNames(args.mcpServers ?? [], configuredMcp)
+      const unresolvedError = !args.force
+        ? formatUnresolvedResourcesError(
+            'create_agent',
+            { skills: skillRes.unresolved, extensions: extRes.unresolved, mcpServers: mcpRes.unresolved },
+            { configuredMcp },
+          )
+        : undefined
+      if (unresolvedError) {
+        return { isError: true, output: [{ type: 'text', text: unresolvedError }] }
+      }
       const warnings = [...skillRes.warnings, ...extRes.warnings, ...mcpRes.warnings]
 
       const now = Date.now()
@@ -377,6 +436,7 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
       worktreeDefault: opt(oneOf(PROFILE_WORKTREE_DEFAULTS, { description: 'Default worktree policy (off or new).' })),
       expectedRevision: opt(int({ description: 'Optimistic concurrency guard: revision returned by get_agent.' })),
       confirmProtected: opt(bool({ description: 'Required to update tools or instructions on the reserved default Chat agent (after user confirmation).' })),
+      force: opt(bool({ description: 'When true, allow dropping unresolved skills, extensions, or mcpServers entries instead of aborting.' })),
     }),
     execute: async (args, api, context) => {
       const meta = await deps.getSessionMeta(api.conversationId, context)
@@ -431,33 +491,36 @@ export function agentManagementExtension(deps: AgentManagementDeps) {
         validatedTools = toolCheck.tools
       }
 
-      const [skills, extensions] = await Promise.all([
+      const [skills, extensions, configuredMcp] = await Promise.all([
         deps.listSkills(meta?.workspacePath),
         deps.listExtensions(meta?.workspacePath),
+        args.mcpServers !== undefined ? configuredMcpServerNames(deps) : Promise.resolve<string[]>([]),
       ])
       const warnings: string[] = []
       const changedFields: string[] = []
-      const nextSkillIds = args.skills !== undefined
-        ? (() => {
-            const res = resolveNamedIds(args.skills, skills, 'Skill')
-            warnings.push(...res.warnings)
-            return res.ids
-          })()
+      const skillRes = args.skills !== undefined ? resolveNamedIds(args.skills, skills, 'Skill') : undefined
+      const extRes = args.extensions !== undefined ? resolveNamedIds(args.extensions, extensions, 'Extension') : undefined
+      const mcpRes = args.mcpServers !== undefined ? resolveMcpNames(args.mcpServers, configuredMcp) : undefined
+      const unresolvedError = !args.force
+        ? formatUnresolvedResourcesError(
+            'update_agent',
+            {
+              skills: skillRes?.unresolved ?? [],
+              extensions: extRes?.unresolved ?? [],
+              mcpServers: mcpRes?.unresolved ?? [],
+            },
+            { targetName: target.name, configuredMcp },
+          )
         : undefined
-      const nextExtIds = args.extensions !== undefined
-        ? (() => {
-            const res = resolveNamedIds(args.extensions, extensions, 'Extension')
-            warnings.push(...res.warnings)
-            return res.ids
-          })()
-        : undefined
-      const nextMcp = args.mcpServers !== undefined
-        ? (() => {
-            const res = resolveMcpNames(args.mcpServers, Object.keys(deps.store.read().mcp ?? {}))
-            warnings.push(...res.warnings)
-            return res.names
-          })()
-        : undefined
+      if (unresolvedError) {
+        return { isError: true, output: [{ type: 'text', text: unresolvedError }] }
+      }
+      if (skillRes) warnings.push(...skillRes.warnings)
+      if (extRes) warnings.push(...extRes.warnings)
+      if (mcpRes) warnings.push(...mcpRes.warnings)
+      const nextSkillIds = skillRes?.ids
+      const nextExtIds = extRes?.ids
+      const nextMcp = mcpRes?.names
 
       const now = Date.now()
       const nextRevision = currentRevision + 1

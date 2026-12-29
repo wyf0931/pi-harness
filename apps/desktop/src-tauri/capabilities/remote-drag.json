@@ -21,6 +21,8 @@
     "allow-notification-permission-status",
     "allow-request-notification-permission",
     "allow-send-desktop-notification",
-    "allow-open-notification-settings"
+    "allow-open-notification-settings",
+    "allow-keep-awake-status",
+    "allow-set-keep-awake"
   ]
 }

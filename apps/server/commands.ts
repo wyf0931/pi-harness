@@ -16,17 +16,17 @@ const HANDBOOK_PROMPT = [
   '',
   'Steps:',
   '1. **Scan the workspace first**: Use `list_workspace_files` and read existing project files (`README.md`, `AGENTS.md`, `package.json`, `pyproject.toml`, `docs/`, and existing `HANDBOOK.md` / `PROGRESS.md` if present). Do NOT ask the user for stack, commands, or directory facts already visible in the repo.',
-  '2. **Ask at most 1 concise `ask_user` round (<= 5 structured questions, each with a recommended default)** ONLY for unresolved high-value business decisions that cannot be inferred from the repo or user prompt (for example: primary goal/user, MVP boundary & Non-Goals, data/RAG/privacy constraint, target delivery tier). If `ask_user` is unavailable or the user skips a question, adopt the recommended default and label it `[Assumption]`.',
+  '2. **Ask at most 1 concise `ask_user` round (<= 5 structured questions, each with a recommended default)** ONLY for unresolved high-value business decisions that cannot be inferred from the repo or user prompt (for example: primary goal/user, MVP boundary & Non-Goals, data/privacy/deployment constraint, target delivery tier). If `ask_user` is unavailable or the user skips a question, adopt the recommended default and label it `[Assumption]`.',
   '3. **Write or incrementally update `HANDBOOK.md`** (link existing `AGENTS.md` / `DESIGN.md` / `ARCHITECTURE.md` instead of duplicating them):',
   '   - Project goal, target users, MVP scope & explicit Non-Goals',
   '   - Tech stack, directory/module layout & architecture summary',
   '   - Design system / theme-token reuse rules (if frontend exists)',
-  '   - Exact dev, test, lint, and build commands (plus Python `uv` conventions if applicable)',
+  '   - Exact dev, test, lint, and build commands (matching the repo\'s toolchain)',
   '   - Environment variable **names only** (never secret values or credentials)',
   '   - Artifact index table (stage -> file path -> owner)',
   '4. **Create `PROGRESS.md` if missing** (single-writer status ledger: current stage, `On Track | At Risk | Blocked`, verified deliverables, active `[Assumption]`s, risks, next step). Preserve existing progress entries when updating.',
   '5. **Security**: Never write API keys, tokens, cookies, credentials, or private local paths into either file.',
-  '6. **Reply concisely (<= 200 words)**: summarize what was auto-detected vs confirmed vs assumed, list written file paths, and suggest the next step (e.g., ready to hand off to `Engineering & RAG Squad`).',
+  '6. **Reply concisely (<= 200 words)**: summarize what was auto-detected vs confirmed vs assumed, list written file paths, and suggest the next step (e.g., ready to hand off to `Engineering Squad`).',
 ].join('\n')
 
 const builtins: RegisteredCommand[] = [

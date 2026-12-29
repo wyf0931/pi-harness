@@ -201,7 +201,16 @@ export type NotificationPermissionState =
   | 'authorized'
   | 'denied'
   | 'provisional'
+  | 'timeout'
   | 'unsupported'
+
+export type KeepAwakeSettings = {
+  enabled: boolean
+}
+
+export const DEFAULT_KEEP_AWAKE_SETTINGS: KeepAwakeSettings = {
+  enabled: false,
+}
 
 export type Settings = {
   configured: boolean
@@ -220,6 +229,8 @@ export type Settings = {
   sandboxStatus: SandboxStatus
   telemetry: TelemetrySettings
   notifications: NotificationSettings
+  keepAwake: KeepAwakeSettings
+  hostPlatform: string
   stageRouting: StageRoutingSettings
 }
 export const PROFILE_WORKTREE_DEFAULTS = ['off', 'new'] as const
@@ -875,16 +886,17 @@ export const DEFAULT_PROFILE_TOOLS = [
   'read', 'write', 'edit', 'bash', 'grep', 'find', 'ls',
   'delegate_agent',
   'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user',
+  'codemode', 'search_tools', 'list_mcp_servers',
 ] as const
-// New agents default to the runtime essentials above plus CodeMode. `DEFAULT_PROFILE_TOOLS`
-// stays unchanged so the Default profile and profiles without explicit tools do not gain
-// permissions, and saved profiles / official Registry agents keep their explicit tool lists.
-export const NEW_AGENT_DEFAULT_TOOLS = [...DEFAULT_PROFILE_TOOLS, 'codemode'] as const
+// Default `Chat`, profiles without explicit `tools`, and New Agent share the 17-tool baseline
+// above (files, skills, artifacts, shell + CodeMode, delegation + `ask_user`, and MCP
+// discovery/status). Models, Governance, and System (`AGENT_ADMIN_TOOLS`) remain opt-in;
+// saved profiles with explicit `tools` keep their exact permissions.
+export const NEW_AGENT_DEFAULT_TOOLS = DEFAULT_PROFILE_TOOLS
 export const AGENT_ADMIN_TOOLS = ['get_agent', 'create_agent', 'update_agent', 'update_team'] as const
 export type AgentAdminTool = typeof AGENT_ADMIN_TOOLS[number]
 export const PROFILE_TOOLS = [
-  ...NEW_AGENT_DEFAULT_TOOLS,
-  'search_tools',
+  ...DEFAULT_PROFILE_TOOLS,
   'get_project_cost_report',
   'inspect_session_trace',
   'list_anomaly_sessions',

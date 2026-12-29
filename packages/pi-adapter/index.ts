@@ -1,18 +1,21 @@
 import type { BusyInputMode, CommandRun } from '../protocol/index.ts'
 import { CodemodeSandbox } from '@earendil-works/pi-codemode'
-import type { CodemodeWasmModule } from '@earendil-works/pi-codemode'
+import type { CodemodeJsonSchema, CodemodeWasmModule } from '@earendil-works/pi-codemode'
+import { searchCatalog } from '@earendil-works/pi-codemode/discovery'
 import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
+import type { Context } from '@earendil-works/chord/context'
 import {
-  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, GenerationTask, Harness, hook,
+  AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook, section,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import { obj, oneOf, opt } from '@earendil-works/pi-schema'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
-import { AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
+import { AGENT_ADMIN_TOOLS, AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
 import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
@@ -199,6 +202,83 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   const sandbox = coding ? new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024, ...runtime?.codemode }) : undefined
   const codemode = sandbox && createCodemodeExtension({ sandbox, models: false })
   const auxiliary = createAuxiliaryModelExtensions(modelManager)
+  const osSandbox = new SandboxManager(dirname(file))
+  const mcp = manageMcp(store, registry)
+  const adminToolSet = new Set<string>(AGENT_ADMIN_TOOLS)
+  const resolveSessionContext = async (
+    conversationId: ConversationId,
+    context: Context,
+    reader?: DocumentReader,
+  ) => {
+    const source = reader ?? harness
+    const [scope, info] = await Promise.all([
+      source.snapshot(ProfileScope, conversationId, context),
+      source.snapshot(SessionInfo, conversationId, context),
+    ])
+    const profileId = scope?.profileId ?? info?.profile?.id ?? DEFAULT_PROFILE_ID
+    const profile = listProfiles().find(item => item.id === profileId)
+    return { profile, info }
+  }
+  const formatMcpAlertCode = (status: 'failed' | 'unconfigured' | 'invalid') => (
+    status === 'unconfigured' ? 'UNCONFIGURED' : status === 'invalid' ? 'INVALID_CONFIG' : 'CONNECT_FAILED'
+  )
+  const mcpStatusExt = defineExtension({
+    name: 'mcp-status',
+    sections: [section('mcp-status', async (input, context) => {
+      const { profile } = await resolveSessionContext(input.conversationId, context, input.read)
+      if (!profile?.mcpServers.length) return undefined
+      const statuses = await mcp.statusForServers(profile.mcpServers)
+      const issues = statuses
+        .filter(item => item.status === 'failed' || item.status === 'unconfigured' || item.status === 'invalid')
+        .sort((a, b) => a.name.localeCompare(b.name))
+      if (!issues.length) return undefined
+      const canListMcp = new Set<string>(profile.tools ?? DEFAULT_PROFILE_TOOLS).has('list_mcp_servers')
+      const header = canListMcp
+        ? 'MCP server status alerts (do not grep workspace config files to guess MCP tools; call list_mcp_servers to inspect status):'
+        : 'MCP server status alerts (do not grep workspace config files to guess MCP tools):'
+      return [
+        header,
+        ...issues.map(item => `- ${item.name}: ${formatMcpAlertCode(item.status as 'failed' | 'unconfigured' | 'invalid')} (${item.lastError ?? 'Unavailable'})`),
+      ].join('\n')
+    })],
+  })
+  const listMcpServersExt = defineExtension({
+    name: 'profile-tool-list_mcp_servers',
+    tools: [defineTool({
+      name: 'list_mcp_servers',
+      description: 'Inspect runtime MCP server connection status (name, status, transport, source, toolCount, tools, lastError, mapped) without exposing credentials or secrets.',
+      parameters: obj({
+        scope: opt(oneOf(['profile', 'all'] as const, { description: 'Show servers mapped to this profile (default). "all" requires a top-level session with agent-admin permissions.' })),
+      }),
+      replay: 'safe',
+      execute: async (args, api, context) => {
+        const { profile, info } = await resolveSessionContext(api.conversationId, context)
+        const mappedServers = profile?.mcpServers ?? []
+        const mappedSet = new Set(mappedServers)
+        const profileTools = profile?.tools ?? DEFAULT_PROFILE_TOOLS
+        const canInspectAll = !info?.internal
+          && !info?.automation
+          && !info?.evalRunId
+          && profileTools.some(tool => adminToolSet.has(tool))
+        const requestedAll = args.scope === 'all'
+        const effectiveScope = requestedAll && canInspectAll ? 'all' : 'profile'
+        const scopeRestricted = requestedAll && !canInspectAll
+        const names = effectiveScope === 'all'
+          ? [...new Set([...(await mcp.list()).servers.map(server => server.name), ...mappedServers])].sort((a, b) => a.localeCompare(b))
+          : [...mappedServers].sort((a, b) => a.localeCompare(b))
+        const statuses = await mcp.statusForServers(names)
+        const payload = {
+          scope: effectiveScope,
+          ...(scopeRestricted ? {
+            scopeRestricted: true,
+            note: 'scope="all" requires a top-level interactive session with agent-admin permissions; showing only servers mapped to this profile.',
+          } : {}),
+          servers: statuses.map(server => ({ ...server, mapped: mappedSet.has(server.name) })),
+        }
+        return { output: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] }
+      },
+    })],
+  })
   const baseToolSearch = createToolSearchTool()
   const toolSearch = defineExtension({
     name: 'tool-search',
@@ -208,9 +288,65 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       description: baseToolSearch.description
         .replaceAll(TOOL_SEARCH_TOOL_NAME, 'search_tools')
         .replace('such as tools of MCP servers', 'such as MCP server tools or persistent memory tools'),
+      execute: async (args, api, context) => {
+        const parsedArgs = args as Parameters<typeof baseToolSearch.execute>[0]
+        const result = await baseToolSearch.execute(parsedArgs, api as Parameters<typeof baseToolSearch.execute>[1], context)
+        if ('kind' in result) return result
+        const loaded = ((result.details as { loaded?: string[] } | undefined)?.loaded) ?? []
+        const [{ profile }, agent] = await Promise.all([
+          resolveSessionContext(api.conversationId, context),
+          api.agent(context),
+        ])
+        const statuses = profile?.mcpServers.length ? await mcp.statusForServers(profile.mcpServers) : []
+        const unavailable = statuses
+          .filter(item => item.status === 'failed' || item.status === 'unconfigured' || item.status === 'invalid')
+          .sort((a, b) => a.name.localeCompare(b.name))
+        const notes: string[] = []
+        if (loaded.length === 0) {
+          // Only search already-loaded deferred-origin tools (e.g. MCP / memory) using the same BM25
+          // engine as pi-durable's tool_search, avoiding false positives from always-on core tools.
+          const activeDeferred = agent.tools
+            .filter(tool => tool.deferred === true)
+            .map(tool => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.parameters as CodemodeJsonSchema,
+            }))
+          if (activeDeferred.length > 0) {
+            const activeMatches = searchCatalog(
+              { tools: activeDeferred, namespaces: [] },
+              parsedArgs.query,
+              parsedArgs.limit ?? 8,
+            ).map(tool => tool.name)
+            if (activeMatches.length > 0) {
+              notes.push(`Already active matching tools (no need to load via search_tools): ${activeMatches.join(', ')}.`)
+            }
+          }
+        }
+        if (unavailable.length > 0) {
+          const canListMcp = agent.tools.some(tool => tool.name === 'list_mcp_servers')
+          const summary = unavailable.map(item => `${item.name} (${item.lastError ?? formatMcpAlertCode(item.status as 'failed' | 'unconfigured' | 'invalid')})`).join('; ')
+          notes.push(
+            canListMcp
+              ? `Unavailable mapped MCP servers: ${summary}. Call list_mcp_servers for full status.`
+              : `Unavailable mapped MCP servers: ${summary}.`,
+          )
+        }
+        if (!notes.length) return result
+        const baseText = (result.output ?? [])
+          .filter((item): item is { type: 'text'; text: string } => item.type === 'text')
+          .map(item => item.text)
+          .join('\n')
+        return {
+          ...result,
+          output: [{ type: 'text', text: [baseText, ...notes].filter(Boolean).join('\n') }],
+        }
+      },
     }],
   })
   registry.install(toolSearch)
+  registry.install(listMcpServersExt)
+  registry.install(mcpStatusExt)
   const memory = manageMemory(dirname(file), store, async (conversationId, context) => {
     const [scope, info] = await Promise.all([
       harness.snapshot(ProfileScope, conversationId, context),
@@ -231,8 +367,6 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     registry.install(codemode)
     for (const extension of Object.values(auxiliary)) registry.install(extension)
   }
-  const osSandbox = new SandboxManager(dirname(file))
-  const mcp = manageMcp(store, registry)
   const piExtensions = managePiExtensions(store, registry, sessionWorkspaces, {
     resolveSandbox(workspaceRoot) {
       const allWorkspaces = sessionWorkspaces()
@@ -381,6 +515,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
     await configure(tx, child, {
       model: effectiveModel, thinkingLevel,
+      // Reset modelTools so delegated/team children never inherit deferred tools loaded in the parent conversation.
+      modelTools: null,
       extensions: extensionsFor(profile, workspacePath, {
         allowAskUser,
         allowSubagents,
@@ -738,6 +874,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     listTeams: () => store.read().teams ?? [],
     listSkills: async workspacePath => readSkills(workspacePath),
     listExtensions: async workspacePath => (await piExtensions.list(workspacePath)).map(item => ({ id: item.id, name: item.name })),
+    listMcpServers: async () => (await mcp.list()).servers,
     getSessionMeta: async (conversationId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
       if (!info) return undefined
@@ -791,6 +928,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
       ...(needsToolSearch ? [toolSearch] : []),
+      ...(selection.has('list_mcp_servers') ? [listMcpServersExt] : []),
+      ...(profile.mcpServers.length > 0 ? [mcpStatusExt] : []),
       ...(memoryEnabled ? [memoryDeferred ? memory.deferredExtension : memory.directExtension] : []),
       ...mcp.forServers(profile.mcpServers, deferred),
       ...piExtensions.forProfile(profile, workspacePath), thinkingTrace]
@@ -2540,7 +2679,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           const recent = await harness.commit(async tx =>
             tx.scanEntries({ conversationId: sessionId, order: 'descending' }, 20), ctx)
           const runEntry = recent.items.find(entry => entry.kind === TeamRunEntry.kind)
-          const data = runEntry?.data as { status?: string; requestId?: string; at?: number; budgetExceededReason?: string } | undefined
+          const data = runEntry?.data as {
+            status?: string
+            requestId?: string
+            at?: number
+            startedAt?: number
+            budgetExceededReason?: string
+          } | undefined
           if (!data || data.status === 'working') return
           let kind: DesktopNotificationEventKind = 'team_succeeded'
           let reason: string | undefined
@@ -2553,7 +2698,18 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             kind = 'team_failed'
             reason = 'runtime-failed'
           }
-          const durationMs = teamDoc?.active?.startedAt && data.at ? Math.max(0, data.at - teamDoc.active.startedAt) : undefined
+          // Prefer startedAt persisted on the terminal entry (state.active is deleted before append);
+          // fall back to the matching working entry for historical runs.
+          const workingEntry = data.requestId
+            ? recent.items.find(entry => {
+              if (entry.kind !== TeamRunEntry.kind) return false
+              const item = entry.data as { status?: string; requestId?: string; at?: number } | undefined
+              return item?.status === 'working' && item.requestId === data.requestId
+            })
+            : undefined
+          const workingAt = (workingEntry?.data as { at?: number } | undefined)?.at
+          const startedAt = data.startedAt ?? workingAt ?? teamDoc?.active?.startedAt
+          const durationMs = startedAt && data.at ? Math.max(0, data.at - startedAt) : undefined
           const runKey = data.requestId ?? String(runEntry?.id ?? data.at ?? 'latest')
           publish(buildNotificationEvent({
             dedupeKey: `team:${sessionId}:run:${runKey}:${kind}`,
@@ -2621,8 +2777,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         if (candidates.length > 0) {
           await harness.commit(async tx => {
             for (const id of candidates) {
-              const info = await tx.doc(SessionInfo, id)
-              if (info.internal && info.parent !== undefined) expanded.add(info.parent)
+              let currentId: ConversationId | undefined = id
+              for (let depth = 0; depth < 8 && currentId !== undefined; depth += 1) {
+                const info: Readonly<SessionInfoData> = await tx.doc(SessionInfo, currentId)
+                if (!info.internal || info.parent === undefined) break
+                expanded.add(info.parent)
+                currentId = info.parent
+              }
             }
           }, ctx)
         }

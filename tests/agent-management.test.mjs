@@ -67,6 +67,15 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
       return sseReply(response, model, { content: 'WORKER_V2_OK' }, 'stop', usage)
     }
 
+    await writeFile(temporary.mcpConfig, JSON.stringify({
+      mcpServers: {
+        pi_only_server: {
+          command: process.execPath,
+          args: [temporary.mcpScript, join(temporary.paths[0], 'example.txt')],
+        },
+      },
+    }))
+
     if (sys.includes('CHIEF_ADMIN_MARKER')) {
       observed.adminTools = toolNames
       const step = tr.length
@@ -78,7 +87,18 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
         { name: 'create_agent', args: { name: 'Evil', description: 'bad', instructions: 'bad', tools: ['read', 'create_agent'] } },
         // 2: escalating missing caller tool (bash) rejected
         { name: 'create_agent', args: { name: 'EscalateBash', description: 'bad', instructions: 'bad', tools: ['read', 'bash'] } },
-        // 3: valid create with known skill + missing MCP warning
+        // 3: create with unresolved MCP server aborts without force
+        {
+          name: 'create_agent',
+          args: {
+            name: 'Aborted Specialist',
+            description: 'Should abort',
+            instructions: 'NOPE',
+            tools: ['read'],
+            mcpServers: ['missing-mcp'],
+          },
+        },
+        // 4: valid create with known skill + missing MCP warning (explicit force: true)
         {
           name: 'create_agent',
           args: {
@@ -88,22 +108,35 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
             tools: ['read', 'grep'],
             skills: ['demo-audit-skill', 'nonexistent-skill'],
             mcpServers: ['missing-mcp'],
+            force: true,
           },
         },
-        // 4: self-modification blocked
+        // 5: self-modification blocked
         { name: 'update_agent', args: { agent: 'Chief Admin', description: 'self edit' } },
-        // 5: default Chat protected update blocked without confirmProtected
+        // 6: default Chat protected update blocked without confirmProtected
         { name: 'update_agent', args: { agent: 'Chat', instructions: 'hacked' } },
-        // 6: get_agent returns full detail + skill mapping + audit
+        // 7: get_agent returns full detail + skill mapping + audit
         { name: 'get_agent', args: { agent: 'Eval Specialist' } },
-        // 7: stale expectedRevision conflict
+        // 8: stale expectedRevision conflict
         { name: 'update_agent', args: { agent: 'Eval Specialist', description: 'stale', expectedRevision: 99 } },
-        // 8: valid partial update with expectedRevision 1
+        // 9: valid partial update with expectedRevision 1
         { name: 'update_agent', args: { agent: 'Eval Specialist', instructions: 'SMOKE_WORKER_MARKER v2', expectedRevision: 1 } },
-        // 9: list_agents includes new agent
+        // 10: update_agent resolves pi-source MCP server (no false negative)
+        { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server'], expectedRevision: 2 } },
+        // 11: update_agent aborts unresolved mcpServers and preserves existing value
+        { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server', 'nonexistent-mcp'], expectedRevision: 3 } },
+        // 12: update_agent symmetrically aborts unresolved skills & extensions and preserves existing bindings
+        { name: 'update_agent', args: { agent: 'Eval Specialist', skills: ['demo-audit-skill', 'ghost-skill'], extensions: ['ghost-ext'], expectedRevision: 3 } },
+        // 13: update_agent with force: true explicitly drops unresolved mcpServers with warning
+        { name: 'update_agent', args: { agent: 'Eval Specialist', mcpServers: ['pi_only_server', 'nonexistent-mcp'], expectedRevision: 3, force: true } },
+        // 14: get_agent confirms pi_only_server and demo-audit-skill were preserved
+        { name: 'get_agent', args: { agent: 'Eval Specialist' } },
+        // 15: list_agents includes new agent
         { name: 'list_agents', args: {} },
-        // 10: delegate_agent verifies child cannot see admin tools
+        // 16: delegate_agent verifies child cannot see admin tools
         { name: 'delegate_agent', args: { agent: 'Eval Specialist', task: 'Run smoke check.' } },
+        // 17: create_agent with omitted tools uses baseline fallback filtered by callerTools
+        { name: 'create_agent', args: { name: 'Default Fallback Agent', description: 'Fallback baseline', instructions: 'FALLBACK_MARKER' } },
       ]
       if (step < calls.length) {
         return sseReply(response, model, {
@@ -162,7 +195,7 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
         name: 'Chief Admin',
         description: 'Governance leader',
         instructions: 'CHIEF_ADMIN_MARKER',
-        tools: ['read', 'grep', 'list_agents', 'delegate_agent', 'get_agent', 'create_agent', 'update_agent'],
+        tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'codemode', 'search_tools', 'list_mcp_servers', 'list_agents', 'delegate_agent', 'get_agent', 'create_agent', 'update_agent'],
         skillIds: [],
         mcpServers: [],
       },
@@ -179,23 +212,43 @@ test('Agent management tools enforce opt-in gating, anti-escalation, concurrency
     assert.match(observed.results[0], /reserved/i)
     assert.match(observed.results[1], /Security boundary/i)
     assert.match(observed.results[2], /Privilege escalation blocked/i)
-    const createdPayload = JSON.parse(observed.results[3])
+    assert.match(observed.results[3], /Aborted create_agent: unresolved MCP server\(s\): missing-mcp/i)
+    const createdPayload = JSON.parse(observed.results[4])
     assert.equal(createdPayload.status, 'created')
     assert.equal(createdPayload.profile.name, 'Eval Specialist')
     assert.equal(createdPayload.profile.skills[0].name, 'demo-audit-skill')
     assert.ok(createdPayload.warnings.some(w => w.includes('nonexistent-skill')))
     assert.ok(createdPayload.warnings.some(w => w.includes('missing-mcp')))
-    assert.match(observed.results[4], /Self-modification blocked/i)
-    assert.match(observed.results[5], /Default Chat agent protection/i)
-    const gotPayload = JSON.parse(observed.results[6])
+    assert.match(observed.results[5], /Self-modification blocked/i)
+    assert.match(observed.results[6], /Default Chat agent protection/i)
+    const gotPayload = JSON.parse(observed.results[7])
     assert.equal(gotPayload.revision, 1)
     assert.ok(gotPayload.recentAudit.length >= 1)
-    assert.match(observed.results[7], /Conflict/i)
-    const updatedPayload = JSON.parse(observed.results[8])
+    assert.match(observed.results[8], /Conflict/i)
+    const updatedPayload = JSON.parse(observed.results[9])
     assert.equal(updatedPayload.revision, 2)
     assert.deepEqual(updatedPayload.changedFields, ['instructions'])
-    assert.match(observed.results[9], /Eval Specialist/)
-    assert.match(observed.results[10], /WORKER_V2_OK/)
+    const mcpUpdatedPayload = JSON.parse(observed.results[10])
+    assert.equal(mcpUpdatedPayload.revision, 3)
+    assert.deepEqual(mcpUpdatedPayload.diff.after.mcpServers, ['pi_only_server'])
+    assert.match(observed.results[11], /Aborted update_agent: unresolved MCP server\(s\): nonexistent-mcp/i)
+    assert.match(observed.results[12], /Aborted update_agent: unresolved Skill\(s\): ghost-skill; Extension\(s\): ghost-ext/i)
+    const forcedUpdate = JSON.parse(observed.results[13])
+    assert.equal(forcedUpdate.revision, 4)
+    assert.deepEqual(forcedUpdate.diff.after.mcpServers, ['pi_only_server'])
+    assert.ok(forcedUpdate.warnings.some(w => w.includes('nonexistent-mcp')))
+    const preservedPayload = JSON.parse(observed.results[14])
+    assert.deepEqual(preservedPayload.mcpServers, ['pi_only_server'])
+    assert.deepEqual(preservedPayload.skills.map(s => s.name), ['demo-audit-skill'])
+    assert.match(observed.results[15], /Eval Specialist/)
+    assert.match(observed.results[16], /WORKER_V2_OK/)
+    const fallbackCreated = JSON.parse(observed.results[17])
+    assert.equal(fallbackCreated.status, 'created')
+    assert.deepEqual(fallbackCreated.profile.tools, [
+      'read', 'grep', 'find', 'ls', 'list_workspace_files',
+      'list_skills', 'load_skill',
+      'codemode', 'search_tools', 'list_mcp_servers',
+    ])
 
     // Delegated child MUST NOT receive admin tools
     assert.equal(observed.childTools.includes('get_agent'), false)

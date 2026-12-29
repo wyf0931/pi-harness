@@ -90,7 +90,7 @@ export function EvalGovernanceTab({
     }
   }
 
-  return <div className="eval-tabpanel">
+  return <div className="eval-tabpanel eval-governance">
     <div className="eval-toolbar">
       <p className="control-muted">{t('evals.gov.intro')}</p>
       <div className="eval-card-actions">

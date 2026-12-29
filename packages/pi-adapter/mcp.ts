@@ -10,7 +10,18 @@ import {
   StdioTransport, StreamableHttpTransport, toLlmContent, validateMcpServerConfig,
 } from '@earendil-works/pi-mcp'
 import type { McpConfig, McpServer, McpServerDetails, McpUpdateInput } from '../protocol/index.ts'
+import { resolveCliExecutable } from './cli-path.ts'
 import type { PreferenceStore } from './preferences.ts'
+
+export type McpServerRuntimeStatus = {
+  name: string
+  status: 'connected' | 'failed' | 'unconfigured' | 'invalid' | 'idle'
+  transport: 'stdio' | 'http' | 'unknown'
+  source: 'harness' | 'pi' | 'unconfigured'
+  toolCount: number
+  tools: string[]
+  lastError: string | null
+}
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const DEFAULT_STDIO_CONNECT_TIMEOUT_MS = 60_000
@@ -182,9 +193,11 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
           expandedCommand = expand(checked.config.command)
           const expandedEnv = expandValues(checked.config.env)
           secrets.push(...Object.values(expandedEnv))
+          const mergedEnv = { ...env, ...expandedEnv }
+          const resolvedCli = resolveCliExecutable(expandedCommand, { env: mergedEnv })
           stdioTransport = new StdioTransport({
-            command: expandedCommand, args: checked.config.args?.map(expand),
-            cwd: checked.config.cwd, inheritEnv: false, env: { ...env, ...expandedEnv },
+            command: resolvedCli.resolvedPath ?? expandedCommand, args: checked.config.args?.map(expand),
+            cwd: checked.config.cwd, inheritEnv: false, env: { ...mergedEnv, ...(resolvedCli.env.PATH ? { PATH: resolvedCli.env.PATH } : {}) },
           })
           await client.connect(stdioTransport)
         }
@@ -201,8 +214,17 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
                 const result = await client.callTool(tool.name, args as Record<string, unknown>, { signal: context.abortSignal })
                 const limited = await limitMcpContent(toLlmContent(result))
                 return { output: limited.content, isError: result.isError === true }
-              } catch {
-                return { output: [{ type: 'text', text: 'The MCP server could not complete this tool call.' }], isError: true }
+              } catch (callError) {
+                const detail = callError instanceof Error ? sanitizeDiagnostic(callError.message, secrets) : ''
+                return {
+                  output: [{
+                    type: 'text',
+                    text: detail
+                      ? `MCP server "${name}" could not complete tool "${tool.name}": ${detail}`
+                      : `MCP server "${name}" could not complete tool "${tool.name}".`,
+                  }],
+                  isError: true,
+                }
               }
             },
           })
@@ -273,9 +295,76 @@ export function manageMcp(store: PreferenceStore, registry: Registry) {
     return { servers: catalog.sort((a, b) => a.name.localeCompare(b.name)), issue: failures.get('@import') }
   }
 
+  async function statusForServers(names: readonly string[]): Promise<McpServerRuntimeStatus[]> {
+    const unique = [...new Set(names.map(name => name.trim()).filter(Boolean))]
+    if (!unique.length) return []
+    const entries = await configs()
+    return unique.map((name): McpServerRuntimeStatus => {
+      const item = entries.get(name)
+      if (!item) {
+        return {
+          name,
+          status: 'unconfigured',
+          transport: 'unknown',
+          source: 'unconfigured',
+          toolCount: 0,
+          tools: [],
+          lastError: 'MCP server is not configured locally.',
+        }
+      }
+      const config = validateMcpServerConfig(name, item.config)
+      if (config.kind === 'invalid') {
+        return {
+          name,
+          status: 'invalid',
+          transport: 'unknown',
+          source: item.source,
+          toolCount: 0,
+          tools: [],
+          lastError: 'Invalid server configuration',
+        }
+      }
+      const instance = instances.get(name)
+      if (instance?.fingerprint === fingerprint(item.config)) {
+        const tools = instance.tools.map(tool => tool.name)
+        return {
+          name,
+          status: 'connected',
+          transport: config.kind,
+          source: item.source,
+          toolCount: tools.length,
+          tools,
+          lastError: null,
+        }
+      }
+      const issue = failures.get(name)
+      if (issue) {
+        return {
+          name,
+          status: 'failed',
+          transport: config.kind,
+          source: item.source,
+          toolCount: 0,
+          tools: [],
+          lastError: issue,
+        }
+      }
+      return {
+        name,
+        status: 'idle',
+        transport: config.kind,
+        source: item.source,
+        toolCount: 0,
+        tools: [],
+        lastError: null,
+      }
+    })
+  }
+
   return {
     forServers: (names: string[], deferred: boolean) => names.map(name => serverExtension(name, deferred)),
     ensureForServers,
+    statusForServers,
     issue: (name: string) => failures.get(name),
     async start() {
       const prefs = store.read()

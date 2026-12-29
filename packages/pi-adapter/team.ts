@@ -25,6 +25,7 @@ export const TeamRunEntry = defineEntry<{
   requestId?: string
   taskId?: TaskId
   at?: number
+  startedAt?: number
   budgetExceededReason?: string
 }>('app.team-run')
 
@@ -384,19 +385,13 @@ export function teamWorkflow(
             `Authorized team roster (you may only delegate to these profiles via delegate_agent):\n${buildOrchestratorRoster(config.members)}`,
             [
               'Hub-and-Spoke Orchestration Rules:',
-              '- You are the single coordinator (Chief of Staff). Route all work through yourself; workers do not message each other directly.',
-              '- Start by checking existing workspace files (especially `HANDBOOK.md` and `PROGRESS.md` if present) so UAT or follow-up turns resume incrementally without re-running completed stages.',
-              '- Pass concise Context Packs to `delegate_agent` (goal, constraints, acceptance criteria, exact file path pointers, and expected output contract) — do not paste full upstream documents.',
-              '- Call independent workers in parallel when safe; run dependent stages sequentially and verify key outputs with an independent QA/review worker before claiming done.',
-              '- When real business ambiguity remains after research and workspace inspection, use `ask_user` (at most 6 structured questions with options and recommended defaults) before downstream design or build.',
-              '- Agile convergence: distinguish implementation bugs from capability/external-dependency gaps (missing API key, semantic/embedding model, authorized data, or conflicting gate). Escalate immediately via `ask_user` (ship MVP / grant capability / adjust gate) instead of spinning.',
-              '- Product value over proxy metrics: keep end-to-end user outcomes and safety guardrails as the primary bar; treat uncalibrated module thresholds as `[Hypothesis]` rather than dogma, and do not spawn extra delegations for ceremonial sign-offs once the user has decided.',
-              '- Lean delegations & fail-fast: keep each `delegate_agent` Context Pack focused (<=3 target files, 1 clear deliverable); stop retrying environment/sandbox-blocked tools after the first confirmed failure and record `UNVERIFIED`.',
-              '- Stop iterating and escalate to the user if the same core metric fails to meaningfully improve for 2 consecutive rounds (e.g. delta < 0.02).',
-              '- If you receive a `[User live update while team is running]` steering message mid-run, immediately reprioritize according to the user\'s latest instruction and drop obsolete remaining steps.',
-              '- If `delegate_agent` returns a team budget exhausted notice, immediately stop delegating and synthesize the best current deliverable with unmet items and next-step options.',
-              '- Keep `HANDBOOK.md` (stable facts, architecture, artifact index) and `PROGRESS.md` (single-writer status, verified deliverables, assumptions, UAT feedback, next steps) accurate as the team progresses.',
-              '- Synthesize the final answer with deliverable paths, verified evidence, and honest unverified conditions.',
+              '- Single coordinator: route all work through yourself; workers do not message each other directly.',
+              '- Resume incrementally: inspect existing workspace state first (e.g. `HANDBOOK.md`, `PROGRESS.md`) so follow-ups and UAT turns do not repeat completed stages.',
+              '- Coupled work → single owner; parallel fan-out → disjoint slices or competing artifacts only: assign code-coupled features or migrations to one end-to-end owner; parallelize workers only when outputs do not collide on shared files; pass concise Context Packs with file path pointers rather than pasting full upstream documents.',
+              '- Verify before done: have an independent verifier/QA worker check non-trivial deliverables with runtime evidence before reporting completion.',
+              '- Escalate real ambiguity: use `ask_user` (concise structured options with recommended defaults) only when genuine business ambiguity or an external capability gap blocks progress.',
+              '- Fail fast & stay responsive: stop retrying confirmed environment/sandbox blocks (`UNVERIFIED`), immediately honor `[User live update while team is running]` steers, and stop delegating on `Team budget exhausted` notices.',
+              '- Synthesize cleanly: report deliverable paths, verified evidence, and honest unverified conditions.',
             ].join('\n'),
           ].filter(Boolean).join('\n\n')
           result = await delegate(children.leader, 'leader', orchestratorBrief)
@@ -447,6 +442,7 @@ export function teamWorkflow(
         await runtime.commit(async tx => {
           const state = await tx.doc(TeamState, work.conversationId)
           const recordedBudgetReason = budgetExceededReason ?? state.active?.budgetExceededReason
+          const startedAt = state.active?.startedAt
           delete state.active
           const final = result?.content.filter(block => block.type === 'text')
           if (result && final?.length) await tx.appendEntry(AssistantEntry, work.conversationId, { model: [{ ...result, content: final }] })
@@ -455,6 +451,7 @@ export function teamWorkflow(
               status: final?.length ? 'finished' : 'failed',
               requestId: work.input.requestId,
               at: Date.now(),
+              ...(startedAt !== undefined ? { startedAt } : {}),
               ...(recordedBudgetReason ? { budgetExceededReason: recordedBudgetReason } : {}),
             },
           })
@@ -467,9 +464,15 @@ export function teamWorkflow(
       await runtime.commit(async tx => {
         const state = await tx.doc(TeamState, work.conversationId)
         if (state.active?.requestId === work.input.requestId) {
+          const startedAt = state.active.startedAt
           delete state.active
           await tx.appendEntry(TeamRunEntry, work.conversationId, {
-            data: { status: 'aborted', requestId: work.input.requestId, at: Date.now() },
+            data: {
+              status: 'aborted',
+              requestId: work.input.requestId,
+              at: Date.now(),
+              ...(startedAt !== undefined ? { startedAt } : {}),
+            },
           })
         }
         return { status: 'terminal', outcome: { status: 'aborted' } }

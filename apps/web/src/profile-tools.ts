@@ -3,7 +3,7 @@ import type { McpServer, PiExtension, ProfileTool, Skill } from '../../../packag
 import { translate } from './i18n/index.ts'
 import type { Locale, MessageKey } from './i18n/index.ts'
 
-export type ProfileToolGroupId = 'read' | 'write' | 'script' | 'delegation' | 'discovery' | 'models' | 'system' | 'other'
+export type ProfileToolGroupId = 'read' | 'write' | 'discovery' | 'delegation' | 'script' | 'models' | 'governance' | 'system' | 'other'
 
 export type ProfileToolGroup<T extends string = ProfileTool> = {
   id: ProfileToolGroupId
@@ -23,10 +23,9 @@ type ToolCategoryDefinition = {
  * Functional groups for built-in Profile tools.
  *
  * Cross-category rule: each tool is assigned to one primary group based on its main
- * user-facing capability so entries are never duplicated across groups (`codemode` in
- * Script, `search_tools` in Discovery, `generate_image` and `classify_text` in Models).
- * Workspace overview / skill tools live with Read, `publish_artifact` with Write, and
- * `list_agents` with Delegation instead of a separate System group.
+ * user-facing capability so entries are never duplicated across groups.
+ * The five core baseline groups (Read, Write, Skills & MCP, Delegation, Script) appear
+ * first, followed by opt-in specialized groups (Models, Governance, System).
  *
  * Uncategorized rule: any tool not matched by an explicit category is collected once
  * into a trailing `Other` group (omitted when empty) so new tools stay discoverable.
@@ -35,20 +34,20 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
   {
     id: 'read',
     label: 'Read',
-    description: 'Read files, search, and load skills',
-    tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events'],
+    description: 'Read and search workspace files',
+    tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files'],
   },
   {
     id: 'write',
     label: 'Write',
     description: 'Create, edit, and publish workspace files',
-    tools: ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'],
+    tools: ['write', 'edit', 'publish_artifact'],
   },
   {
-    id: 'script',
-    label: 'Script',
-    description: 'Run shell commands and sandbox scripts',
-    tools: ['bash', 'codemode'],
+    id: 'discovery',
+    label: 'Skills & MCP',
+    description: 'Load skills, discover tools, and inspect MCP servers',
+    tools: ['list_skills', 'load_skill', 'search_tools', 'list_mcp_servers'],
   },
   {
     id: 'delegation',
@@ -57,10 +56,10 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     tools: ['delegate_agent', 'list_agents', 'ask_user'],
   },
   {
-    id: 'discovery',
-    label: 'Discovery',
-    description: 'Find MCP and memory tools',
-    tools: ['search_tools'],
+    id: 'script',
+    label: 'Script',
+    description: 'Run shell commands and sandbox scripts',
+    tools: ['bash', 'codemode'],
   },
   {
     id: 'models',
@@ -69,9 +68,15 @@ export const PROFILE_TOOL_CATEGORIES: readonly ToolCategoryDefinition[] = [
     tools: ['generate_image', 'classify_text'],
   },
   {
+    id: 'governance',
+    label: 'Governance',
+    description: 'Audit traces, costs, anomalies, and briefings (opt-in)',
+    tools: ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'],
+  },
+  {
     id: 'system',
     label: 'System',
-    description: 'High-privilege agent management (opt-in only)',
+    description: 'Manage agents and teams (opt-in, top-level only)',
     tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   },
 ]
@@ -104,6 +109,7 @@ export const PROFILE_TOOL_LABEL_KEYS: Record<ProfileTool, MessageKey> = {
   list_agents: 'profiles.toolLabelListAgents',
   ask_user: 'profiles.toolLabelAskUser',
   search_tools: 'profiles.toolLabelSearchTools',
+  list_mcp_servers: 'profiles.toolLabelListMcpServers',
   generate_image: 'profiles.toolLabelImage',
   classify_text: 'profiles.toolLabelDecision',
   get_agent: 'profiles.toolLabelGetAgent',

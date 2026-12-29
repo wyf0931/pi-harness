@@ -1,4 +1,4 @@
-import type { BusyInputMode, GuardrailPolicy, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, GuardrailPolicy, KeepAwakeSettings, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, TurnLimits } from '../../../packages/protocol/index.ts'
 import type { ModelPickerProps } from './ModelPicker.tsx'
 import type { GitPanelProps, TopbarGitBadgeProps, WorktreePickerProps } from './GitPanel.tsx'
 import { Context } from '@deepseek-ai/cordis'
@@ -58,7 +58,7 @@ type Slots = {
   'sidebar.footer': SidebarLinks
   'sidebar.workspaces': WorkspaceSidebarProps
   'control.page': ControlProps
-  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; notifications: NotificationSettings; notificationsChanged: (next: NotificationSettings) => void; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; activeSessionsCount?: number; updateFocusNonce?: number; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
+  'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; notifications: NotificationSettings; notificationsChanged: (next: NotificationSettings) => void; keepAwake: KeepAwakeSettings; keepAwakeChanged: (next: KeepAwakeSettings) => void; hostPlatform: string; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; activeSessionsCount?: number; updateFocusNonce?: number; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
   'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands' | 'discover'> }
   'transcript.tool': { message: ToolMessage }

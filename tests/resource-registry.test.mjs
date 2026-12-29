@@ -167,11 +167,14 @@ if (cmd === 'install') {
     }
     const kiss = cmdCatalog.json.entries.find(e => e.name === 'kiss')
     const outlines = cmdCatalog.json.entries.find(e => e.name === 'outlines')
-    assert.ok(kiss && outlines)
+    const zpdDaily = cmdCatalog.json.entries.find(e => e.name === 'zpd-daily')
+    assert.ok(kiss && outlines && zpdDaily)
     assert.match(kiss.payload.body, /KISS/)
     assert.match(outlines.payload.body, /Markdown/)
+    assert.match(zpdDaily.payload.body, /zpd-blindspot-briefing/)
+    assert.equal(zpdDaily.installRef, 'official/command-zpd-daily@1.0.0')
 
-    for (const entry of [kiss, outlines]) {
+    for (const entry of [kiss, outlines, zpdDaily]) {
       const inst = await apiJson(host.url, '/api/registry/command/install', {
         name: entry.name,
         description: entry.description,
@@ -187,6 +190,7 @@ if (cmd === 'install') {
     const cmdsAfter = await apiJson(host.url, `/api/commands/catalog?workspace=${workspaceId}`)
     assert.ok(cmdsAfter.json.commands.some(c => c.name === 'kiss'))
     assert.ok(cmdsAfter.json.commands.some(c => c.name === 'outlines'))
+    assert.ok(cmdsAfter.json.commands.some(c => c.name === 'zpd-daily'))
 
     const uninstCmd = await apiJson(host.url, '/api/registry/command/uninstall', { name: 'outlines' })
     assert.equal(uninstCmd.status, 200)
@@ -351,15 +355,19 @@ if (cmd === 'install') {
       'coder',
       'Chief of Staff',
       'QA & Eval Engineer',
+      'Inspector',
+      'Learning Buddy',
     ]
     assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
     for (const name of expectedAgents) assert.ok(agents[name], `missing agent ${name}`)
     assert.equal(agents.Chat.installed, true)
-    assert.equal(agents.Chat.installRef, 'official/agent-chat@1.1.0')
+    assert.equal(agents.Chat.installRef, 'official/agent-chat@1.2.0')
     assert.equal(agents.Chat.payload.tools.includes('ask_user'), true)
     assert.equal(agents.Chat.payload.tools.includes('delegate_agent'), true)
     assert.equal(agents.Chat.payload.tools.includes('search_tools'), true)
+    assert.equal(agents.Chat.payload.tools.includes('codemode'), true)
+    assert.equal(agents.Chat.payload.tools.includes('list_mcp_servers'), true)
     assert.deepEqual(agents.Chat.payload.recommendedSkills, ['shared-context-protocol'])
     assert.deepEqual(agents.Chat.payload.recommendedMcpServers, [])
     assert.deepEqual(agents.Researcher.payload.recommendedMcpServers, ['deepseek-tools', 'chrome-devtools'])
@@ -372,11 +380,23 @@ if (cmd === 'install') {
     assert.deepEqual(agents.coder.payload.recommendedMcpServers, ['chrome-devtools', 'deepseek-tools'])
     assert.deepEqual(agents['Chief of Staff'].payload.recommendedMcpServers, [])
     assert.deepEqual(agents['QA & Eval Engineer'].payload.recommendedMcpServers, ['chrome-devtools'])
+    assert.deepEqual(agents.Inspector.payload.recommendedMcpServers, [])
+    assert.deepEqual(agents['Learning Buddy'].payload.recommendedMcpServers, ['deepseek-tools'])
+    assert.deepEqual(agents['Learning Buddy'].payload.memory, { enabled: true, mode: 'deferred' })
+    assert.ok(agents['Learning Buddy'].payload.tools.includes('ask_user'))
+    assert.ok(agents['Learning Buddy'].payload.tools.includes('publish_artifact'))
+    assert.ok(agents['Learning Buddy'].payload.tools.includes('delegate_agent'))
+    assert.equal(agents['Learning Buddy'].payload.tools.includes('bash'), false)
+    assert.ok(agents['Learning Buddy'].payload.recommendedSkills.includes('adaptive-learning-companion'))
+    assert.ok(agents['Learning Buddy'].payload.recommendedSkills.includes('zpd-blindspot-briefing'))
     for (const name of expectedAgents) {
       assert.deepEqual(agents[name].payload.recommendedExtensions, [])
       assert.ok(!JSON.stringify(agents[name].payload).includes('/Users/'), `${name} leaks a personal path`)
       assert.ok(!/Apple M4|48GB|本地环境与已安装工具/.test(agents[name].payload.instructions), `${name} keeps machine-specific environment text`)
       assert.ok(agents[name].payload.recommendedSkills.includes('shared-context-protocol'), `${name} must include shared-context-protocol`)
+      for (const baseline of ['list_skills', 'load_skill', 'codemode', 'search_tools', 'list_mcp_servers']) {
+        assert.ok(agents[name].payload.tools.includes(baseline), `${name} must include baseline tool ${baseline}`)
+      }
     }
     assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.1.0')
     assert.equal(agents.Researcher.version, '1.1.0')
@@ -400,10 +420,25 @@ if (cmd === 'install') {
     assert.equal(agents['Product Manager'].payload.recommendedSkills.length, 8)
     assert.ok(agents['Product Manager'].payload.tools.includes('ask_user'))
     assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 5)
-    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 5)
-    assert.equal(agents.coder.payload.recommendedSkills.length, 16)
-    assert.equal(agents.coder.version, '1.2.0')
-    assert.equal(agents.coder.installRef, 'official/agent-coder@1.2.0')
+    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
+    assert.equal(agents.coder.payload.recommendedSkills.length, 15)
+    assert.ok(agents.coder.payload.recommendedSkills.includes('first-principles-review'))
+    assert.ok(agents.coder.payload.recommendedSkills.includes('verify-app-builder'))
+    assert.ok(!agents.coder.payload.recommendedSkills.includes('sqlite-fts5-vector-rag'))
+    assert.ok(!agents.coder.payload.recommendedSkills.includes('python-uv-fastapi-service'))
+    assert.ok(!agents.coder.payload.recommendedSkills.includes('daisyui'))
+    assert.ok(!/\bRAG\b/.test(agents.coder.description), 'coder description must stay domain-general (#211)')
+    assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
+    assert.ok(!agents['UI/UX Designer'].payload.recommendedSkills.includes('daisyui'))
+    assert.equal(agents['QA & Eval Engineer'].version, '2.0.0')
+    assert.ok(agents['QA & Eval Engineer'].payload.recommendedSkills.includes('verify-app-builder'))
+    assert.ok(!agents['QA & Eval Engineer'].payload.recommendedSkills.includes('sqlite-fts5-vector-rag'))
+    assert.equal(agents['Chief of Staff'].version, '2.0.0')
+    assert.equal(agents.coder.version, '2.0.0')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@2.0.0')
+    assert.equal(agents.Inspector.version, '1.3.0')
+    assert.equal(agents.Inspector.installRef, 'official/agent-inspector@1.3.0')
+    assert.ok(agents.Inspector.payload.tools.includes('list_mcp_servers'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('get_agent'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('create_agent'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('update_agent'))
@@ -1042,7 +1077,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 35)
+    assert.equal(skillCatalog.json.entries.length, 42)
 
     const newSkills = [
       'jtbd-odi-opportunity',
@@ -1051,6 +1086,12 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       'user-story-delivery',
       'ui-ux-design-spec',
       'principal-engineer-delivery',
+      'first-principles-review',
+      'verify-app-builder',
+      'macos-app-engineering',
+      'jvm-java-groovy-engineering',
+      'adaptive-learning-companion',
+      'zpd-blindspot-briefing',
     ]
     for (const name of newSkills) {
       const entry = skillCatalog.json.entries.find(e => e.name === name && e.sourceKind === 'official')
@@ -1112,7 +1153,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     const designer = agentCatalog.json.entries.find(e => e.name === 'UI/UX Designer')
     const coder = agentCatalog.json.entries.find(e => e.name === 'coder')
     assert.ok(pm && pmo && designer && coder)
-    assert.equal(pm.version, '1.2.0')
+    assert.equal(pm.version, '1.5.0')
     assert.ok(!pm.payload.tools.includes('bash'), 'Product Manager must not request bash by default')
     assert.ok(pm.payload.recommendedSkills.includes('product-prototype-blueprint'))
     assert.ok(!pm.missingDependencies?.some(d => d.includes('jtbd-odi-opportunity') || d.includes('product-discovery-prd') || d.includes('product-prototype-blueprint')))
@@ -1161,7 +1202,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       allowUnresolvedDependencies: true,
     })
     assert.equal(upgradedCoder.status, 200, JSON.stringify(upgradedCoder.json))
-    assert.equal(upgradedCoder.json.version, '1.2.0')
+    assert.equal(upgradedCoder.json.version, coder.version)
     assert.ok(upgradedCoder.json.dependencies?.installed?.some(dep => dep.name === 'domain-ip-investigation'))
     assert.ok(upgradedCoder.json.dependencies?.reused?.some(dep => dep.name === 'principal-engineer-delivery'))
 
@@ -1941,6 +1982,87 @@ test('Official Deep Research suite: Researcher profile and companion skills cont
     const skillsFinal = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
     assert.ok(skillsFinal.json.some(s => s.name === 'deep-research-protocol'))
     assert.ok(skillsFinal.json.some(s => s.name === 'deep-research-synthesis'))
+  } finally {
+    await host.close()
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir
+    await rm(agentDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(workspaceDir, { recursive: true, force: true })
+  }
+})
+
+test('Official Learning Buddy suite: zero-ambiguity 1-click install, skills, deepseek-tools MCP, memory, and /zpd-daily (#223)', async () => {
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR
+  const agentDir = await mkdtemp(join(tmpdir(), 'oma-reg-buddy-agent-'))
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  const dataDir = await mkdtemp(join(tmpdir(), 'oma-reg-buddy-data-'))
+  const workspaceDir = await mkdtemp(join(tmpdir(), 'oma-reg-buddy-ws-'))
+  const host = await startHost({ port: 0, dataDir, logger: false })
+
+  try {
+    const wsRes = await apiJson(host.url, '/api/workspaces', { path: workspaceDir, label: 'LearningBuddyWS', create: false })
+    assert.equal(wsRes.status, 201)
+    const workspaceId = wsRes.json.id
+
+    const skillSrc = await apiJson(host.url, '/api/registry/skill/sources', {
+      sources: [{ id: 'official', name: 'Official Index', kind: 'official', enabled: true }],
+      installScope: 'workspace',
+    })
+    assert.equal(skillSrc.status, 200)
+
+    const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
+    assert.equal(skillCatalog.status, 200)
+    const adaptive = skillCatalog.json.entries.find(e => e.name === 'adaptive-learning-companion' && e.sourceKind === 'official')
+    const zpd = skillCatalog.json.entries.find(e => e.name === 'zpd-blindspot-briefing' && e.sourceKind === 'official')
+    assert.ok(adaptive && zpd, 'both learning skills must exist in official index')
+    for (const marker of ['L0–L1', 'Primer 科普模式', 'InteractiveCanvas', 'Fluency Strength', 'Storage Strength', 'learning/GLOSSARY.md']) {
+      assert.ok(adaptive.payload.content.includes(marker), `adaptive-learning-companion must include "${marker}"`)
+    }
+    for (const marker of ['最近发展区（ZPD）', 'Max32', '[原理]', '[决策]', '[迁移]', 'learning/zpd-log.md']) {
+      assert.ok(zpd.payload.content.includes(marker), `zpd-blindspot-briefing must include "${marker}"`)
+    }
+
+    const agentCatalog = await apiJson(host.url, `/api/registry/agent/catalog?workspace=${workspaceId}`)
+    assert.equal(agentCatalog.status, 200)
+    const buddy = agentCatalog.json.entries.find(e => e.name === 'Learning Buddy')
+    assert.ok(buddy)
+    assert.equal(buddy.installRef, 'official/agent-learning-buddy@1.0.0')
+
+    // Zero-ambiguity 1-click install with strict allowUnresolvedDependencies: false
+    const inst = await apiJson(host.url, '/api/registry/agent/install', {
+      name: buddy.name,
+      description: buddy.description,
+      sourceId: buddy.sourceId,
+      sourceKind: buddy.sourceKind,
+      installRef: buddy.installRef,
+      version: buddy.version,
+      payload: buddy.payload,
+      workspace: workspaceId,
+      allowUnresolvedDependencies: false,
+    })
+    assert.equal(inst.status, 200, JSON.stringify(inst.json))
+    const installedDepNames = inst.json.dependencies?.installed?.map(d => d.name) ?? []
+    for (const expected of ['adaptive-learning-companion', 'zpd-blindspot-briefing', 'arxiv-hub', 'wikipedia-hub', 'hackernews-hub', 'shared-context-protocol', 'deepseek-tools']) {
+      assert.ok(installedDepNames.includes(expected), `Learning Buddy install must resolve ${expected}`)
+    }
+    assert.ok(inst.json.dependencies?.requiredEnv?.includes('DEEPSEEK_API_KEY'))
+
+    const profilesAfter = await apiJson(host.url, '/api/profiles')
+    const savedBuddy = profilesAfter.json.find(p => p.name === 'Learning Buddy')
+    assert.ok(savedBuddy)
+    assert.deepEqual(savedBuddy.memory, { enabled: true, mode: 'deferred' })
+    assert.deepEqual(savedBuddy.mcpServers, ['deepseek-tools'])
+    assert.equal(savedBuddy.tools.includes('bash'), false)
+    assert.ok(savedBuddy.tools.includes('ask_user'))
+    assert.ok(savedBuddy.tools.includes('publish_artifact'))
+
+    const skillsAfter = await apiJson(host.url, `/api/skills?workspace=${workspaceId}`)
+    for (const name of ['adaptive-learning-companion', 'zpd-blindspot-briefing']) {
+      const skill = skillsAfter.json.find(s => s.name === name)
+      assert.ok(skill, `${name} must be installed`)
+      assert.ok(savedBuddy.skillIds.includes(skill.id), `Learning Buddy must bind ${name}`)
+    }
   } finally {
     await host.close()
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR

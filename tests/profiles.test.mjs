@@ -50,16 +50,21 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     assert.deepEqual(toolNames(deferred), [])
     assert.deepEqual(deferred.deferred.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
       ['mcp__allowed_fixture__read_fixture'])
-    const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'search_tools'])
+    const coding = new Set(['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'codemode', 'search_tools', 'list_mcp_servers'])
     const codingNames = agent => agent.tools.map(tool => tool.name).filter(name => coding.has(name)).sort()
     assert.deepEqual(codingNames(await agent(custom)), ['grep', 'read'])
-    assert.deepEqual(codingNames(await agent(general)), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write'])
+    assert.deepEqual(codingNames(await agent(general)), ['bash', 'codemode', 'edit', 'find', 'grep', 'list_mcp_servers', 'ls', 'read', 'search_tools', 'write'])
     assert.match((await agent(custom)).instructions, /^Use a concise checklist\./)
     const updatedDefault = await profiles.saveDefault({ description: 'Restricted default', instructions: 'Use the updated default.',
       inheritSkills: false, inheritMcp: false, skillIds: [], mcpServers: ['allowed_fixture'] })
     const later = await pi.create(workspace, updatedDefault)
-    assert.deepEqual(toolNames(await agent(later)), ['mcp__allowed_fixture__read_fixture'])
-    assert.match((await agent(later)).instructions, /^Use the updated default\./)
+    const laterAgent = await agent(later)
+    assert.deepEqual(toolNames(laterAgent), [])
+    assert.deepEqual(laterAgent.deferred.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
+      ['mcp__allowed_fixture__read_fixture'])
+    assert.deepEqual(laterAgent.callable.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
+      ['mcp__allowed_fixture__read_fixture'])
+    assert.match(laterAgent.instructions, /^Use the updated default\./)
     assert.match((await agent(general)).instructions, /^You are Chat, the default general-purpose assistant in Omatelier\./)
     assert.equal(toolNames(await agent(general)).length, 0)
     await pi.close()
@@ -73,7 +78,12 @@ test('Pi Durable binds MCP allowlists and profile instructions across restart', 
     assert.deepEqual((await pi.list()).find(session => session.id === custom.id).profile, { id: profile.id, name: profile.name })
     const reopened = await openPreferences(join(temporary.data, 'preferences.json'))
     assert.deepEqual(manageProfiles(reopened).list()[0], updatedDefault)
-    assert.deepEqual(toolNames(await agent(later)), ['mcp__allowed_fixture__read_fixture'])
+    const reopenedLater = await agent(later)
+    assert.deepEqual(toolNames(reopenedLater), [])
+    assert.deepEqual(reopenedLater.deferred.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
+      ['mcp__allowed_fixture__read_fixture'])
+    assert.deepEqual(reopenedLater.callable.filter(tool => tool.name.startsWith('mcp__')).map(tool => tool.name),
+      ['mcp__allowed_fixture__read_fixture'])
   } finally { await pi?.close(); await temporary.close() }
 })
 

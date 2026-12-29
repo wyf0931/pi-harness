@@ -62,10 +62,19 @@ export type DesktopNotificationRequest = {
   title: string
   body: string
   sound: boolean
+  autoRequestPermission?: boolean
   sessionId?: number
   targetPage?: 'automations'
   traceRunId?: string
 }
+
+export type DesktopNotificationSendResult =
+  | 'sent'
+  | 'denied'
+  | 'notDetermined'
+  | 'timeout'
+  | 'unsupported'
+  | 'skipped'
 
 type TauriInternals = {
   invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>
@@ -154,9 +163,9 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 
 export async function sendDesktopNotification(
   payload: DesktopNotificationRequest,
-): Promise<'sent' | 'denied' | 'unsupported' | 'skipped'> {
+): Promise<DesktopNotificationSendResult> {
   if (!isDesktopApp()) return 'unsupported'
-  return await invokeDesktop<'sent' | 'denied' | 'unsupported' | 'skipped'>(
+  return await invokeDesktop<DesktopNotificationSendResult>(
     'send_desktop_notification',
     { payload },
   )
@@ -164,6 +173,26 @@ export async function sendDesktopNotification(
 
 export async function openNotificationSettings(): Promise<void> {
   await invokeDesktop<void>('open_notification_settings')
+}
+
+export type KeepAwakeStatus = {
+  supported: boolean
+  enabled: boolean
+  active: boolean
+}
+
+export async function getKeepAwakeStatus(): Promise<KeepAwakeStatus> {
+  if (!isDesktopApp()) return { supported: false, enabled: false, active: false }
+  try {
+    return await invokeDesktop<KeepAwakeStatus>('keep_awake_status')
+  } catch {
+    return { supported: false, enabled: false, active: false }
+  }
+}
+
+export async function setKeepAwake(enabled: boolean): Promise<KeepAwakeStatus> {
+  if (!isDesktopApp()) return { supported: false, enabled, active: false }
+  return await invokeDesktop<KeepAwakeStatus>('set_keep_awake', { enabled })
 }
 
 export function useDesktopUpdates(desktop: boolean) {

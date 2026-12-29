@@ -14,31 +14,45 @@ const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? loca
 
 test('groupProfileTools covers every built-in tool without omissions or duplicates and handles uncategorized tools', () => {
   const groups = groupProfileTools(PROFILE_TOOLS)
-  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Script', 'Delegation', 'Discovery', 'Models', 'System'])
-  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'script', 'delegation', 'discovery', 'models', 'system'])
+  assert.deepEqual(groups.map(group => group.label), ['Read', 'Write', 'Skills & MCP', 'Delegation', 'Script', 'Models', 'Governance', 'System'])
+  assert.deepEqual(groups.map(group => group.id), ['read', 'write', 'discovery', 'delegation', 'script', 'models', 'governance', 'system'])
   assert.deepEqual(groups.map(group => group.tools), [
-    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events'],
-    ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'],
-    ['bash', 'codemode'],
+    ['read', 'grep', 'find', 'ls', 'list_workspace_files'],
+    ['write', 'edit', 'publish_artifact'],
+    ['list_skills', 'load_skill', 'search_tools', 'list_mcp_servers'],
     ['delegate_agent', 'list_agents', 'ask_user'],
-    ['search_tools'],
+    ['bash', 'codemode'],
     ['generate_image', 'classify_text'],
+    ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'],
     ['get_agent', 'create_agent', 'update_agent', 'update_team'],
   ])
-  assert.equal(groups.find(group => group.id === 'discovery').description, 'Find MCP and memory tools')
-  assert.equal(DEFAULT_PROFILE_TOOLS.includes('get_agent'), false)
-  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('create_agent'), false)
-  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('update_agent'), false)
-  assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes('update_team'), false)
+  assert.equal(groups.find(group => group.id === 'discovery').description, 'Load skills, discover tools, and inspect MCP servers')
+  assert.equal(groups.find(group => group.id === 'governance').description, 'Audit traces, costs, anomalies, and briefings (opt-in)')
 
-  // New-agent defaults include every Read tool, publish_artifact, and codemode without widening DEFAULT_PROFILE_TOOLS.
-  assert.deepEqual([...NEW_AGENT_DEFAULT_TOOLS], [...DEFAULT_PROFILE_TOOLS, 'codemode'])
-  assert.equal(DEFAULT_PROFILE_TOOLS.includes('codemode'), false)
+  // Default Chat, profiles without explicit tools, and New Agent share the 17-tool baseline.
+  assert.deepEqual([...NEW_AGENT_DEFAULT_TOOLS], [...DEFAULT_PROFILE_TOOLS])
+  assert.equal(DEFAULT_PROFILE_TOOLS.length, 17)
+  for (const essential of ['list_skills', 'load_skill', 'codemode', 'search_tools', 'list_mcp_servers']) {
+    assert.equal(DEFAULT_PROFILE_TOOLS.includes(essential), true, `baseline includes ${essential}`)
+    assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes(essential), true, `new agent default includes ${essential}`)
+  }
+  for (const optIn of [
+    'generate_image', 'classify_text',
+    'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing',
+    'get_agent', 'create_agent', 'update_agent', 'update_team',
+  ]) {
+    assert.equal(DEFAULT_PROFILE_TOOLS.includes(optIn), false, `baseline excludes opt-in ${optIn}`)
+  }
   assert.deepEqual(
-    groups.filter(group => group.id === 'read' || group.id === 'write' || group.id === 'script')
+    groups.filter(group => ['read', 'write', 'discovery', 'delegation', 'script'].includes(group.id))
       .flatMap(group => group.tools.filter(tool => NEW_AGENT_DEFAULT_TOOLS.includes(tool))),
-    ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill',
-      'write', 'edit', 'publish_artifact', 'bash', 'codemode'],
+    [
+      'read', 'grep', 'find', 'ls', 'list_workspace_files',
+      'write', 'edit', 'publish_artifact',
+      'list_skills', 'load_skill', 'search_tools', 'list_mcp_servers',
+      'delegate_agent', 'list_agents', 'ask_user',
+      'bash', 'codemode',
+    ],
   )
 
   const flattened = groups.flatMap(group => group.tools)
@@ -272,13 +286,14 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
 
     const panel = editor.getByRole('tabpanel', { name: 'Tools' })
     const expectedGroups = [
-      { name: 'Read', description: 'Read files, search, and load skills', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events'] },
-      { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact', 'publish_governance_briefing'] },
-      { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
+      { name: 'Read', description: 'Read and search workspace files', tools: ['read', 'grep', 'find', 'ls', 'list_workspace_files'] },
+      { name: 'Write', description: 'Create, edit, and publish workspace files', tools: ['write', 'edit', 'publish_artifact'] },
+      { name: 'Skills & MCP', description: 'Load skills, discover tools, and inspect MCP servers', tools: ['list_skills', 'load_skill', 'search_tools', 'list_mcp_servers'] },
       { name: 'Delegation', description: 'Delegate subtasks and ask the user for decisions', tools: ['delegate_agent', 'list_agents', 'ask_user'] },
-      { name: 'Discovery', description: 'Find MCP and memory tools', tools: ['search_tools'] },
+      { name: 'Script', description: 'Run shell commands and sandbox scripts', tools: ['bash', 'codemode'] },
       { name: 'Models', description: 'Requires CodeMode and Settings → Models', tools: ['generate_image', 'classify_text'] },
-      { name: 'System', description: 'Manage agents (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
+      { name: 'Governance', description: 'Audit traces, costs, anomalies, and briefings (opt-in)', tools: ['get_project_cost_report', 'inspect_session_trace', 'list_anomaly_sessions', 'list_governance_events', 'publish_governance_briefing'] },
+      { name: 'System', description: 'Manage agents and teams (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]
 
     const renderedGroups = await panel.locator('section.profile-tool-group').count()
@@ -296,18 +311,20 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       assert.equal(await group.locator('.profile-tool-group-description').textContent(), expected.description)
       seenValues.push(...values)
     }
+    assert.equal(await panel.getByRole('group', { name: 'Governance', exact: true }).count(), 1)
+    assert.equal(await panel.getByRole('group', { name: 'Governance', exact: true }).getByRole('checkbox', { name: 'Inspect session trace' }).isChecked(), false)
     assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).count(), 1)
     assert.equal(await panel.getByRole('group', { name: 'System', exact: true }).getByRole('checkbox', { name: 'Create agent' }).isChecked(), false)
 
     assert.equal(seenValues.length, PROFILE_TOOLS.length)
     assert.equal(new Set(seenValues).size, PROFILE_TOOLS.length)
 
-    // New agent defaults include all Read tools, publish_artifact, and codemode.
+    // New agent defaults include core file/skill/artifact/delegation/script/MCP tools; Models, Governance, and System are opt-in.
     for (const tool of PROFILE_TOOLS) {
       const box = panel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `default state for ${tool}`)
     }
-    for (const tool of ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact', 'codemode']) {
+    for (const tool of ['read', 'grep', 'find', 'ls', 'list_workspace_files', 'list_skills', 'load_skill', 'publish_artifact', 'codemode', 'search_tools', 'list_mcp_servers']) {
       assert.equal(NEW_AGENT_DEFAULT_TOOLS.includes(tool), true, `new agent default includes ${tool}`)
     }
 
@@ -320,12 +337,14 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     }
     await page.setViewportSize({ width: 1280, height: 800 })
 
-    // Select and deselect tools across every group (no System group).
+    // Select and deselect tools across groups including Skills & MCP, Governance, and Models.
     await panel.getByRole('checkbox', { name: 'Search text', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'Write file', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'Shell command', exact: true }).uncheck()
     await panel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).uncheck()
-    await panel.getByRole('checkbox', { name: 'Search tools', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'List MCP servers', exact: true }).uncheck()
+    await panel.getByRole('checkbox', { name: 'Inspect session trace', exact: true }).check()
+    await panel.getByRole('checkbox', { name: 'Publish governance briefing', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Image generation', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'Decision model', exact: true }).check()
     await panel.getByRole('checkbox', { name: 'List agents', exact: true }).uncheck()
@@ -336,7 +355,8 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     const expectedAfterCreate = [
       'read', 'edit', 'find', 'ls', 'delegate_agent',
       'list_workspace_files', 'list_skills', 'load_skill', 'ask_user',
-      'codemode', 'search_tools', 'generate_image', 'classify_text',
+      'codemode', 'search_tools', 'inspect_session_trace', 'publish_governance_briefing',
+      'generate_image', 'classify_text',
     ]
     const saved = (await json(host, '/profiles')).find(item => item.name === 'Grouped tools check')
     assert.ok(saved)
@@ -356,15 +376,17 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     // Toggle across groups again, save, reload, and verify persistence.
     await editPanel.getByRole('checkbox', { name: 'Write file', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'Decision model', exact: true }).uncheck()
+    await editPanel.getByRole('checkbox', { name: 'Inspect session trace', exact: true }).uncheck()
     await editPanel.getByRole('checkbox', { name: 'Publish artifact', exact: true }).check()
     await editPanel.getByRole('checkbox', { name: 'List agents', exact: true }).check()
+    await editPanel.getByRole('checkbox', { name: 'List MCP servers', exact: true }).check()
     await edit.getByRole('button', { name: 'Save agent', exact: true }).click()
     await edit.waitFor({ state: 'detached' })
 
     const expectedAfterEdit = [
       'read', 'write', 'edit', 'find', 'ls', 'delegate_agent',
       'list_workspace_files', 'list_skills', 'load_skill', 'list_agents', 'publish_artifact', 'ask_user',
-      'codemode', 'search_tools', 'generate_image',
+      'codemode', 'search_tools', 'list_mcp_servers', 'publish_governance_briefing', 'generate_image',
     ]
     await page.reload()
     await page.getByRole('button', { name: 'Agents', exact: true }).click()
@@ -397,6 +419,19 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     const defaultSaved = (await json(host, '/profiles')).find(item => item.name === 'Default tools check')
     assert.ok(defaultSaved)
     assert.deepEqual(defaultSaved.tools, [...NEW_AGENT_DEFAULT_TOOLS])
+
+    // Default Chat agent (with unset tools) reflects the same 17-tool baseline.
+    await page.getByRole('button', { name: 'Edit Chat agent' }).click()
+    const chatEditor = page.locator('section.profile-full-editor')
+    await chatEditor.waitFor()
+    await chatEditor.getByRole('tab', { name: 'Tools', exact: true }).click()
+    const chatPanel = chatEditor.getByRole('tabpanel', { name: 'Tools' })
+    for (const tool of PROFILE_TOOLS) {
+      const box = chatPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
+      assert.equal(await box.isChecked(), DEFAULT_PROFILE_TOOLS.includes(tool), `default Chat state for ${tool}`)
+    }
+    await chatEditor.getByRole('button', { name: 'Cancel' }).click()
+    await chatEditor.waitFor({ state: 'detached' })
 
     await host.stop()
     host = await temporary.start()

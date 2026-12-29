@@ -31,7 +31,7 @@ function userTextOf(content: string | readonly { type: string; text?: string }[]
 const toolActions: Record<string, readonly [string, string?]> = {
   read: ['Read', 'path'], write: ['Write', 'path'], edit: ['Edit', 'path'],
   grep: ['Search', 'pattern'], find: ['Find files', 'pattern'], ls: ['List files', 'path'],
-  search_tools: ['Find tools', 'query'], bash: ['Run command'], load_skill: ['Load skill'],
+  search_tools: ['Find tools', 'query'], list_mcp_servers: ['List MCP servers'], bash: ['Run command'], load_skill: ['Load skill'],
   list_workspace_files: ['List workspace files'], list_skills: ['List skills'],
   get_project_cost_report: ['Get project cost report', 'scope'],
   inspect_session_trace: ['Inspect session trace', 'sessionId'],
