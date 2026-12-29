@@ -1,3 +1,15 @@
+## 2026-12-30 · #225 Agent 新建/编辑页渐进披露优化（#224 已确认在 `develop`）
+
+- **#224 状态确认**：已在 `f97598e` 完整合入 `develop`（`daily`/`cron` 定点调度、7 项 opt-in `Automations` 工具、`callerTools` 防提权、顶层写保护、`automation-task-manager@1.0.0` 与官方 `Steward@1.0.0`），无需重复编码；本机「大管家」/ `Steward` 仍按约定由用户在 **Discover** 安装或手动勾选。
+- **#225 渐进披露改造**：任务分支 `feat-225-agent-editor-disclosure`（`93012ab`）已以 `git merge --no-ff` 合入本地 `develop`（`82a799a`）。
+  - [ProfilesPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ProfilesPage.tsx)：
+    - 将 4 个 opt-in 工具组（`Models` / `Governance` / `Automations` / `System`，含 `Other` 兜底）收进默认折叠的 `profile-optin-tools` `<details>`，摘要实时显示已选数量；编辑已勾选任意 opt-in 工具的 Agent 时自动展开。
+    - `selectedToolList` 改为受控状态，4 个能力 Tab（`Tools` / `Skills` / `MCP` / `Extensions`）实时展示已选/继承计数徽标（`aria-hidden="true"` 保持既有无障碍名称与 `exact: true` 测试兼容）。
+    - `Advanced settings` 折叠头改为实时状态摘要（`Routing: off · Memory: off · Sandbox: default` / `路由：关 · 记忆：关 · 沙箱：默认`）。
+  - 同步更新 [controls.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/controls.css)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts)、[zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)、[profile-tools-groups.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/profile-tools-groups.test.mjs) 与 [i18n.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/i18n.test.mjs)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/profile-tools-groups.test.mjs`（**5/5 PASS**）与 `tests/i18n.test.mjs`（**11/11 PASS**）；`develop`（`82a799a`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。已知既有无关失败：`tests/profiles.test.mjs` 中 `worktreeDefault: undefined` 严格键断言与 `real Qwen` 用例（均未涉及本次 UI 改动）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-30 · #226 统一 Settings Optimistic UI 与显式 Save 规范、补齐优雅降级与 `dirty` 校验
 
 任务分支 `refactor-226-settings-interaction`（`5cab971`）已以 `git merge --no-ff` 合入本地 `develop`（`0cff77c`）。

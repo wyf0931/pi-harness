@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Agent editor progressive disclosure ([#225](https://github.com/wyf0931/pi-harness/issues/225))**: folded the 4 opt-in tool groups (`Models`, `Governance`, `Automations`, `System`) into a collapsible `Advanced & opt-in tools` section that auto-expands when any opt-in tool is selected, added live selection/inheritance count badges to capability tabs (`Tools`, `Skills`, `MCP`, `Extensions`), and replaced the static `Advanced settings` hint with a live routing/memory/sandbox status summary.
 - **Unified Settings interaction patterns and graceful degradation ([#226](https://github.com/wyf0931/pi-harness/issues/226))**: extracted shared `useOptimisticSetting` hook (with race protection and rollback on error) and applied it to `Notifications`, `Keep Awake`, `Busy Enter`, and primary `Guardrails` dropdowns (removing the redundant `Save guardrails` button), added optimistic rollback + toast feedback to `SkillDiscoverySettings`, merged `Conversation → Advanced tuning` (`Turn Limits`, `Retry Policy`, `Guardrail Thresholds`) under a single dirty-gated `Save tuning` button with isolated error state, added `dirty` gating to `Save telemetry`, surfaced visible retryable status errors in `Keep Awake`, and added always-visible single-line descriptions under `Guardrail mode` and `Tool approval` selects.
 
 ### Fixed
