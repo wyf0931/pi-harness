@@ -1,3 +1,17 @@
+## 2026-12-29 · 聊天过程继续降噪：过滤 `bash` 命令步骤并为工具动作文案接入中英文 i18n
+
+任务分支 `fix-hide-bash-steps`（`1e4f612`）已以 `git merge --no-ff` 合入本地 `develop`（`8e4156f`）。
+
+- **过滤 `bash` 命令步骤**：
+  - [packages/pi-adapter/project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts) 新增 `isHiddenTranscriptTool`，在 `projectEntries` 中省略 `bash` 工具调用及其 `toolResult`（含分页 `resultOnly` 结果），保留原始 SQLite 记录、开发者 `Trace` 面板、文件产物列表以及交互式 `tool-approval` 审批卡片。
+  - [apps/web/src/TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx) 防御性跳过 `kind === 'tool' && name === 'bash'`（与 `thinking` 统一通过 `isHiddenMessage` / `isProcess` 控制），避免旧快照或 mock 事件透传；仅含 `bash` 的运行中/已停止轮次仍正常显示工作状态与停止结果。
+- **工具动作文案 i18n（零协议破坏、实时切换语言）**：
+  - [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 新增 24 个 `chat.toolAction.*` 键（覆盖 `read`/`write`/`edit`/`grep`/`find`/`ls`/`bash`/`load_skill`/Memory/Agents/MCP 等全部内置工具及兜底）。
+  - [TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx) 导出 `formatToolSummary(tool, t)`，同时接入 `TurnProcess` 折叠栏摘要与 [builtins.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/builtins.tsx) `ToolCard` 标题（保留 `· <路径/参数>` 后缀）。
+- **测试更新**：[tests/turn-process.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/turn-process.test.mjs) 验证 `bash` 不再出现在投影结果与 `.tool-card` 中（但仍保留在 `Trace`），纯 `bash` 的停止流程正常完成，且切换至 `zh-CN` 后 `读取 · example.txt`、`搜索 · local test fixture`、`MCP 工具 · unknown tool` 正常显示。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（283 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（**11/11 PASS**）与 `tests/turn-process.test.mjs`（**2/2 PASS**）；`develop`（`8e4156f`）复跑 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F31`（**F31 passing**，2/2 PASS）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-29 · 聊天过程降噪：隐藏内部 `thinking` 推理块并移除中间说明行的重复操作栏
 
 任务分支 `fix-transcript-noise`（`d15b22e`）已以 `git merge --no-ff` 合入本地 `develop`（`5fea0e6`）。
