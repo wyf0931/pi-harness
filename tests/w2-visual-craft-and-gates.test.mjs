@@ -105,8 +105,7 @@ test('Chrome E2E: W2 Omatelier default theme, Toast, EmptyState (390px), and Sid
 
   // ── 2. Toast appears (role="status") on save and dismisses cleanly ──
   await settings.getByRole('button', { name: 'Conversation', exact: true }).click()
-  const saveButton = settings.getByRole('button', { name: 'Save guardrails', exact: true })
-  await saveButton.click()
+  await chooseOption(settings.getByRole('combobox', { name: 'Guardrail mode', exact: true }), 'audit')
 
   const toastItem = page.locator('.toast-viewport [role="status"]').first()
   await toastItem.waitFor({ state: 'visible' })

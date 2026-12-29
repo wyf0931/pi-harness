@@ -105,6 +105,7 @@ test('Settings keeps independent chat and Team limits and applies them to existi
     await chooseOption(enter, 'steer')
     await deliverySaved
     assert.equal((await settings()).busyEnter, 'steer')
+    await dialog.locator('details.conversation-advanced-disclosure > summary').click()
     const chatField = dialog.getByLabel('Chat maximum tool rounds')
     const teamField = dialog.getByLabel('Team maximum tool rounds')
     async function bounds(locator) {
@@ -129,7 +130,7 @@ test('Settings keeps independent chat and Team limits and applies them to existi
     assert.equal(await teamField.inputValue(), '')
     await chatField.fill('2')
     await teamField.fill('3')
-    await dialog.getByRole('button', { name: 'Save limits' }).click()
+    await dialog.getByRole('button', { name: 'Save tuning' }).click()
     await dialog.getByText('Saved', { exact: true }).waitFor()
     assert.deepEqual((await settings()).turnLimits, { chat: 2, team: 3 })
     for (const invalid of [0, -1, 1.5, '3', Number.MAX_SAFE_INTEGER + 1]) await save({ chat: invalid, team: null }, 400)

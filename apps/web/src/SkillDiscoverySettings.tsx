@@ -6,6 +6,7 @@ import { controls } from './control-api.ts'
 import { capture, DialogActions, errorText, FieldHelp, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
+import { useToast } from './Toast.tsx'
 
 const [piWorkspace, agentsWorkspace] = DEFAULT_SKILL_DISCOVERY.workspacePaths
 type Scope = 'userPaths' | 'workspacePaths'
@@ -51,6 +52,7 @@ function DirectorySwitch({ label, path, description, checked, change }: {
 
 export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const { data, setData, error, setError } = useLoad(loadDiscoverySettings)
   const [saving, setSaving] = useState(false)
   const [editor, setEditor] = useState<Directory | 'new'>()
@@ -61,10 +63,18 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
 
   async function save(policy: SkillDiscoveryPolicy) {
     if (!data) return
+    const previous = data.policy
+    setData({ ...data, policy })
     setSaving(true)
     try {
-      setData({ ...data, policy: await controls.saveSkillDiscovery(policy) })
+      const persisted = await controls.saveSkillDiscovery(policy)
+      setData(current => current ? { ...current, policy: persisted } : current)
+      toast.success(t('toast.settingsSaved'))
       saved()
+    } catch (cause) {
+      setData(current => current ? { ...current, policy: previous } : current)
+      toast.error(errorText(cause))
+      throw cause
     } finally { setSaving(false) }
   }
 

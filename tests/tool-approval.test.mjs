@@ -489,7 +489,6 @@ test('Chrome E2E: Settings selector saves, ToolApprovalCard renders cleanly (lig
     const approvalSelect = settingsDialog.getByRole('combobox', { name: 'Tool approval', exact: true })
     await approvalSelect.waitFor()
     await chooseOption(approvalSelect, 'side-effects')
-    await settingsDialog.getByRole('button', { name: 'Save guardrails', exact: true }).click()
     await settingsDialog.getByText('Saved').waitFor()
     await settingsDialog.getByRole('button', { name: 'Close dialog' }).click()
 

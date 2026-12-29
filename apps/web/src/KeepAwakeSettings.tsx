@@ -1,11 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeepAwakeSettings } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
-import { errorText, FieldHelp } from './control-ui.tsx'
+import { FieldHelp } from './control-ui.tsx'
 import { getKeepAwakeStatus, setKeepAwake, useDesktopApp } from './desktop.ts'
 import type { KeepAwakeStatus } from './desktop.ts'
 import { useI18n } from './i18n/index.ts'
-import { useToast } from './Toast.tsx'
+import { useOptimisticSetting } from './useOptimisticSetting.ts'
 
 export function KeepAwakeSettingsSection({
   settings,
@@ -17,59 +17,48 @@ export function KeepAwakeSettingsSection({
   onChange: (next: KeepAwakeSettings) => void
 }) {
   const { t } = useI18n()
-  const toast = useToast()
   const desktop = useDesktopApp()
   const headingId = useId()
   const hintId = useId()
-  const [draft, setDraft] = useState<KeepAwakeSettings>(settings)
   const [runtimeStatus, setRuntimeStatus] = useState<KeepAwakeStatus | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [statusError, setStatusError] = useState(false)
+  const previousRuntimeRef = useRef<KeepAwakeStatus | null>(null)
 
-  useEffect(() => {
-    setDraft(settings)
-  }, [settings])
-
-  useEffect(() => {
+  const refreshStatus = useCallback(async () => {
     if (hostPlatform !== 'darwin' || !desktop) {
       setRuntimeStatus(null)
+      setStatusError(false)
       return
     }
-    let active = true
-    void getKeepAwakeStatus()
-      .then(status => { if (active) setRuntimeStatus(status) })
-      .catch(() => {})
-    return () => { active = false }
+    setStatusError(false)
+    try {
+      setRuntimeStatus(await getKeepAwakeStatus())
+    } catch {
+      setStatusError(true)
+    }
   }, [desktop, hostPlatform])
 
-  if (hostPlatform !== 'darwin') return null
+  useEffect(() => {
+    void refreshStatus()
+  }, [refreshStatus])
 
-  async function toggle(nextEnabled: boolean) {
-    const previous = draft
-    const previousRuntime = runtimeStatus
-    const next: KeepAwakeSettings = { enabled: nextEnabled }
-    setDraft(next)
-    setBusy(true)
-    setError('')
-    try {
+  const { draft, saving: busy, error, update } = useOptimisticSetting<KeepAwakeSettings>({
+    value: settings,
+    persist: async next => {
+      previousRuntimeRef.current = runtimeStatus
       const saved = await api.setKeepAwakeSettings(next)
-      setDraft(saved)
       if (desktop) {
         const applied = await setKeepAwake(saved.enabled)
         setRuntimeStatus(applied)
+        setStatusError(false)
       }
-      onChange(saved)
-      toast.success(t('toast.settingsSaved'))
-    } catch (cause) {
-      setDraft(previous)
-      setRuntimeStatus(previousRuntime)
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-    } finally {
-      setBusy(false)
-    }
-  }
+      return saved
+    },
+    onSaved: onChange,
+    onRollback: () => setRuntimeStatus(previousRuntimeRef.current),
+  })
+
+  if (hostPlatform !== 'darwin') return null
 
   const isActive = desktop && runtimeStatus?.active === true
   const hintText = !draft.enabled
@@ -94,7 +83,7 @@ export function KeepAwakeSettingsSection({
           aria-describedby={hintId}
           checked={draft.enabled}
           disabled={busy}
-          onChange={event => void toggle(event.target.checked)}
+          onChange={event => void update({ enabled: event.target.checked })}
         />
         <span>{t('settings.keepAwake.toggleLabel')}</span>
       </label>
@@ -106,6 +95,14 @@ export function KeepAwakeSettingsSection({
       )}
     </div>
     <p id={hintId} className="control-muted keep-awake-hint">{hintText}</p>
+    {statusError && (
+      <div className="keep-awake-toggle-bar" role="status">
+        <span className="control-muted">{t('settings.keepAwake.statusLoadError')}</span>
+        <button className="btn btn-ghost btn-xs" type="button" onClick={() => void refreshStatus()}>
+          {t('common.retry')}
+        </button>
+      </div>
+    )}
     {error && <p role="alert">{error}</p>}
   </section>
 }
