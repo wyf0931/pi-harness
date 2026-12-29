@@ -1,3 +1,16 @@
+## 2026-12-29 · 聊天过程降噪：隐藏内部 `thinking` 推理块并移除中间说明行的重复操作栏
+
+任务分支 `fix-transcript-noise`（`d15b22e`）已以 `git merge --no-ff` 合入本地 `develop`（`5fea0e6`）。
+
+- **根因定位**：排查本地会话 `1d3f92cc-9786-4ef4-ab3a-8db15109a326`（`conversation_id = 40777`）确认 Provider（`sensenova-6.9-flash`）的 `toolUse` 响应格式正常，且 [project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts) 已将过程性说明标记为 `final: false`；但在 [App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx) 中 `earlierReplyActions` 未排除 `message.final === false`，导致每条中间说明下方都挂载了占位的复制/置灰分叉操作栏（视觉上如同多轮对话）；此外，会话结尾连续 11 次收到上游 `502`/`503` `engine is not available temporarily`，故停在过程说明且未生成最终答复。
+- **修复与降噪（与既有投影过滤风格统一）**：
+  - [packages/pi-adapter/project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts)：`projectEntries` 与 `projectView` 统一过滤内部推理 `thinking` 内容块（仅从投影层省略，保留原始 SQLite 记录与全部面向用户的 `assistant` 文本，包括 `final: false` 的过程说明和 `final: true` 的最终答复）。
+  - [apps/web/src/TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx)：`isProcess` 仅统计 `tool` 步骤，防御性跳过 `kind === 'thinking'` 消息并移除 `.turn-thought` 文本渲染，避免旧快照或 mock 事件透传推理文本。
+  - [apps/web/src/App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx)：`earlierReplyActions` 增加 `message.final !== false` 过滤，不再给中间说明渲染复制/分叉操作栏与多余间距。
+  - [tests/turn-process.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/turn-process.test.mjs)：验证 `reasoning_content` / `thinking` 不会出现在投影结果或 DOM `.turn-thought` 中，面向用户的中间说明仍保持可见，且 `.reply-actions-earlier` 仅出现在已完成的历史答复上。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（283 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/turn-process.test.mjs`（**2/2 PASS**）与 `tests/w1-composer-onboarding.test.mjs`（**4/4 PASS**）；`develop`（`5fea0e6`）复跑 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F31`（**F31 passing**，2/2 PASS）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-29 · #224 对话式定时任务管理内置工具组（Automations）、定点调度（daily/cron）与官方通用「Steward / 大管家」发布至 Discover
 
 任务分支 `wyf0931/feat-automations-automations-daily-cron`（`22af11c`）已以 `git merge --no-ff` 合入本地 `develop`（`f97598e`）。
