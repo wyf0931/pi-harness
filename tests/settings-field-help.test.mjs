@@ -336,13 +336,30 @@ test('Chrome Settings moves Guardrail and Sandbox explanations into shared ? fie
 
     await reloaded.getByRole('button', { name: 'Conversation', exact: true }).click()
     await chooseOption(reloaded.getByRole('combobox', { name: 'Guardrail mode', exact: true }), 'audit')
-    await reloaded.getByRole('button', { name: 'Save guardrails', exact: true }).click()
+    await reloaded.getByText('Log events to Trace without blocking or steering.', { exact: true }).waitFor()
     await reloaded.getByText('Saved', { exact: true }).waitFor()
     assert.equal((await json(host, '/settings')).guardrailPolicy.mode, 'audit')
     await chooseOption(reloaded.getByRole('combobox', { name: 'Guardrail mode', exact: true }), 'autonomous')
-    await reloaded.getByRole('button', { name: 'Save guardrails', exact: true }).click()
+    await reloaded.getByText('Redact secrets, steer doomed loops, and block destructive host commands.', { exact: true }).waitFor()
     await reloaded.getByText('Saved', { exact: true }).waitFor()
     assert.equal((await json(host, '/settings')).guardrailPolicy.mode, 'autonomous')
+
+    // Optimistic Guardrail mode rolls back when persistence fails.
+    await page.route('**/api/settings/guardrail-policy', route => route.fulfill({
+      status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Injected guardrail error' }),
+    }))
+    await chooseOption(reloaded.getByRole('combobox', { name: 'Guardrail mode', exact: true }), 'strict')
+    await reloaded.getByRole('alert').filter({ hasText: /Injected guardrail error/ }).waitFor()
+    assert.equal(await reloaded.getByRole('combobox', { name: 'Guardrail mode', exact: true }).getAttribute('data-value'), 'autonomous')
+    await page.unroute('**/api/settings/guardrail-policy')
+
+    // Advanced tuning exposes a single dirty-gated Save button.
+    const saveTuning = reloaded.getByRole('button', { name: 'Save tuning', exact: true })
+    assert.equal(await saveTuning.isDisabled(), true)
+    await reloaded.getByLabel('Chat maximum tool rounds').fill('15')
+    assert.equal(await saveTuning.isDisabled(), false)
+    await reloaded.getByLabel('Chat maximum tool rounds').fill('')
+    assert.equal(await saveTuning.isDisabled(), true)
 
     // Profile and Workspace sandbox override fields reuse the same ? help entries.
     await reloaded.getByRole('button', { name: 'Close dialog' }).click()

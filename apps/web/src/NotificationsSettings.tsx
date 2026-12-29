@@ -12,6 +12,7 @@ import {
 import { errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { useToast } from './Toast.tsx'
+import { useOptimisticSetting } from './useOptimisticSetting.ts'
 
 export function NotificationsSettingsSection({
   settings,
@@ -24,18 +25,23 @@ export function NotificationsSettingsSection({
   const toast = useToast()
   const desktop = useDesktopApp()
   const headingId = useId()
-  const [draft, setDraft] = useState<NotificationSettings>(settings)
   const [permission, setPermission] = useState<NotificationPermissionState>(desktop ? 'notDetermined' : 'unsupported')
-  const [saving, setSaving] = useState(false)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testStatus, setTestStatus] = useState('')
-  const [error, setError] = useState('')
-  const [savedNotice, setSavedNotice] = useState(false)
 
-  useEffect(() => {
-    setDraft(settings)
-  }, [settings])
+  const {
+    draft,
+    saving,
+    savedNotice,
+    error,
+    setError,
+    update,
+  } = useOptimisticSetting<NotificationSettings>({
+    value: settings,
+    persist: next => api.setNotificationSettings(next),
+    onSaved: onChange,
+  })
 
   const refreshPermission = useCallback(async () => {
     if (!desktop) {
@@ -54,30 +60,11 @@ export function NotificationsSettingsSection({
   }, [desktop, refreshPermission])
 
   async function updateSettings(patch: Partial<NotificationSettings>) {
-    const previous = draft
-    const next: NotificationSettings = { ...draft, ...patch }
-    setDraft(next)
-    setSaving(true)
     setTestStatus('')
-    setSavedNotice(false)
-    setError('')
-    try {
-      const saved = await api.setNotificationSettings(next)
-      setDraft(saved)
-      onChange(saved)
-      setSavedNotice(true)
-      toast.success(t('toast.settingsSaved'))
-      if (desktop && patch.enabled === true && permission === 'notDetermined') {
-        const result = await requestNotificationPermission()
-        setPermission(result)
-      }
-    } catch (cause) {
-      setDraft(previous)
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-    } finally {
-      setSaving(false)
+    const saved = await update({ ...draft, ...patch })
+    if (saved && desktop && patch.enabled === true && permission === 'notDetermined') {
+      const result = await requestNotificationPermission()
+      setPermission(result)
     }
   }
 
