@@ -299,6 +299,14 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
       { name: 'System', description: 'Manage agents and teams (opt-in, top-level only)', tools: ['get_agent', 'create_agent', 'update_agent', 'update_team'] },
     ]
 
+    const optIn = panel.locator('details.profile-optin-tools')
+    assert.equal(await optIn.getAttribute('open'), null, 'opt-in tool groups should be collapsed by default for new agents')
+    await optIn.getByText('Specialized capabilities (0 selected)', { exact: true }).waitFor()
+    await editor.locator('details.profile-advanced-disclosure > summary').getByText('Routing: off · Memory: off · Sandbox: default', { exact: true }).waitFor()
+    assert.equal(await editor.getByRole('tab', { name: 'Tools', exact: true }).locator('.profile-tab-count').textContent(), String(NEW_AGENT_DEFAULT_TOOLS.length))
+    assert.equal(await panel.locator('> .profile-tool-groups > section.profile-tool-group').count(), 5)
+    await optIn.locator('> summary').click()
+
     const renderedGroups = await panel.locator('section.profile-tool-group').count()
     assert.equal(renderedGroups, expectedGroups.length)
     await panel.locator('details.profile-extension-secondary').getByText('Other tool sources', { exact: true }).waitFor()
@@ -371,6 +379,9 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await edit.waitFor()
     await edit.getByRole('tab', { name: 'Tools', exact: true }).click()
     const editPanel = edit.getByRole('tabpanel', { name: 'Tools' })
+    const editOptIn = editPanel.locator('details.profile-optin-tools')
+    assert.notEqual(await editOptIn.getAttribute('open'), null, 'opt-in tool groups should auto-expand when opt-in tools are selected')
+    await editOptIn.getByText('Specialized capabilities (4 selected)', { exact: true }).waitFor()
     for (const tool of PROFILE_TOOLS) {
       const box = editPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), expectedAfterCreate.includes(tool), `reopened state for ${tool}`)
@@ -413,6 +424,9 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await defaultEditor.getByLabel('Agent instructions').fill('Keep the default tool set.')
     await defaultEditor.getByRole('tab', { name: 'Tools', exact: true }).click()
     const defaultPanel = defaultEditor.getByRole('tabpanel', { name: 'Tools' })
+    const defaultOptIn = defaultPanel.locator('details.profile-optin-tools')
+    assert.equal(await defaultOptIn.getAttribute('open'), null, 'opt-in tool groups start collapsed for untouched new agent')
+    await defaultOptIn.locator('> summary').click()
     for (const tool of PROFILE_TOOLS) {
       const box = defaultPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `untouched new-agent default for ${tool}`)
@@ -429,6 +443,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await chatEditor.waitFor()
     await chatEditor.getByRole('tab', { name: 'Tools', exact: true }).click()
     const chatPanel = chatEditor.getByRole('tabpanel', { name: 'Tools' })
+    await chatPanel.locator('details.profile-optin-tools > summary').click()
     for (const tool of PROFILE_TOOLS) {
       const box = chatPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), DEFAULT_PROFILE_TOOLS.includes(tool), `default Chat state for ${tool}`)
@@ -446,6 +461,7 @@ test('Chrome New/Edit profile Tools tab groups all tools clearly and persists cr
     await restarted.waitFor()
     await restarted.getByRole('tab', { name: 'Tools', exact: true }).click()
     const restartedPanel = restarted.getByRole('tabpanel', { name: 'Tools' })
+    await restartedPanel.locator('details.profile-optin-tools > summary').click()
     for (const tool of PROFILE_TOOLS) {
       const box = restartedPanel.getByRole('checkbox', { name: profileToolLabel(tool), exact: true })
       assert.equal(await box.isChecked(), NEW_AGENT_DEFAULT_TOOLS.includes(tool), `restarted state for ${tool}`)
