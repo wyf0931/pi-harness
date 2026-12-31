@@ -1,3 +1,20 @@
+## 2026-12-31 · #229 单 Agent 会话委派统一子任务进度树与紧凑 `delegate_agent` 工具卡
+
+任务分支 `wyf0931/feat-ui-delegation-agent-teamprogresstree`（`73a2593`，已先快进至含 `#227`/`#228` 的 `7ecd2be`）已以 `git merge --no-ff` 合入本地 `develop`（`184fb3a`）。
+
+- **统一进度数据模型与零伪造协议（[packages/protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts)）**：新增 `ToolMessageDelegation`（挂载于 `ToolMessage.delegation`）与 `DelegationProgress`（挂载于 `Snapshot.delegationProgress`，不伪造 `teamName`）；向后兼容扩展 `TeamProgressNode` 支持 `status: 'aborted'`、`parentId`、`depth`、`conversationId`、`resultSummary` 与脱敏 `error`。
+- **共享遥测投影与零开销探测（[packages/pi-adapter/team-telemetry.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/team-telemetry.ts)、[packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts)、[packages/pi-adapter/project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts)）**：
+  - 抽取 `inspectChildNode` 供 Team 与单 Agent `projectDelegationTelemetry` 复用，保留既有 1.2s 实时轮询、Transcript/终态缓存、外部 CLI 节点、产物芯片与 `redactTextFields` 脱敏；
+  - 仅在最新非 steer 轮次存在 `delegate_agent` 调用时投影 `delegationProgress`（无委派普通单 Agent 会话零额外 DB 查询；进入无委派新轮次后自动清空底部卡片，历史轮次保留紧凑 `delegate_agent` 卡片）；
+  - 支持并行 fan-out 与 `#227` 递归深度层级（DFS 前序展开 + `seenConversations` 环路保护）、`LiveDoc` in-flight 节点、未创建子会话前的即时失败原因（如未知智能体）、以及 `Stop` / 重启恢复后的诚实终态（`aborted` / `failed` / `done`，不残留 `running`），并修复总耗时 `lastActivityAt` 漏算 `finishedAt` 导致 `0s` 小于子节点 `1s` 的问题。
+- **共享进度树 UI 与紧凑 `delegate_agent` 转录卡片（[TeamProgressTree.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamProgressTree.tsx)、[builtins.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/builtins.tsx)、[App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx)、[chat.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/chat.css)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts)、[zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)）**：
+  - 抽取共享 `ProgressTreeView`，同时导出 `TeamProgressTree`（零破坏兼容）与可折叠的 `DelegationProgressTree`（`Subtasks` / `子任务`、`Parallel` / `并行`、状态徽标、心跳、总 Token、递归缩进、最近步骤展开、产物芯片直达 `ChatFiles`、`View trace` 跳转与 `sr-only aria-live="polite"` 播报）；
+  - 新增 `DelegationToolCard`（仅作用于 `delegate_agent`，非委派工具卡保持不变）：展示 `Agent`、独立 `role` 徽标、任务与结果摘要，将原始脱敏 JSON 参数与完整输出折叠为默认收起的 `View parameters` / `View output`（`查看参数` / `查看结果`）；
+  - 收紧 `.tool-card > summary` 选择器防止样式串扰，补齐 `@media (prefers-reduced-motion: reduce)` 与 `<=560px` 窄屏对齐（`390px` 实测零横向溢出）。
+- **测试与变更日志**：新增 [tests/delegation-progress.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/delegation-progress.test.mjs) 覆盖实时态、并行与递归深度层级、失败与 `Stop` 中断、Host 重启恢复、多轮清理、密钥脱敏、产物预览、Trace 跳转、非委派 `ToolCard` 不回归、1440px 亮色 + 390px 暗色 `zh-CN` 截图审校与 0 控制台错误；同步更新 [CHANGELOG.md](file:///Users/scott/orca/projects/pi-harness/CHANGELOG.md)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（285 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 5 套测试（`delegation-progress` **2/2 PASS**、`agent-delegation` **3/3 PASS**、`team-trace-and-progress` **5/5 PASS**、`turn-process` **2/2 PASS**、`i18n` **11/11 PASS**）；`develop`（`184fb3a`）无冲突合入并复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；真实模型长任务流式委派体验待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-31 · #228 审查官方 Team/成员与 `program.md` 评估：新增按需 `autonomous-experiment-loop@1.0.0` 并修复角色路由漂移
 
 任务分支 `wyf0931/team-project-level-program.md`（`9115d49`）已以 `git merge --no-ff` 合入本地 `develop`（`7ecd2be`）。
