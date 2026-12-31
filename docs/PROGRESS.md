@@ -1,3 +1,18 @@
+## 2026-12-31 · #228 审查官方 Team/成员与 `program.md` 评估：新增按需 `autonomous-experiment-loop@1.0.0` 并修复角色路由漂移
+
+任务分支 `wyf0931/team-project-level-program.md`（`9115d49`）已以 `git merge --no-ff` 合入本地 `develop`（`7ecd2be`）。
+
+- **架构决策（拒绝平台级 `program.md` 第 6 层）**：完成 2 个官方 Team、全部相关成员、`registry/skills.json`、运行时护栏（`guardrails.ts`、`team.ts`、`evals.ts`）与调研会话 `e8000749-3dc0-4986-aa00-6f5cb6fe0d7a`（`ai-one-person-lab`）的交叉审查。确认会话未抓取 `karpathy/autoresearch` 的 `program.md` 原文（已核验的 `README.md` 与 `sankalp` 博客均表明其本质是轻量 `"skill"`），且仓库已有 `AGENTS.md` / `HANDBOOK.md` / `PROGRESS.md` / `teams.json` / 运行时硬护栏与 **Evaluations / GEPA** 闭环。决定**不引入平台级 `program.md` 机制、不改动官方 Team 默认 workflow 或 `/handbook`**，并记入 [docs/DECISIONS.md](file:///Users/scott/orca/projects/pi-harness/docs/DECISIONS.md)（含 Tier 2 演进触发器）。
+- **新增按需实验循环技能（[registry/skills.json](file:///Users/scott/orca/projects/pi-harness/registry/skills.json)，43 → 44 项）**：发布 **`autonomous-experiment-loop@1.0.0`**（`official/skill-autonomous-experiment-loop@1.0.0`），面向有自动评分指标的多轮实验优化（RAG 调参、性能/Bundle/延迟瘦身、ML 实验、警告清零等；明确排除普通 `Chat`、常规交付与 Agent 指令优化）。内置前置验证器门禁、6 字段极简 `program.md` 模板、非入库 `results.tsv`、`git diff --name-only` 范围门禁与 Builder ≠ Verifier 诚实边界。
+- **修复官方 Agent 漂移与按需路由（[registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json)、[registry/teams.json](file:///Users/scott/orca/projects/pi-harness/registry/teams.json)）**：
+  - `UI/UX Designer@1.4.1`：移除正文技能路由中残留的 `` `daisyui` ``；
+  - `Chief of Staff@2.0.1`、`Inspector@1.3.1`：补齐 `recommendedSkills` 按需路由节（`Inspector` 明确 Agent 优化走 **Evaluations / GEPA**）；
+  - `coder@2.0.1`、`QA & Eval Engineer@2.0.1`、`Researcher@1.1.1`：按需挂载 `autonomous-experiment-loop`；
+  - `registry/teams.json` 仅同步 `leaderRef` / `agentRef`（保持两个 Team 的 `@2.0.0` 版本、workflow 与预算不变）。
+- **文档与测试**：同步更新 [registry/README.md](file:///Users/scott/orca/projects/pi-harness/registry/README.md)、[CHANGELOG.md](file:///Users/scott/orca/projects/pi-harness/CHANGELOG.md)、[registry-validation.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/registry-validation.test.mjs) 与 [resource-registry.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/resource-registry.test.mjs)。
+
+验证：任务分支通过 `npm run validate:registry`（44 skills / 14 agents / 3 commands / 2 teams）、`npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 3 套测试 **15/15 PASS**（`registry-validation` 2/2、`resource-registry` 10/10、`team-registry` 3/3）；`develop`（`7ecd2be`）复跑 `npm run validate:registry`、`npm run check`、`npm run lint`、`git diff --check`、`npm run verify:feature -- F52 F66`（`F52` 10/10 PASS、`F66` 10/10 PASS）以及 `registry-validation` + `team-registry`（**5/5 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；本机已安装的官方 Agent/Skill 需在 **Discover** 升级或安装后生效；真实模型多轮实验循环端到端效果待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-31 · #227 支持非 Team 受控自委派与 Depth-2 递归委派（保持 Team Hub-and-Spoke 边界）
 
 任务分支 `wyf0931/feat-delegation-agent-researcher-researcher`（`b943990`）已以 `git merge --no-ff` 合入本地 `develop`（`5a2d6bc`）。
