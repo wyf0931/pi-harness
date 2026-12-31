@@ -1,26 +1,18 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Compass, Pencil, Trash2 } from 'lucide-react'
 import type { CommandCatalog, CustomCommand } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 
-export function CommandsPage({ workspace }: { workspace: string }) {
+export function CommandsPage({ workspace, openDiscover }: { workspace: string; openDiscover?: () => void }) {
   const { t } = useI18n()
   const load = useCallback(() => api.commandCatalog(workspace), [workspace])
   const { data, setData, error, setError } = useLoad(load)
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editing, setEditing] = useState<CustomCommand | 'new'>()
   const [deleting, setDeleting] = useState<string>()
-  const registry = useRegistryDiscover({
-    kind: 'command',
-    workspace,
-    enabled: view === 'discover',
-    onChanged: refresh,
-  })
 
   async function refresh() {
     try {
@@ -33,47 +25,44 @@ export function CommandsPage({ workspace }: { workspace: string }) {
 
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverCommands') : t('commands.availableHeading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('registry.commandsViewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
+      <h2>{t('commands.availableHeading')}</h2>
+      <div className="control-actions">
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
+        {data && <CollectionAction item="command" ariaLabel={t('commands.newCommand')} onClick={() => setEditing('new')} />}
       </div>
-      {view === 'discover'
-        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : data && <CollectionAction item="command" ariaLabel={t('commands.newCommand')} onClick={() => setEditing('new')} />}
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
-      {error && <p role="alert" className="control-message">{error}</p>}
-      {!data && !error && <p role="status">{t('commands.loading')}</p>}
-      {data && [
-        { key: 'built-in', label: t('commands.builtInGroup'), items: data.commands.filter(command => command.source === 'built-in') },
-        { key: 'custom', label: t('commands.customGroup'), items: data.custom },
-      ].map(group => <section className="plugin-group" key={group.key} aria-label={group.label}>
-        <h2>{group.label}</h2>
-        <div className="control-grid">
-          {group.items.map(item => {
-            const custom = 'body' in item || 'skillId' in item ? item : undefined
-            return <article key={item.name} className="control-card surface-card command-card">
-              <div className="command-card-head">
-                <h3 className="command-card-name">/{item.name}</h3>
-                <span className="plugin-meta-tag">{item.source}</span>
-                {custom && <div className="command-card-actions">
-                  <button className="btn btn-ghost icon-button" type="button" aria-label={t('commands.editCommandAria', { name: item.name })}
-                    onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
-                  <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('commands.deleteCommandAria', { name: item.name })}
-                    onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
-                </div>}
-              </div>
-              <p className="control-muted">{item.description}</p>
-              {item.argumentHint && <p className="control-muted command-card-args">{t('chat.arguments')} · <code>{item.argumentHint}</code></p>}
-            </article>
-          })}
-        </div>
-        {group.items.length === 0 && <p className="control-empty">{t('commands.empty')}</p>}
-      </section>)}
-    </>}
+    {error && <p role="alert" className="control-message">{error}</p>}
+    {!data && !error && <p role="status">{t('commands.loading')}</p>}
+    {data && [
+      { key: 'built-in', label: t('commands.builtInGroup'), items: data.commands.filter(command => command.source === 'built-in') },
+      { key: 'custom', label: t('commands.customGroup'), items: data.custom },
+    ].map(group => <section className="plugin-group" key={group.key} aria-label={group.label}>
+      <h2>{group.label}</h2>
+      <div className="control-grid">
+        {group.items.map(item => {
+          const custom = 'body' in item || 'skillId' in item ? item : undefined
+          return <article key={item.name} className="control-card surface-card command-card">
+            <div className="command-card-head">
+              <h3 className="command-card-name">/{item.name}</h3>
+              <span className="plugin-meta-tag">{item.source}</span>
+              {custom && <div className="command-card-actions">
+                <button className="btn btn-ghost icon-button" type="button" aria-label={t('commands.editCommandAria', { name: item.name })}
+                  onClick={() => setEditing(custom)}><Pencil size={14} aria-hidden="true" /></button>
+                <button className="btn btn-ghost icon-button destructive-trigger" type="button" aria-label={t('commands.deleteCommandAria', { name: item.name })}
+                  onClick={() => setDeleting(item.name)}><Trash2 size={14} aria-hidden="true" /></button>
+              </div>}
+            </div>
+            <p className="control-muted">{item.description}</p>
+            {item.argumentHint && <p className="control-muted command-card-args">{t('chat.arguments')} · <code>{item.argumentHint}</code></p>}
+          </article>
+        })}
+      </div>
+      {group.items.length === 0 && <p className="control-empty">{t('commands.empty')}</p>}
+    </section>)}
     {editing && data && <CommandForm workspace={workspace} catalog={data}
       command={editing === 'new' ? undefined : editing} close={() => setEditing(undefined)} saved={() => { void refresh() }} />}
     {deleting && <DeleteDialog title={t('commands.deleteCommandTitle', { name: deleting })} description={t('commands.deleteCommandDesc', { name: deleting })}

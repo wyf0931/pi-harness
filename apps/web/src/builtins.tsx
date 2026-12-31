@@ -184,11 +184,11 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'profiles', name: 'Agents', description: 'Create and manage reusable custom agents.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
-      ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} /> : null))
+      ? <ProfilesPage profiles={props.profiles} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} openDiscover={() => props.openDiscover('agent')} /> : null))
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
-      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} changed={props.changed} startChat={id => props.useProfile('team:' + id)} /> : null))
+      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} startChat={id => props.useProfile('team:' + id)} openDiscover={() => props.openDiscover('team')} /> : null))
   } },
   { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'
@@ -200,13 +200,13 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'skills', name: 'Skills', description: 'Browse and load installed Pi and workspace skills.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'skills', props =>
-      props.tab === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} /> : null))
+      props.tab === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} openDiscover={() => props.openDiscover('skill')} /> : null))
   } },
   { id: 'automations', name: 'Automation panel', description: 'Manage scheduled tasks.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'automations', props =>
       props.page === 'automations' ? <AutomationsPage workspace={props.workspace} workspaces={props.workspaces} profiles={props.profiles} openSession={props.openSession} changed={props.changed} /> : null))
   } },
   { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP server configurations.', apply(ctx) {
-    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage /> : null))
+    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage openDiscover={() => props.openDiscover('mcp')} /> : null))
   } },
 ]

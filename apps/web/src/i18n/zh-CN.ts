@@ -2097,6 +2097,8 @@ export const zhCN: Record<MessageKey, string> = {
   'registry.confirmUpgrade': '确认升级',
   'registry.upgrading': '升级中…',
   'registry.manageTitle': '管理{kind}注册中心',
+  'registry.manageAllTitle': '管理注册中心',
+  'registry.resourceType': '资源类型',
   'registry.installScope': '安装作用域',
   'registry.scopeUser': '用户级（所有工作区共享）',
   'registry.scopeWorkspace': '工作区级（仅当前工作区）',
@@ -2277,6 +2279,7 @@ export const zhCN: Record<MessageKey, string> = {
   'discover.filterCommands': '命令',
   'discover.loading': '正在加载目录…',
   'discover.empty': '未找到匹配的目录资源。',
+  'discover.openManage': '前往{kind}',
 
   // Toast notifications
   'toast.dismiss': '关闭通知',

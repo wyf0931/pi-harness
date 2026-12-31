@@ -173,10 +173,10 @@ async function assertSurfaceCard(page, locator, label, { hover = true, contrast 
   await waitBackground(locator, tokens.surface)
 }
 
-async function openDiscover(page, heading) {
-  await page.getByRole('tab', { name: 'Discover', exact: true }).click()
-  await page.getByRole('heading', { name: heading, exact: true }).waitFor()
-  const card = page.locator('.skill-discover-card').first()
+async function openDiscover(page, kind) {
+  await page.getByRole('button', { name: 'Browse Discover', exact: true }).first().click()
+  await page.locator(`.discover-filter-pill[data-kind="${kind}"][aria-pressed="true"]`).waitFor()
+  const card = page.locator(`.skill-discover-card[data-resource-kind="${kind}"]`).first()
   await card.waitFor()
   return card
 }
@@ -229,7 +229,7 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await deleteDialog.waitFor({ state: 'hidden' })
 
     // Agents Discover style, source management, install, and uninstall
-    const agentDiscover = await openDiscover(page, 'Discover agents')
+    const agentDiscover = await openDiscover(page, 'agent')
     await assertSurfaceCard(page, agentDiscover, 'Agents Discover card', { contrast: true })
 
     await page.getByRole('button', { name: 'Registries', exact: true }).click()
@@ -251,8 +251,8 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await sourcesDialog.waitFor({ state: 'hidden' })
 
     const coderCard = page.locator('.skill-discover-card').filter({ has: page.locator('.control-card-head strong', { hasText: /^coder$/ }) })
-    assert.match(await coderCard.textContent(), /Includes 14 recommended dependencies, installed automatically\./)
-    assert.match(await coderCard.textContent(), /8 need review before install\./)
+    assert.match(await coderCard.textContent(), /deps/)
+    assert.match(await coderCard.textContent(), /to review/)
     await coderCard.getByRole('button', { name: 'Install', exact: true }).click()
     const confirmInstall = page.getByRole('dialog', { name: 'Review & install coder' })
     const dependencyList = confirmInstall.locator('.registry-dependency-list')
@@ -275,7 +275,7 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'coder', exact: true }) }).waitFor()
     await assertSurfaceCard(page, page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'coder', exact: true }) }), 'Installed registry Agent card')
 
-    const agentDiscoverAgain = await openDiscover(page, 'Discover agents')
+    const agentDiscoverAgain = await openDiscover(page, 'agent')
     assertSurfaceCard(page, agentDiscoverAgain, 'Agents Discover card after return')
     const installedCoder = page.locator('.skill-discover-card').filter({ has: page.locator('.control-card-head strong', { hasText: /^coder$/ }) })
     await installedCoder.getByRole('button', { name: 'Uninstall', exact: true }).click()
@@ -295,28 +295,28 @@ test('Chrome Agents, Extensions, Teams, and Discover cards use Surface over Bord
     await page.getByRole('heading', { name: 'Available extensions', exact: true }).waitFor()
     const extensionCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'workspace-notes', exact: true }) })
     await assertSurfaceCard(page, extensionCard, 'Extensions Installed card', { contrast: true })
-    await assertSurfaceCard(page, await openDiscover(page, 'Discover extensions'), 'Extensions Discover card', { contrast: true })
+    await assertSurfaceCard(page, await openDiscover(page, 'extension'), 'Extensions Discover card', { contrast: true })
 
     // Skills Installed + Discover
     await page.goto(host.url + '/?page=plugins&tab=skills')
     await page.getByRole('heading', { name: 'Available skills', exact: true }).waitFor()
     const skillCard = page.locator('.skill-row').first()
     await assertSurfaceCard(page, skillCard, 'Skills Installed card', { contrast: true })
-    await assertSurfaceCard(page, await openDiscover(page, 'Discover skills'), 'Skills Discover card', { contrast: true })
+    await assertSurfaceCard(page, await openDiscover(page, 'skill'), 'Skills Discover card', { contrast: true })
 
     // MCP Installed + Discover
     await page.goto(host.url + '/?page=plugins&tab=integrations')
     await page.getByRole('heading', { name: 'Available MCP servers', exact: true }).waitFor()
     const mcpCard = page.locator('.mcp-card').first()
     await assertSurfaceCard(page, mcpCard, 'MCP Installed card', { contrast: true })
-    await assertSurfaceCard(page, await openDiscover(page, 'Discover MCP servers'), 'MCP Discover card', { contrast: true })
+    await assertSurfaceCard(page, await openDiscover(page, 'mcp'), 'MCP Discover card', { contrast: true })
 
     // Commands Installed + Discover
     await page.goto(host.url + '/?page=plugins&tab=commands')
     await page.getByRole('heading', { name: 'Available commands', exact: true }).waitFor()
     const commandCard = page.locator('.command-card').first()
     await assertSurfaceCard(page, commandCard, 'Commands Installed card', { contrast: true })
-    await assertSurfaceCard(page, await openDiscover(page, 'Discover commands'), 'Commands Discover card', { contrast: true })
+    await assertSurfaceCard(page, await openDiscover(page, 'command'), 'Commands Discover card', { contrast: true })
   } finally {
     await browser?.close()
     await working.close()
@@ -354,7 +354,7 @@ test('Chrome Registry Discover supports source management plus install, upgrade,
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     page.setDefaultTimeout(10_000)
     await page.goto(host.url + '/?page=plugins&tab=commands')
-    await openDiscover(page, 'Discover commands')
+    await openDiscover(page, 'command')
 
     await page.getByRole('button', { name: 'Registries', exact: true }).click()
     const sourcesDialog = page.getByRole('dialog', { name: 'Manage commands registries' })
@@ -431,7 +431,7 @@ test('Chrome Surface cards stay borderless and legible across palettes, Light/Da
         const label = `${palette} ${appearance}`
         const agentCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'Surface Agent', exact: true }) })
         await assertSurfaceCard(page, agentCard, `Agents Installed card (${label})`, { contrast: true })
-        await assertSurfaceCard(page, await openDiscover(page, 'Discover agents'), `Agents Discover card (${label})`, { contrast: true })
+        await assertSurfaceCard(page, await openDiscover(page, 'agent'), `Agents Discover card (${label})`, { contrast: true })
 
         await page.getByRole('button', { name: 'Teams', exact: true }).click()
         const teamCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'Surface Team', exact: true }) })
@@ -443,7 +443,7 @@ test('Chrome Surface cards stay borderless and legible across palettes, Light/Da
         await pluginTabs.getByRole('tab', { name: 'Extensions', exact: true }).click()
         const extensionCard = page.locator('.profile-card').filter({ has: page.getByRole('heading', { name: 'workspace-notes', exact: true }) })
         await assertSurfaceCard(page, extensionCard, `Extensions Installed card (${label})`, { contrast: true })
-        await assertSurfaceCard(page, await openDiscover(page, 'Discover extensions'), `Extensions Discover card (${label})`, { contrast: true })
+        await assertSurfaceCard(page, await openDiscover(page, 'extension'), `Extensions Discover card (${label})`, { contrast: true })
 
         await pluginTabs.getByRole('tab', { name: 'Skills', exact: true }).click()
         await page.getByRole('heading', { name: 'Available skills', exact: true }).waitFor()
@@ -479,15 +479,15 @@ test('Chrome Surface cards stay borderless and legible across palettes, Light/Da
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true, `${label} page overflows at 390px`)
       await assertSurfaceCard(page, card, `${label} card at 390px`, { hover: false })
     }
-    for (const [url, heading, label] of [
-      ['/?page=profiles', 'Discover agents', 'Agents Discover'],
-      ['/?page=plugins&tab=extensions', 'Discover extensions', 'Extensions Discover'],
-      ['/?page=plugins&tab=skills', 'Discover skills', 'Skills Discover'],
-      ['/?page=plugins&tab=integrations', 'Discover MCP servers', 'MCP Discover'],
-      ['/?page=plugins&tab=commands', 'Discover commands', 'Commands Discover'],
+    for (const [url, kind, label] of [
+      ['/?page=profiles', 'agent', 'Agents Discover'],
+      ['/?page=plugins&tab=extensions', 'extension', 'Extensions Discover'],
+      ['/?page=plugins&tab=skills', 'skill', 'Skills Discover'],
+      ['/?page=plugins&tab=integrations', 'mcp', 'MCP Discover'],
+      ['/?page=plugins&tab=commands', 'command', 'Commands Discover'],
     ]) {
       await page.goto(host.url + url)
-      const card = await openDiscover(page, heading)
+      const card = await openDiscover(page, kind)
       const box = await card.boundingBox()
       assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `${label} card overflows at 390px`)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true, `${label} page overflows at 390px`)

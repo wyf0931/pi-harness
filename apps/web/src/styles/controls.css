@@ -1468,6 +1468,26 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
   font-size: 11px;
   font-weight: 500;
 }
+.discover-notice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  font-size: 13px;
+}
+.discover-notice-bar > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.discover-notice-action {
+  flex: none;
+  gap: 4px;
+  color: var(--accent);
+}
 
 @media (max-width: 520px) {
   .control-dialog.command-palette-dialog[open] {

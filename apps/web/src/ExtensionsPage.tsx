@@ -6,7 +6,6 @@ import { errorText, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 
 const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
@@ -17,23 +16,14 @@ const compatibilityKeys: Record<PiExtensionCompatibility, MessageKey> = {
   error: 'extensions.error',
 }
 
-export function ExtensionsPage({ workspace }: { workspace: string }) {
+export function ExtensionsPage({ workspace, openDiscover }: { workspace: string; openDiscover?: () => void }) {
   const { t } = useI18n()
   const load = useCallback(() => controls.extensions(workspace, true), [workspace])
   const { data, setData, error, setError } = useLoad(load)
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [reloading, setReloading] = useState(false)
   const [pendingId, setPendingId] = useState('')
-  const registry = useRegistryDiscover({
-    kind: 'extension',
-    workspace,
-    query,
-    onQueryChange: setQuery,
-    enabled: view === 'discover',
-    onChanged: async () => { setData(await controls.reloadExtensions(workspace, true)) },
-  })
 
   const hiddenCount = data?.filter(item => item.hidden).length ?? 0
   const items = data
@@ -68,16 +58,8 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
 
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverExtensions') : t('extensions.heading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('registry.extensionsViewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
-      </div>
-      {view === 'discover' ? <div className="control-actions">
-        <RegistryDiscoverToolbar controller={registry} />
-      </div> : <div className="control-actions">
+      <h2>{t('extensions.heading')}</h2>
+      <div className="control-actions">
         <label className="control-search">
           <Search size={15} />
           <input aria-label={t('extensions.searchPlaceholder')} placeholder={t('extensions.searchPlaceholder')} value={query}
@@ -93,9 +75,13 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
-      </div>}
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
+      </div>
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
     <p className="control-muted">{t('extensions.hint')}</p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <SkeletonList count={4} label={t('plugins.loadingExtensions')} />}
@@ -110,7 +96,7 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         icon={<Puzzle size={22} />}
         title={t('empty.extensionsTitle')}
         description={t('empty.extensionsDesc')}
-        primaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
+        primaryAction={openDiscover ? { label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: openDiscover } : undefined}
       />)}
     {items && items.length > 0 && <div className="control-grid">
       {items.map(extension => <article className="control-card surface-card profile-card" key={extension.id}
@@ -152,6 +138,5 @@ export function ExtensionsPage({ workspace }: { workspace: string }) {
         </details>
       </article>)}
     </div>}
-    </>}
   </div>
 }

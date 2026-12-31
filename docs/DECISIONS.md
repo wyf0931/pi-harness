@@ -1,5 +1,15 @@
 # 设计决策
 
+## 2026-12-31 · 收敛为单一统一 Discover 中心并消除分类页重复子标签页（#233）
+
+`261e0a9` 新增了聚合 6 类资源的顶层 `Plugins → Discover`（`DiscoverCatalogPage.tsx`），但保留了 `Extensions` / `Skills` / `MCP servers` / `Commands` / `Teams` / `Agents` 六个管理页内各自的 `Installed / Discover` 子标签页与双份状态机，导致导航层级重叠以及 `#230` 式的功能漂移（顶层缺少 `repo`、`installedNewer`、同名冲突提示、依赖摘要、`warnings/requiredEnv/skipped` 提示与 `skillDiscoveryRevision` 刷新，且 `All` 视图隐藏 `Registries` 按钮）。
+
+据此做出以下决策：
+
+1. **单一发现入口 + 管理页只管已安装**：保留 `Plugins → Discover` 作为 `agent / team / skill / mcp / extension / command` 六类资源的唯一发现/安装/升级/卸载/来源管理入口，支持 `?page=plugins&tab=discover&kind=<kind>` URL 深链预筛选；移除 6 个分类页内重复的 `Installed / Discover` 子标签页（`Agents` 仅保留语义独立的 `Installed / Local CLIs`），各页头与空态统一提供次级入口「浏览发现 / Browse Discover」跳转并预筛对应类型。
+2. **单一共享实现（零双份状态机）**：`RegistryDiscover.tsx` 收敛为共享卡片（`RegistryCatalogCard`）、状态提示格式化（`formatRegistryActionNotice`）、渐进披露确认弹窗（`RegistryConfirmDialog`）与来源管理弹窗（`RegistrySourcesDialog`）；`DiscoverCatalogPage.tsx` 作为唯一目录状态机（含竞态保护 `requestIdRef`、`skillDiscoveryRevision` 联动刷新），彻底移除未再使用的单页 `useRegistryDiscover` / `RegistryDiscover` / `RegistryDiscoverToolbar`。
+3. **来源管理全局可达与安装回环**：`All` 视图下同样始终显示 `Registries` 按钮，`RegistrySourcesDialog` 支持在 `All` 视图内按资源类型切换管理源；安装/升级成功后刷新管理状态，并在提示条内提供「前往{类型}」直达按钮。
+
 ## 2026-12-31 · 拒绝将 `program.md` 平台化，收敛为按需实验循环技能 `autonomous-experiment-loop@1.0.0` 并修复官方角色路由漂移（#228）
 
 基于对官方 2 个 Team、`registry/agents.json` 全部相关成员、`registry/skills.json`、运行时护栏（`guardrails.ts`、`team.ts`、`evals.ts`）以及调研会话 `e8000749-3dc0-4986-aa00-6f5cb6fe0d7a`（`ai-one-person-lab`）的第一性原理审查，做出以下决策：

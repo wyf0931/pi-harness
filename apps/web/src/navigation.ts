@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
+import type { RegistryResourceKind } from '../../../packages/protocol/index.ts'
 import type { ContentPage, PluginTab, SettingsSection } from './plugins.tsx'
 
 const contentPages: readonly ContentPage[] = ['plugins', 'profiles', 'teams', 'evaluations', 'library', 'automations']
 const pluginTabs: readonly PluginTab[] = ['extensions', 'skills', 'integrations', 'commands', 'discover']
+const discoverKinds: readonly RegistryResourceKind[] = ['agent', 'team', 'skill', 'mcp', 'extension', 'command']
 const settingsSections: readonly SettingsSection[] = ['general', 'notifications', 'conversation', 'sandbox', 'models', 'skills', 'memory', 'usage', 'shortcuts', 'lab']
-const navigationParams = ['page', 'tab', 'section', 'session', 'trace'] as const
+const navigationParams = ['page', 'tab', 'kind', 'section', 'session', 'trace'] as const
 
 type ChatRoute = { kind: 'chat'; session?: number; trace?: string }
-type ContentRoute = { kind: 'control'; page: ContentPage; tab?: PluginTab }
+type ContentRoute = { kind: 'control'; page: ContentPage; tab?: PluginTab; discoverKind?: RegistryResourceKind }
 type Route = ChatRoute | ContentRoute | { kind: 'settings'; section?: SettingsSection }
 type NavigationContext = { chat?: ChatRoute; settingsFrom?: ContentRoute }
 
@@ -17,7 +19,8 @@ function readRoute(query: URLSearchParams): Route {
   const page = contentPages.find(value => value === query.get('page'))
   if (page === 'plugins') {
     const tab = pluginTabs.find(value => value === query.get('tab')) ?? 'extensions'
-    return { kind: 'control', page, tab }
+    const discoverKind = tab === 'discover' ? discoverKinds.find(value => value === query.get('kind')) : undefined
+    return { kind: 'control', page, tab, ...(discoverKind ? { discoverKind } : {}) }
   }
   if (page) return { kind: 'control', page }
   if (query.get('page') === 'settings') {
@@ -40,6 +43,7 @@ function routeUrl(route: Route) {
   const values = {
     page: route.kind === 'control' ? route.page : route.kind === 'settings' ? 'settings' : undefined,
     tab: route.kind === 'control' && route.page === 'plugins' ? route.tab ?? 'extensions' : undefined,
+    kind: route.kind === 'control' && route.page === 'plugins' && route.tab === 'discover' ? route.discoverKind : undefined,
     section: route.kind === 'settings' ? route.section : undefined,
     session: route.kind === 'chat' && route.session ? String(route.session) : undefined,
     trace: route.kind === 'chat' && route.session ? route.trace : undefined,

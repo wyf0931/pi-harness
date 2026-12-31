@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Unified Discover catalog & removed duplicate in-page Discover sub-tabs ([#233](https://github.com/wyf0931/pi-harness/issues/233))**: consolidated resource discovery into **Plugins → Discover** with `?page=plugins&tab=discover&kind=<kind>` deep-link filtering, removed duplicate `Installed / Discover` sub-tabs from `Extensions`, `Skills`, `MCP servers`, `Commands`, `Teams`, and `Agents` (`Agents` retains `Installed / Local CLIs`) in favor of **Browse Discover** header/empty-state links, unified card rendering and notice formatting in `RegistryDiscover.tsx` / `DiscoverCatalogPage.tsx` (eliminating drift for `repo`, `installedNewer`, conflict hints, dependency badges, `warnings/requiredEnv/skipped`, and `skillDiscoveryRevision`), kept **Registries** accessible in `All` view with a resource-type switcher, fixed post-install/uninstall notice timing so cards refresh before confirmation status renders, and added inline **Open {kind}** navigation after install/upgrade.
 - **Updated Team default budgets ([#231](https://github.com/wyf0931/pi-harness/issues/231))**: raised `DEFAULT_TEAM_BUDGET` and both official `registry/teams.json` templates (`Product Delivery Studio@2.0.1` and `Engineering Squad@2.0.1`) to `30m` max duration (`1,800,000 ms`), `10,000,000` max total tokens, and `100` max turns per worker (`maxChildTurns`); existing saved Team budgets are preserved.
 
 ### Fixed

@@ -1,30 +1,33 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { AlertTriangle, ArrowUpCircle, Ban, BookOpen, CheckCircle2, ChevronDown, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound, UsersRound } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, Ban, BookOpen, CheckCircle2, ChevronDown, Download, Plug, Plus, Puzzle, ShieldAlert, Terminal, Trash2, UserRound, UsersRound } from 'lucide-react'
 import type {
   RegistryAgentDependency,
   RegistryCatalogEntry,
   RegistryCatalogResponse,
   RegistryDependencySelection,
+  RegistryInstallResult,
   RegistryInstallScope,
   RegistryResourceKind,
   RegistrySource,
 } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
-import { capture, DeleteDialog, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
+import { capture, DialogActions, errorText, fieldValue, Overlay } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
-import { SkeletonList } from './Skeleton.tsx'
-import { useToast } from './Toast.tsx'
 
-export const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey }> = {
-  skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills' },
-  command: { singular: 'registry.kindCommand', plural: 'registry.kindCommands' },
-  mcp: { singular: 'registry.kindMcp', plural: 'registry.kindMcps' },
-  extension: { singular: 'registry.kindExtension', plural: 'registry.kindExtensions' },
-  agent: { singular: 'registry.kindAgent', plural: 'registry.kindAgents' },
-  team: { singular: 'registry.kindTeam', plural: 'registry.kindTeams' },
+export const KIND_KEYS: Record<RegistryResourceKind, { singular: MessageKey; plural: MessageKey; filter: MessageKey }> = {
+  agent: { singular: 'registry.kindAgent', plural: 'registry.kindAgents', filter: 'discover.filterAgents' },
+  team: { singular: 'registry.kindTeam', plural: 'registry.kindTeams', filter: 'discover.filterTeams' },
+  skill: { singular: 'registry.kindSkill', plural: 'registry.kindSkills', filter: 'discover.filterSkills' },
+  mcp: { singular: 'registry.kindMcp', plural: 'registry.kindMcps', filter: 'discover.filterMcp' },
+  extension: { singular: 'registry.kindExtension', plural: 'registry.kindExtensions', filter: 'discover.filterExtensions' },
+  command: { singular: 'registry.kindCommand', plural: 'registry.kindCommands', filter: 'discover.filterCommands' },
+}
+
+export function registryDisplayName(kind: RegistryResourceKind, name: string) {
+  return kind === 'command' ? `/${name}` : name
 }
 
 export function KindIcon({ kind }: { kind: RegistryResourceKind }) {
@@ -36,296 +39,132 @@ export function KindIcon({ kind }: { kind: RegistryResourceKind }) {
   return <UserRound size={16} aria-hidden="true" />
 }
 
-export function useRegistryDiscover({
+export function formatRegistryActionNotice({
   kind,
-  workspace,
-  query,
-  onQueryChange,
-  revision = 0,
-  onChanged,
-  enabled = true,
+  mode,
+  noticeName,
+  result,
+  locale,
+  t,
 }: {
   kind: RegistryResourceKind
-  workspace?: string
-  query?: string
-  onQueryChange?: (value: string) => void
-  revision?: number
-  onChanged: () => void | Promise<void>
-  enabled?: boolean
-}) {
-  const { locale, t } = useI18n()
-  const toast = useToast()
-  const [localQuery, setLocalQuery] = useState('')
-  const effectiveQuery = query ?? localQuery
-  const setEffectiveQuery = onQueryChange ?? setLocalQuery
-
-  const [catalog, setCatalog] = useState<RegistryCatalogResponse>()
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [confirming, setConfirming] = useState<{ entry: RegistryCatalogEntry; mode: 'install' | 'upgrade' }>()
-  const [uninstalling, setUninstalling] = useState<RegistryCatalogEntry>()
-  const [managingSources, setManagingSources] = useState(false)
-  const [busyId, setBusyId] = useState('')
-
-  const load = useCallback(async (search = effectiveQuery) => {
-    if (!enabled) return
-    setLoading(true)
-    setError('')
-    try {
-      setCatalog(await controls.registryCatalog(kind, search, workspace))
-    } catch (cause) {
-      setError(errorText(cause))
-    } finally {
-      setLoading(false)
-    }
-  }, [enabled, kind, effectiveQuery, workspace])
-
-  useEffect(() => {
-    if (enabled) void load()
-  }, [enabled, load, revision])
-
-  async function executeConfirm(
-    entry: RegistryCatalogEntry,
-    mode: 'install' | 'upgrade',
-    options: { force: boolean; allowUnresolvedDependencies?: boolean; dependencySelections?: RegistryDependencySelection[] },
-  ) {
-    setBusyId(entry.id)
-    setError('')
-    setNotice('')
-    try {
-      const payload = {
-        name: entry.name,
-        description: entry.description,
-        sourceId: entry.sourceId,
-        sourceKind: entry.sourceKind,
-        installRef: entry.installRef,
-        ...(entry.maintainer ? { maintainer: entry.maintainer } : {}),
-        version: entry.version,
-        payload: entry.payload,
-        workspace,
-        ...(options.allowUnresolvedDependencies ? { allowUnresolvedDependencies: true } : {}),
-        ...(options.dependencySelections?.length ? { dependencySelections: options.dependencySelections } : {}),
-      }
-      const noticeName = kind === 'skill' ? entry.installRef : entry.name
-      const result = mode === 'upgrade'
-        ? await controls.registryUpgrade(kind, { ...payload, force: options.force })
-        : await controls.registryInstall(kind, { ...payload, overwrite: options.force })
-      setConfirming(undefined)
-      const dependencies = result.dependencies
-      const bound = dependencies ? [...dependencies.installed, ...dependencies.reused] : []
-      const summaryParts: string[] = []
-      if (bound.length > 0) {
-        const separator = locale === 'zh-CN' ? '、' : ', '
-        const count = (depKind: string) => bound.filter(dep => dep.kind === depKind).length
-        const skills = count('skill')
-        const mcps = count('mcp')
-        const extensions = count('extension')
-        if (skills > 0) summaryParts.push(t('registry.depSummarySkills', { count: skills }))
-        if (mcps > 0) summaryParts.push(t('registry.depSummaryMcp', { count: mcps }))
-        if (extensions > 0) summaryParts.push(t('registry.depSummaryExtension', { count: extensions }))
-        if (summaryParts.length > 0) {
-          let notice = t(mode === 'upgrade' ? 'registry.upgradedWithDeps' : 'registry.installedWithDeps', {
-            name: noticeName,
-            version: result.version,
-            summary: summaryParts.join(separator),
-          })
-          if (dependencies?.requiredEnv.length) {
-            notice += ' ' + t('registry.requiredEnvNote', { vars: dependencies.requiredEnv.join(', ') })
-          }
-          if (dependencies?.skipped.length) {
-            notice += ' ' + t('registry.skippedDepsNote', { deps: dependencies.skipped.map(dep => dep.name).join(', ') })
-          }
-          setNotice(notice)
-        }
-      }
-      if (summaryParts.length === 0) {
-        if (result.warnings?.length) {
-          setNotice(t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
-            name: noticeName,
-            version: result.version,
-            notes: result.warnings.join(' '),
-          }))
-        } else {
-          setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
-            name: noticeName,
-            version: result.version,
-          }))
-        }
-      }
-      await onChanged()
-      await load()
-      toast.success(t(mode === 'upgrade' ? 'toast.resourceUpgraded' : 'toast.resourceInstalled', { name: noticeName }))
-    } catch (cause) {
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-      throw cause
-    } finally {
-      setBusyId('')
-    }
-  }
-
-  async function executeUninstall(entry: RegistryCatalogEntry) {
-    setBusyId(entry.id)
-    setError('')
-    setNotice('')
-    try {
-      await controls.registryUninstall(kind, {
-        name: entry.name,
-        scope: entry.installedScope,
-        ...(kind === 'skill' ? {
-          installRef: entry.installRef,
-          sourceId: entry.sourceId,
-          sourceKind: entry.sourceKind,
-        } : {}),
-        workspace,
+  mode: 'install' | 'upgrade'
+  noticeName: string
+  result: RegistryInstallResult
+  locale: string
+  t: (key: MessageKey, params?: Record<string, string | number>) => string
+}): string {
+  void kind
+  const dependencies = result.dependencies
+  const bound = dependencies ? [...dependencies.installed, ...dependencies.reused] : []
+  const summaryParts: string[] = []
+  if (bound.length > 0) {
+    const separator = locale === 'zh-CN' ? '、' : ', '
+    const count = (depKind: string) => bound.filter(dep => dep.kind === depKind).length
+    const skills = count('skill')
+    const mcps = count('mcp')
+    const extensions = count('extension')
+    if (skills > 0) summaryParts.push(t('registry.depSummarySkills', { count: skills }))
+    if (mcps > 0) summaryParts.push(t('registry.depSummaryMcp', { count: mcps }))
+    if (extensions > 0) summaryParts.push(t('registry.depSummaryExtension', { count: extensions }))
+    if (summaryParts.length > 0) {
+      let notice = t(mode === 'upgrade' ? 'registry.upgradedWithDeps' : 'registry.installedWithDeps', {
+        name: noticeName,
+        version: result.version,
+        summary: summaryParts.join(separator),
       })
-      const uninstalledName = kind === 'skill' ? entry.installRef : entry.name
-      setUninstalling(undefined)
-      setNotice(t('registry.uninstalledNotice', { name: uninstalledName }))
-      await onChanged()
-      await load()
-      toast.info(t('toast.resourceUninstalled', { name: uninstalledName }))
-    } catch (cause) {
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-      throw cause
-    } finally {
-      setBusyId('')
+      if (dependencies?.requiredEnv.length) {
+        notice += ' ' + t('registry.requiredEnvNote', { vars: dependencies.requiredEnv.join(', ') })
+      }
+      if (dependencies?.skipped.length) {
+        notice += ' ' + t('registry.skippedDepsNote', { deps: dependencies.skipped.map(dep => dep.name).join(', ') })
+      }
+      return notice
     }
   }
-
-  return {
-    kind,
-    workspace,
-    catalog,
-    loading,
-    error,
-    notice,
-    confirming,
-    setConfirming,
-    uninstalling,
-    setUninstalling,
-    managingSources,
-    setManagingSources,
-    busyId,
-    effectiveQuery,
-    setEffectiveQuery,
-    load,
-    executeConfirm,
-    executeUninstall,
-    onChanged,
+  if (result.warnings?.length) {
+    return t(mode === 'upgrade' ? 'registry.upgradedNoticeWithNotes' : 'registry.installedNoticeWithNotes', {
+      name: noticeName,
+      version: result.version,
+      notes: result.warnings.join(' '),
+    })
   }
+  return t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
+    name: noticeName,
+    version: result.version,
+  })
 }
 
-export type RegistryDiscoverController = ReturnType<typeof useRegistryDiscover>
-
-export function RegistryDiscoverToolbar({ controller }: { controller: RegistryDiscoverController }) {
+export function RegistryCatalogCard({
+  kind,
+  entry,
+  busy,
+  showKindBadge = false,
+  onInstall,
+  onUpgrade,
+  onUninstall,
+}: {
+  kind: RegistryResourceKind
+  entry: RegistryCatalogEntry
+  busy: boolean
+  showKindBadge?: boolean
+  onInstall: () => void
+  onUpgrade: () => void
+  onUninstall: () => void
+}) {
   const { t } = useI18n()
-  const { kind, effectiveQuery, setEffectiveQuery, loading, load, setManagingSources } = controller
-  const pluralLabel = t(KIND_KEYS[kind].plural)
-  return <>
-    <label className="control-search">
-      <Search size={15} />
-      <input aria-label={t('registry.searchPlaceholder', { kind: pluralLabel })}
-        placeholder={t('registry.searchPlaceholder', { kind: pluralLabel })}
-        value={effectiveQuery}
-        onChange={event => setEffectiveQuery(event.target.value)} />
-    </label>
-    <button className="btn btn-ghost btn-sm" type="button" onClick={() => setManagingSources(true)}>
-      <Globe size={14} aria-hidden="true" /> {t('registry.registriesButton')}
-    </button>
-    <button className="btn btn-ghost btn-sm" type="button" disabled={loading} onClick={() => void load()}>
-      <RefreshCw size={14} aria-hidden="true" /> {loading ? t('common.reloading') : t('common.reload')}
-    </button>
-  </>
-}
+  const reviewCount = entry.dependencies?.filter(
+    dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict',
+  ).length ?? 0
 
-export function RegistryDiscover({ controller }: { controller: RegistryDiscoverController }) {
-  const { t } = useI18n()
-  const {
-    kind,
-    catalog,
-    loading,
-    error,
-    notice,
-    confirming,
-    setConfirming,
-    uninstalling,
-    setUninstalling,
-    managingSources,
-    setManagingSources,
-    busyId,
-    load,
-    executeConfirm,
-    executeUninstall,
-  } = controller
-  const pluralLabel = t(KIND_KEYS[kind].plural)
-  const displayName = (name: string) => kind === 'command' ? `/${name}` : name
-
-  return <div className="registry-discover">
-    {error && <p role="alert" className="control-message">{error}</p>}
-    {notice && <p role="status" className="control-muted">{notice}</p>}
-    {catalog?.warnings.map(warning => (
-      <p key={warning} role="status" className="registry-warning-banner">
-        <AlertTriangle size={14} aria-hidden="true" />
-        <span>{t('skills.registryWarning', { warning })}</span>
-      </p>
-    ))}
-
-    {loading && !catalog && <SkeletonList count={4} label={t('registry.loadingRegistries', { kind: pluralLabel })} />}
-    {catalog && catalog.entries.length === 0 && (
-      <p className="control-empty">{t('registry.empty', { kind: pluralLabel })}</p>
-    )}
-
-    {catalog && catalog.entries.length > 0 && <div className="control-grid">
-      {catalog.entries.map(entry => <article key={entry.id} className="control-card surface-card skill-discover-card">
-        <div className="control-card-head">
-          <KindIcon kind={kind} />
-          <strong>{displayName(entry.name)}</strong>
-          <span className="skill-discover-badge" data-kind={entry.sourceKind}>{entry.source}</span>
-        </div>
-        {entry.description && <p className="control-card-desc">{entry.description}</p>}
-        <div className="registry-meta-row">
-          <span className="control-muted">v{entry.version}</span>
-          {entry.repo && <span className="registry-source-repo">{entry.repo}</span>}
-          {entry.maintainer && <span className="control-muted">· {t('skills.byMaintainer', { name: entry.maintainer })}</span>}
-          {entry.locallyModified && <span className="plugin-meta-tag">{t('registry.modifiedLocally')}</span>}
-          {entry.installedNewer && <span className="plugin-meta-tag">{t('registry.installedNewer', { version: entry.installedVersion ?? '' })}</span>}
-        </div>
-        {entry.sameNameConflict && !entry.installed && (
-          <p className="control-muted registry-conflict-hint">
-            {entry.sameNameConflict.managed
-              ? t('registry.sameNameConflictHint', {
-                source: entry.sameNameConflict.installRef ?? entry.sameNameConflict.source ?? t('registry.unknownSource'),
-              })
-              : t('registry.localSameNameConflictHint', { path: entry.sameNameConflict.path })}
-          </p>
-        )}
-        {entry.dependencies && entry.dependencies.length > 0 && !entry.installed && (() => {
-          const reviewCount = entry.dependencies.filter(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict').length
-          return (
-            <p className="control-muted registry-deps-hint">
-              <span>{t('registry.depsCountCompact', { count: entry.dependencies.length })}</span>
-              {reviewCount > 0 && (
-                <span className="registry-deps-review-flag">
-                  {' · '}
-                  <AlertTriangle size={12} aria-hidden="true" />
-                  {t('registry.depsNeedsReviewCompact', { count: reviewCount })}
-                </span>
-              )}
-            </p>
-          )
-        })()}
-        <div className="skill-discover-footer">
-          <code className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</code>
-          {entry.installed ? <div className="skill-discover-actions">
+  return (
+    <article className="control-card surface-card skill-discover-card" data-resource-kind={kind}>
+      <div className="control-card-head">
+        <KindIcon kind={kind} />
+        <strong>{registryDisplayName(kind, entry.name)}</strong>
+        {showKindBadge && <span className="discover-kind-badge">{t(KIND_KEYS[kind].singular)}</span>}
+        <span className="skill-discover-badge" data-kind={entry.sourceKind}>{entry.source}</span>
+      </div>
+      {entry.description && <p className="control-card-desc">{entry.description}</p>}
+      <div className="registry-meta-row">
+        <span className="control-muted">v{entry.version}</span>
+        {entry.repo && <span className="registry-source-repo">{entry.repo}</span>}
+        {entry.maintainer && <span className="control-muted">· {t('skills.byMaintainer', { name: entry.maintainer })}</span>}
+        {entry.locallyModified && <span className="plugin-meta-tag">{t('registry.modifiedLocally')}</span>}
+        {entry.installedNewer && <span className="plugin-meta-tag">{t('registry.installedNewer', { version: entry.installedVersion ?? '' })}</span>}
+      </div>
+      {entry.sameNameConflict && !entry.installed && (
+        <p className="control-muted registry-conflict-hint">
+          {entry.sameNameConflict.managed
+            ? t('registry.sameNameConflictHint', {
+              source: entry.sameNameConflict.installRef ?? entry.sameNameConflict.source ?? t('registry.unknownSource'),
+            })
+            : t('registry.localSameNameConflictHint', { path: entry.sameNameConflict.path })}
+        </p>
+      )}
+      {entry.dependencies && entry.dependencies.length > 0 && !entry.installed && (
+        <p className="control-muted registry-deps-hint">
+          <span>{t('registry.depsCountCompact', { count: entry.dependencies.length })}</span>
+          {reviewCount > 0 && (
+            <span className="registry-deps-review-flag">
+              {' · '}
+              <AlertTriangle size={12} aria-hidden="true" />
+              {t('registry.depsNeedsReviewCompact', { count: reviewCount })}
+            </span>
+          )}
+        </p>
+      )}
+      <div className="skill-discover-footer">
+        <code className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</code>
+        {entry.installed ? (
+          <div className="skill-discover-actions">
             {entry.upgradeAvailable ? (
-              <button className="btn btn-primary btn-xs" type="button"
-                disabled={busyId === entry.id}
-                onClick={() => setConfirming({ entry, mode: 'upgrade' })}>
+              <button
+                className="btn btn-primary btn-xs"
+                type="button"
+                disabled={busy}
+                onClick={onUpgrade}
+              >
                 <ArrowUpCircle size={13} aria-hidden="true" />{t('registry.upgradeTo', { version: entry.version })}
               </button>
             ) : (
@@ -339,53 +178,28 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
                 {entry.installedVersion ? `v${entry.installedVersion}` : <span className="sr-only">{t('common.installed')}</span>}
               </span>
             )}
-            <button className="btn btn-ghost btn-xs destructive-trigger" type="button"
-              disabled={busyId === entry.id}
-              onClick={() => setUninstalling(entry)}>
-              {busyId === entry.id ? t('common.removing') : t('common.uninstall')}
+            <button
+              className="btn btn-ghost btn-xs destructive-trigger"
+              type="button"
+              disabled={busy}
+              onClick={onUninstall}
+            >
+              {busy ? t('common.removing') : t('common.uninstall')}
             </button>
-          </div> : <button className="btn btn-primary btn-xs" type="button"
-            disabled={busyId === entry.id}
-            onClick={() => setConfirming({ entry, mode: 'install' })}>
+          </div>
+        ) : (
+          <button
+            className="btn btn-primary btn-xs"
+            type="button"
+            disabled={busy}
+            onClick={onInstall}
+          >
             <Download size={13} aria-hidden="true" />{t('registry.installAction')}
-          </button>}
-        </div>
-      </article>)}
-    </div>}
-
-    {confirming && <RegistryConfirmDialog
-      kind={kind}
-      entry={confirming.entry}
-      mode={confirming.mode}
-      busy={busyId === confirming.entry.id}
-      close={() => setConfirming(undefined)}
-      confirm={options => executeConfirm(confirming.entry, confirming.mode, options)}
-    />}
-
-    {uninstalling && <DeleteDialog
-      title={t('registry.uninstallTitle', { name: displayName(uninstalling.name) })}
-      description={kind === 'agent'
-        ? t('registry.uninstallDescAgent', { name: uninstalling.name })
-        : kind === 'team'
-          ? t('registry.uninstallDescTeam', { name: uninstalling.name })
-          : kind === 'skill'
-            ? t('registry.uninstallDescSkill', { name: uninstalling.name, reference: uninstalling.installRef })
-            : t('registry.uninstallDescGeneric', { name: uninstalling.name, kind: pluralLabel })}
-      action="Remove"
-      close={() => setUninstalling(undefined)}
-      remove={() => executeUninstall(uninstalling)}
-    />}
-
-    {managingSources && catalog && <RegistrySourcesDialog
-      kind={kind}
-      sources={catalog.sources}
-      installScope={catalog.installScope}
-      saved={async () => {
-        setManagingSources(false)
-        await load()
-      }}
-    />}
-  </div>
+          </button>
+        )}
+      </div>
+    </article>
+  )
 }
 
 function formatPreviewMeta(preview: string) {
@@ -455,7 +269,7 @@ export function RegistryConfirmDialog({
   const needsForce = mode === 'upgrade'
     ? Boolean(entry.locallyModified || entry.installedNewer)
     : Boolean(conflict)
-  const displayName = kind === 'command' ? `/${entry.name}` : entry.name
+  const displayName = registryDisplayName(kind, entry.name)
   const title = mode === 'upgrade'
     ? t('registry.confirmUpgradeTitle', { name: displayName })
     : t('registry.confirmInstallTitle', { name: displayName })
@@ -650,31 +464,47 @@ export function RegistryConfirmDialog({
 }
 
 export function RegistrySourcesDialog({
-  kind,
-  sources,
-  installScope,
+  initialKind,
+  catalogs,
+  availableKinds,
+  allowKindSwitch = false,
   saved,
 }: {
-  kind: RegistryResourceKind
-  sources: RegistrySource[]
-  installScope: RegistryInstallScope
-  saved: () => Promise<void>
+  initialKind: RegistryResourceKind
+  catalogs: Partial<Record<RegistryResourceKind, RegistryCatalogResponse>>
+  availableKinds: readonly RegistryResourceKind[]
+  allowKindSwitch?: boolean
+  saved: (changed: boolean) => Promise<void>
 }) {
   const { t } = useI18n()
-  const [items, setItems] = useState<RegistrySource[]>(sources)
-  const [scope, setScope] = useState<RegistryInstallScope>(installScope)
+  const [selectedKind, setSelectedKind] = useState<RegistryResourceKind>(initialKind)
+  const [drafts, setDrafts] = useState<Partial<Record<RegistryResourceKind, { sources: RegistrySource[]; installScope: RegistryInstallScope }>>>({})
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [changed, setChanged] = useState(false)
   const [error, setError] = useState('')
-  const supportsWorkspaceScope = kind === 'skill' || kind === 'extension'
+
+  const currentCatalog = catalogs[selectedKind]
+  const currentDraft = drafts[selectedKind]
+  const items = currentDraft?.sources ?? currentCatalog?.sources ?? []
+  const scope = currentDraft?.installScope ?? currentCatalog?.installScope ?? 'user'
+  const supportsWorkspaceScope = selectedKind === 'skill' || selectedKind === 'extension'
+
+  useEffect(() => {
+    setAdding(false)
+    setError('')
+  }, [selectedKind])
 
   async function persist(nextSources: RegistrySource[], nextScope: RegistryInstallScope = scope) {
     setBusy(true)
     setError('')
     try {
-      await controls.saveRegistrySources(kind, nextSources, supportsWorkspaceScope ? nextScope : undefined)
-      setItems(nextSources)
-      setScope(nextScope)
+      await controls.saveRegistrySources(selectedKind, nextSources, supportsWorkspaceScope ? nextScope : undefined)
+      setDrafts(current => ({
+        ...current,
+        [selectedKind]: { sources: nextSources, installScope: nextScope },
+      }))
+      setChanged(true)
     } catch (cause) {
       setError(errorText(cause))
     } finally {
@@ -693,8 +523,28 @@ export function RegistrySourcesDialog({
     void persist(next)
   }
 
-  return <Overlay title={t('registry.manageTitle', { kind: t(KIND_KEYS[kind].plural) })} close={async () => { await saved() }} busy={busy}>
+  const title = allowKindSwitch
+    ? t('registry.manageAllTitle')
+    : t('registry.manageTitle', { kind: t(KIND_KEYS[selectedKind].plural) })
+
+  return <Overlay title={title} close={async () => { await saved(changed) }} busy={busy}>
     <div className="control-form">
+      {allowKindSwitch && availableKinds.length > 1 && (
+        <div className="control-form-field">
+          <span className="control-form-label">{t('registry.resourceType')}</span>
+          <Select
+            ariaLabel={t('registry.resourceType')}
+            value={selectedKind}
+            disabled={busy}
+            onChange={value => setSelectedKind(value as RegistryResourceKind)}
+          >
+            {availableKinds.map(kindOption => (
+              <option key={kindOption} value={kindOption}>{t(KIND_KEYS[kindOption].filter)}</option>
+            ))}
+          </Select>
+        </div>
+      )}
+
       {supportsWorkspaceScope && (
         <div className="control-form-field">
           <span className="control-form-label">{t('registry.installScope')}</span>
@@ -737,7 +587,7 @@ export function RegistrySourcesDialog({
           <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => setAdding(true)}>
             <Plus size={14} aria-hidden="true" /> {t('registry.addCustomRegistry')}
           </button>
-          <button className="btn btn-primary btn-sm" type="button" disabled={busy} onClick={() => void saved()}>
+          <button className="btn btn-primary btn-sm" type="button" disabled={busy} onClick={() => void saved(changed)}>
             {t('registry.done')}
           </button>
         </div>
