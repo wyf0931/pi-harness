@@ -97,6 +97,7 @@ async function entrySteps(
   live?: Readonly<LiveState>,
   seat?: string,
   seen: Set<ConversationId> = new Set([id]),
+  usedSeats: Set<string> = new Set(seat ? [seat] : []),
 ) {
   const steps: TraceStep[] = []
   const privateCode = hasAuxiliaryModels(await tx.doc(AgentDoc, id))
@@ -146,8 +147,13 @@ async function entrySteps(
       : childTask?.state.status === 'terminal'
         ? (childTask.state.outcome.status === 'aborted' ? 'stopped' : response ? 'succeeded' : 'failed')
         : childTask?.startedAt !== undefined ? 'running' : fallbackStatus
-    const priorSameSeat = steps.filter(step => step.kind === 'member' && (step.seat === childSeat || step.seat?.startsWith(`${childSeat} (#`))).length
-    const uniqueSeat = priorSameSeat > 0 ? publicLabel(`${childSeat} (#${priorSameSeat + 1})`) : childSeat
+    let uniqueSeat = childSeat
+    if (usedSeats.has(uniqueSeat)) {
+      let index = 2
+      while (usedSeats.has(publicLabel(`${childSeat} (#${index})`))) index += 1
+      uniqueSeat = publicLabel(`${childSeat} (#${index})`)
+    }
+    usedSeats.add(uniqueSeat)
     steps.push({
       id: `subagent-${childId}`,
       kind: 'member',
@@ -159,7 +165,7 @@ async function entrySteps(
       ...(isExternal ? { external: true as const } : {}),
       ...(externalEngineId ? { engineId: externalEngineId } : {}),
     })
-    steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, uniqueSeat, seen))
+    steps.push(...await entrySteps(tx, childId, childEntries.items, childLive, uniqueSeat, seen, usedSeats))
   }
   for (const entry of entries) {
     if (StageEntry.is(entry) && entry.data) {
@@ -585,11 +591,15 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
     const children = taskId === undefined ? [] : (await tx.scanConversations({ ownerTaskId: taskId, order: 'ascending' }, 20)).items
     const steps: TraceStep[] = []
     const truncatedSeats = new Set<string>()
+    const usedSeats = new Set<string>()
+    const seen = new Set<ConversationId>([id])
     let truncated = Boolean(parent.next)
     for (const [index, child] of children.entries()) {
       const role = index === 0 ? 'Team leader' : config?.members[index - 1]?.role
       if (!role) continue
       const seat = publicLabel(role)
+      usedSeats.add(seat)
+      seen.add(child.id)
       const task = (await tx.scanTasks({ conversationId: child.id, kind: 'pi.generation', order: 'descending' }, 1)).items[0]
       const entries = await tx.scanEntries({ conversationId: child.id, order: 'ascending' }, teamStepLimit)
       const extRunDatas = entries.items.flatMap(entry => ExternalAgentRunEntry.is(entry) && entry.data ? [entry.data] : [])
@@ -625,7 +635,7 @@ export async function teamTrace(harness: Harness, id: ConversationId, requested?
         ...(isExternal ? { external: true as const } : {}),
         ...(extEngineId ? { engineId: extEngineId } : {}),
       })
-      steps.push(...await entrySteps(tx, child.id, entries.items, childLive, seat))
+      steps.push(...await entrySteps(tx, child.id, entries.items, childLive, seat, seen, usedSeats))
       if (entries.next) {
         truncated = true
         truncatedSeats.add(seat)

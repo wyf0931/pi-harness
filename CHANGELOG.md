@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Bounded self-delegation and recursive `delegate_agent` ([#227](https://github.com/wyf0931/pi-harness/issues/227))**: non-Team profiles with `delegate_agent` enabled (e.g. `Researcher`) can now self-delegate isolated parallel branches of the same profile and recurse up to depth 2 (`Root 0 → Child 1 → Grandchild 2` leaf), protected by atomic per-root-run delegation budget tracking (`SubagentDelegationBudget`, default `12`, reset per new top-level turn and idempotent across retries/restarts), default subagent turn cap (`40` when no lower limit is configured), strict least-privilege profile gating, truthful depth-aware role guidance, and unique cross-depth Trace member seat allocation (`Researcher`, `Researcher (#2)`, `Researcher (#3)`). Team workers (including orchestrator leaders' workers) remain strictly leaf-only Hub-and-Spoke so `teamRoster` and `teamBudget` cannot be bypassed.
+
 ## [0.13.0] - 2026-12-31
 
 ### Added

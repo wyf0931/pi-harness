@@ -1,5 +1,15 @@
 # 设计决策
 
+## 2026-12-31 · 非 Team 受控自委派与 Depth-2 递归（保持 Team Hub-and-Spoke 单协调者不变式）（#227）
+
+1. **放开非 Team 自委派与受限递归**：`delegate_agent` 移除 #204 对非 Team 同 Profile 的一刀切封禁，改为对已启用 `delegate_agent` 的非 Team Profile 默认支持并行自委派与受限递归，消除“提示词允许并行子研究员但运行时拒绝”的契约撕裂，且不新增冗余 Profile 开关。
+2. **三道平台硬护栏替代无限递归风险**：
+   - 深度硬上限 `DEFAULT_MAX_DELEGATION_DEPTH = 2`（`Root 0 → Child 1 → Grandchild 2` 叶子，达到上限后不挂载 `delegate_agent`/`list_agents` 并在工具入口二次校验拒绝）；
+   - 原子每轮总委派数上限 `DEFAULT_MAX_SUBAGENT_DELEGATIONS = 12`（根会话 `SubagentDelegationBudget` 按 `LiveDoc.run.taskId` 分轮重置并按 `taskId` 幂等，防并行竞态与 `N^2` 扇出失控）；
+   - 子代理默认单分支轮次上限 `DEFAULT_SUBAGENT_MAX_TURNS = 40`（`turnLimits.team` 更小时取较小值），防止用户未配置全局 `turnLimits` 时单分支空转。
+3. **Team Worker 保持 Leaf-Only（防绕过 `teamRoster` 与 `teamBudget`）**：`configureChild` 通过 `isTeamContext = mode === 'team' || Boolean(parentInfo.teamLeader || parentInfo.teamRoster)` 强制 Team 成员及其由 Leader 派生的 Worker 不获得委派工具，守住 Hub-and-Spoke 单协调者不变式（需要并行多个 `Researcher` 时由 Leader 直接扇出，统一受 `teamBudget` 与 `TeamProgressTree` 管控）。
+4. **可观测性一致性**：`trace.ts` 跨递归层级共享 `usedSeats` 集合分配唯一 seat（`Researcher`、`Researcher (#2)`、`Researcher (#3)`），避免深层同名子会话碰撞丢汇总；Token 统计保持每条 Entry 仅计一次，产物归属复用 `session-files.ts` BFS 回溯链。
+
 ## 2026-12-29 · 陪伴式学习导师 `Learning Buddy`：三档自适应教学门禁、ZPD 认知盲区简报与零歧义一键安装（#223）
 
 1. **起点分级门禁优先于统一苏格拉底追问（Expertise Reversal Effect）**：对完全陌生的新领域（L0–L1）直接运行苏格拉底式猜谜会无限放大搜索空间与认知负荷。`adaptive-learning-companion@1.0.0` 强制先查 Memory / `learning/` 并诊断起点等级：新手走 **Primer 科普模式**（心智模型、核心流程、术语表、底层原则、Worked Examples、温和封闭校验），进阶走引导式练习 + `InteractiveCanvas`（强化 Storage Strength），熟手才进入严格苏格拉底与对抗性追问（ASCII 技能图、一次一问、严格升级、零阿谀）。
