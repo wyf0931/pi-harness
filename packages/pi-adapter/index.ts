@@ -31,7 +31,13 @@ import { artifactExtension } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
 import { automationToolsExtension, type AutomationToolsController } from './automation-tools.ts'
 import { createBuiltinToolExtensions } from './builtin-tools.ts'
-import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
+import {
+  DEFAULT_MAX_DELEGATION_DEPTH,
+  DEFAULT_MAX_SUBAGENT_DELEGATIONS,
+  DEFAULT_SUBAGENT_MAX_TURNS,
+  delegationDetailsFrom,
+  delegationExtension,
+} from './delegation.ts'
 import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
 import { ExternalAgentRunEntry, ExternalAgentStepEntry, ExternalAgentsManager } from './external-agents/index.ts'
 import type { ExternalAgentDriver, LiveExternalChildState } from './external-agents/index.ts'
@@ -103,6 +109,8 @@ export type PiRuntimeOptions = {
   }
   clock?: RuntimeClock
   toolApprovalTtlMs?: number
+  maxDelegationDepth?: number
+  maxSubagentDelegations?: number
   externalAgentDrivers?: readonly ExternalAgentDriver[]
   externalAgentsEnv?: NodeJS.ProcessEnv
   externalAgentsHomeDir?: string
@@ -151,11 +159,20 @@ type SessionInfoData = Omit<Session, 'id' | 'originalWorkspace'> & {
   teamRoster?: string[]
   teamMaxChildTurns?: number
   maxChildTurns?: number
+  delegationDepth?: number
   externalEngineId?: ExternalEngineId
 }
 const SessionInfo = defineDoc<SessionInfoData>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
+})
+
+const SubagentDelegationBudget = defineDoc<{
+  rootRunTaskId?: number
+  delegationTaskIds: number[]
+}>({
+  kind: 'app.subagent-budget', scope: 'conversation', version: 1, history: 'latest',
+  fork: 'initial', checkpointWhen: () => false, initial: () => ({ delegationTaskIds: [] }),
 })
 
 const MessageFeedback = defineDocFamily<{ record?: ReplyFeedback }, null>({
@@ -474,6 +491,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!choice) return null
     return await modelManager.available(choice) ? choice : null
   }
+  const maxDelegationDepth = runtime?.maxDelegationDepth ?? DEFAULT_MAX_DELEGATION_DEPTH
+  const maxSubagentDelegations = runtime?.maxSubagentDelegations ?? DEFAULT_MAX_SUBAGENT_DELEGATIONS
   const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode, options) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
@@ -488,9 +507,18 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const thinkingLevel = effectiveModel ? modelManager.thinkingLevel(effectiveModel, preferredThinking) : 'off'
     const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     const isTeamLeader = Boolean(mode === 'team' && options?.teamLeader)
+    const isTeamContext = mode === 'team' || Boolean(parentInfo.teamLeader || parentInfo.teamRoster)
+    const parentDepth = parentInfo.delegationDepth ?? (parentInfo.internal && !parentInfo.teamLeader ? 1 : 0)
+    const childDepth = isTeamLeader ? 0 : parentDepth + 1
+    const effectiveMaxDepth = options?.maxDelegationDepth ?? maxDelegationDepth
     const allowAskUser = Boolean(isTeamLeader && options?.allowAskUser)
-    const allowSubagents = Boolean(isTeamLeader && options?.allowSubagents)
-    const inheritedChildTurns = options?.maxChildTurns ?? (mode === 'subagent' ? parentInfo.teamMaxChildTurns : undefined)
+    const allowSubagents = isTeamLeader
+      ? Boolean(options?.allowSubagents)
+      : !isTeamContext && mode === 'subagent' && childDepth < effectiveMaxDepth && options?.allowSubagents !== false
+    const inheritedChildTurns = options?.maxChildTurns
+      ?? (mode === 'subagent'
+        ? (parentInfo.teamMaxChildTurns ?? parentInfo.maxChildTurns ?? DEFAULT_SUBAGENT_MAX_TURNS)
+        : undefined)
     Object.assign(childInfo, {
       workspace: parentInfo.workspace,
       ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
@@ -502,6 +530,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(options?.allowedProfiles ? { teamRoster: [...options.allowedProfiles] } : {}),
       ...(isTeamLeader && options?.maxChildTurns !== undefined ? { teamMaxChildTurns: options.maxChildTurns } : {}),
       ...(!isTeamLeader && inheritedChildTurns !== undefined ? { maxChildTurns: inheritedChildTurns } : {}),
+      delegationDepth: childDepth,
     })
     const scope = await tx.doc(ProfileScope, child)
     scope.profileId = profile.id
@@ -509,11 +538,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
       scope.skillIds = [...profile.skillIds]
     }
+    const profileHasDelegate = (profile.tools ?? DEFAULT_PROFILE_TOOLS).includes('delegate_agent')
+    const subagentRecursionHint = allowSubagents && profileHasDelegate
+      ? ` You may delegate genuinely independent parallel sub-branches via delegate_agent (depth ${childDepth}/${effectiveMaxDepth}; self-delegation is allowed for isolated branches), or complete the task directly.`
+      : !isTeamContext && mode === 'subagent' && childDepth >= effectiveMaxDepth && profileHasDelegate
+        ? ` You are at the maximum delegation depth (${childDepth}/${effectiveMaxDepth}); complete this task directly without further delegation.`
+        : ''
     const roleGuidance = isTeamLeader
       ? `Team role: ${role} (orchestrator)\nCoordinate your authorized team roster using delegate_agent and list_agents. Use ask_user only for high-value unresolved business decisions. Never assume workers share hidden state; pass concise context packs and workspace file pointers.`
       : mode === 'team'
         ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
-        : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
+        : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.${subagentRecursionHint}`
     await configure(tx, child, {
       model: effectiveModel, thinkingLevel,
       // Reset modelTools so delegated/team children never inherit deferred tools loaded in the parent conversation.
@@ -788,7 +823,32 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     resolveProfileModel,
     async (conversationId, taskId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
-      if (!info?.teamLeader || info.parent === undefined) return undefined
+      if (!info?.teamLeader || info.parent === undefined) {
+        return await harness.commit(async tx => {
+          let rootId = conversationId
+          const visited = new Set<ConversationId>()
+          for (let depth = 0; depth < 16; depth += 1) {
+            if (visited.has(rootId)) break
+            visited.add(rootId)
+            const currentInfo = await tx.doc(SessionInfo, rootId)
+            if (!currentInfo.internal || currentInfo.parent === undefined) break
+            rootId = currentInfo.parent
+          }
+          const rootLive = await tx.doc(LiveDoc, rootId)
+          const rootRunTaskId = rootLive.run?.taskId
+          const doc = await tx.doc(SubagentDelegationBudget, rootId)
+          const tracked = rootRunTaskId !== undefined && doc.rootRunTaskId !== rootRunTaskId
+            ? []
+            : doc.delegationTaskIds
+          if (tracked.includes(taskId)) return undefined
+          if (tracked.length >= maxSubagentDelegations) {
+            return `Delegation budget reached (${tracked.length} / ${maxSubagentDelegations} delegations in this run). Stop spawning new subagents and synthesize your answer from completed results.`
+          }
+          if (rootRunTaskId !== undefined) doc.rootRunTaskId = rootRunTaskId
+          doc.delegationTaskIds = [...tracked, taskId]
+          return undefined
+        }, context)
+      }
       const state = await harness.snapshot(TeamState, info.parent, context)
       const budget = normalizeTeamBudget(state?.team?.budget)
       if (!budget || !state?.active) return undefined
@@ -841,9 +901,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     async (conversationId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
-      return info ? { profileId: info.profile?.id, teamLeader: info.teamLeader } : undefined
+      return info
+        ? {
+            profileId: info.profile?.id,
+            teamLeader: info.teamLeader,
+            delegationDepth: info.delegationDepth ?? (info.internal && !info.teamLeader ? 1 : 0),
+            inTeam: Boolean(info.teamLeader || info.teamRoster),
+          }
+        : undefined
     },
     externalBridge,
+    { maxDelegationDepth },
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
@@ -981,9 +1049,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const hasListAgents = selection.has('list_agents')
     const hasDelegateAgent = selection.has('delegate_agent')
     const delegationGuidance = hasListAgents && hasDelegateAgent
-      ? 'When a request benefits from specialized agent profiles or parallel subtasks, use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks.'
+      ? 'When a request benefits from specialized agent profiles or genuinely independent parallel subtasks (including isolated parallel branches of the same profile), use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks. Never self-delegate trivial single-step tasks.'
       : hasDelegateAgent
-        ? 'When a request benefits from specialized agent profiles or parallel subtasks, use delegate_agent to delegate self-contained subtasks.'
+        ? 'When a request benefits from specialized agent profiles or genuinely independent parallel subtasks (including isolated parallel branches of the same profile), use delegate_agent to delegate self-contained subtasks. Never self-delegate trivial single-step tasks.'
         : hasListAgents
           ? 'Use list_agents to inspect available agent profiles.'
           : ''

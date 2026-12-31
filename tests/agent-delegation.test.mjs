@@ -227,12 +227,13 @@ test('Agent-as-Tool supports list_agents, parallel delegate_agent, recursion gua
     assert.ok(toolMessages.some(message => message.name === 'delegate_agent' && message.summary === 'Delegate to · Reviewer' && message.text.includes('Reviewer verdict')))
     assert.ok(toolMessages.some(message => message.name === 'delegate_agent' && message.summary === 'Delegate to · Writer' && message.text.includes('Writer finished')))
 
-    // Recursion guard: even though Reviewer and Writer profiles have delegate_agent enabled,
-    // child conversations MUST NOT receive delegate_agent or list_agents.
-    assert.ok(!observed.reviewerTools.includes('delegate_agent'), 'child Reviewer must not have delegate_agent')
-    assert.ok(!observed.reviewerTools.includes('list_agents'), 'child Reviewer must not have list_agents')
+    // Bounded recursion guard: Reviewer and Writer have delegate_agent enabled, so depth-1
+    // children DO receive delegate_agent and list_agents (bounded to depth 2 and per-run budget).
+    // Profile tool scoping MUST remain enforced (Reviewer still must not have write).
+    assert.ok(observed.reviewerTools.includes('delegate_agent'), 'depth-1 Reviewer with delegate_agent enabled should retain delegate_agent')
+    assert.ok(!observed.reviewerTools.includes('list_agents'), 'depth-1 Reviewer without list_agents in profile must not gain list_agents')
     assert.ok(!observed.reviewerTools.includes('write'), 'child Reviewer must respect its profile tool scope')
-    assert.ok(!observed.writerTools.includes('delegate_agent'), 'child Writer must not have delegate_agent')
+    assert.ok(observed.writerTools.includes('delegate_agent'), 'depth-1 Writer with delegate_agent enabled should retain delegate_agent')
     assert.ok(observed.writerTools.includes('write'), 'child Writer must have write tool')
 
     // Trace expansion: child subagent steps and aggregated tokens appear in parent chat Trace.
@@ -360,6 +361,299 @@ test('Agent-as-Tool recovers delegated child conversation across Host restart wi
     assert.equal(members.length, 1, 'should reuse the same child conversation across restart')
   } finally {
     releaseChild.resolve()
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await working.close()
+  }
+})
+
+test('Self-delegation and bounded recursion support parallel Researcher fan-out, depth-2 leaf guard, unique Trace seats, exact token accounting, and file attribution (#227)', { timeout: 60_000 }, async () => {
+  const working = await fixture()
+
+  const observed = {
+    branchATools: [],
+    branchASys: '',
+    branchBTools: [],
+    grandchildTools: [],
+    grandchildSys: '',
+    budgetCalls: 0,
+    budgetErrors: [],
+  }
+
+  function userText(messages) {
+    return messages
+      .filter(message => message.role === 'user')
+      .map(message => typeof message.content === 'string'
+        ? message.content
+        : Array.isArray(message.content)
+          ? message.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
+          : '')
+      .join('\n')
+  }
+
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks))
+    const { messages, model } = body
+    const sys = systemText(messages)
+    const toolNames = toolNamesOf(body)
+    const prompt = userText(messages)
+    const toolResults = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 }
+
+    // Depth 2 leaf: GRANDCHILD_A1_WRITE
+    if (prompt.includes('GRANDCHILD_A1_WRITE')) {
+      observed.grandchildTools = toolNames
+      observed.grandchildSys = sys
+      if (toolResults.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_gc_write_' + randomUUID(),
+            type: 'function',
+            function: {
+              name: 'write',
+              arguments: JSON.stringify({ path: 'grandchild-notes.md', content: '# Grandchild Notes\n\nVerified leaf research.\n' }),
+            },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Grandchild A1 completed.' }, 'stop', usage)
+    }
+
+    // Depth 1 child A: BRANCH_A_RECURSE -> delegates to same Researcher profile (no custom role)
+    if (prompt.includes('BRANCH_A_RECURSE')) {
+      observed.branchATools = toolNames
+      observed.branchASys = sys
+      if (toolResults.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_branch_a_' + randomUUID(),
+            type: 'function',
+            function: {
+              name: 'delegate_agent',
+              arguments: JSON.stringify({ agent: 'Researcher', task: 'GRANDCHILD_A1_WRITE' }),
+            },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Branch A synthesized grandchild.' }, 'stop', usage)
+    }
+
+    // Depth 1 child B: BRANCH_B_LEAF
+    if (prompt.includes('BRANCH_B_LEAF')) {
+      observed.branchBTools = toolNames
+      return sseReply(response, model, { content: 'Branch B completed.' }, 'stop', usage)
+    }
+
+    // Depth 0 root: RECURSIVE_RESEARCH_ROOT -> 2 parallel self-delegations with no custom role
+    if (prompt.includes('RECURSIVE_RESEARCH_ROOT')) {
+      if (toolResults.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_root_a_' + randomUUID(),
+              type: 'function',
+              function: {
+                name: 'delegate_agent',
+                arguments: JSON.stringify({ agent: 'Researcher', task: 'BRANCH_A_RECURSE' }),
+              },
+            },
+            {
+              index: 1,
+              id: 'call_root_b_' + randomUUID(),
+              type: 'function',
+              function: {
+                name: 'delegate_agent',
+                arguments: JSON.stringify({ agent: 'Researcher', task: 'BRANCH_B_LEAF' }),
+              },
+            },
+          ],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Root research synthesized all branches.' }, 'stop', usage)
+    }
+
+    const lastUserIndex = messages.findLastIndex(message => message.role === 'user')
+    const lastUser = lastUserIndex >= 0 ? messages[lastUserIndex] : undefined
+    const lastUserPrompt = typeof lastUser?.content === 'string'
+      ? lastUser.content
+      : Array.isArray(lastUser?.content)
+        ? lastUser.content.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n')
+        : ''
+
+    // Budget enforcement test prompts (1-step workers)
+    if (lastUserPrompt.includes('BUDGET_WORKER_TASK')) {
+      observed.budgetCalls += 1
+      return sseReply(response, model, { content: `Budget worker #${observed.budgetCalls} ok.` }, 'stop', usage)
+    }
+
+    if (lastUserPrompt.includes('BUDGET_TURN_ONE')) {
+      if (toolResults.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [
+            { index: 0, id: 'call_b1_' + randomUUID(), type: 'function', function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Researcher', task: 'BUDGET_WORKER_TASK 1' }) } },
+            { index: 1, id: 'call_b2_' + randomUUID(), type: 'function', function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Researcher', task: 'BUDGET_WORKER_TASK 2' }) } },
+            { index: 2, id: 'call_b3_' + randomUUID(), type: 'function', function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Researcher', task: 'BUDGET_WORKER_TASK 3' }) } },
+          ],
+        }, 'tool_calls', usage)
+      }
+      for (const tr of toolResults) {
+        const text = typeof tr.content === 'string' ? tr.content : JSON.stringify(tr.content)
+        if (text.includes('Delegation budget reached')) observed.budgetErrors.push(text)
+      }
+      return sseReply(response, model, { content: `Turn 1 settled with ${observed.budgetErrors.length} budget block.` }, 'stop', usage)
+    }
+
+    if (lastUserPrompt.includes('BUDGET_TURN_TWO')) {
+      const turnToolResults = messages.slice(lastUserIndex).filter(message => message.role === 'tool')
+      if (turnToolResults.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [
+            { index: 0, id: 'call_b4_' + randomUUID(), type: 'function', function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Researcher', task: 'BUDGET_WORKER_TASK 4' }) } },
+          ],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'Turn 2 reset allowed new delegation.' }, 'stop', usage)
+    }
+
+    return sseReply(response, model, { content: 'Fallback ok.' }, 'stop', usage)
+  })
+
+  try {
+    endpoint.listen(0, '127.0.0.1')
+    await once(endpoint, 'listening')
+    const host = await working.start()
+
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Recursion fixture',
+        api: 'openai-completions',
+        baseUrl: 'http://127.0.0.1:' + endpoint.address().port + '/v1',
+        models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Recursion fixture').id
+    const model = { provider, modelId: 'fixture' }
+
+    const researcher = await json(host, '/profiles', {
+      status: 201,
+      body: {
+        name: 'Researcher',
+        description: 'Recursive research specialist',
+        instructions: 'RESEARCHER_RECURSION_MARKER Synthesize independent evidence branches.',
+        skillIds: [],
+        mcpServers: [],
+        tools: ['read', 'write', 'list_agents', 'delegate_agent'],
+      },
+    })
+
+    const chat = await json(host, '/sessions', { status: 201, body: { model, profile: researcher.id } })
+    await json(host, `/sessions/${chat.id}/messages`, {
+      status: 202,
+      body: { text: 'RECURSIVE_RESEARCH_ROOT', requestId: randomUUID() },
+    })
+    const settled = await eventUntil(
+      host,
+      chat.id,
+      frame => !frame.busy && frame.messages.some(m => m.kind === 'assistant' && m.text.includes('Root research synthesized all branches.')),
+      'recursive researcher chat settled',
+    )
+    assert.equal(settled.failure, undefined)
+
+    // Depth-1 children keep delegation tools and receive accurate depth 1/2 guidance.
+    assert.ok(observed.branchATools.includes('delegate_agent'), 'depth-1 Researcher A should have delegate_agent')
+    assert.ok(observed.branchATools.includes('list_agents'), 'depth-1 Researcher A should have list_agents')
+    assert.match(observed.branchASys, /depth 1\/2/)
+    assert.ok(observed.branchBTools.includes('delegate_agent'), 'depth-1 Researcher B should have delegate_agent')
+
+    // Depth-2 grandchild is a strict leaf: no delegate_agent/list_agents and accurate leaf guidance.
+    assert.ok(!observed.grandchildTools.includes('delegate_agent'), 'depth-2 grandchild must not have delegate_agent')
+    assert.ok(!observed.grandchildTools.includes('list_agents'), 'depth-2 grandchild must not have list_agents')
+    assert.ok(observed.grandchildTools.includes('write'), 'depth-2 grandchild keeps its write tool')
+    assert.match(observed.grandchildSys, /maximum delegation depth \(2\/2\)/)
+
+    // Trace: 3 unique member seats across depth 1 + depth 2 (zero collision), exact non-duplicated tokens (7 calls * 60 = 420).
+    const trace = await json(host, `/sessions/${chat.id}/trace`)
+    const members = trace.selected?.members ?? []
+    assert.equal(members.length, 3, `expected 3 unique Researcher member summaries, got ${JSON.stringify(members.map(m => m.seat))}`)
+    assert.deepEqual(
+      new Set(members.map(m => m.seat)),
+      new Set(['Researcher', 'Researcher (#2)', 'Researcher (#3)']),
+    )
+    assert.equal(trace.selected?.totalTokens, 420, 'expected exact non-duplicated tokens across root + depth-1 + depth-2 (7 * 60)')
+
+    // Files written at depth 2 are attributed to the root chat session and Library.
+    const chatFiles = await json(host, `/sessions/${chat.id}/files`)
+    assert.ok(chatFiles.some(file => file.group === 'output' && file.title === 'grandchild-notes.md'))
+    const library = await json(host, '/artifacts')
+    assert.ok(library.some(item => item.sessionId === chat.id && item.title === 'grandchild-notes.md'))
+
+    // Verify per-run subagent delegation budget cap & new-turn reset directly via openPi runtime.
+    const { mkdtemp, rm } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { BACKGROUND_CONTEXT } = await import('@earendil-works/chord/context')
+    const { openPi } = await import('../packages/pi-adapter/index.ts')
+    const { configureModels } = await import('../packages/pi-adapter/models.ts')
+    const { openPreferences } = await import('../packages/pi-adapter/preferences.ts')
+    const { manageProfiles } = await import('../apps/server/profiles.ts')
+
+    const budgetDir = await mkdtemp(join(tmpdir(), 'oma-del-budget-'))
+    const store = await openPreferences(join(budgetDir, 'preferences.json'))
+    const ws = { id: 'ws-budget', label: 'BudgetWS', path: working.paths[0] }
+    await store.update(draft => {
+      draft.workspaces = [ws]
+      draft.defaultWorkspace = ws.id
+    })
+    const modelManager = await configureModels(store)
+    await modelManager.addCustom({
+      name: 'Budget Mock',
+      api: 'openai-completions',
+      baseUrl: 'http://127.0.0.1:' + endpoint.address().port + '/v1',
+      models: [{ id: 'fixture', name: 'Fixture', contextWindow: 8192, maxTokens: 512 }],
+    })
+    const mockProvider = modelManager.models.getProviders().find(item => item.name === 'Budget Mock').id
+    const profiles = manageProfiles(store)
+    const capProfile = await profiles.add({
+      name: 'Researcher',
+      description: 'Budget-capped Researcher',
+      instructions: 'RESEARCHER_BUDGET_MARKER',
+      skillIds: [],
+      extensionIds: [],
+      mcpServers: [],
+      tools: ['read', 'list_agents', 'delegate_agent'],
+    })
+    const pi = await openPi(
+      join(budgetDir, 'state.sqlite'),
+      () => [ws],
+      true,
+      modelManager,
+      store,
+      async () => [],
+      () => ws.id,
+      { maxDelegationDepth: 2, maxSubagentDelegations: 2 },
+    )
+    try {
+      const session = await pi.create(ws, capProfile, { provider: mockProvider, modelId: 'fixture' })
+      const conv = await pi.find(session.id)
+      const sub1 = await conv.submit({ type: 'input', content: 'BUDGET_TURN_ONE', requestId: randomUUID() }, BACKGROUND_CONTEXT)
+      await sub1.wait(BACKGROUND_CONTEXT)
+      assert.equal(observed.budgetCalls, 2, 'maxSubagentDelegations=2 should allow exactly 2 delegations in turn 1')
+      assert.equal(observed.budgetErrors.length, 1, '3rd delegation in turn 1 should be blocked by budget')
+      assert.match(observed.budgetErrors[0], /2 \/ 2 delegations/)
+
+      // New top-level user turn gets a fresh budget.
+      const sub2 = await conv.submit({ type: 'input', content: 'BUDGET_TURN_TWO', requestId: randomUUID() }, BACKGROUND_CONTEXT)
+      await sub2.wait(BACKGROUND_CONTEXT)
+      assert.equal(observed.budgetCalls, 3, 'new user turn should reset per-run delegation budget')
+    } finally {
+      await pi.close()
+      await rm(budgetDir, { recursive: true, force: true })
+    }
+  } finally {
     endpoint.closeAllConnections()
     endpoint.close()
     await working.close()
