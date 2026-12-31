@@ -1,3 +1,18 @@
+## 2026-12-31 · #227 支持非 Team 受控自委派与 Depth-2 递归委派（保持 Team Hub-and-Spoke 边界）
+
+任务分支 `wyf0931/feat-delegation-agent-researcher-researcher`（`b943990`）已以 `git merge --no-ff` 合入本地 `develop`（`5a2d6bc`）。
+
+- **价值评估与边界取舍**：确认 #227 根因完全属实（`delegation.ts` 一刀切封禁自委派、`configureChild` 一刀切禁用子会话委派，且与官方 `Researcher` 指令直接冲突）；**放开**非 Team Profile 的并行自委派与 depth-2 受限递归（零新增冗余 Profile 开关），**保留** Team Worker（含 Orchestrator Leader 派生的 Worker）为 leaf-only Hub-and-Spoke，避免绕过 `teamRoster` / `teamBudget` / `TeamProgressTree`。同步记入 [docs/DECISIONS.md](file:///Users/scott/orca/projects/pi-harness/docs/DECISIONS.md) 与 [CHANGELOG.md](file:///Users/scott/orca/projects/pi-harness/CHANGELOG.md)。
+- **核心改动**：
+  - [delegation.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/delegation.ts)：新增默认常量 `DEFAULT_MAX_DELEGATION_DEPTH = 2`、`DEFAULT_MAX_SUBAGENT_DELEGATIONS = 12`、`DEFAULT_SUBAGENT_MAX_TURNS = 40`；移除 #204 对非 Team 同 Profile 的封禁，改为工具入口与 `configureChild` 双层深度硬校验；更新 `delegate_agent` 工具描述。
+  - [index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts)：`SessionInfo` 增加 `delegationDepth`；新增根会话级 `SubagentDelegationBudget` 文档按 `LiveDoc.run.taskId` 原子幂等计次并在新轮次重置；`configureChild` 通过 `isTeamContext = mode === 'team' || Boolean(parentInfo.teamLeader || parentInfo.teamRoster)` 守住 Team 边界并按真实权限注入深度感知提示词，默认子代理单分支上限 `40` 轮（与 `turnLimits.team` 取小）。
+  - [trace.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/trace.ts)：修复 `entrySteps` 递归调用中同名子会话 seat 碰撞缺陷，跨深度共享 `usedSeats` 分配唯一 seat（`Researcher`、`Researcher (#2)`、`Researcher (#3)`），保证多层汇总不丢失、Token 不重复计费。
+- **测试更新**：
+  - [agent-delegation.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/agent-delegation.test.mjs) 补充并行自委派 + depth-2 递归 + 叶子硬边界 + Trace 唯一 seat + 精确 Token 汇总（`420` = 7 × 60）+ depth-2 产物归属 + 每轮委派上限与新轮次重置用例；
+  - [session-diagnostics.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/session-diagnostics.test.mjs) 将旧版自委派封禁检查更新为 `maxDelegationDepth` 硬上限校验。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`，以及 `agent-delegation`（**3/3 PASS**）、`session-diagnostics`（**2/2 PASS**）、`team-orchestrator`（**1/1 PASS**）、`team-budget`（**2/2 PASS**）、`agent-management`（**1/1 PASS**）、`external-agents`（**4/4 PASS**），共 **13/13 PASS**；`develop`（`5a2d6bc`）复跑 `npm run check`、`npm run lint`、`git diff --check` 全部通过（无冲突合入，未触发 `build:sidecar` / `build:desktop` / `test:desktop` 打包）。未验证条件：按默认不打包策略未执行桌面打包验证；真实 LLM 端到端多分支 `Researcher` 调研与并行耗时/质量效果待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-30 · 统一 `Settings → Skills` 开关左置布局
 
 任务分支 `fix-skills-switch-layout`（`209bbd3`）已以 `git merge --no-ff` 合入本地 `develop`（`c4ad1ab`）。
