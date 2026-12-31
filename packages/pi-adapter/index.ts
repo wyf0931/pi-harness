@@ -16,7 +16,7 @@ import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { AGENT_ADMIN_TOOLS, AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamBudget, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -1787,12 +1787,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ])
           const modelChoice = info.modelChoice ?? agent?.model
           const busy = Boolean(live?.run || team?.active)
+          const teamBudget = info.team ? normalizeTeamBudget(team?.team?.budget) : undefined
           const stageRouting = sessionStageRouting(stage)
           return {
             id: record.id,
             ...info,
             modelChoice,
             thinkingLevel: info.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, agent?.thinkingLevel) : 'off'),
+            ...(teamBudget ? { teamBudget } : {}),
             ...(stageRouting ? { stageRouting } : {}),
             ...(worktreeValidity ? { worktreeStatus: worktreeValidity.status } : {}),
             ...(busy ? { busy: true } : {}),
@@ -1974,6 +1976,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? sessionStageRouting({ enabled: true, stage: 'plan', plan: stageConfig.plan, execute: stageConfig.execute,
           ...(stageConfig.verify ? { verify: stageConfig.verify } : {}), maxReplans: stageConfig.maxReplans, replans: 0 })
         : undefined
+      const teamBudget = team ? normalizeTeamBudget(team.budget) : undefined
       return {
         id: conversation.id,
         title: 'New session',
@@ -1985,6 +1988,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ...(stageRouting ? { stageRouting } : {}),
         profile: selectedProfile,
         team: teamRef,
+        ...(teamBudget ? { teamBudget } : {}),
       }
     },
     async fork(
@@ -2338,11 +2342,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
         const team = info.team ? { id: info.team.id, name: info.team.name } : undefined
+        const teamBudget = info.team ? normalizeTeamBudget((await teamState(tx, conversation.id)).team?.budget) : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
         const stageRouting = sessionStageRouting(await tx.doc(StageRoutingDoc, conversation.id))
         return {
           id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
           modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt, team,
+          ...(teamBudget ? { teamBudget } : {}),
           ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
       }, ctx)
@@ -2389,7 +2395,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
         const stageRouting = sessionStageRouting(stage)
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}) }
+        const teamBudget = info.team ? normalizeTeamBudget((await teamState(tx, conversation.id)).team?.budget) : undefined
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(teamBudget ? { teamBudget } : {}), ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}) }
       }, ctx)
       return session && groupedSession(session)
     },
@@ -2453,6 +2460,35 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
         return session
+      }, ctx)
+      if (!result) return undefined
+      if (typeof result === 'string') return result
+      return groupedSession(result)
+    },
+    async setTeamBudget(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, nextBudget?: TeamBudget) {
+      const result = await conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return undefined
+        if (!info.team) return 'unsupported' as const
+        const state = await teamState(tx, conversation.id)
+        if (!state.team) return 'unsupported' as const
+        const live = await tx.doc(LiveDoc, conversation.id)
+        if (live.run || state.active) return 'busy' as const
+        const budget = normalizeTeamBudget(nextBudget)
+        const updatedTeam: TeamConfiguration = { ...state.team }
+        if (budget) updatedTeam.budget = budget
+        else delete updatedTeam.budget
+        state.team = updatedTeam
+        const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
+        const worktree = info.worktree ? { ...info.worktree } : undefined
+        const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
+        return {
+          id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
+          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt,
+          team: { id: info.team.id, name: info.team.name },
+          ...(budget ? { teamBudget: budget } : {}),
+          ...(worktree ? { worktree } : {}),
+        }
       }, ctx)
       if (!result) return undefined
       if (typeof result === 'string') return result

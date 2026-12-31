@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Team Composer run-budget popover ([#231](https://github.com/wyf0931/pi-harness/issues/231))**: added a compact budget trigger chip immediately left of the Provider/Model picker in Team drafts and Team sessions (hidden for regular Agent chats) with slider controls for max duration and max total tokens, a collapsed **More limits** section for max delegations and max turns per worker, `No limit` stops, one-click **Reset** to team defaults, per-session override persistence via `POST /api/sessions` (`teamBudget`) and `POST /api/sessions/:id/team-budget`, read-only lock notice while a run is active, and responsive 390px layout.
+
+### Changed
+
+- **Updated Team default budgets ([#231](https://github.com/wyf0931/pi-harness/issues/231))**: raised `DEFAULT_TEAM_BUDGET` and both official `registry/teams.json` templates (`Product Delivery Studio@2.0.1` and `Engineering Squad@2.0.1`) to `30m` max duration (`1,800,000 ms`), `10,000,000` max total tokens, and `100` max turns per worker (`maxChildTurns`); existing saved Team budgets are preserved.
+
 ## [0.13.0] - 2026-12-31
 
 ### Added

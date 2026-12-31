@@ -1,5 +1,6 @@
 import { TurnProcess, fileSource, isProcess, transcriptTurns } from './TurnProcess.tsx'
 import { TeamProgressTree } from './TeamProgressTree.tsx'
+import { budgetsEqual, TeamBudgetPicker } from './TeamBudgetPicker.tsx'
 import { UserQuestionCard } from './UserQuestionCard.tsx'
 import { ToolApprovalCard } from './ToolApprovalCard.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
@@ -12,7 +13,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Search, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction, TeamBudget } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandPalette } from './CommandPalette.tsx'
 import { controls } from './control-api.ts'
@@ -318,7 +319,7 @@ export function App() {
     if (session) navigate({ kind: 'chat', session: session.id, trace: run })
   }
 
-  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) {
+  async function create(choice?: SessionModelChoice, selection = DEFAULT_PROFILE_ID, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }, teamBudget?: TeamBudget | null) {
     const team = selection.startsWith('team:') ? selection.slice(5) : undefined
     const session = await api.create(
       workspace,
@@ -327,6 +328,7 @@ export function App() {
       team,
       worktree && worktree.mode !== 'main' ? worktree : undefined,
       team ? undefined : stageRouting,
+      team ? teamBudget : undefined,
     )
     setSessions(current => [session, ...current])
     return session
@@ -629,7 +631,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   trace, developerTools, chooseTrace, diagnoseSession, visible, workspace }: {
   workspace: string
   session?: Session; sessions: Session[]; settings: Settings; enabled: boolean; profiles: AgentProfile[]; teams: AgentTeam[]
-  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; prefill: { text: string; id: string; profileId?: string }; openModelSettings: () => void; modelChanged: (session: Session) => void
+  create: (choice?: SessionModelChoice, profile?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }, teamBudget?: TeamBudget | null) => Promise<Session>; select: (session: Session) => void; renameSession: (id: number, title: string) => Promise<void>; onForked: (session: Session) => void; refresh: () => void; workspacePicker: ReactNode; workspaceName: string; prefill: { text: string; id: string; profileId?: string }; openModelSettings: () => void; modelChanged: (session: Session) => void
   trace?: string; developerTools: boolean; chooseTrace: (run?: string) => void; diagnoseSession: (sessionId: number, runId?: string, workspaceId?: string) => void; visible: boolean
 }) {
   const { t } = useI18n()
@@ -661,7 +663,9 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
   const [posting, setPosting] = useState(false)
   const [draftModel, setDraftModel] = useState<{ choice: SessionModelChoice; label: string }>()
   const [draftStageOverride, setDraftStageOverride] = useState<boolean>()
+  const [draftTeamBudgetOverride, setDraftTeamBudgetOverride] = useState<TeamBudget | null | undefined>(undefined)
   const [changingModel, setChangingModel] = useState(false)
+  const [changingBudget, setChangingBudget] = useState(false)
   const [paging, setPaging] = useState(false)
   const [connected, setConnected] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
@@ -676,6 +680,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     if (prefill.profileId) {
       setProfileId(prefill.profileId)
       setDraftStageOverride(undefined)
+      setDraftTeamBudgetOverride(undefined)
     }
     setAttachments([])
     setError('')
@@ -816,6 +821,12 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       : session.stageRouting
     : snapshot?.stageRouting
   const isTeamTarget = Boolean(session?.team || createdSession.current?.team || (!session && profileId.startsWith('team:')))
+  const activeTeamId = session?.team?.id ?? createdSession.current?.team?.id ?? (profileId.startsWith('team:') ? profileId.slice(5) : undefined)
+  const activeTeamConfig = activeTeamId ? teams.find(item => item.id === activeTeamId) : undefined
+  const activeTeamSession = session ?? createdSession.current
+  const effectiveTeamBudget = activeTeamSession
+    ? activeTeamSession.teamBudget
+    : (draftTeamBudgetOverride === undefined ? activeTeamConfig?.budget : (draftTeamBudgetOverride ?? undefined))
   const stageRoutingPicker: ModelPickerStageRouting | undefined = isTeamTarget ? undefined : (session || createdSession.current
     ? {
       enabled: Boolean(activeStage?.enabled),
@@ -1007,6 +1018,26 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
     finally { setChangingModel(false) }
   }
 
+  async function updateTeamBudget(next: TeamBudget | undefined) {
+    setError('')
+    const target = session ?? createdSession.current
+    if (!target) {
+      if (budgetsEqual(next, activeTeamConfig?.budget)) {
+        setDraftTeamBudgetOverride(undefined)
+      } else {
+        setDraftTeamBudgetOverride(next ?? null)
+      }
+      return
+    }
+    setChangingBudget(true)
+    try {
+      const updated = await api.setTeamBudget(target.id, next ?? null)
+      if (!session) createdSession.current = updated
+      modelChanged(updated)
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setChangingBudget(false) }
+  }
+
   async function toggleStageRouting(enabled: boolean) {
     setError('')
     const target = session ?? createdSession.current
@@ -1038,7 +1069,8 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       const requestedWorktree = developerTools && worktreeChoice.mode !== 'main' ? worktreeChoice : undefined
       if (!target) {
         target = await create(draftModel?.choice, profileId, requestedWorktree,
-          draftStage.ready ? { enabled: draftStageEnabled } : undefined)
+          draftStage.ready ? { enabled: draftStageEnabled } : undefined,
+          draftTeamBudgetOverride)
       }
       if (!session) createdSession.current = target
       // The Host may have started a run before the corresponding SSE update reaches this tab.
@@ -1357,7 +1389,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
               { label: t('nav.profiles'), options: profiles.map(profile => ({ value: profile.id, label: profile.name })) },
               ...(teams.length > 0 ? [{ label: t('nav.teams'), options: teams.map(team => ({ value: 'team:' + team.id, label: team.name })) }] : []),
             ]}
-            onSelect={value => { setProfileId(value); setDraftStageOverride(undefined) }} />
+            onSelect={value => { setProfileId(value); setDraftStageOverride(undefined); setDraftTeamBudgetOverride(undefined) }} />
           {workspacePicker}
           {!session && <Slot name="workspace.worktree-picker" props={{
             workspace,
@@ -1478,6 +1510,16 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
           <button className="btn btn-ghost icon-button composer-attach" type="button" aria-label={t('chat.attachFiles')}
             title={t('chat.attachFilesTitle')}
             disabled={posting} onClick={() => picker.current?.click()}><Paperclip size={17} aria-hidden="true" /></button>
+          {isTeamTarget && (
+            <TeamBudgetPicker
+              budget={effectiveTeamBudget}
+              defaultBudget={activeTeamConfig?.budget}
+              busy={busy}
+              disabled={posting}
+              saving={changingBudget}
+              onChange={next => void updateTeamBudget(next)}
+            />
+          )}
           <Slot name="composer.context" props={{
             label: session?.model ?? draftModel?.label ?? draftProfileModelLabel ?? settings.model,
             choice: session ? session.modelChoice : draftModel?.choice ?? draftProfileModel ?? settings.modelChoice,

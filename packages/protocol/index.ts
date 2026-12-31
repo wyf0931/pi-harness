@@ -349,6 +349,7 @@ export type WorkspaceFilePreview = {
 }
 export type Session = {
   team?: ProfileRef
+  teamBudget?: TeamBudget
   profile?: ProfileRef
   id: number
   title: string
@@ -1274,10 +1275,10 @@ export type TeamBudget = {
   maxChildTurns?: number
 }
 export const DEFAULT_TEAM_BUDGET: TeamBudget = {
-  maxDurationMs: 20 * 60_000,
-  maxTotalTokens: 2_000_000,
+  maxDurationMs: 30 * 60_000,
+  maxTotalTokens: 10_000_000,
   maxDelegations: 12,
-  maxChildTurns: 40,
+  maxChildTurns: 100,
 }
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {
