@@ -1,5 +1,23 @@
 # 设计决策
 
+## 2026-12-31 · 拒绝将 `program.md` 平台化，收敛为按需实验循环技能 `autonomous-experiment-loop@1.0.0` 并修复官方角色路由漂移（#228）
+
+基于对官方 2 个 Team、`registry/agents.json` 全部相关成员、`registry/skills.json`、运行时护栏（`guardrails.ts`、`team.ts`、`evals.ts`）以及调研会话 `e8000749-3dc0-4986-aa00-6f5cb6fe0d7a`（`ai-one-person-lab`）的第一性原理审查，做出以下决策：
+
+1. **明确拒绝引入平台级 `program.md` 层（Non-Goal）**：仓库与工作台已有 `AGENTS.md`（协作规范）、`HANDBOOK.md`（项目事实源，`/handbook` 生成）、`PROGRESS.md`（单写入进度账本）、`teams.json`（流程/预算契约）、`guardrails.ts` / `team.ts`（代码级死循环与软着陆预算护栏）以及 **Evaluations / Harness² / GEPA**（Agent 指令/工具/预算优化闭环）。若再新增第 6 层项目根 `program.md`（及 UI 展示/只读保护/注入逻辑），将制造跨层重复漂移并与 GEPA 冲突，且 95% 的 `Chat`、常规缺陷修复与 0→1 交付用不上自治实验循环。
+2. **证据校准（调研会话复盘）**：`e8000749-3dc0-4986-aa00-6f5cb6fe0d7a` 的核心结论“可验证性决定自主闭环边界”成立（且红队子代理有效拦截了定义张力与二手混标），但会话实际未抓取 `karpathy/autoresearch` 的 `program.md` 原文；已抓取的 `README.md` 与 `sankalp` 博客均表明 `program.md` 本质上只是面向单一可自动评分目标的轻量 `"skill"` / 实验说明书，不应神化或泛化为通用元提示。
+3. **只补唯一真缺口——新增按需技能 `autonomous-experiment-loop@1.0.0`（Option B）**：
+   - 不改 `Product Delivery Studio@2.0.0` 与 `Engineering Squad@2.0.0` 的默认 workflow、预算与版本，也不污染 `/handbook`。
+   - 技能仅用于有自动评分指标的多轮实验优化（RAG 调参、性能/Bundle/延迟瘦身、ML 实验、警告清零等）；前置硬门禁要求先备齐自动评估器、可改/冻结边界与 Git 回滚分支。
+   - 内置 6 字段极简 `program.md` 模板（目标指标与防作弊护栏、Mutable vs Frozen 范围、预算与停止条件、Keep/Revert 与简单性准则、非入库 `results.tsv` 实验日志、探索阶段与完整性规则），链接而非复制 `AGENTS.md`/`HANDBOOK.md`/`PROGRESS.md`。
+   - 诚实边界：长循环存在指令漂移风险（Markdown 无法保证只读），必须配合 `git diff --name-only` 范围门禁、Host 沙箱/护栏与独立 Verifier（`QA & Eval Engineer`，Builder ≠ Verifier）。
+4. **顺手修复审查发现的 3 处 Registry 真实漂移（并同步 `teams.json` refs）**：
+   - `UI/UX Designer@1.4.1`：移除正文技能路由中残留的 `` `daisyui` ``；
+   - `Chief of Staff@2.0.1`：补齐 `recommendedSkills` 的按需路由节；
+   - `Inspector@1.3.1`：补齐 `recommendedSkills` 的按需路由节，并显式标明 Agent 优化走 **Evaluations / GEPA**；
+   - `coder@2.0.1`、`QA & Eval Engineer@2.0.1`、`Researcher@1.1.1`：按需挂载 `autonomous-experiment-loop`（`recommendedSkills` + 单行路由触发）。
+5. **Tier 2 平台化演进触发器（暂不实施）**：仅当使用 `autonomous-experiment-loop@1.0.0` 跑通 ≥2–3 个真实优化任务，并实证出现高频无人值守循环需求或 Agent 反复篡改冻结评估脚本时，才按 Shift-Left 原则在代码层补齐冻结文件 checksum 硬校验或 Automations 编排支持。
+
 ## 2026-12-31 · 非 Team 受控自委派与 Depth-2 递归（保持 Team Hub-and-Spoke 单协调者不变式）（#227）
 
 1. **放开非 Team 自委派与受限递归**：`delegate_agent` 移除 #204 对非 Team 同 Profile 的一刀切封禁，改为对已启用 `delegate_agent` 的非 Team Profile 默认支持并行自委派与受限递归，消除“提示词允许并行子研究员但运行时拒绝”的契约撕裂，且不新增冗余 Profile 开关。

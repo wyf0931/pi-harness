@@ -8,7 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **On-demand `autonomous-experiment-loop@1.0.0` skill (`official/skill-autonomous-experiment-loop@1.0.0`) and `program.md` evaluation decision ([#228](https://github.com/wyf0931/pi-harness/issues/228))**: instead of adding a redundant platform-level `program.md` layer overlapping `AGENTS.md`, `HANDBOOK.md`, `PROGRESS.md`, and **Evaluations / GEPA**, added an on-demand protocol skill with a pre-flight verifier gate, a lean 6-field `program.md` template (target metric & guardrails, mutable vs frozen scope, budget/stop rules, keep/revert simplicity criterion, untracked `results.tsv` log, exploration phases), structural `git diff --name-only` scope checks, and independent Builder ≠ Verifier close-out guidance. Wired on-demand routing into `coder@2.0.1`, `QA & Eval Engineer@2.0.1`, and `Researcher@1.1.1` (leaving official Team workflows and `/handbook` untouched).
 - **Bounded self-delegation and recursive `delegate_agent` ([#227](https://github.com/wyf0931/pi-harness/issues/227))**: non-Team profiles with `delegate_agent` enabled (e.g. `Researcher`) can now self-delegate isolated parallel branches of the same profile and recurse up to depth 2 (`Root 0 → Child 1 → Grandchild 2` leaf), protected by atomic per-root-run delegation budget tracking (`SubagentDelegationBudget`, default `12`, reset per new top-level turn and idempotent across retries/restarts), default subagent turn cap (`40` when no lower limit is configured), strict least-privilege profile gating, truthful depth-aware role guidance, and unique cross-depth Trace member seat allocation (`Researcher`, `Researcher (#2)`, `Researcher (#3)`). Team workers (including orchestrator leaders' workers) remain strictly leaf-only Hub-and-Spoke so `teamRoster` and `teamBudget` cannot be bypassed.
+
+### Fixed
+
+- **Official Agent instruction and skill-routing drift ([#228](https://github.com/wyf0931/pi-harness/issues/228))**: removed stale `` `daisyui` `` reference from `UI/UX Designer@1.4.1`, added missing on-demand skill routing sections to `Chief of Staff@2.0.1` and `Inspector@1.3.1` (explicitly noting Agent optimization uses **Evaluations / GEPA**), and synced `leaderRef` / `agentRef` in `registry/teams.json`.
 
 ## [0.13.0] - 2026-12-31
 

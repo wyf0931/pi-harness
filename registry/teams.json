@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "team",
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-31",
   "entries": [
     {
       "name": "Product Delivery Studio",
@@ -19,12 +19,12 @@
       "payload": {
         "mode": "orchestrator",
         "leader": "Chief of Staff",
-        "leaderRef": "official/agent-chief-of-staff@2.0.0",
+        "leaderRef": "official/agent-chief-of-staff@2.0.1",
         "workflow": "0→1 通用 Hub-and-Spoke 编队（通用角色 + 按需加载垂直领域/技术栈 Skill）：\n1. 前置研究（Researcher）：输出 research-brief.md（一手证据、竞争假设、合规边界）。\n2. 过滤澄清 + PRD + 一次性原型（Product Manager）：仅通过 ask_user 确认 ≤6 个高价值业务决策；产出 discovery-log.md、PRD.md，方向未收敛时通过 InteractiveCanvas 交付 2–3 变体切换原型（拍板即弃）。\n3. 规范与建账（并行：UI/UX Designer & Project Manager）：产出 DESIGN.md（复用目标项目既有设计系统/平台 HIG）与无故事点 USER_STORIES.md / PROGRESS.md（PM 不跑测试）。\n4. 架构与实现（coder）：尊重目标仓库技术栈并按需挂载专项 Skill（如 macos-app-engineering / jvm-java-groovy-engineering / python-uv-fastapi-service / AI·RAG 技能），耦合功能单 Owner 端到端实现，非琐碎批量操作践行 Build the Lever，按级自验。\n5. 独立验收（QA & Eval Engineer）：优先复用/补建工作区 verify-<app>（verify-app-builder），执行 Proven-Findings 铁律（无实跑复现不立项）；AI/RAG 场景按需加载 qa-eval-verification 评测协议；架构天花板立即 ESCALATE_TO_HUB。\n6. 交付与 FinOps：更新 PROGRESS.md，按需由 Project Manager 调用 get_project_cost_report（传 sessionIds）复盘成本与缓存命中率。",
         "members": [
           {
             "agent": "Researcher",
-            "agentRef": "official/agent-researcher@1.1.0",
+            "agentRef": "official/agent-researcher@1.1.1",
             "role": "Researcher",
             "artifact": "research-brief.md",
             "handoff": "输出有观点有证据的行业/技术研究简报与待确认清单；全文落盘，返回 ≤250 字摘要与路径指针。"
@@ -38,7 +38,7 @@
           },
           {
             "agent": "UI/UX Designer",
-            "agentRef": "official/agent-ui-ux-designer@1.4.0",
+            "agentRef": "official/agent-ui-ux-designer@1.4.1",
             "role": "UI/UX Designer",
             "artifact": "DESIGN.md",
             "handoff": "复用目标项目既有设计系统与平台规范（Web / macOS HIG）；方向未定时先交 InteractiveCanvas 变体拍板，再交付状态矩阵、a11y 与响应式验收清单。"
@@ -52,14 +52,14 @@
           },
           {
             "agent": "coder",
-            "agentRef": "official/agent-coder@2.0.0",
+            "agentRef": "official/agent-coder@2.0.1",
             "role": "Architect & Engineer",
             "artifact": "ARCHITECTURE.md & code",
             "handoff": "尊重目标仓库技术栈并按需加载垂直 Skill；产出 ARCHITECTURE.md/ADR、Build the Lever 最小脚本与按级自验结果，返回摘要与测试证据。"
           },
           {
             "agent": "QA & Eval Engineer",
-            "agentRef": "official/agent-qa-eval-engineer@2.0.0",
+            "agentRef": "official/agent-qa-eval-engineer@2.0.1",
             "role": "QA & Eval Engineer",
             "artifact": "QA_REPORT.md / EVAL_REPORT.md",
             "handoff": "独立验证（smoke <30s / full）：遵守 Proven-Findings 铁律与测量自检，区分实现 bug 与架构上限（ESCALATE_TO_HUB），诚实标明 PASS/FAIL/UNVERIFIED。"
@@ -98,19 +98,19 @@
       "payload": {
         "mode": "orchestrator",
         "leader": "Chief of Staff",
-        "leaderRef": "official/agent-chief-of-staff@2.0.0",
+        "leaderRef": "official/agent-chief-of-staff@2.0.1",
         "workflow": "精简高密 3 人通用工程闭环（Chief of Staff 直管 S/M/L 分级、轻量 PROGRESS.md 与 get_project_cost_report FinOps；技术栈与垂直能力按需加载 Skill）：\n1. S 级（启服务/配置/单点小修）：≤1 次直派 coder 自检，跳过 QA。\n2. M 级（MVP 迭代/常规修复）：coder 端到端实现（耦合单 Owner，遵循目标仓库栈，Build the Lever + Shift-Left）→ QA Smoke（<30s，Proven-Findings 铁律）。\n3. L 级（架构重构/正式发布）：coder 补 ARCHITECTURE.md/ADR 并按级自验 → QA Full 独立核验（复用或按 verify-app-builder 补建 verify-<app>）→ QA↔coder 最多 2 轮，架构上限立即 ESCALATE_TO_HUB。\n4. 重复错误 ≥2 次必须 Shift-Left（架构/SSOT → 类型 → Lint → 测试），禁止往 Prompt 堆补丁。",
         "members": [
           {
             "agent": "coder",
-            "agentRef": "official/agent-coder@2.0.0",
+            "agentRef": "official/agent-coder@2.0.1",
             "role": "Architect & Engineer",
             "artifact": "ARCHITECTURE.md & code",
             "handoff": "遵循目标仓库栈并按需加载垂直 Skill；耦合改动端到端负责，输出最小架构/ADR、Build the Lever 脚本与按级自验结果，返回摘要与证据指针。"
           },
           {
             "agent": "QA & Eval Engineer",
-            "agentRef": "official/agent-qa-eval-engineer@2.0.0",
+            "agentRef": "official/agent-qa-eval-engineer@2.0.1",
             "role": "QA & Eval Engineer",
             "artifact": "QA_REPORT.md / EVAL_REPORT.md",
             "handoff": "独立核验（smoke <30s / full）：遵守 Proven-Findings 铁律（无实跑复现不立项），区分实现缺陷与架构上限，返回 PASS/FAIL/UNVERIFIED。"
