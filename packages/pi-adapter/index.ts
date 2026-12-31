@@ -29,6 +29,7 @@ import type { ModelManager } from './models.ts'
 import type { PreferenceStore } from './preferences.ts'
 import { artifactExtension } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
+import { automationToolsExtension, type AutomationToolsController } from './automation-tools.ts'
 import { createBuiltinToolExtensions } from './builtin-tools.ts'
 import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
 import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
@@ -893,6 +894,31 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
   registry.install(agentAdmin.createAgentExt)
   registry.install(agentAdmin.updateAgentExt)
   registry.install(agentAdmin.updateTeamExt)
+  let automationsController: AutomationToolsController | undefined
+  const automationTools = automationToolsExtension({
+    listWorkspaces: () => sessionWorkspaces().map(({ id, label, path }) => ({ id, label, path })),
+    listProfiles,
+    getController: () => automationsController,
+    governanceLog,
+    getSessionMeta: async (conversationId, context) => {
+      const info = await harness.snapshot(SessionInfo, conversationId, context)
+      if (!info) return undefined
+      return {
+        internal: info.internal,
+        automation: info.automation,
+        evalRunId: info.evalRunId,
+        profileId: info.profile?.id ?? DEFAULT_PROFILE_ID,
+        profileName: info.profile?.name ?? DEFAULT_AGENT_PROFILE.name,
+      }
+    },
+  })
+  registry.install(automationTools.listWorkspacesExt)
+  registry.install(automationTools.listAutomationsExt)
+  registry.install(automationTools.listAutomationRunsExt)
+  registry.install(automationTools.createAutomationExt)
+  registry.install(automationTools.updateAutomationExt)
+  registry.install(automationTools.deleteAutomationExt)
+  registry.install(automationTools.runAutomationExt)
   registry.install(userQuestionsExt)
   const extensionsFor = (
     profile: AgentProfile,
@@ -924,6 +950,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(allowAgentAdmin && selection.has('create_agent') ? [agentAdmin.createAgentExt] : []),
       ...(allowAgentAdmin && selection.has('update_agent') ? [agentAdmin.updateAgentExt] : []),
       ...(allowAgentAdmin && selection.has('update_team') ? [agentAdmin.updateTeamExt] : []),
+      ...(selection.has('list_workspaces') ? [automationTools.listWorkspacesExt] : []),
+      ...(selection.has('list_automations') ? [automationTools.listAutomationsExt] : []),
+      ...(selection.has('list_automation_runs') ? [automationTools.listAutomationRunsExt] : []),
+      ...(allowAgentAdmin && selection.has('create_automation') ? [automationTools.createAutomationExt] : []),
+      ...(allowAgentAdmin && selection.has('update_automation') ? [automationTools.updateAutomationExt] : []),
+      ...(allowAgentAdmin && selection.has('delete_automation') ? [automationTools.deleteAutomationExt] : []),
+      ...(allowAgentAdmin && selection.has('run_automation') ? [automationTools.runAutomationExt] : []),
       ...(coding ? toolExtensions.filter(item => item.tools?.some(tool => selection.has(tool.name))) : []),
       ...(codemode && selection.has('codemode') ? [codemode, ...AUXILIARY_MODEL_KINDS
         .filter(kind => selection.has(auxiliaryTools[kind])).map(kind => auxiliary[kind])] : []),
@@ -961,12 +994,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const agentAdminGuidance = hasAgentAdmin
       ? 'You have explicit agent/team management permissions (get_agent / create_agent / update_agent / update_team). Inspect with get_agent before proposing changes, enforce least privilege, never silently overwrite concurrent edits (pass expectedRevision), confirm with the user via ask_user before high-impact updates, and verify new/updated agents via delegate_agent when appropriate.'
       : ''
+    const hasAutomations = selection.has('create_automation') || selection.has('update_automation') || selection.has('delete_automation') || selection.has('run_automation')
+    const automationsGuidance = hasAutomations
+      ? 'You have explicit scheduled automation permissions (list_workspaces / list_automations / list_automation_runs / create_automation / update_automation / delete_automation / run_automation). Prefer daily ("HH:mm") or 5-field cron schedules for wall-clock requests. Always inspect available workspaces and agents before creating a task, confirm missing slots or ambiguous requirements via ask_user, and never delete an automation or schedule <15 min intervals without explicit user confirmation.'
+      : ''
     return [
       profile.instructions,
       skillsGuidance,
       delegationGuidance,
       askUserGuidance,
       agentAdminGuidance,
+      automationsGuidance,
       memoryHintFor(profile),
     ].filter(Boolean).join('\n\n')
   }
@@ -1775,6 +1813,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     chatFile: sessionFiles.chatFile,
     chatFileDownload: sessionFiles.chatFileDownload,
     chatFileLocation: sessionFiles.chatFileLocation,
+    setAutomationsController(controller: AutomationToolsController) {
+      automationsController = controller
+    },
     async automationEvidence(runId: string) {
       const binding = await harness.snapshot(AutomationSession, runId, ctx)
       if (!binding) return undefined

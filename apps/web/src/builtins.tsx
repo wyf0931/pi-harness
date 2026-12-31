@@ -8,6 +8,7 @@ import { ControlFrame, SettingsDialog } from './ControlPage.tsx'
 import { FooterLinks, PanelLinks, WorkspaceSidebar } from './SidebarPanels.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
+import { formatToolSummary } from './TurnProcess.tsx'
 import { ChevronDown, Folder } from 'lucide-react'
 import type { ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -51,7 +52,7 @@ function ToolCard({ message }: { message: ToolMessage }) {
   const status = t(toolStatusKey[message.status])
   return <details className="tool-card">
     <summary>
-      <span className="tool-label">{message.summary ?? message.name}</span>
+      <span className="tool-label">{formatToolSummary(message, t)}</span>
       {message.status !== 'done' && <span className="tool-status" data-status={message.status}>· {status}</span>}
       <ChevronDown size={13} aria-hidden="true" />
     </summary>

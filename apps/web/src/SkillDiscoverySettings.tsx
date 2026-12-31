@@ -6,6 +6,7 @@ import { controls } from './control-api.ts'
 import { capture, DialogActions, errorText, FieldHelp, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import { Select } from './SelectMenu.tsx'
+import { useToast } from './Toast.tsx'
 
 const [piWorkspace, agentsWorkspace] = DEFAULT_SKILL_DISCOVERY.workspacePaths
 type Scope = 'userPaths' | 'workspacePaths'
@@ -38,19 +39,20 @@ function DirectorySwitch({ label, path, description, checked, change }: {
   const switchId = useId()
   return <div className="skill-directory-row">
     <div className="skill-directory-label">
+      <input id={switchId} className="toggle toggle-sm" type="checkbox" role="switch" checked={checked}
+        aria-label={label} onChange={event => change(event.target.checked)} />
       <label htmlFor={switchId}>{label}</label>
       <FieldHelp label={t('skills.pathInfoAria', { label })}>
         <span className="field-help-tooltip-desc">{description}</span>
         <code>{path}</code>
       </FieldHelp>
     </div>
-    <input id={switchId} className="toggle toggle-sm" type="checkbox" role="switch" checked={checked}
-      aria-label={label} onChange={event => change(event.target.checked)} />
   </div>
 }
 
 export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
   const { t } = useI18n()
+  const toast = useToast()
   const { data, setData, error, setError } = useLoad(loadDiscoverySettings)
   const [saving, setSaving] = useState(false)
   const [editor, setEditor] = useState<Directory | 'new'>()
@@ -61,10 +63,18 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
 
   async function save(policy: SkillDiscoveryPolicy) {
     if (!data) return
+    const previous = data.policy
+    setData({ ...data, policy })
     setSaving(true)
     try {
-      setData({ ...data, policy: await controls.saveSkillDiscovery(policy) })
+      const persisted = await controls.saveSkillDiscovery(policy)
+      setData(current => current ? { ...current, policy: persisted } : current)
+      toast.success(t('toast.settingsSaved'))
       saved()
+    } catch (cause) {
+      setData(current => current ? { ...current, policy: previous } : current)
+      toast.error(errorText(cause))
+      throw cause
     } finally { setSaving(false) }
   }
 
@@ -186,23 +196,21 @@ export function SkillDiscoverySettings({ saved }: { saved: () => void }) {
         {registries.map(reg => (
           <div className="skill-directory-row" key={reg.id}>
             <div className="skill-directory-label">
+              <input id={`${heading}-reg-${reg.id}`} className="toggle toggle-sm" type="checkbox" role="switch"
+                checked={reg.enabled} aria-label={reg.name} onChange={event => toggleRegistry(reg.id, event.target.checked)} />
               <label htmlFor={`${heading}-reg-${reg.id}`}>{reg.name}</label>
               {reg.url && <code className="skill-registry-url">{reg.url}</code>}
             </div>
-            <div className="skill-directory-actions">
-              {reg.kind === 'custom' && <>
-                <IconAction label={t('skills.editItemAria', { name: reg.name })} tip={t('skills.editRegistryTip')} disabled={saving}
-                  onClick={() => { setRegistryError(''); setRegistryEditor(reg) }}>
-                  <Pencil size={15} aria-hidden="true" />
-                </IconAction>
-                <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={saving}
-                  aria-label={t('skills.removeItemAria', { name: reg.name })} title={t('skills.removeRegistryTip')} onClick={() => removeRegistry(reg.id)}>
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
-              </>}
-              <input id={`${heading}-reg-${reg.id}`} className="toggle toggle-sm" type="checkbox" role="switch"
-                checked={reg.enabled} aria-label={reg.name} onChange={event => toggleRegistry(reg.id, event.target.checked)} />
-            </div>
+            {reg.kind === 'custom' && <div className="skill-directory-actions">
+              <IconAction label={t('skills.editItemAria', { name: reg.name })} tip={t('skills.editRegistryTip')} disabled={saving}
+                onClick={() => { setRegistryError(''); setRegistryEditor(reg) }}>
+                <Pencil size={15} aria-hidden="true" />
+              </IconAction>
+              <button className="btn btn-ghost icon-button destructive-trigger" type="button" disabled={saving}
+                aria-label={t('skills.removeItemAria', { name: reg.name })} title={t('skills.removeRegistryTip')} onClick={() => removeRegistry(reg.id)}>
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </div>}
           </div>
         ))}
       </fieldset>

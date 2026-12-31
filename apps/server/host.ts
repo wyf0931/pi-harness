@@ -172,6 +172,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Running
       }))
     },
   })
+  pi.setAutomationsController(automations)
   const stopNotificationWatch = await pi.watchNotifications(
     event => { notificationBroker.publish(event) },
     () => {},

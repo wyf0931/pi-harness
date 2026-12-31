@@ -2,7 +2,7 @@ import { DEFAULT_TOOL_APPROVAL_MODE } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, BusyInputMode, GuardrailMode, GuardrailPolicy, KeepAwakeSettings, NotificationSettings, RetryPolicy, SandboxPolicy, SandboxStatus, TelemetrySettings, ToolApprovalMode, TurnLimits, Workspace } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandsPage } from './CommandsPage.tsx'
-import { lazy, Suspense, useEffect, useId, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react'
 import { ArrowLeft, BarChart3, Bell, BookOpen, Brain, ChevronDown, Cpu, FlaskConical, Keyboard, MessageSquare, Palette, Shield } from 'lucide-react'
 import { Appearance, LanguagePreference } from './Appearance.tsx'
 import { useI18n } from './i18n/index.ts'
@@ -17,6 +17,7 @@ import { errorText, FieldHelp, Overlay, useLoad } from './control-ui.tsx'
 import { Select } from './SelectMenu.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { useToast } from './Toast.tsx'
+import { useOptimisticSetting } from './useOptimisticSetting.ts'
 import { controls } from './control-api.ts'
 import { useWorkspaceFolderPicker, WorkspaceFolderField } from './WorkspaceFolderField.tsx'
 import { setUiPlugin, Slot, useHarnessLab, useUiPlugins } from './plugins.tsx'
@@ -286,6 +287,18 @@ function DeveloperToolsSettings({ onOpenLab }: { onOpenLab?: () => void }) {
   </section>
 }
 
+const GUARDRAIL_MODE_HELP_KEYS: Record<GuardrailMode, MessageKey> = {
+  autonomous: 'settings.guardrailAutonomousHelp',
+  audit: 'settings.guardrailAuditHelp',
+  strict: 'settings.guardrailStrictHelp',
+}
+
+const TOOL_APPROVAL_HELP_KEYS: Record<ToolApprovalMode, MessageKey> = {
+  off: 'settings.toolApprovalOffHelp',
+  destructive: 'settings.toolApprovalDestructiveHelp',
+  'side-effects': 'settings.toolApprovalSideEffectsHelp',
+}
+
 function ConversationSettingsSection({
   busyEnter,
   busyEnterChanged,
@@ -304,56 +317,40 @@ function ConversationSettingsSection({
   changed: () => void
 }) {
   const { t } = useI18n()
-  const toast = useToast()
   const [advancedOpen, setAdvancedOpen] = useState(developerTools)
-  const [mode, setMode] = useState<GuardrailMode>(guardrailPolicy.mode)
-  const [toolApprovalMode, setToolApprovalMode] = useState<ToolApprovalMode>(guardrailPolicy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
-  const [steerThreshold, setSteerThreshold] = useState(String(guardrailPolicy.doomLoopSteerThreshold))
-  const [terminateThreshold, setTerminateThreshold] = useState(String(guardrailPolicy.doomLoopTerminateThreshold))
-  const [selfHeals, setSelfHeals] = useState(String(guardrailPolicy.maxOutputSelfHeals))
-  const [guardrailSaving, setGuardrailSaving] = useState(false)
-  const [guardrailSavedTarget, setGuardrailSavedTarget] = useState<'primary' | 'thresholds' | null>(null)
-  const [guardrailError, setGuardrailError] = useState('')
   const guardrailHeadingId = useId()
-  const thresholdsHeadingId = useId()
 
   useEffect(() => {
     setAdvancedOpen(developerTools)
   }, [developerTools])
 
-  async function saveGuardrails(source: 'primary' | 'thresholds') {
-    setGuardrailSaving(true)
-    setGuardrailSavedTarget(null)
-    setGuardrailError('')
-    try {
-      const next = await api.setGuardrailPolicy({
-        mode,
-        toolApprovalMode,
-        doomLoopSteerThreshold: Number(steerThreshold),
-        doomLoopTerminateThreshold: Number(terminateThreshold),
-        maxOutputSelfHeals: Number(selfHeals),
+  const primaryGuardrailValue = useMemo(() => ({
+    mode: guardrailPolicy.mode,
+    toolApprovalMode: guardrailPolicy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE,
+  }), [guardrailPolicy.mode, guardrailPolicy.toolApprovalMode])
+
+  const primaryGuardrails = useOptimisticSetting({
+    value: primaryGuardrailValue,
+    persist: async next => {
+      const saved = await api.setGuardrailPolicy({
+        mode: next.mode,
+        toolApprovalMode: next.toolApprovalMode,
+        doomLoopSteerThreshold: guardrailPolicy.doomLoopSteerThreshold,
+        doomLoopTerminateThreshold: guardrailPolicy.doomLoopTerminateThreshold,
+        maxOutputSelfHeals: guardrailPolicy.maxOutputSelfHeals,
         disabledRules: guardrailPolicy.disabledRules,
       })
-      setMode(next.mode)
-      setToolApprovalMode(next.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE)
-      setSteerThreshold(String(next.doomLoopSteerThreshold))
-      setTerminateThreshold(String(next.doomLoopTerminateThreshold))
-      setSelfHeals(String(next.maxOutputSelfHeals))
-      setGuardrailSavedTarget(source)
-      toast.success(t('toast.settingsSaved'))
-      changed()
-    } catch (cause) {
-      const msg = errorText(cause)
-      setGuardrailError(msg)
-      toast.error(msg)
-    }
-    finally { setGuardrailSaving(false) }
-  }
+      return {
+        mode: saved.mode,
+        toolApprovalMode: saved.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE,
+      }
+    },
+    onSaved: changed,
+  })
 
   return <section className="conversation-settings" aria-label={t('settings.conversation')}>
     <BusyEnterPreference mode={busyEnter} changed={busyEnterChanged} />
-    <form className="control-form conversation-settings-group" aria-labelledby={guardrailHeadingId}
-      onSubmit={event => { event.preventDefault(); void saveGuardrails('primary') }}>
+    <section className="control-form conversation-settings-group" aria-labelledby={guardrailHeadingId}>
       <div className="field-label-with-help">
         <h2 id={guardrailHeadingId}>{t('settings.guardrails')}</h2>
         <FieldHelp label={t('settings.guardrailsHelpAria')}>
@@ -369,12 +366,13 @@ function ConversationSettingsSection({
             <span className="field-help-tooltip-item"><strong>{t('settings.guardrailStrict')}</strong><span>{t('settings.guardrailStrictHelp')}</span></span>
           </FieldHelp>
         </span>
-        <Select ariaLabel={t('settings.guardrailMode')} value={mode} disabled={guardrailSaving}
-          onChange={value => { setMode(value as GuardrailMode); setGuardrailSavedTarget(null) }}>
+        <Select ariaLabel={t('settings.guardrailMode')} value={primaryGuardrails.draft.mode} disabled={primaryGuardrails.saving}
+          onChange={value => void primaryGuardrails.update({ ...primaryGuardrails.draft, mode: value as GuardrailMode })}>
           <option value="autonomous">{t('settings.guardrailAutonomous')}</option>
           <option value="audit">{t('settings.guardrailAudit')}</option>
           <option value="strict">{t('settings.guardrailStrict')}</option>
         </Select>
+        <p className="control-muted keep-awake-hint">{t(GUARDRAIL_MODE_HELP_KEYS[primaryGuardrails.draft.mode])}</p>
       </div>
       <div className="control-form-field">
         <span className="control-form-label field-label-with-help">
@@ -385,19 +383,17 @@ function ConversationSettingsSection({
             <span className="field-help-tooltip-item"><strong>{t('settings.toolApprovalSideEffects')}</strong><span>{t('settings.toolApprovalSideEffectsHelp')}</span></span>
           </FieldHelp>
         </span>
-        <Select ariaLabel={t('settings.toolApprovalMode')} value={toolApprovalMode} disabled={guardrailSaving}
-          onChange={value => { setToolApprovalMode(value as ToolApprovalMode); setGuardrailSavedTarget(null) }}>
+        <Select ariaLabel={t('settings.toolApprovalMode')} value={primaryGuardrails.draft.toolApprovalMode} disabled={primaryGuardrails.saving}
+          onChange={value => void primaryGuardrails.update({ ...primaryGuardrails.draft, toolApprovalMode: value as ToolApprovalMode })}>
           <option value="off">{t('settings.toolApprovalOff')}</option>
           <option value="destructive">{t('settings.toolApprovalDestructive')}</option>
           <option value="side-effects">{t('settings.toolApprovalSideEffects')}</option>
         </Select>
+        <p className="control-muted keep-awake-hint">{t(TOOL_APPROVAL_HELP_KEYS[primaryGuardrails.draft.toolApprovalMode])}</p>
       </div>
-      {guardrailError && <p role="alert">{guardrailError}</p>}
-      <div className="control-actions">
-        <span role="status">{guardrailSavedTarget === 'primary' ? t('common.saved') : ''}</span>
-        <button className="btn btn-primary" type="submit" disabled={guardrailSaving}>{guardrailSaving ? t('common.saving') : t('settings.saveGuardrails')}</button>
-      </div>
-    </form>
+      {primaryGuardrails.savedNotice && <span className="control-muted" role="status">{t('common.saved')}</span>}
+      {primaryGuardrails.error && <p role="alert">{primaryGuardrails.error}</p>}
+    </section>
 
     <details
       className="surface-disclosure conversation-advanced-disclosure"
@@ -412,31 +408,7 @@ function ConversationSettingsSection({
         <ChevronDown size={15} aria-hidden="true" />
       </summary>
       <div className="surface-disclosure-body">
-        <TurnLimitPreference limits={turnLimits} changed={changed} />
-        <RetryPolicyPreference policy={retryPolicy} changed={changed} />
-        <form className="control-form conversation-settings-group" aria-labelledby={thresholdsHeadingId}
-          onSubmit={event => { event.preventDefault(); void saveGuardrails('thresholds') }}>
-          <h3 id={thresholdsHeadingId}>{t('settings.guardrailThresholds')}</h3>
-          <div className="turn-limit-fields">
-            <label>{t('settings.doomLoopSteer')}
-              <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={guardrailSaving}
-                onChange={event => { setSteerThreshold(event.target.value); setGuardrailSavedTarget(null) }} />
-            </label>
-            <label>{t('settings.tripwireStop')}
-              <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={guardrailSaving}
-                onChange={event => { setTerminateThreshold(event.target.value); setGuardrailSavedTarget(null) }} />
-            </label>
-            <label>{t('settings.maxOutputSelfHeals')}
-              <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={guardrailSaving}
-                onChange={event => { setSelfHeals(event.target.value); setGuardrailSavedTarget(null) }} />
-            </label>
-          </div>
-          {guardrailError && <p role="alert">{guardrailError}</p>}
-          <div className="control-actions">
-            <span role="status">{guardrailSavedTarget === 'thresholds' ? t('common.saved') : ''}</span>
-            <button className="btn btn-primary" type="submit" disabled={guardrailSaving}>{guardrailSaving ? t('common.saving') : t('settings.saveThresholds')}</button>
-          </div>
-        </form>
+        <AdvancedTuningForm limits={turnLimits} policy={retryPolicy} guardrailPolicy={guardrailPolicy} changed={changed} />
       </div>
     </details>
   </section>
@@ -444,95 +416,27 @@ function ConversationSettingsSection({
 
 function BusyEnterPreference({ mode, changed }: { mode: BusyInputMode; changed: (mode: BusyInputMode) => void }) {
   const { t } = useI18n()
-  const toast = useToast()
   const headingId = useId()
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-
-  async function update(next: BusyInputMode) {
-    setSaving(true)
-    setError('')
-    try {
-      changed((await api.setBusyEnter(next)).mode)
-      toast.success(t('toast.settingsSaved'))
-    }
-    catch (cause) {
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-    }
-    finally { setSaving(false) }
-  }
+  const setting = useOptimisticSetting<BusyInputMode>({
+    value: mode,
+    persist: async next => (await api.setBusyEnter(next)).mode,
+    onSaved: changed,
+  })
 
   return <section className="conversation-settings-group" aria-labelledby={headingId}>
     <h2 id={headingId}>{t('settings.messageDelivery')}</h2>
     <div className="control-form">
       <div className="control-form-field">
         <span className="control-form-label">{t('settings.enterWhileRunning')}</span>
-        <Select ariaLabel={t('settings.enterWhileRunning')} value={mode} disabled={saving}
-          onChange={value => void update(value === 'steer' ? 'steer' : 'followUp')}>
+        <Select ariaLabel={t('settings.enterWhileRunning')} value={setting.draft} disabled={setting.saving}
+          onChange={value => void setting.update(value === 'steer' ? 'steer' : 'followUp')}>
           <option value="followUp">{t('settings.queueNextRun')}</option>
           <option value="steer">{t('settings.steerCurrentRun')}</option>
         </Select>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {setting.error && <p role="alert">{setting.error}</p>}
     </div>
   </section>
-}
-
-function TurnLimitPreference({ limits, changed }: { limits: TurnLimits; changed: () => void }) {
-  const { t } = useI18n()
-  const toast = useToast()
-  const [values, setValues] = useState({
-    chat: String(limits?.chat ?? ''), team: String(limits?.team ?? ''),
-  })
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
-  const headingId = useId()
-
-  async function save() {
-    setSaving(true)
-    setSaved(false)
-    setError('')
-    try {
-      await api.setTurnLimits({ chat: values.chat ? Number(values.chat) : null, team: values.team ? Number(values.team) : null })
-      setSaved(true)
-      toast.success(t('toast.settingsSaved'))
-      changed()
-    } catch (cause) {
-      const msg = errorText(cause)
-      setError(msg)
-      toast.error(msg)
-    }
-    finally { setSaving(false) }
-  }
-
-  return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
-    onSubmit={event => { event.preventDefault(); void save() }}>
-    <div className="field-label-with-help">
-      <h2 id={headingId}>{t('settings.toolRoundLimits')}</h2>
-      <FieldHelp label={t('settings.toolRoundLimitsHelpAria')}>
-        <span className="field-help-tooltip-desc">{t('settings.toolRoundLimitsHint')}</span>
-      </FieldHelp>
-    </div>
-    <div className="turn-limit-fields">
-      {([['chat', 'settings.chatMaxToolRounds'], ['team', 'settings.teamMaxToolRounds']] as const).map(([key, labelKey]) =>
-        <label key={key}>{t(labelKey)}
-          <input className="input" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1}
-            placeholder={t('settings.unlimited')} value={values[key]} disabled={saving}
-            onChange={event => {
-              setValues({ ...values, [key]: event.target.value })
-              setSaved(false)
-            }} />
-        </label>)}
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <div className="control-actions">
-      <span role="status">{saved ? t('common.saved') : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveLimits')}</button>
-    </div>
-  </form>
 }
 
 function secondsText(ms: number | null) {
@@ -545,26 +449,78 @@ function formatDelaySeconds(ms: number) {
   return Number.isInteger(seconds) ? `${seconds}s` : `${Number(seconds.toFixed(1))}s`
 }
 
-function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; changed: () => void }) {
+function AdvancedTuningForm({
+  limits,
+  policy,
+  guardrailPolicy,
+  changed,
+}: {
+  limits: TurnLimits
+  policy: RetryPolicy
+  guardrailPolicy: GuardrailPolicy
+  changed: () => void
+}) {
   const { t } = useI18n()
   const toast = useToast()
-  const [enabled, setEnabled] = useState(policy.enabled)
-  const [values, setValues] = useState({
+  const limitsHeadingId = useId()
+  const retryHeadingId = useId()
+  const thresholdsHeadingId = useId()
+
+  const [limitValues, setLimitValues] = useState({
+    chat: String(limits?.chat ?? ''),
+    team: String(limits?.team ?? ''),
+  })
+  const [retryEnabled, setRetryEnabled] = useState(policy.enabled)
+  const [retryValues, setRetryValues] = useState({
     maxRetries: String(policy.maxRetries),
     baseSeconds: secondsText(policy.baseDelayMs),
     maxSeconds: secondsText(policy.maxDelayMs),
     timeoutSeconds: secondsText(policy.requestTimeoutMs),
   })
+  const [steerThreshold, setSteerThreshold] = useState(String(guardrailPolicy.doomLoopSteerThreshold))
+  const [terminateThreshold, setTerminateThreshold] = useState(String(guardrailPolicy.doomLoopTerminateThreshold))
+  const [selfHeals, setSelfHeals] = useState(String(guardrailPolicy.maxOutputSelfHeals))
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
-  const headingId = useId()
 
-  const maxRetries = Number(values.maxRetries)
-  const baseDelayMs = Math.round(Number(values.baseSeconds) * 1000)
-  const maxDelayMs = Math.round(Number(values.maxSeconds) * 1000)
+  useEffect(() => {
+    setLimitValues({ chat: String(limits?.chat ?? ''), team: String(limits?.team ?? '') })
+  }, [limits?.chat, limits?.team])
+
+  useEffect(() => {
+    setRetryEnabled(policy.enabled)
+    setRetryValues({
+      maxRetries: String(policy.maxRetries),
+      baseSeconds: secondsText(policy.baseDelayMs),
+      maxSeconds: secondsText(policy.maxDelayMs),
+      timeoutSeconds: secondsText(policy.requestTimeoutMs),
+    })
+  }, [policy.enabled, policy.maxRetries, policy.baseDelayMs, policy.maxDelayMs, policy.requestTimeoutMs])
+
+  useEffect(() => {
+    setSteerThreshold(String(guardrailPolicy.doomLoopSteerThreshold))
+    setTerminateThreshold(String(guardrailPolicy.doomLoopTerminateThreshold))
+    setSelfHeals(String(guardrailPolicy.maxOutputSelfHeals))
+  }, [guardrailPolicy.doomLoopSteerThreshold, guardrailPolicy.doomLoopTerminateThreshold, guardrailPolicy.maxOutputSelfHeals])
+
+  const limitsDirty = limitValues.chat.trim() !== String(limits?.chat ?? '')
+    || limitValues.team.trim() !== String(limits?.team ?? '')
+  const retryDirty = retryEnabled !== policy.enabled
+    || retryValues.maxRetries.trim() !== String(policy.maxRetries)
+    || retryValues.baseSeconds.trim() !== secondsText(policy.baseDelayMs)
+    || retryValues.maxSeconds.trim() !== secondsText(policy.maxDelayMs)
+    || retryValues.timeoutSeconds.trim() !== secondsText(policy.requestTimeoutMs)
+  const thresholdsDirty = steerThreshold.trim() !== String(guardrailPolicy.doomLoopSteerThreshold)
+    || terminateThreshold.trim() !== String(guardrailPolicy.doomLoopTerminateThreshold)
+    || selfHeals.trim() !== String(guardrailPolicy.maxOutputSelfHeals)
+  const anyDirty = limitsDirty || retryDirty || thresholdsDirty
+
+  const maxRetries = Number(retryValues.maxRetries)
+  const baseDelayMs = Math.round(Number(retryValues.baseSeconds) * 1000)
+  const maxDelayMs = Math.round(Number(retryValues.maxSeconds) * 1000)
   let schedule = ''
-  if (!enabled || maxRetries <= 0) {
+  if (!retryEnabled || maxRetries <= 0) {
     schedule = t('settings.retriesDisabled')
   } else if (Number.isFinite(baseDelayMs) && Number.isFinite(maxDelayMs) && baseDelayMs > 0 && maxDelayMs >= baseDelayMs) {
     const shown = Math.min(maxRetries, 6)
@@ -577,19 +533,45 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
   }
 
   async function save() {
+    if (!anyDirty) return
     setSaving(true)
     setSaved(false)
     setError('')
     try {
-      const requestTimeoutMs = values.timeoutSeconds.trim() ? Math.round(Number(values.timeoutSeconds) * 1000) : null
-      const next = await api.setRetryPolicy({ enabled, maxRetries, baseDelayMs, maxDelayMs, requestTimeoutMs })
-      setEnabled(next.enabled)
-      setValues({
-        maxRetries: String(next.maxRetries),
-        baseSeconds: secondsText(next.baseDelayMs),
-        maxSeconds: secondsText(next.maxDelayMs),
-        timeoutSeconds: secondsText(next.requestTimeoutMs),
-      })
+      const updates: Promise<unknown>[] = []
+      if (limitsDirty) {
+        updates.push(api.setTurnLimits({
+          chat: limitValues.chat.trim() ? Number(limitValues.chat) : null,
+          team: limitValues.team.trim() ? Number(limitValues.team) : null,
+        }))
+      }
+      if (retryDirty) {
+        const requestTimeoutMs = retryValues.timeoutSeconds.trim() ? Math.round(Number(retryValues.timeoutSeconds) * 1000) : null
+        updates.push(api.setRetryPolicy({ enabled: retryEnabled, maxRetries, baseDelayMs, maxDelayMs, requestTimeoutMs }).then(next => {
+          setRetryEnabled(next.enabled)
+          setRetryValues({
+            maxRetries: String(next.maxRetries),
+            baseSeconds: secondsText(next.baseDelayMs),
+            maxSeconds: secondsText(next.maxDelayMs),
+            timeoutSeconds: secondsText(next.requestTimeoutMs),
+          })
+        }))
+      }
+      if (thresholdsDirty) {
+        updates.push(api.setGuardrailPolicy({
+          mode: guardrailPolicy.mode,
+          toolApprovalMode: guardrailPolicy.toolApprovalMode ?? DEFAULT_TOOL_APPROVAL_MODE,
+          doomLoopSteerThreshold: Number(steerThreshold),
+          doomLoopTerminateThreshold: Number(terminateThreshold),
+          maxOutputSelfHeals: Number(selfHeals),
+          disabledRules: guardrailPolicy.disabledRules,
+        }).then(next => {
+          setSteerThreshold(String(next.doomLoopSteerThreshold))
+          setTerminateThreshold(String(next.doomLoopTerminateThreshold))
+          setSelfHeals(String(next.maxOutputSelfHeals))
+        }))
+      }
+      await Promise.all(updates)
       setSaved(true)
       toast.success(t('toast.settingsSaved'))
       changed()
@@ -597,50 +579,91 @@ function RetryPolicyPreference({ policy, changed }: { policy: RetryPolicy; chang
       const msg = errorText(cause)
       setError(msg)
       toast.error(msg)
+    } finally {
+      setSaving(false)
     }
-    finally { setSaving(false) }
   }
 
-  return <form className="control-form conversation-settings-group" aria-labelledby={headingId}
-    onSubmit={event => { event.preventDefault(); void save() }}>
-    <div className="field-label-with-help">
-      <h2 id={headingId}>{t('settings.modelRetries')}</h2>
-      <FieldHelp label={t('settings.modelRetriesHelpAria')}>
-        <span className="field-help-tooltip-desc">{t('settings.modelRetriesHint')}</span>
-      </FieldHelp>
-    </div>
-    <label className="check-field">
-      <input className="checkbox checkbox-sm" type="checkbox" checked={enabled} disabled={saving}
-        onChange={event => { setEnabled(event.target.checked); setSaved(false) }} />
-      <span>{t('settings.autoRetryTransient')}</span>
-    </label>
-    <div className="turn-limit-fields">
-      <label>{t('settings.maxRetries')}
-        <input className="input" type="number" min={0} max={20} step={1} required
-          value={values.maxRetries} disabled={saving || !enabled}
-          onChange={event => { setValues({ ...values, maxRetries: event.target.value }); setSaved(false) }} />
+  return <form className="control-form" onSubmit={event => { event.preventDefault(); void save() }}>
+    <section className="conversation-settings-group" aria-labelledby={limitsHeadingId}>
+      <div className="field-label-with-help">
+        <h2 id={limitsHeadingId}>{t('settings.toolRoundLimits')}</h2>
+        <FieldHelp label={t('settings.toolRoundLimitsHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('settings.toolRoundLimitsHint')}</span>
+        </FieldHelp>
+      </div>
+      <div className="turn-limit-fields">
+        {([['chat', 'settings.chatMaxToolRounds'], ['team', 'settings.teamMaxToolRounds']] as const).map(([key, labelKey]) =>
+          <label key={key}>{t(labelKey)}
+            <input className="input" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1}
+              placeholder={t('settings.unlimited')} value={limitValues[key]} disabled={saving}
+              onChange={event => {
+                setLimitValues({ ...limitValues, [key]: event.target.value })
+                setSaved(false)
+              }} />
+          </label>)}
+      </div>
+    </section>
+
+    <section className="conversation-settings-group" aria-labelledby={retryHeadingId}>
+      <div className="field-label-with-help">
+        <h2 id={retryHeadingId}>{t('settings.modelRetries')}</h2>
+        <FieldHelp label={t('settings.modelRetriesHelpAria')}>
+          <span className="field-help-tooltip-desc">{t('settings.modelRetriesHint')}</span>
+        </FieldHelp>
+      </div>
+      <label className="check-field">
+        <input className="checkbox checkbox-sm" type="checkbox" checked={retryEnabled} disabled={saving}
+          onChange={event => { setRetryEnabled(event.target.checked); setSaved(false) }} />
+        <span>{t('settings.autoRetryTransient')}</span>
       </label>
-      <label>{t('settings.initialBackoff')}
-        <input className="input" type="number" min={0.1} max={60} step={0.1} required
-          value={values.baseSeconds} disabled={saving || !enabled}
-          onChange={event => { setValues({ ...values, baseSeconds: event.target.value }); setSaved(false) }} />
-      </label>
-      <label>{t('settings.maxBackoff')}
-        <input className="input" type="number" min={0.1} max={300} step={0.1} required
-          value={values.maxSeconds} disabled={saving || !enabled}
-          onChange={event => { setValues({ ...values, maxSeconds: event.target.value }); setSaved(false) }} />
-      </label>
-      <label>{t('settings.requestTimeout')}
-        <input className="input" type="number" min={1} max={600} step={1}
-          placeholder={t('settings.providerDefault')} value={values.timeoutSeconds} disabled={saving}
-          onChange={event => { setValues({ ...values, timeoutSeconds: event.target.value }); setSaved(false) }} />
-      </label>
-    </div>
-    {schedule && <p className="control-muted">{schedule}</p>}
+      <div className="turn-limit-fields">
+        <label>{t('settings.maxRetries')}
+          <input className="input" type="number" min={0} max={20} step={1} required
+            value={retryValues.maxRetries} disabled={saving || !retryEnabled}
+            onChange={event => { setRetryValues({ ...retryValues, maxRetries: event.target.value }); setSaved(false) }} />
+        </label>
+        <label>{t('settings.initialBackoff')}
+          <input className="input" type="number" min={0.1} max={60} step={0.1} required
+            value={retryValues.baseSeconds} disabled={saving || !retryEnabled}
+            onChange={event => { setRetryValues({ ...retryValues, baseSeconds: event.target.value }); setSaved(false) }} />
+        </label>
+        <label>{t('settings.maxBackoff')}
+          <input className="input" type="number" min={0.1} max={300} step={0.1} required
+            value={retryValues.maxSeconds} disabled={saving || !retryEnabled}
+            onChange={event => { setRetryValues({ ...retryValues, maxSeconds: event.target.value }); setSaved(false) }} />
+        </label>
+        <label>{t('settings.requestTimeout')}
+          <input className="input" type="number" min={1} max={600} step={1}
+            placeholder={t('settings.providerDefault')} value={retryValues.timeoutSeconds} disabled={saving}
+            onChange={event => { setRetryValues({ ...retryValues, timeoutSeconds: event.target.value }); setSaved(false) }} />
+        </label>
+      </div>
+      {schedule && <p className="control-muted">{schedule}</p>}
+    </section>
+
+    <section className="conversation-settings-group" aria-labelledby={thresholdsHeadingId}>
+      <h3 id={thresholdsHeadingId}>{t('settings.guardrailThresholds')}</h3>
+      <div className="turn-limit-fields">
+        <label>{t('settings.doomLoopSteer')}
+          <input className="input" type="number" min={1} max={20} step={1} required value={steerThreshold} disabled={saving}
+            onChange={event => { setSteerThreshold(event.target.value); setSaved(false) }} />
+        </label>
+        <label>{t('settings.tripwireStop')}
+          <input className="input" type="number" min={2} max={30} step={1} required value={terminateThreshold} disabled={saving}
+            onChange={event => { setTerminateThreshold(event.target.value); setSaved(false) }} />
+        </label>
+        <label>{t('settings.maxOutputSelfHeals')}
+          <input className="input" type="number" min={0} max={5} step={1} required value={selfHeals} disabled={saving}
+            onChange={event => { setSelfHeals(event.target.value); setSaved(false) }} />
+        </label>
+      </div>
+    </section>
+
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
       <span role="status">{saved ? t('common.saved') : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveRetryPolicy')}</button>
+      <button className="btn btn-primary" type="submit" disabled={saving || !anyDirty}>{saving ? t('common.saving') : t('settings.saveTuning')}</button>
     </div>
   </form>
 }
@@ -659,8 +682,13 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
   const [error, setError] = useState('')
   const headingId = useId()
   const authHeaderId = useId()
+  const dirty = otlpEnabled !== telemetry.otlpEnabled
+    || otlpEndpoint.trim() !== telemetry.otlpEndpoint
+    || (serviceName.trim() || 'ohmyagent') !== telemetry.serviceName
+    || authHeader.trim().length > 0
 
   async function save() {
+    if (!dirty) return
     setSaving(true)
     setSaved(false)
     setError('')
@@ -727,7 +755,7 @@ function TelemetrySettingsSection({ telemetry, changed }: { telemetry: Telemetry
     {error && <p role="alert">{error}</p>}
     <div className="control-actions">
       <span role="status">{saved ? t('common.saved') : ''}</span>
-      <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? t('common.saving') : t('settings.saveTelemetry')}</button>
+      <button className="btn btn-primary" type="submit" disabled={saving || !dirty}>{saving ? t('common.saving') : t('settings.saveTelemetry')}</button>
     </div>
   </form>
 }

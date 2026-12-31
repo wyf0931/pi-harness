@@ -199,6 +199,7 @@ test('Chrome Settings → Conversation edits retry policy and Chat displays live
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
     await dialog.getByRole('button', { name: 'Conversation', exact: true }).click()
+    await dialog.locator('details.conversation-advanced-disclosure > summary').click()
 
     const maxRetriesInput = dialog.getByLabel('Max retries')
     const baseInput = dialog.getByLabel('Initial backoff (seconds)')
@@ -226,7 +227,7 @@ test('Chrome Settings → Conversation edits retry policy and Chat displays live
 
     const savedResponse = page.waitForResponse(response =>
       response.url().endsWith('/api/settings/retry-policy') && response.ok())
-    await dialog.getByRole('button', { name: 'Save retry policy' }).click()
+    await dialog.getByRole('button', { name: 'Save tuning' }).click()
     await savedResponse
     assert.deepEqual((await json(host, '/settings')).retryPolicy, {
       enabled: true,

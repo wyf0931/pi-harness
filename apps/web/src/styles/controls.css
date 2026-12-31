@@ -835,7 +835,7 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 .skill-directory-group h3 { font-size: 13px; font-weight: 600; color: var(--muted); }
 .skill-directory-group .control-card { display: grid; gap: 4px; min-inline-size: 0; padding: 10px 14px; border: 0; border-radius: var(--radius-box); background: var(--surface); }
 .skill-directory-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: 13px; }
-.skill-directory-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.skill-directory-label { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .skill-directory-label label { cursor: pointer; }
 .field-label-with-help { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .control-form .control-form-label.field-label-with-help > label { display: inline; color: inherit; font-size: inherit; font-weight: inherit; gap: 0; cursor: pointer; }
@@ -1312,6 +1312,19 @@ button.fork-divider-source:focus-visible { outline: 2px solid var(--accent); out
 }
 .profile-cap-tabs {
   margin: 0;
+}
+.profile-tab-count {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.profile-optin-tools {
+  margin-top: 10px;
+}
+.profile-optin-tools[open] > .profile-tool-groups {
+  margin-top: 10px;
 }
 .profile-cap-panel {
   min-width: 0;

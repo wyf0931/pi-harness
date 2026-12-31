@@ -1273,7 +1273,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
                   onCancelEdit={() => setEditingMessage(undefined)}
                   onSubmitEdit={submitEditedMessage}
                   earlierReplyActions={
-                    session && message.kind === 'assistant' && message.id !== latestReply?.id
+                    session && message.kind === 'assistant' && message.id !== latestReply?.id && message.final !== false
                       ? <Slot key={message.id} name="transcript.reply-actions" props={{
                         sessionId: session.id,
                         message,

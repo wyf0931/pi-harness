@@ -357,6 +357,7 @@ if (cmd === 'install') {
       'QA & Eval Engineer',
       'Inspector',
       'Learning Buddy',
+      'Steward',
     ]
     assert.equal(agentCatalog.json.entries.length, expectedAgents.length)
     const agents = Object.fromEntries(expectedAgents.map(name => [name, agentCatalog.json.entries.find(e => e.name === name)]))
@@ -1077,7 +1078,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 42)
+    assert.equal(skillCatalog.json.entries.length, 43)
 
     const newSkills = [
       'jtbd-odi-opportunity',

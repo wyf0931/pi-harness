@@ -15,7 +15,48 @@ export const toolStatusKeys: Record<ToolMessage['status'], MessageKey> = {
   unknown: 'chat.toolUnknown',
 }
 
-export const isProcess = (message: Message) => message.kind === 'tool' || message.kind === 'thinking'
+const toolActionKeys: Record<string, MessageKey> = {
+  read: 'chat.toolAction.read',
+  write: 'chat.toolAction.write',
+  edit: 'chat.toolAction.edit',
+  grep: 'chat.toolAction.grep',
+  find: 'chat.toolAction.find',
+  ls: 'chat.toolAction.ls',
+  search_tools: 'chat.toolAction.searchTools',
+  list_mcp_servers: 'chat.toolAction.listMcpServers',
+  bash: 'chat.toolAction.bash',
+  load_skill: 'chat.toolAction.loadSkill',
+  list_workspace_files: 'chat.toolAction.listWorkspaceFiles',
+  list_skills: 'chat.toolAction.listSkills',
+  get_project_cost_report: 'chat.toolAction.getProjectCostReport',
+  inspect_session_trace: 'chat.toolAction.inspectSessionTrace',
+  list_anomaly_sessions: 'chat.toolAction.listAnomalySessions',
+  search_memory: 'chat.toolAction.searchMemory',
+  read_memory: 'chat.toolAction.readMemory',
+  save_memory: 'chat.toolAction.saveMemory',
+  delete_memory: 'chat.toolAction.deleteMemory',
+  list_agents: 'chat.toolAction.listAgents',
+  delegate_agent: 'chat.toolAction.delegateAgent',
+  ask_user: 'chat.toolAction.askUser',
+}
+
+export function formatToolSummary(tool: ToolMessage, t: (key: MessageKey) => string) {
+  const key = Object.hasOwn(toolActionKeys, tool.name) ? toolActionKeys[tool.name] : undefined
+  if (!tool.summary) return key ? t(key) : tool.name
+  const fallbackKey: MessageKey = tool.name.startsWith('mcp__') ? 'chat.toolAction.mcp' : 'chat.toolAction.tool'
+  const label = t(key ?? fallbackKey)
+  const separator = tool.summary.indexOf(' · ')
+  return separator >= 0 ? label + tool.summary.slice(separator) : label
+}
+
+const isHiddenMessage = (message: Message) =>
+  message.kind === 'thinking' || (message.kind === 'tool' && message.name === 'bash')
+
+const isVisibleMessage = (message: Message): message is Exclude<Message, { kind: 'thinking' }> =>
+  !isHiddenMessage(message)
+
+export const isProcess = (message: Message): message is ToolMessage =>
+  message.kind === 'tool' && !isHiddenMessage(message)
 
 function hasFinalReply(messages: Message[]) {
   const last = messages.findLast(message => message.kind === 'assistant' || message.kind === 'tool' || message.kind === 'user')
@@ -83,7 +124,7 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
   const hasReply = hasFinalReply(messages)
   const activeTool = tools.findLast(tool => ['running', 'waiting', 'queued'].includes(tool.status))
   const latest = activeTool ?? tools.at(-1)
-  const activity = latest?.summary ?? latest?.name
+  const activity = latest ? formatToolSummary(latest, t) : undefined
   const startedAt = messages.find(message => message.kind === 'user')?.createdAt
   const endedAt = messages.findLast(message => message.kind === 'assistant')?.endedAt
   const duration = hasReply && startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt
@@ -105,25 +146,25 @@ export function TurnProcess({ messages, busy, thinking, failure, pauseFollow, re
     {chevron}
   </button>
 
-  const rows = messages.map(message => <Fragment key={message.id}>
-    {message.kind === 'tool' || message.kind === 'thinking'
+  const visibleMessages = messages.filter(isVisibleMessage)
+  const rows = visibleMessages.map(message => <Fragment key={message.id}>
+    {message.kind === 'tool'
       ? <div hidden={!open} className="turn-process-step" onFocus={() => {
         pauseFollow()
         setOpen(true)
       }}>
-        {message.kind === 'tool' ? <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>
+        <div className="chat-file-source" tabIndex={-1} data-file-source={fileSource(message)}>
           {renderMessage(message)}
-        </div> : <p className="turn-thought">{message.text}</p>}
+        </div>
       </div>
       : message.kind === 'user' || message.kind === 'team-artifact' || message.kind === 'generated-image'
         ? <div className={message.kind === 'user' ? 'chat-file-source user-message-row' : 'chat-file-source'}
           tabIndex={-1} data-file-source={fileSource(message)}>{renderMessage(message)}</div>
         : renderMessage(message)}
   </Fragment>)
-  if (first || thinking) rows.splice(first ? messages.indexOf(first) : rows.length, 0,
+  if (first || thinking) rows.splice(first ? visibleMessages.indexOf(first) : rows.length, 0,
     <Fragment key="process-toggle">{toggle}</Fragment>)
   return <>{rows}
-    {open && thinking && <p className="turn-thought">{thinking}</p>}
     {!first && !busy && !failure && !hasReply && messages.some(message => message.kind === 'user') &&
       <p className="run-state">{t('chat.noFinalReply')}</p>}
   </>

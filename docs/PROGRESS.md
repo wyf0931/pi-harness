@@ -1,3 +1,81 @@
+## 2026-12-30 · 统一 `Settings → Skills` 开关左置布局
+
+任务分支 `fix-skills-switch-layout`（`209bbd3`）已以 `git merge --no-ff` 合入本地 `develop`（`c4ad1ab`）。
+
+- [SkillDiscoverySettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/SkillDiscoverySettings.tsx)：将 4 个目录开关统一改为 `[Switch] 标签 [?]`，将 Registry 源行改为 `[Switch] 名称 URL`（左）+ `[编辑] [删除]`（右），与 `Keep Awake` / `Harness Lab` / `Notifications` / `Sandbox` / `Telemetry` 保持一致并避免删除按钮紧贴开关引起误触。
+- [controls.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/controls.css)：`.skill-directory-label` 间距对齐 `.settings-toggle-row`（`gap: 10px`），保留 `.toggle` `1px` 边框规则兼容既有视觉断言。
+- [skill-discovery.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/skill-discovery.test.mjs)：补充 4 个默认目录的 `switch.x < label.x < help.x` 左置断言。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 `Chrome Settings -> Skills` 测试（**1/1 PASS**）；`develop`（`c4ad1ab`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
+## 2026-12-30 · #225 Agent 新建/编辑页渐进披露优化（#224 已确认在 `develop`）
+
+- **#224 状态确认**：已在 `f97598e` 完整合入 `develop`（`daily`/`cron` 定点调度、7 项 opt-in `Automations` 工具、`callerTools` 防提权、顶层写保护、`automation-task-manager@1.0.0` 与官方 `Steward@1.0.0`），无需重复编码；本机「大管家」/ `Steward` 仍按约定由用户在 **Discover** 安装或手动勾选。
+- **#225 渐进披露改造**：任务分支 `feat-225-agent-editor-disclosure`（`93012ab`）已以 `git merge --no-ff` 合入本地 `develop`（`82a799a`）。
+  - [ProfilesPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ProfilesPage.tsx)：
+    - 将 4 个 opt-in 工具组（`Models` / `Governance` / `Automations` / `System`，含 `Other` 兜底）收进默认折叠的 `profile-optin-tools` `<details>`，摘要实时显示已选数量；编辑已勾选任意 opt-in 工具的 Agent 时自动展开。
+    - `selectedToolList` 改为受控状态，4 个能力 Tab（`Tools` / `Skills` / `MCP` / `Extensions`）实时展示已选/继承计数徽标（`aria-hidden="true"` 保持既有无障碍名称与 `exact: true` 测试兼容）。
+    - `Advanced settings` 折叠头改为实时状态摘要（`Routing: off · Memory: off · Sandbox: default` / `路由：关 · 记忆：关 · 沙箱：默认`）。
+  - 同步更新 [controls.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/controls.css)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts)、[zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)、[profile-tools-groups.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/profile-tools-groups.test.mjs) 与 [i18n.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/i18n.test.mjs)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/profile-tools-groups.test.mjs`（**5/5 PASS**）与 `tests/i18n.test.mjs`（**11/11 PASS**）；`develop`（`82a799a`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。已知既有无关失败：`tests/profiles.test.mjs` 中 `worktreeDefault: undefined` 严格键断言与 `real Qwen` 用例（均未涉及本次 UI 改动）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
+## 2026-12-30 · #226 统一 Settings Optimistic UI 与显式 Save 规范、补齐优雅降级与 `dirty` 校验
+
+任务分支 `refactor-226-settings-interaction`（`5cab971`）已以 `git merge --no-ff` 合入本地 `develop`（`0cff77c`）。
+
+- **共享 Optimistic Hook**：新增 [useOptimisticSetting.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/useOptimisticSetting.ts)（含版本竞态保护 `versionRef`、草稿即时更新、失败回滚、Toast 与行内错误状态），供 `Notifications`、`Keep Awake`、`Busy Enter`、`Guardrails` 主下拉复用；[SkillDiscoverySettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/SkillDiscoverySettings.tsx) 策略更新同步补齐乐观更新、失败回滚与 Toast。
+- **收敛 `Conversation` 设置页（[ControlPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ControlPage.tsx)）**：
+  - `Busy Enter` 与 `Guardrails` 主表单（`Guardrail mode` / `Tool approval`）改为 Optimistic UI 即时生效并失败回滚，移除 `Save guardrails` 按钮；
+  - `Guardrail mode` 与 `Tool approval` 下拉下方常驻当前选中项的一句话说明（关键安全语义不再只依赖 Tooltip）；
+  - `Advanced Tuning` 折叠区内的 `Turn Limits` / `Retry Policy` / `Guardrail Thresholds` 合并为单个显式 `Save tuning` 按钮（仅在 `dirty` 时可点，仅提交实际改动的子项），彻底隔离错误状态，修复原 `guardrailError` 串台。
+- **`dirty` 保护与优雅降级**：
+  - `TelemetrySettingsSection`（`Harness Lab`）新增 `dirty` 检测，未改动时禁用 `Save telemetry`；
+  - [KeepAwakeSettings.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/KeepAwakeSettings.tsx) 不再静默吞掉 `getKeepAwakeStatus()` 读取失败，新增可见提示与 `Retry` 按钮；
+  - 保留 `Workspace`、`Sandbox`、`Models`、`Memory` 条目、`Telemetry` 的显式 `Save`；同步更新 [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（**11/11 PASS**）、`tests/keep-awake.test.mjs`（**3/3 PASS**）、`tests/notifications.test.mjs`（**5/5 PASS**）、`tests/retry-policy.test.mjs`（**2/2 PASS**）、`tests/settings-field-help.test.mjs`（**1/1 PASS**，含 500 回滚与 `Save tuning` `dirty` 校验）、`tests/tool-approval.test.mjs`（**4/4 PASS**）、`tests/w2-visual-craft-and-gates.test.mjs`（**2/2 PASS**）；`develop`（`0cff77c`）复跑 `npm run check`、`npm run lint`、`git diff --check` 通过。未通过项（均确认与本次改动无关的既有问题）：`tests/skill-discovery.test.mjs` 中 `explain-fixture` 在打开 Settings 前以过期 `heading` 选择器等待 `Plugins → Skills` 超时（`Chrome Settings -> Skills` 子用例 PASS）；`tests/turn-limits.test.mjs` 的 UI/保存/重启限次校验（`T3`–`T8`）全部通过，仅尾部 `T9` `entered.promise` 因 `messages[input]?.content === 'Start a held run'` 字符串匹配与运行时上下文数组块不一致而超时。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
+## 2026-12-29 · 聊天过程继续降噪：过滤 `bash` 命令步骤并为工具动作文案接入中英文 i18n
+
+任务分支 `fix-hide-bash-steps`（`1e4f612`）已以 `git merge --no-ff` 合入本地 `develop`（`8e4156f`）。
+
+- **过滤 `bash` 命令步骤**：
+  - [packages/pi-adapter/project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts) 新增 `isHiddenTranscriptTool`，在 `projectEntries` 中省略 `bash` 工具调用及其 `toolResult`（含分页 `resultOnly` 结果），保留原始 SQLite 记录、开发者 `Trace` 面板、文件产物列表以及交互式 `tool-approval` 审批卡片。
+  - [apps/web/src/TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx) 防御性跳过 `kind === 'tool' && name === 'bash'`（与 `thinking` 统一通过 `isHiddenMessage` / `isProcess` 控制），避免旧快照或 mock 事件透传；仅含 `bash` 的运行中/已停止轮次仍正常显示工作状态与停止结果。
+- **工具动作文案 i18n（零协议破坏、实时切换语言）**：
+  - [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 新增 24 个 `chat.toolAction.*` 键（覆盖 `read`/`write`/`edit`/`grep`/`find`/`ls`/`bash`/`load_skill`/Memory/Agents/MCP 等全部内置工具及兜底）。
+  - [TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx) 导出 `formatToolSummary(tool, t)`，同时接入 `TurnProcess` 折叠栏摘要与 [builtins.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/builtins.tsx) `ToolCard` 标题（保留 `· <路径/参数>` 后缀）。
+- **测试更新**：[tests/turn-process.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/turn-process.test.mjs) 验证 `bash` 不再出现在投影结果与 `.tool-card` 中（但仍保留在 `Trace`），纯 `bash` 的停止流程正常完成，且切换至 `zh-CN` 后 `读取 · example.txt`、`搜索 · local test fixture`、`MCP 工具 · unknown tool` 正常显示。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（283 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/i18n.test.mjs`（**11/11 PASS**）与 `tests/turn-process.test.mjs`（**2/2 PASS**）；`develop`（`8e4156f`）复跑 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F31`（**F31 passing**，2/2 PASS）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
+## 2026-12-29 · 聊天过程降噪：隐藏内部 `thinking` 推理块并移除中间说明行的重复操作栏
+
+任务分支 `fix-transcript-noise`（`d15b22e`）已以 `git merge --no-ff` 合入本地 `develop`（`5fea0e6`）。
+
+- **根因定位**：排查本地会话 `1d3f92cc-9786-4ef4-ab3a-8db15109a326`（`conversation_id = 40777`）确认 Provider（`sensenova-6.9-flash`）的 `toolUse` 响应格式正常，且 [project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts) 已将过程性说明标记为 `final: false`；但在 [App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx) 中 `earlierReplyActions` 未排除 `message.final === false`，导致每条中间说明下方都挂载了占位的复制/置灰分叉操作栏（视觉上如同多轮对话）；此外，会话结尾连续 11 次收到上游 `502`/`503` `engine is not available temporarily`，故停在过程说明且未生成最终答复。
+- **修复与降噪（与既有投影过滤风格统一）**：
+  - [packages/pi-adapter/project.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/project.ts)：`projectEntries` 与 `projectView` 统一过滤内部推理 `thinking` 内容块（仅从投影层省略，保留原始 SQLite 记录与全部面向用户的 `assistant` 文本，包括 `final: false` 的过程说明和 `final: true` 的最终答复）。
+  - [apps/web/src/TurnProcess.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TurnProcess.tsx)：`isProcess` 仅统计 `tool` 步骤，防御性跳过 `kind === 'thinking'` 消息并移除 `.turn-thought` 文本渲染，避免旧快照或 mock 事件透传推理文本。
+  - [apps/web/src/App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx)：`earlierReplyActions` 增加 `message.final !== false` 过滤，不再给中间说明渲染复制/分叉操作栏与多余间距。
+  - [tests/turn-process.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/turn-process.test.mjs)：验证 `reasoning_content` / `thinking` 不会出现在投影结果或 DOM `.turn-thought` 中，面向用户的中间说明仍保持可见，且 `.reply-actions-earlier` 仅出现在已完成的历史答复上。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（283 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`、`tests/turn-process.test.mjs`（**2/2 PASS**）与 `tests/w1-composer-onboarding.test.mjs`（**4/4 PASS**）；`develop`（`5fea0e6`）复跑 `npm run check`、`npm run lint`、`git diff --check` 与 `npm run verify:feature -- F31`（**F31 passing**，2/2 PASS）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
+## 2026-12-29 · #224 对话式定时任务管理内置工具组（Automations）、定点调度（daily/cron）与官方通用「Steward / 大管家」发布至 Discover
+
+任务分支 `wyf0931/feat-automations-automations-daily-cron`（`22af11c`）已以 `git merge --no-ff` 合入本地 `develop`（`f97598e`）。
+
+- **定点调度引擎（向下兼容）**：[packages/protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts) 新增可选 `AutomationSchedule`（`interval` / `daily` `HH:mm` / 5 字段 `cron` + 可选 IANA `timezone`），保留 `intervalMinutes` 兼容既有任务；新增零依赖纯调度模块 [packages/pi-adapter/automation-schedule.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/automation-schedule.ts)（DST 安全的墙钟时间计算、重启/晚跑不漂移、Vixie cron 语义校验），接入 [apps/server/automations.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/automations.ts) 与 [apps/server/control.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/control.ts)（含 `update` 透传 `schedule` 及 `recentRuns()`）。
+- **独立 Opt-in `Automations` 工具组与硬护栏**：在 `PROFILE_TOOLS` 新增 7 项工具（`list_automations`、`list_automation_runs`、`list_workspaces`、`create_automation`、`update_automation`、`delete_automation`、`run_automation`），**均不加入 `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`**。新增 [packages/pi-adapter/automation-tools.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/automation-tools.ts) 并在 [packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts)、[apps/server/host.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/host.ts) 与 [packages/pi-adapter/tool-approval.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/tool-approval.ts) 完成挂载：写类工具仅顶层交互会话可用（委派子会话/Team/automation/eval 硬拒绝），`<15` 分钟高频间隔须 `confirmHighFrequency: true`，删除须 `confirmDelete: true` 且先停用，全部变更写入治理日志。
+- **Automations UI 与双语文案**：[apps/web/src/LibraryPages.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/LibraryPages.tsx)、[apps/web/src/profile-tools.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/profile-tools.ts)、[apps/web/src/ProfilesPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/ProfilesPage.tsx)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts) 与 [zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts) 支持在新建/编辑弹窗切换 `daily` / `interval` / `cron` 及可选 IANA 时区，并在 **Agents → Tools** 呈现独立 **Automations / 定时任务** 分组（8 → 9 组）。
+- **发布至 Discover（完全可移植，零本地绑定）**：
+  - [registry/skills.json](file:///Users/scott/orca/projects/pi-harness/registry/skills.json)（42 → 43 项）新增 **`automation-task-manager@1.0.0`**（`official/skill-automation-task-manager@1.0.0`）：7 槽位解析、先推荐 Prompt 草案再用 `ask_user` 对齐、确认落地、失败巡检与删除红线。
+  - [registry/agents.json](file:///Users/scott/orca/projects/pi-harness/registry/agents.json)（13 → 14 项）新增 **`Steward@1.0.0`**（`official/agent-steward@1.0.0`，大管家 / 平台级 Assistant & Bot）：包含完整 `Automations` 工具组、基础交互/协作/Skills/MCP/CodeMode 工具、开启 `memory: { enabled: true, mode: "deferred" }`，绑定 `["automation-task-manager", "shared-context-protocol"]`，`recommendedMcpServers: []`、`recommendedExtensions: []`（零本地路径、零环境变量、零私人 MCP 依赖）。
+
+验证：任务分支通过 `npm run validate:registry`（43 skills / 14 agents / 3 commands / 2 teams）、`npm run check`、`npm run lint`（283 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 5 套测试 **33/33 PASS**（含新增 [tests/automation-tools.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/automation-tools.test.mjs) 5/5、`profile-tools-groups` 5/5、`registry-validation` 2/2、`resource-registry` 10/10、`i18n` 11/11）；`develop`（`f97598e`）复跑 `npm run validate:registry`、`npm run check`、`npm run lint`、`git diff --check` 与 `tests/automation-tools.test.mjs`（**5/5 PASS**）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；未直接修改用户本机运行中的 `preferences.json`（请用户在 **Agents → Discover** 安装 `Steward` 或在本地「大管家」中按需勾选 **Automations** 工具组与开启 **Persistent Memory**）；真实模型端到端对话式创建/巡检待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-29 · #223 陪伴式学习导师 `Learning Buddy`、自适应教学 / ZPD 认知盲区双技能与 `/zpd-daily` 命令
 
 任务分支 `feat-223-learning-buddy-agent`（`543d308`）已以 `git merge --no-ff` 合入本地 `develop`（`67e7255`）。

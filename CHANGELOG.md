@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Conversational Automations tool group, `daily`/`cron` fixed-time scheduling, and official `Steward` agent ([#224](https://github.com/wyf0931/pi-harness/issues/224))**: added optional `AutomationSchedule` (`interval` / `daily` `HH:mm` / 5-field `cron` + optional IANA `timezone`) with backward compatibility for legacy `intervalMinutes` tasks and DST-safe non-drifting `nextAt` computation (`packages/pi-adapter/automation-schedule.ts`), updated **Automations** UI and en/zh-CN i18n to create/edit/display all three schedule modes, registered the opt-in **Automations** tool group (`list_automations`, `list_automation_runs`, `list_workspaces`, `create_automation`, `update_automation`, `delete_automation`, `run_automation`) in `PROFILE_TOOLS` (strictly excluded from `DEFAULT_PROFILE_TOOLS` / `NEW_AGENT_DEFAULT_TOOLS`, write tools hard-blocked in delegated/team/automation/eval sessions, `<15 min` interval and deletion confirmation guardrails, governance audit logging), and published portable `automation-task-manager@1.0.0` and `Steward@1.0.0` (`official/agent-steward@1.0.0`) to Discover with zero local path/env/MCP bindings.
+
+### Changed
+
+- **Agent editor progressive disclosure ([#225](https://github.com/wyf0931/pi-harness/issues/225))**: folded the 4 opt-in tool groups (`Models`, `Governance`, `Automations`, `System`) into a collapsible `Advanced & opt-in tools` section that auto-expands when any opt-in tool is selected, added live selection/inheritance count badges to capability tabs (`Tools`, `Skills`, `MCP`, `Extensions`), and replaced the static `Advanced settings` hint with a live routing/memory/sandbox status summary.
+- **Unified Settings interaction patterns and graceful degradation ([#226](https://github.com/wyf0931/pi-harness/issues/226))**: extracted shared `useOptimisticSetting` hook (with race protection and rollback on error) and applied it to `Notifications`, `Keep Awake`, `Busy Enter`, and primary `Guardrails` dropdowns (removing the redundant `Save guardrails` button), added optimistic rollback + toast feedback to `SkillDiscoverySettings`, merged `Conversation → Advanced tuning` (`Turn Limits`, `Retry Policy`, `Guardrail Thresholds`) under a single dirty-gated `Save tuning` button with isolated error state, added `dirty` gating to `Save telemetry`, surfaced visible retryable status errors in `Keep Awake`, and added always-visible single-line descriptions under `Guardrail mode` and `Tool approval` selects.
+
+### Fixed
+
+- **Left-align `Settings → Skills` switches**: align directory and registry switches on the left (`[Switch] label [?]`, with custom registry edit/delete actions kept on the right) to match all other Settings pages and prevent accidental destructive clicks.
+- **Hide `bash` steps in chat transcript and localize tool action labels**: omit `bash` tool calls and results from chat transcript projection (`projectEntries`) and defensively hide them in `TurnProcess` (preserving full records in SQLite, **Trace**, artifacts, and interactive tool approvals), and add full English/Simplified Chinese i18n (`chat.toolAction.*`) for all tool step labels (`Read`/`读取`, `Write`/`写入`, `Edit`/`编辑`, `Search`/`搜索`, `Run command`/`运行命令`, `MCP tool`/`MCP 工具`, etc.) with live locale switching in both `TurnProcess` and `ToolCard`.
+- **Chat transcript noise reduction**: omit internal `thinking` / reasoning blocks from chat transcript projection (`projectEntries` / `projectView`, matching existing runtime-context and handoff filters while preserving raw SQLite entries and all human-facing assistant text including intermediate progress notes), defensively skip `.turn-thought` rendering in `TurnProcess`, and stop rendering earlier-turn Copy/Fork action bars under intermediate `final === false` assistant narration messages so single turns no longer look like multiple replies.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

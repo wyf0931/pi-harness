@@ -7,6 +7,7 @@ import { sanitizeMemoryError } from '../../packages/pi-adapter/memory.ts'
 import type { managePiExtensions } from '../../packages/pi-adapter/pi-extension-bridge.ts'
 import type { ExternalAgentsManager } from '../../packages/pi-adapter/external-agents/index.ts'
 import { CustomModelFetchError, type ModelManager } from '../../packages/pi-adapter/models.ts'
+import { validateAutomationSchedule } from '../../packages/pi-adapter/automation-schedule.ts'
 import type { manageAutomations } from './automations.ts'
 import { defaultProfileInput, profileInput, profileToolsInput } from './profiles.ts'
 import type { manageProfiles } from './profiles.ts'
@@ -79,9 +80,18 @@ const mcpUpdateInput = z.discriminatedUnion('transport', [
     args: z.array(z.string().max(4096)).max(100), env: values.optional() }),
   z.object({ transport: z.literal('http'), url: z.url({ protocol: /^https?$/ }).max(4096), headers: values.optional() }),
 ]) satisfies z.ZodType<McpUpdateInput>
+const automationScheduleInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('interval'), intervalMinutes: z.number().int().min(1).max(43_200) }),
+  z.object({ kind: z.literal('daily'), time: z.string().trim().min(5).max(5), timezone: z.string().trim().max(96).optional() }),
+  z.object({ kind: z.literal('cron'), expression: z.string().trim().min(9).max(128), timezone: z.string().trim().max(96).optional() }),
+]).superRefine((value, ctx) => {
+  const err = validateAutomationSchedule(value)
+  if (err) ctx.addIssue({ code: 'custom', message: err })
+})
 const automationFields = z.object({
   name, workspace: token, prompt: z.string().trim().min(1).max(64_000), intervalMinutes: z.number().int().min(1).max(43_200),
   profileId: token,
+  schedule: automationScheduleInput.optional(),
 })
 const automationInput = automationFields.extend({ profileId: token.default(DEFAULT_PROFILE_ID) })
 const memorySettingsInput = z.object({
@@ -573,6 +583,7 @@ export function registerControl(server: FastifyInstance, { workspaces, models, m
       const result = await automations.update(id, {
         name: command.name, workspace: command.workspace, prompt: command.prompt,
         intervalMinutes: command.intervalMinutes, profileId: command.profileId,
+        schedule: command.schedule,
       })
       if (result.status === 'missing') return reply.code(404).send({ error: 'Automation not found' })
       return automations.list()
