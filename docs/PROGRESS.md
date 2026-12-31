@@ -1,3 +1,20 @@
+## 2026-12-31 · #231 Team 会话 Composer 预算设置入口（滑动条弹层）与默认预算更新
+
+任务分支 `wyf0931/feat-team-ui-team-composer-token-team`（`bb21405`）已以 `git merge --no-ff` 合入本地 `develop`（`96e0cb8`，解决 `CHANGELOG.md`、`App.tsx`、`packages/pi-adapter/index.ts`、`registry/README.md` 4 处并行合并冲突，并同步修复 `#230` 合并后 `TeamsPage.tsx` 折叠摘要对 `formatTeamBudgetSummary` 的 2 处引用）。
+
+- **默认值与官方模板更新**：
+  - [packages/protocol/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/protocol/index.ts)：`DEFAULT_TEAM_BUDGET` 更新为 `maxDurationMs: 30 * 60_000`（`30m`）、`maxTotalTokens: 10_000_000`、`maxDelegations: 12`、`maxChildTurns: 100`；`Session` 新增可选 `teamBudget?: TeamBudget`（SSOT 为 `TeamState.team.budget`，不在 `SessionInfo` 冗余保存）。
+  - [registry/teams.json](file:///Users/scott/orca/projects/pi-harness/registry/teams.json) & [registry/README.md](file:///Users/scott/orca/projects/pi-harness/registry/README.md)：升级 `Product Delivery Studio@2.0.1` 与 `Engineering Squad@2.0.1`，预算统一为 `30m` / `10,000,000` Token / `100` 轮次（保留各模板 `16` / `10` 委派次数）；不覆写用户已保存的 Team 自定义预算。
+- **会话级预算覆盖与持久化**：
+  - [packages/pi-adapter/index.ts](file:///Users/scott/orca/projects/pi-harness/packages/pi-adapter/index.ts) & [apps/server/host.ts](file:///Users/scott/orca/projects/pi-harness/apps/server/host.ts)：`POST /api/sessions` 支持可选 `teamBudget`（非 Team 会话返回 400）；新增 `POST /api/sessions/:id/team-budget`（仅限 Team 会话、运行中返回 409、传 `null` 清除为不限制）；`list()` / `create()` / `renameSession()` / `setModel()` / `setTeamBudget()` 统一从 `TeamState.team.budget` 投影 `Session.teamBudget`，确保与 `evaluateTeamBudget()` 及 `TeamProgressTree` 零漂移。
+- **简洁滑动条 Popover（[TeamBudgetPicker.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamBudgetPicker.tsx)）**：
+  - 仅在 Team 会话或已选 Team 的新建草稿中渲染于 Composer 模型选择器左侧（普通 Agent 会话隐藏），默认仅展示摘要芯片（桌面 `预算 · 30m · 10M tok`，`<=520px` 紧凑显示 `30m · 10M` 不截断）。
+  - 展开后默认显示 **最长耗时** 与 **最大总 Token** 两个滑动条（最右档为「不限制」，动态保留非刻度自定义值，支持键盘方向键与 `aria-valuetext`），**更多上限**（最大委派次数 / 单成员最大轮次）默认折叠；支持一键 **恢复默认**（仅修改后启用并显示 `团队默认：...` 差异提示），运行中保持可读并只读锁定提示。
+  - 复用 `formatTeamBudgetSummary` 至 [TeamsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamsPage.tsx)，同步更新 [api.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/api.ts)、[App.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/App.tsx)、[chat.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/chat.css)、[en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts)、[zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)、[docs/DESIGN.md](file:///Users/scott/orca/projects/pi-harness/docs/DESIGN.md)、[CHANGELOG.md](file:///Users/scott/orca/projects/pi-harness/CHANGELOG.md)。
+- **测试与视觉检查**：[tests/team-budget.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-budget.test.mjs) 新增端到端测试（默认常量、非 Team 拒绝、单会话覆盖不改模板、重启持久化、运行时 150 tok 软着陆执行、仅 Team 显示且位于模型选择器左侧、键盘滑动/更多上限/重置、zh-CN/390px/三套 palette 无溢出与清空）；[tests/team-registry.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/team-registry.test.mjs) 校验官方模板新默认预算。已通过 Playwright 截图复核桌面亮色与 390px 暗色中文布局。
+
+验证：合入后 `develop`（`96e0cb8`）通过 `npm run validate:registry`（44 skills / 3 commands / 3 mcp / 3 ext / 14 agents / 2 teams）、`npm run check`、`npm run lint`（286 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check` 与 5 套相关测试 **24/24 PASS**（`team-budget`、`team-registry`、`registry-validation`、`i18n`、`team-trace-and-progress`）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；未直接修改本机已保存的 Team 自定义预算（仅新创建、Discover 升级或手动重置后生效）；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-31 · #230 全量 Dialog 渐进披露审查与逐个优化（以 Registry Discover 安装/升级确认对话框为核心）
 
 任务分支 `wyf0931/feat-ui-registry-agent-discover`（`58c8582`）已以 `git merge --no-ff` 合入本地 `develop`（`4ac4ff6`）。
