@@ -399,10 +399,10 @@ if (cmd === 'install') {
         assert.ok(agents[name].payload.tools.includes(baseline), `${name} must include baseline tool ${baseline}`)
       }
     }
-    assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.1.0')
-    assert.equal(agents.Researcher.version, '1.1.0')
+    assert.equal(agents.Researcher.installRef, 'official/agent-researcher@1.1.1')
+    assert.equal(agents.Researcher.version, '1.1.1')
     assert.deepEqual(agents.Researcher.payload.memory, { enabled: true, mode: 'deferred' })
-    assert.equal(agents.Researcher.payload.recommendedSkills.length, 17)
+    assert.equal(agents.Researcher.payload.recommendedSkills.length, 18)
     assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-protocol'))
     assert.ok(agents.Researcher.payload.recommendedSkills.includes('deep-research-synthesis'))
     assert.ok(!agents.Researcher.payload.recommendedSkills.includes('cn-empirical-journal-style'))
@@ -422,23 +422,30 @@ if (cmd === 'install') {
     assert.ok(agents['Product Manager'].payload.tools.includes('ask_user'))
     assert.equal(agents['Project Manager'].payload.recommendedSkills.length, 5)
     assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
-    assert.equal(agents.coder.payload.recommendedSkills.length, 15)
+    assert.equal(agents.coder.payload.recommendedSkills.length, 16)
     assert.ok(agents.coder.payload.recommendedSkills.includes('first-principles-review'))
     assert.ok(agents.coder.payload.recommendedSkills.includes('verify-app-builder'))
+    assert.ok(agents.coder.payload.recommendedSkills.includes('autonomous-experiment-loop'))
     assert.ok(!agents.coder.payload.recommendedSkills.includes('sqlite-fts5-vector-rag'))
     assert.ok(!agents.coder.payload.recommendedSkills.includes('python-uv-fastapi-service'))
     assert.ok(!agents.coder.payload.recommendedSkills.includes('daisyui'))
     assert.ok(!/\bRAG\b/.test(agents.coder.description), 'coder description must stay domain-general (#211)')
+    assert.equal(agents['UI/UX Designer'].version, '1.4.1')
     assert.equal(agents['UI/UX Designer'].payload.recommendedSkills.length, 4)
     assert.ok(!agents['UI/UX Designer'].payload.recommendedSkills.includes('daisyui'))
-    assert.equal(agents['QA & Eval Engineer'].version, '2.0.0')
+    assert.ok(!agents['UI/UX Designer'].payload.instructions.includes('`daisyui`'), 'UI/UX Designer instructions must not route stale daisyui skill (#228)')
+    assert.equal(agents['QA & Eval Engineer'].version, '2.0.1')
     assert.ok(agents['QA & Eval Engineer'].payload.recommendedSkills.includes('verify-app-builder'))
+    assert.ok(agents['QA & Eval Engineer'].payload.recommendedSkills.includes('autonomous-experiment-loop'))
     assert.ok(!agents['QA & Eval Engineer'].payload.recommendedSkills.includes('sqlite-fts5-vector-rag'))
-    assert.equal(agents['Chief of Staff'].version, '2.0.0')
-    assert.equal(agents.coder.version, '2.0.0')
-    assert.equal(agents.coder.installRef, 'official/agent-coder@2.0.0')
-    assert.equal(agents.Inspector.version, '1.3.0')
-    assert.equal(agents.Inspector.installRef, 'official/agent-inspector@1.3.0')
+    assert.equal(agents['Chief of Staff'].version, '2.0.1')
+    assert.ok(agents['Chief of Staff'].payload.instructions.includes('`agent-project-delivery`'), 'Chief of Staff must route its recommended skills (#228)')
+    assert.ok(agents.Researcher.payload.recommendedSkills.includes('autonomous-experiment-loop'))
+    assert.equal(agents.coder.version, '2.0.1')
+    assert.equal(agents.coder.installRef, 'official/agent-coder@2.0.1')
+    assert.equal(agents.Inspector.version, '1.3.1')
+    assert.equal(agents.Inspector.installRef, 'official/agent-inspector@1.3.1')
+    assert.ok(agents.Inspector.payload.instructions.includes('`session-retro-diagnosis`'), 'Inspector must route its recommended skills (#228)')
     assert.ok(agents.Inspector.payload.tools.includes('list_mcp_servers'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('get_agent'))
     assert.ok(agents['Chief of Staff'].payload.tools.includes('create_agent'))
@@ -1078,7 +1085,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
 
     const skillCatalog = await apiJson(host.url, `/api/registry/skill/catalog?workspace=${workspaceId}`)
     assert.equal(skillCatalog.status, 200)
-    assert.equal(skillCatalog.json.entries.length, 43)
+    assert.equal(skillCatalog.json.entries.length, 44)
 
     const newSkills = [
       'jtbd-odi-opportunity',
@@ -1093,6 +1100,7 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
       'jvm-java-groovy-engineering',
       'adaptive-learning-companion',
       'zpd-blindspot-briefing',
+      'autonomous-experiment-loop',
     ]
     for (const name of newSkills) {
       const entry = skillCatalog.json.entries.find(e => e.name === name && e.sourceKind === 'official')
@@ -1111,6 +1119,13 @@ test('Official product-delivery suite: 4 roles + 5 skills install, ODI contract,
     }
 
     // Verify JTBD/ODI formula, band thresholds, fixed 11-column schema, and calibration examples
+    const expSkill = skillCatalog.json.entries.find(e => e.name === 'autonomous-experiment-loop')
+    const expContent = expSkill.payload.content
+    assert.ok(expContent.includes('Evaluations → Harness² / GEPA'))
+    assert.ok(expContent.includes('results.tsv'))
+    assert.ok(expContent.includes('git diff --name-only'))
+    assert.ok(expContent.includes('Builder ≠ Verifier'))
+    assert.ok(expContent.includes('Mutable vs Frozen Scope'))
     const jtbdSkill = skillCatalog.json.entries.find(e => e.name === 'jtbd-odi-opportunity')
     const jtbdContent = jtbdSkill.payload.content
     assert.ok(jtbdContent.includes('Opportunity Score = Importance + max(Importance - Satisfaction, 0)'))
