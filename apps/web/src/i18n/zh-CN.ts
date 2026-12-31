@@ -916,6 +916,17 @@ export const zhCN: Record<MessageKey, string> = {
   'teams.toggleMemberDetails': '展开或收起 {name} 的最近步骤',
   'teams.stepsShort': '步',
 
+  // Single-agent delegation progress
+  'delegation.panelTitle': '子任务',
+  'delegation.panelAria': '委派子任务执行进展',
+  'delegation.liveStatus': '已完成 {done} / {total} 个子任务',
+  'delegation.toggleTree': '展开或收起子任务进展',
+  'delegation.taskLabel': '任务',
+  'delegation.resultLabel': '结果',
+  'delegation.runningInProgressHint': '子任务执行中，可在下方子任务卡片中查看实时进展。',
+  'delegation.viewParameters': '查看参数',
+  'delegation.viewOutput': '查看结果',
+
   // Extensions, Skills, MCP, Commands
   'extensions.title': '扩展',
   'extensions.heading': '可用扩展',

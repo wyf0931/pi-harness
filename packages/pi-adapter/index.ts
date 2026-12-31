@@ -9,14 +9,14 @@ import type { Context } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook, section,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, LiveState, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
 import { obj, oneOf, opt } from '@earendil-works/pi-schema'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { AGENT_ADMIN_TOOLS, AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, DelegationProgress, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -56,7 +56,7 @@ import type { UsageConversationInput } from './usage-stats.ts'
 import { analyzeSessionDiagnostics, summarizeAnomalySession } from './session-diagnostics.ts'
 import type { DiagnosticConversationInput } from './session-diagnostics.ts'
 import { createSessionFiles, createWorktreeValidationCache } from './session-files.ts'
-import { createTeamTelemetryProjector } from './team-telemetry.ts'
+import { createTeamTelemetryProjector, hasDelegationCall } from './team-telemetry.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { uploadedFiles } from './chat-uploads.ts'
@@ -2616,14 +2616,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
       let revision = 0
-      let statsCache: { tail: number | undefined; stats?: SessionStats } | undefined
-      const projectTeamTelemetry = createTeamTelemetryProjector({
+      let statsCache: { tail: number | undefined; stats?: SessionStats; hasDelegation?: boolean } | undefined
+      const isoRunIdPattern = /^[0-9a-f-]{36}$/i
+      const telemetryProjector = createTeamTelemetryProjector({
         harness,
         conversationId: conversation.id,
         models,
         modelManager,
         getParentModelChoice: async () => (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice,
         getChildExternalEngineId: async childId => (await harness.snapshot(SessionInfo, childId, ctx))?.externalEngineId,
+        getLatestTraceRunId: async () => {
+          const recent = await storage.scanSubmissions({ conversationId: conversation.id, order: 'descending' }, 5, undefined, ctx)
+          const latest = recent.items.find(item => item.type === 'input')
+          if (!latest) return undefined
+          return latest.requestId && isoRunIdPattern.test(latest.requestId) ? latest.requestId : `input-${latest.id}`
+        },
         externalLiveTracker: externalAgents.liveTracker,
         collectConversationEntriesAscending,
       })
@@ -2671,27 +2678,34 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             // Non-fatal: fall back to entry metadata.
           }
           const tail = value.entries.at(-1)?.id
+          const parentLive = value.docs['pi.live'] as Readonly<LiveState> | undefined
           let stats: SessionStats | undefined
           let parentEntries: EntryRecord[] | undefined
+          let singleAgentEntries: EntryRecord[] | undefined
+          let hasDelegation = hasDelegationCall(value.entries, parentLive)
           const teamDoc = (value.docs['app.team'] as { team?: TeamConfiguration; active?: unknown } | undefined)
             ?? await harness.snapshot(TeamState, conversation.id, ctx)
           if (teamDoc?.team) {
             parentEntries = await collectConversationEntriesAscending(conversation)
           } else if (statsCache && statsCache.tail === tail) {
             stats = statsCache.stats
+            hasDelegation = hasDelegation || Boolean(statsCache.hasDelegation)
           } else {
             try {
-              stats = projectSessionStats(await collectConversationEntriesAscending(conversation))
+              singleAgentEntries = await collectConversationEntriesAscending(conversation)
+              stats = projectSessionStats(singleAgentEntries)
+              hasDelegation = hasDelegation || hasDelegationCall(singleAgentEntries, parentLive)
             } catch {
               stats = undefined
             }
-            if (current === revision) statsCache = { tail, stats }
+            if (current === revision) statsCache = { tail, stats, hasDelegation }
           }
           let teamProgress: TeamProgress | undefined
+          let delegationProgress: DelegationProgress | undefined
           let usageOverride: ReplyUsage | undefined
           if (parentEntries) {
             try {
-              const teamTelemetry = await projectTeamTelemetry(parentEntries)
+              const teamTelemetry = await telemetryProjector.projectTeamTelemetry(parentEntries)
               if (teamTelemetry) {
                 teamProgress = teamTelemetry.teamProgress
                 usageOverride = teamTelemetry.usage
@@ -2702,11 +2716,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             } catch {
               syncTeamPoll(false)
             }
+          } else if (hasDelegation) {
+            try {
+              const entriesForDelegation = singleAgentEntries ?? await collectConversationEntriesAscending(conversation)
+              const delegationTelemetry = await telemetryProjector.projectDelegationTelemetry(entriesForDelegation, parentLive)
+              if (delegationTelemetry) {
+                delegationProgress = delegationTelemetry.delegationProgress
+                syncTeamPoll(delegationTelemetry.active)
+              } else {
+                syncTeamPoll(false)
+              }
+            } catch {
+              syncTeamPoll(false)
+            }
           } else {
             syncTeamPoll(false)
           }
           if (current !== revision) return
-          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride, toolApprovals))
+          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride, toolApprovals, delegationProgress))
         } finally {
           projecting = false
         }

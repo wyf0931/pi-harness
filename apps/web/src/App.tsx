@@ -1,5 +1,5 @@
 import { TurnProcess, fileSource, isProcess, transcriptTurns } from './TurnProcess.tsx'
-import { TeamProgressTree } from './TeamProgressTree.tsx'
+import { DelegationProgressTree, TeamProgressTree } from './TeamProgressTree.tsx'
 import { UserQuestionCard } from './UserQuestionCard.tsx'
 import { ToolApprovalCard } from './ToolApprovalCard.tsx'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
@@ -719,6 +719,7 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
       (message.kind === 'tool' && message.artifactId) ? [fileSource(message)] : []).join(',')
     + ':' + snapshot?.busy
     + ':' + (snapshot?.teamProgress?.nodes.map(node => `${node.status}/${node.artifacts?.length ?? 0}`).join(',') ?? '')
+    + ':' + (snapshot?.delegationProgress?.nodes.map(node => `${node.status}/${node.artifacts?.length ?? 0}`).join(',') ?? '')
 
   useEffect(() => {
     mounted.current = true
@@ -1326,9 +1327,27 @@ function Conversation({ session, sessions, settings, enabled, profiles, teams, c
             onOpenTrace={developerTools ? (runId => chooseTrace(runId ?? 'latest')) : undefined}
           />
         )}
+        {!snapshot?.teamProgress && snapshot?.delegationProgress && (
+          <DelegationProgressTree
+            progress={snapshot.delegationProgress}
+            onOpenFiles={artifact => {
+              setDrawerTab('files')
+              if (artifact) {
+                setRequestedFile({
+                  artifactId: artifact.id,
+                  path: artifact.path,
+                  title: artifact.title,
+                  nonce: Date.now(),
+                })
+              }
+              setFilesOpen(true)
+            }}
+            onOpenTrace={developerTools ? (runId => chooseTrace(runId ?? 'latest')) : undefined}
+          />
+        )}
         {snapshot?.partial && <AssistantMarkdown text={snapshot.partial} generation={busy ? 'streaming' : 'interrupted'} />}
         {busy && snapshot?.retry && <RetryNotice retry={snapshot.retry} />}
-        {busy && !snapshot?.teamProgress && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
+        {busy && !snapshot?.teamProgress && !snapshot?.delegationProgress && !snapshot?.retry && !snapshot?.partial && !(snapshot?.thinking && turns.length) && !turns.at(-1)?.some(isProcess) && <p className="run-state"><span className="loading loading-dots loading-xs" />
           {' '}{session?.team ? t('chat.teamWorking', { name: session.team.name }) : t('chat.piWorking')}</p>}
         {snapshot?.failure && <p role="status" className="run-state">{snapshot.failure.reason === 'aborted'
           ? t('chat.generationStopped')
