@@ -6,27 +6,20 @@ import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 import { formatTeamBudgetSummary } from './TeamBudgetPicker.tsx'
 import { useToast } from './Toast.tsx'
 
-export function TeamsPage({ teams, profiles, added, removed, changed, startChat }: {
-  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
+export function TeamsPage({ teams, profiles, added, removed, startChat, openDiscover }: {
+  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; startChat?: (id: string) => void; openDiscover?: () => void
 }) {
   const { t } = useI18n()
   const toast = useToast()
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentTeam>()
   const [deleting, setDeleting] = useState<AgentTeam>()
   const loadExternal = useCallback(() => controls.externalAgents(false), [])
   const externalOverview = useLoad(loadExternal)
   const externalEngines = externalOverview.data?.engines ?? []
-  const registry = useRegistryDiscover({
-    kind: 'team',
-    enabled: view === 'discover',
-    onChanged: async () => { changed?.() },
-  })
   const profileName = (id: string) => {
     const builtin = profiles.find(profile => profile.id === id)
     if (builtin) return builtin.name
@@ -36,25 +29,23 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
   }
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverTeams') : t('teams.heading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('registry.teamsViewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
+      <h2>{t('teams.heading')}</h2>
+      <div className="control-actions">
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
+        <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />
       </div>
-      {view === 'discover'
-        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />}
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
-      {!teams.length && <EmptyState
-        icon={<UsersRound size={22} />}
-        title={t('empty.teamsTitle')}
-        description={t('empty.teamsDesc')}
-        primaryAction={{ label: t('teams.newTeam'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setEditor('new') }}
-        secondaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
-      />}
+    {!teams.length && <EmptyState
+      icon={<UsersRound size={22} />}
+      title={t('empty.teamsTitle')}
+      description={t('empty.teamsDesc')}
+      primaryAction={{ label: t('teams.newTeam'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setEditor('new') }}
+      secondaryAction={openDiscover ? { label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: openDiscover } : undefined}
+    />}
       <div className="control-grid">
         {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
           <div className="control-row">
@@ -94,7 +85,6 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
           </details>
         </article>)}
       </div>
-    </>}
     {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} externalEngines={externalEngines} close={() => setEditor(undefined)}
       saved={team => { added(team); setEditor(undefined); toast.success(t('toast.teamSaved')) }} />}
     {deleting && <DeleteDialog title={t('teams.deleteTeamTitle')} action="Delete"

@@ -2095,6 +2095,8 @@ export const en = {
   'registry.confirmUpgrade': 'Confirm upgrade',
   'registry.upgrading': 'Upgrading…',
   'registry.manageTitle': 'Manage {kind} registries',
+  'registry.manageAllTitle': 'Manage registries',
+  'registry.resourceType': 'Resource type',
   'registry.installScope': 'Install scope',
   'registry.scopeUser': 'User-level (shared across workspaces)',
   'registry.scopeWorkspace': 'Workspace-level (active workspace only)',
@@ -2275,6 +2277,7 @@ export const en = {
   'discover.filterCommands': 'Commands',
   'discover.loading': 'Loading catalog…',
   'discover.empty': 'No matching catalog resources found.',
+  'discover.openManage': 'Open {kind}',
 
   // Toast notifications
   'toast.dismiss': 'Dismiss notification',

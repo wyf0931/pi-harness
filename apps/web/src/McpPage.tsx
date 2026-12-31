@@ -5,26 +5,19 @@ import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { useToast } from './Toast.tsx'
 
-export function McpPage() {
+export function McpPage({ openDiscover }: { openDiscover?: () => void }) {
   const { t } = useI18n()
   const toast = useToast()
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServerDetails>()
   const [deleting, setDeleting] = useState<string>()
   const [loadingEdit, setLoadingEdit] = useState('')
   const [reloading, setReloading] = useState(false)
   const { data, setData, error, setError } = useLoad(controls.mcp)
-  const registry = useRegistryDiscover({
-    kind: 'mcp',
-    enabled: view === 'discover',
-    onChanged: async () => { setData(await controls.mcp()) },
-  })
 
   async function reload() {
     setReloading(true)
@@ -46,34 +39,30 @@ export function McpPage() {
 
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverMcp') : t('mcp.availableHeading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('registry.mcpViewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
-      </div>
-      {view === 'discover' ? <div className="control-actions">
-        <RegistryDiscoverToolbar controller={registry} />
-      </div> : <div className="control-actions">
+      <h2>{t('mcp.availableHeading')}</h2>
+      <div className="control-actions">
         <button className="btn btn-ghost btn-sm" type="button" disabled={busy}
           onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
         </button>
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
         <CollectionAction action="Add" item="server" ariaLabel={t('mcp.addServerAction')} onClick={() => setAdding(true)} />
-      </div>}
+      </div>
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
-      <p className="control-muted">{t('mcp.catalogHint')}</p>
-      {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
-      {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
-      {data?.servers.length === 0 && <EmptyState
-        icon={<Plug size={22} />}
-        title={t('empty.mcpTitle')}
-        description={t('empty.mcpDesc')}
-        primaryAction={{ label: t('mcp.addServerAction'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setAdding(true) }}
-        secondaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
-      />}
+    <p className="control-muted">{t('mcp.catalogHint')}</p>
+    {(error || data?.issue) && <p role="alert" className="control-message">{error || data?.issue}</p>}
+    {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
+    {data?.servers.length === 0 && <EmptyState
+      icon={<Plug size={22} />}
+      title={t('empty.mcpTitle')}
+      description={t('empty.mcpDesc')}
+      primaryAction={{ label: t('mcp.addServerAction'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setAdding(true) }}
+      secondaryAction={openDiscover ? { label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: openDiscover } : undefined}
+    />}
       {data && data.servers.length > 0 && <div className="control-grid">
       {data.servers.map(server => {
         return <article key={server.name} className="control-card surface-card mcp-card">
@@ -114,7 +103,6 @@ export function McpPage() {
         </article>
       })}
       </div>}
-    </>}
     {adding && <McpDialog close={() => setAdding(false)} saved={result => { setData(result); setAdding(false); toast.success(t('toast.mcpSaved')) }} />}
     {editing && <McpDialog initial={editing} close={() => setEditing(undefined)} saved={result => { setData(result); setEditing(undefined); toast.success(t('toast.mcpSaved')) }} />}
     {deleting && <DeleteDialog title={t('mcp.deleteServerTitle', { name: deleting })}

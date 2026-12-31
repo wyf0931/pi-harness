@@ -1027,12 +1027,11 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
 
     // WebKit programmatic focus should not draw pointer-triggered rings in registry dialogs or on the surface behind them.
     const pluginUrl = new URL(host.url)
-    pluginUrl.search = '?page=plugins&tab=skills'
+    pluginUrl.search = '?page=plugins&tab=discover&kind=skill'
     const pluginPage = await browser.newPage({ viewport: { width: 1280, height: 860 } })
     pluginPage.setDefaultTimeout(15_000)
     await pluginPage.goto(pluginUrl.href)
-    await pluginPage.getByRole('tab', { name: 'Skills', exact: true }).waitFor()
-    await pluginPage.getByRole('tab', { name: 'Discover', exact: true }).click()
+    await pluginPage.getByRole('tab', { name: 'Discover', exact: true }).waitFor()
     const registries = pluginPage.getByRole('button', { name: 'Registries', exact: true })
     await registries.waitFor()
     await registries.click()
@@ -1043,7 +1042,7 @@ test('WebKit smoke covers load, attachment upload, SSE streaming, download, open
     await registryDialog.getByRole('button', { name: 'Close dialog' }).click()
     await registryDialog.waitFor({ state: 'hidden' })
     assert.equal(await registries.evaluate(element => element === document.activeElement && getComputedStyle(element).outlineStyle === 'none'), true)
-    assert.equal(await pluginPage.getByRole('tabpanel', { name: 'Skills' }).evaluate(element => getComputedStyle(element).outlineStyle), 'none')
+    assert.equal(await pluginPage.getByRole('tabpanel', { name: 'Discover' }).evaluate(element => getComputedStyle(element).outlineStyle), 'none')
     await registries.focus()
     await pluginPage.keyboard.press('Enter')
     await registryDialog.waitFor()

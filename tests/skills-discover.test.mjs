@@ -76,8 +76,8 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
       await page.waitForFunction(() => document.querySelectorAll('.skill-discover-card').length === 6)
     }
 
-    await page.goto(host.url + '/?page=plugins&tab=skills')
-    await page.getByRole('tab', { name: 'Discover', exact: true }).click()
+    await page.goto(host.url + '/?page=plugins&tab=discover&kind=skill')
+    await page.locator('.discover-filter-pill[data-kind="skill"][aria-pressed="true"]').waitFor()
     await search()
 
     const janeRef = 'janestreet/agent_skills@socratic-tutor'
@@ -123,9 +123,9 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
     assert.equal(await cardFor(aiRef).getByRole('button', { name: 'Install', exact: true }).count(), 1)
     assert.equal(await cardFor(aiRef).locator('.registry-conflict-hint').count(), 0)
 
-    // Reload keeps the exact source installed.
+    // Reload keeps the exact source installed and preserves the kind deep-link.
     await page.reload()
-    await page.getByRole('tab', { name: 'Discover', exact: true }).click()
+    await page.locator('.discover-filter-pill[data-kind="skill"][aria-pressed="true"]').waitFor()
     await search()
     await cardFor(shyRef).getByRole('button', { name: 'Install', exact: true }).waitFor()
     assert.equal(await cardFor(janeRef).getByRole('button', { name: 'Uninstall', exact: true }).count(), 1)
@@ -160,7 +160,7 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
     // Chinese locale + 390px layout still show full source identity and readable conflict states.
     await page.evaluate(() => localStorage.setItem('ohmyagent.locale', 'zh-CN'))
     await page.reload()
-    await page.getByRole('tab', { name: '发现', exact: true }).click()
+    await page.locator('.discover-filter-pill[data-kind="skill"][aria-pressed="true"]').waitFor()
     const zhSearch = page.getByRole('textbox', { name: '搜索技能', exact: true })
     await zhSearch.fill('socratic-tutor')
     await page.waitForFunction(() => document.querySelectorAll('.skill-discover-card').length === 6)
@@ -331,7 +331,9 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     page.setDefaultTimeout(10_000)
     await page.goto(host.url + '/?page=profiles')
-    await page.getByRole('tab', { name: 'Discover', exact: true }).click()
+    assert.equal(await page.getByRole('tab', { name: 'Discover', exact: true }).count(), 0)
+    await page.getByRole('button', { name: 'Browse Discover', exact: true }).click()
+    await page.locator('.discover-filter-pill[data-kind="agent"][aria-pressed="true"]').waitFor()
     const agentCard = page.locator('.skill-discover-card').filter({ hasText: 'Fixture Agent' }).first()
     await agentCard.waitFor()
     assert.match(await agentCard.textContent(), /2 deps/)
@@ -387,7 +389,7 @@ fs.writeFileSync(path.join(dir, 'SKILL.md'),
     // Chinese locale + 390px shows the same dependency summary and dialog states without overflow.
     await page.evaluate(() => localStorage.setItem('ohmyagent.locale', 'zh-CN'))
     await page.reload()
-    await page.getByRole('tab', { name: '发现', exact: true }).click()
+    await page.locator('.discover-filter-pill[data-kind="agent"][aria-pressed="true"]').waitFor()
     const zhCard = page.locator('.skill-discover-card').filter({ hasText: 'Fixture Agent Two' })
     await zhCard.waitFor()
     assert.match(await zhCard.textContent(), /1 项依赖/)

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowUpCircle, CheckCircle2, Download, Globe, RefreshCw, Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ArrowRight, Globe, RefreshCw, Search } from 'lucide-react'
 import type {
   RegistryCatalogEntry,
   RegistryCatalogResponse,
@@ -10,11 +10,18 @@ import { controls } from './control-api.ts'
 import { DeleteDialog, errorText } from './control-ui.tsx'
 import { useI18n } from './i18n/index.ts'
 import type { MessageKey } from './i18n/index.ts'
-import { KIND_KEYS, KindIcon, RegistryConfirmDialog, RegistrySourcesDialog } from './RegistryDiscover.tsx'
+import {
+  formatRegistryActionNotice,
+  KIND_KEYS,
+  RegistryCatalogCard,
+  RegistryConfirmDialog,
+  registryDisplayName,
+  RegistrySourcesDialog,
+} from './RegistryDiscover.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { useToast } from './Toast.tsx'
 
-type DiscoverFilter = 'all' | RegistryResourceKind
+export type DiscoverFilter = 'all' | RegistryResourceKind
 
 const ALL_KINDS: readonly RegistryResourceKind[] = ['agent', 'team', 'skill', 'mcp', 'extension', 'command']
 
@@ -35,31 +42,46 @@ type UnifiedEntry = {
 
 export function DiscoverCatalogPage({
   workspace,
+  initialKind,
+  revision = 0,
+  onSelectKind,
+  onOpenManage,
   onChanged,
 }: {
   workspace?: string
+  initialKind?: RegistryResourceKind
+  revision?: number
+  onSelectKind?: (kind: DiscoverFilter) => void
+  onOpenManage?: (kind: RegistryResourceKind) => void
   onChanged: () => void | Promise<void>
 }) {
   const { locale, t } = useI18n()
   const toast = useToast()
-  const [filter, setFilter] = useState<DiscoverFilter>('all')
+  const [filter, setFilter] = useState<DiscoverFilter>(initialKind ?? 'all')
   const [query, setQuery] = useState('')
   const [catalogs, setCatalogs] = useState<Partial<Record<RegistryResourceKind, RegistryCatalogResponse>>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ text: string; openKind?: RegistryResourceKind }>()
   const [busyId, setBusyId] = useState('')
   const [confirming, setConfirming] = useState<{ kind: RegistryResourceKind; entry: RegistryCatalogEntry; mode: 'install' | 'upgrade' }>()
   const [uninstalling, setUninstalling] = useState<{ kind: RegistryResourceKind; entry: RegistryCatalogEntry }>()
-  const [managingKind, setManagingKind] = useState<RegistryResourceKind>()
+  const [managingSources, setManagingSources] = useState<{ kind: RegistryResourceKind; allowSwitch: boolean }>()
+  const requestIdRef = useRef(0)
+
+  useEffect(() => {
+    setFilter(initialKind ?? 'all')
+  }, [initialKind])
 
   const loadAll = useCallback(async (search = query) => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setError('')
     try {
       const results = await Promise.allSettled(
         ALL_KINDS.map(async kind => [kind, await controls.registryCatalog(kind, search, workspace)] as const),
       )
+      if (requestId !== requestIdRef.current) return
       const next: Partial<Record<RegistryResourceKind, RegistryCatalogResponse>> = {}
       const errors: string[] = []
       for (const result of results) {
@@ -72,13 +94,18 @@ export function DiscoverCatalogPage({
       setCatalogs(next)
       if (errors.length === ALL_KINDS.length) setError(errors[0] ?? '')
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }, [query, workspace])
 
   useEffect(() => {
     void loadAll()
-  }, [loadAll])
+  }, [loadAll, revision])
+
+  const availableKinds = useMemo(
+    () => ALL_KINDS.filter(kind => Boolean(catalogs[kind])),
+    [catalogs],
+  )
 
   const counts = useMemo(() => {
     const map: Record<DiscoverFilter, number> = {
@@ -112,6 +139,20 @@ export function DiscoverCatalogPage({
     return [...set]
   }, [catalogs, filter])
 
+  function chooseFilter(next: DiscoverFilter) {
+    setFilter(next)
+    onSelectKind?.(next)
+  }
+
+  function openSources() {
+    if (filter !== 'all' && catalogs[filter]) {
+      setManagingSources({ kind: filter, allowSwitch: false })
+      return
+    }
+    const fallbackKind = availableKinds[0] ?? 'skill'
+    setManagingSources({ kind: fallbackKind, allowSwitch: true })
+  }
+
   async function executeConfirm(
     kind: RegistryResourceKind,
     entry: RegistryCatalogEntry,
@@ -121,7 +162,7 @@ export function DiscoverCatalogPage({
     const itemKey = `${kind}:${entry.id}`
     setBusyId(itemKey)
     setError('')
-    setNotice('')
+    setNotice(undefined)
     try {
       const payload = {
         name: entry.name,
@@ -141,33 +182,10 @@ export function DiscoverCatalogPage({
         ? await controls.registryUpgrade(kind, { ...payload, force: options.force })
         : await controls.registryInstall(kind, { ...payload, overwrite: options.force })
       setConfirming(undefined)
-      const dependencies = result.dependencies
-      const bound = dependencies ? [...dependencies.installed, ...dependencies.reused] : []
-      const summaryParts: string[] = []
-      if (bound.length > 0) {
-        const count = (depKind: string) => bound.filter(dep => dep.kind === depKind).length
-        const skills = count('skill')
-        const mcps = count('mcp')
-        const extensions = count('extension')
-        if (skills > 0) summaryParts.push(t('registry.depSummarySkills', { count: skills }))
-        if (mcps > 0) summaryParts.push(t('registry.depSummaryMcp', { count: mcps }))
-        if (extensions > 0) summaryParts.push(t('registry.depSummaryExtension', { count: extensions }))
-      }
-      if (summaryParts.length > 0) {
-        const separator = locale === 'zh-CN' ? '、' : ', '
-        setNotice(t(mode === 'upgrade' ? 'registry.upgradedWithDeps' : 'registry.installedWithDeps', {
-          name: noticeName,
-          version: result.version,
-          summary: summaryParts.join(separator),
-        }))
-      } else {
-        setNotice(t(mode === 'upgrade' ? 'registry.upgradedNotice' : 'registry.installedNotice', {
-          name: noticeName,
-          version: result.version,
-        }))
-      }
+      const text = formatRegistryActionNotice({ kind, mode, noticeName, result, locale, t })
       await onChanged()
       await loadAll()
+      setNotice({ text, openKind: kind })
       toast.success(t(mode === 'upgrade' ? 'toast.resourceUpgraded' : 'toast.resourceInstalled', { name: noticeName }))
     } catch (cause) {
       const msg = errorText(cause)
@@ -183,7 +201,7 @@ export function DiscoverCatalogPage({
     const itemKey = `${kind}:${entry.id}`
     setBusyId(itemKey)
     setError('')
-    setNotice('')
+    setNotice(undefined)
     try {
       await controls.registryUninstall(kind, {
         name: entry.name,
@@ -197,9 +215,9 @@ export function DiscoverCatalogPage({
       })
       const uninstalledName = kind === 'skill' ? entry.installRef : entry.name
       setUninstalling(undefined)
-      setNotice(t('registry.uninstalledNotice', { name: uninstalledName }))
       await onChanged()
       await loadAll()
+      setNotice({ text: t('registry.uninstalledNotice', { name: uninstalledName }) })
       toast.info(t('toast.resourceUninstalled', { name: uninstalledName }))
     } catch (cause) {
       const msg = errorText(cause)
@@ -211,8 +229,10 @@ export function DiscoverCatalogPage({
     }
   }
 
-  const loadedAny = Object.keys(catalogs).length > 0
-  const displayName = (kind: RegistryResourceKind, name: string) => kind === 'command' ? `/${name}` : name
+  const loadedAny = availableKinds.length > 0
+  const searchLabel = filter === 'all'
+    ? t('discover.searchPlaceholder')
+    : t('registry.searchPlaceholder', { kind: t(KIND_KEYS[filter].plural) })
 
   return (
     <div className="control-list discover-catalog">
@@ -225,14 +245,14 @@ export function DiscoverCatalogPage({
           <label className="control-search">
             <Search size={15} />
             <input
-              aria-label={t('discover.searchPlaceholder')}
-              placeholder={t('discover.searchPlaceholder')}
+              aria-label={searchLabel}
+              placeholder={searchLabel}
               value={query}
               onChange={event => setQuery(event.target.value)}
             />
           </label>
-          {filter !== 'all' && catalogs[filter] && (
-            <button className="btn btn-ghost btn-sm" type="button" onClick={() => setManagingKind(filter)}>
+          {loadedAny && (
+            <button className="btn btn-ghost btn-sm" type="button" onClick={openSources}>
               <Globe size={14} aria-hidden="true" /> {t('registry.registriesButton')}
             </button>
           )}
@@ -252,7 +272,7 @@ export function DiscoverCatalogPage({
               className="btn btn-ghost btn-sm discover-filter-pill"
               aria-pressed={active}
               data-kind={pill.id}
-              onClick={() => setFilter(pill.id)}
+              onClick={() => chooseFilter(pill.id)}
             >
               <span>{t(pill.labelKey)}</span>
               {loadedAny && <span className="discover-pill-count">{counts[pill.id]}</span>}
@@ -262,7 +282,21 @@ export function DiscoverCatalogPage({
       </div>
 
       {error && <p role="alert" className="control-message">{error}</p>}
-      {notice && <p role="status" className="control-muted">{notice}</p>}
+      {notice && (
+        <div role="status" className="discover-notice-bar">
+          <span className="control-muted">{notice.text}</span>
+          {notice.openKind && onOpenManage && (
+            <button
+              className="btn btn-ghost btn-xs discover-notice-action"
+              type="button"
+              onClick={() => onOpenManage(notice.openKind!)}
+            >
+              <span>{t('discover.openManage', { kind: t(KIND_KEYS[notice.openKind].filter) })}</span>
+              <ArrowRight size={13} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       {warnings.map(warning => (
         <p key={warning} role="status" className="registry-warning-banner">
           <AlertTriangle size={14} aria-hidden="true" />
@@ -272,7 +306,11 @@ export function DiscoverCatalogPage({
 
       {loading && !loadedAny && <SkeletonList count={4} label={t('discover.loading')} />}
       {loadedAny && visibleEntries.length === 0 && (
-        <p className="control-empty">{t('discover.empty')}</p>
+        <p className="control-empty">
+          {filter === 'all'
+            ? t('discover.empty')
+            : t('registry.empty', { kind: t(KIND_KEYS[filter].plural) })}
+        </p>
       )}
 
       {visibleEntries.length > 0 && (
@@ -280,64 +318,16 @@ export function DiscoverCatalogPage({
           {visibleEntries.map(({ kind, entry }) => {
             const itemKey = `${kind}:${entry.id}`
             return (
-              <article key={itemKey} className="control-card surface-card skill-discover-card" data-resource-kind={kind}>
-                <div className="control-card-head">
-                  <KindIcon kind={kind} />
-                  <strong>{displayName(kind, entry.name)}</strong>
-                  <span className="discover-kind-badge">{t(KIND_KEYS[kind].singular)}</span>
-                  <span className="skill-discover-badge" data-kind={entry.sourceKind}>{entry.source}</span>
-                </div>
-                {entry.description && <p className="control-card-desc">{entry.description}</p>}
-                <div className="registry-meta-row">
-                  <span className="control-muted">v{entry.version}</span>
-                  {entry.maintainer && <span className="control-muted">· {t('skills.byMaintainer', { name: entry.maintainer })}</span>}
-                  {entry.locallyModified && <span className="plugin-meta-tag">{t('registry.modifiedLocally')}</span>}
-                </div>
-                <div className="skill-discover-footer">
-                  <code className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</code>
-                  {entry.installed ? (
-                    <div className="skill-discover-actions">
-                      {entry.upgradeAvailable ? (
-                        <button
-                          className="btn btn-primary btn-xs"
-                          type="button"
-                          disabled={busyId === itemKey}
-                          onClick={() => setConfirming({ kind, entry, mode: 'upgrade' })}
-                        >
-                          <ArrowUpCircle size={13} aria-hidden="true" />{t('registry.upgradeTo', { version: entry.version })}
-                        </button>
-                      ) : (
-                        <span
-                          className="skill-installed-tag"
-                          data-status="installed"
-                          title={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
-                          aria-label={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
-                        >
-                          <CheckCircle2 size={13} aria-hidden="true" />
-                          {entry.installedVersion ? `v${entry.installedVersion}` : <span className="sr-only">{t('common.installed')}</span>}
-                        </span>
-                      )}
-                      <button
-                        className="btn btn-ghost btn-xs destructive-trigger"
-                        type="button"
-                        disabled={busyId === itemKey}
-                        onClick={() => setUninstalling({ kind, entry })}
-                      >
-                        {busyId === itemKey ? t('common.removing') : t('common.uninstall')}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      className="btn btn-primary btn-xs"
-                      type="button"
-                      disabled={busyId === itemKey}
-                      onClick={() => setConfirming({ kind, entry, mode: 'install' })}
-                    >
-                      <Download size={13} aria-hidden="true" />{t('registry.installAction')}
-                    </button>
-                  )}
-                </div>
-              </article>
+              <RegistryCatalogCard
+                key={itemKey}
+                kind={kind}
+                entry={entry}
+                busy={busyId === itemKey}
+                showKindBadge={filter === 'all'}
+                onInstall={() => setConfirming({ kind, entry, mode: 'install' })}
+                onUpgrade={() => setConfirming({ kind, entry, mode: 'upgrade' })}
+                onUninstall={() => setUninstalling({ kind, entry })}
+              />
             )
           })}
         </div>
@@ -356,7 +346,7 @@ export function DiscoverCatalogPage({
 
       {uninstalling && (
         <DeleteDialog
-          title={t('registry.uninstallTitle', { name: displayName(uninstalling.kind, uninstalling.entry.name) })}
+          title={t('registry.uninstallTitle', { name: registryDisplayName(uninstalling.kind, uninstalling.entry.name) })}
           description={
             uninstalling.kind === 'agent'
               ? t('registry.uninstallDescAgent', { name: uninstalling.entry.name })
@@ -372,14 +362,15 @@ export function DiscoverCatalogPage({
         />
       )}
 
-      {managingKind && catalogs[managingKind] && (
+      {managingSources && (
         <RegistrySourcesDialog
-          kind={managingKind}
-          sources={catalogs[managingKind]!.sources}
-          installScope={catalogs[managingKind]!.installScope}
-          saved={async () => {
-            setManagingKind(undefined)
-            await loadAll()
+          initialKind={managingSources.kind}
+          catalogs={catalogs}
+          availableKinds={availableKinds}
+          allowKindSwitch={managingSources.allowSwitch}
+          saved={async didChange => {
+            setManagingSources(undefined)
+            if (didChange) await loadAll()
           }}
         />
       )}

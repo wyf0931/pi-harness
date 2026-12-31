@@ -210,7 +210,8 @@ test('Chrome Teams Discover tab previews, installs official squad, and fits 390p
     browser = await chromium.launch({ executablePath })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.goto(host.url + '/?page=teams')
-    await page.getByRole('tab', { name: 'Discover' }).click()
+    await page.getByRole('button', { name: 'Browse Discover', exact: true }).first().click()
+    await page.locator('.discover-filter-pill[data-kind="team"][aria-pressed="true"]').waitFor()
     await page.locator('article').filter({ hasText: 'Product Delivery Studio' }).waitFor()
     await page.locator('article').filter({ hasText: 'Engineering Squad' }).waitFor()
 
@@ -224,7 +225,7 @@ test('Chrome Teams Discover tab previews, installs official squad, and fits 390p
     const dialog = page.getByRole('dialog', { name: /Review & install Engineering Squad/ })
     await dialog.getByRole('button', { name: 'Confirm install' }).click()
     await dialog.waitFor({ state: 'hidden' })
-    await page.getByRole('tab', { name: 'Installed' }).click()
+    await page.getByRole('button', { name: 'Open Teams', exact: true }).click()
     await page.getByRole('heading', { name: 'Engineering Squad' }).waitFor()
   } finally {
     await browser?.close()

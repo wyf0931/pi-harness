@@ -13,7 +13,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ArrowUp, Check, Folder, GitBranch, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Paperclip, Pencil, Plus, Search, Shield, Square, UserRound, UsersRound, X } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES } from '../../../packages/protocol/index.ts'
-import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction, TeamBudget } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, BusyInputMode, CreateSessionWorktreeInput, LiveRetry, Message, RegistryResourceKind, SessionModelChoice, Session, SessionActivity, Settings, Snapshot, StageAction, TeamBudget } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
 import { CommandPalette } from './CommandPalette.tsx'
 import { controls } from './control-api.ts'
@@ -21,7 +21,7 @@ import { ChatFiles } from './ChatFiles.tsx'
 import { SelectMenu } from './SelectMenu.tsx'
 import { errorText } from './control-ui.tsx'
 import { resolveClientEffectiveSandbox } from './SandboxSettings.tsx'
-import type { ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
+import type { ContentPage, ControlPage, PluginTab, SettingsSection } from './plugins.tsx'
 import { Slot, useHarnessLab } from './plugins.tsx'
 
 import { draftRoute, useNavigation } from './navigation.ts'
@@ -414,8 +414,25 @@ export function App() {
     setDrawer(false)
   }
 
-  function choosePluginTab(tab: PluginTab) {
-    navigate({ kind: 'control', page: 'plugins', tab }, { chat })
+  function choosePluginTab(tab: PluginTab, kind?: RegistryResourceKind) {
+    navigate({
+      kind: 'control',
+      page: 'plugins',
+      tab,
+      ...(tab === 'discover' && kind ? { discoverKind: kind } : {}),
+    }, { chat })
+  }
+
+  function openDiscover(kind?: RegistryResourceKind) {
+    choosePluginTab('discover', kind)
+  }
+
+  function openControlPage(target: ContentPage, tab?: PluginTab) {
+    navigate({
+      kind: 'control',
+      page: target,
+      ...(target === 'plugins' && tab ? { tab } : {}),
+    }, { chat })
   }
 
   function closeSettings() {
@@ -535,7 +552,7 @@ export function App() {
         </div>
       </div>
       {error && <div role="alert" className="alert app-error">{error}{!settings && <button className="btn btn-sm" onClick={load}>{t('common.retry')}</button>}</div>}
-      {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'extensions', choosePluginTab, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
+      {settings && page && <Slot name="control.page" props={{ page, pluginTab: control?.tab ?? 'extensions', discoverKind: control?.discoverKind, choosePluginTab, openDiscover, openControlPage, workspace, workspaces: settings?.workspaces ?? [], profiles, teams, skillDiscoveryRevision, close: () => navigate(session ? chat : draftRoute),
         teamAdded: team => setTeams(current => current.some(item => item.id === team.id)
           ? current.map(item => item.id === team.id ? team : item)
           : [...current, team]),
