@@ -5,7 +5,7 @@ import { GitWorktreeError } from '../../packages/pi-adapter/git-worktree.ts'
 import { normalizeSandboxPolicy } from '../../packages/pi-adapter/sandbox.ts'
 import { publicTelemetrySettings } from '../../packages/pi-adapter/telemetry.ts'
 import { buildNotificationEvent, createNotificationBroker, normalizeNotificationSettings } from '../../packages/pi-adapter/notifications.ts'
-import { manageTeams } from './teams.ts'
+import { manageTeams, teamBudgetInput } from './teams.ts'
 import { manageProfiles } from './profiles.ts'
 import { manageSkillDiscovery } from './skills.ts'
 import { timingSafeEqual } from 'node:crypto'
@@ -778,21 +778,26 @@ server.post('/api/sessions', async (request, reply) => {
     model: sessionModelChoice.optional(),
     profile: z.string().min(1).max(64).default(DEFAULT_PROFILE_ID),
     team: z.uuid().optional(),
+    teamBudget: teamBudgetInput.nullable().optional(),
     worktree: sessionWorktreeInput.optional(),
     stageRouting: z.object({ enabled: z.boolean() }).optional(),
   }).parse(request.body)
   const workspace = body.workspace === undefined ? workspaces.currentDefault() : workspaces.list().find(item => item.id === body.workspace)
   if (!workspace) return reply.code(404).send({ error: 'Workspace not found' })
   if (body.model && !await models.available(body.model)) return reply.code(400).send({ error: 'This model is unavailable.' })
+  if (body.teamBudget !== undefined && !body.team) {
+    return reply.code(400).send({ error: 'Team budget is only available for team sessions.' })
+  }
   if (body.team) {
     const team = teams.find(body.team)
     const resolved = team && teams.resolve(team)
     if (!team || !resolved) {
       return reply.code(400).send({ error: 'This team is unavailable.' })
     }
+    const effectiveBudget = body.teamBudget === null ? undefined : (body.teamBudget ?? team.budget)
     return reply.code(201).send(await pi.create(workspace, resolved.leader, body.model, {
       id: team.id, name: team.name, mode: team.mode, workflow: team.workflow, leader: resolved.leader, members: resolved.members,
-      ...(team.budget ? { budget: team.budget } : {}),
+      ...(effectiveBudget ? { budget: effectiveBudget } : {}),
     }, undefined, body.worktree))
   }
   const profile = profiles.find(body.profile)
@@ -1038,6 +1043,16 @@ server.post('/api/sessions/:id/stage-routing', async (request, reply) => {
   if (result === 'unsupported') return reply.code(400).send({ error: 'Stage routing is unavailable for teams.' })
   if (result === 'busy') return reply.code(409).send({ error: 'Wait for the current response to finish before changing models.' })
   if (result === 'not-ready') return reply.code(400).send({ error: 'Choose planner and executor models in Settings → Models → Orchestration.' })
+  return result
+})
+server.post('/api/sessions/:id/team-budget', async (request, reply) => {
+  const { budget } = z.object({ budget: teamBudgetInput.nullable() }).parse(request.body)
+  const conversation = await pi.find(params.parse(request.params).id)
+  if (!conversation) return reply.code(404).send({ error: 'Session not found' })
+  const result = await pi.setTeamBudget(conversation, budget === null ? undefined : budget)
+  if (!result) return reply.code(404).send({ error: 'Session not found' })
+  if (result === 'unsupported') return reply.code(400).send({ error: 'Team budget is only available for team sessions.' })
+  if (result === 'busy') return reply.code(409).send({ error: 'Wait for the current team run to finish before changing the budget.' })
   return result
 })
 server.get('/api/commands', async (request, reply) => {

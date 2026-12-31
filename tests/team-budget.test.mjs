@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { DEFAULT_TEAM_BUDGET } from '../packages/protocol/index.ts'
 import { eventUntil, fixture, json } from './host.mjs'
 
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -350,6 +351,229 @@ test('Team maxDelegations and maxChildTurns caps enforce hard bounds (#192)', { 
     assert.ok(done.teamProgress?.budgetExceededReason?.includes('Delegation budget reached'))
     assert.ok(done.messages.some(m => m.kind === 'assistant' && m.text.includes('CAP_SOFT_LANDED')))
   } finally {
+    endpoint.closeAllConnections()
+    endpoint.close()
+    await temporary.close()
+  }
+})
+
+test('Composer TeamBudgetPicker is Team-only, overrides per session, persists across restart, enforces at runtime, and fits 390px (#231)', { timeout: 60_000 }, async () => {
+  assert.deepEqual(DEFAULT_TEAM_BUDGET, {
+    maxDurationMs: 1_800_000,
+    maxTotalTokens: 10_000_000,
+    maxDelegations: 12,
+    maxChildTurns: 100,
+  })
+
+  const temporary = await fixture()
+  let browser
+  let workerCalls = 0
+  const endpoint = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks))
+    const { messages, model } = body
+    const sys = systemText(messages)
+    const tr = messages.filter(message => message.role === 'tool')
+    const usage = { prompt_tokens: 60, completion_tokens: 40, total_tokens: 100 }
+
+    if (sys.includes('OVERRIDE_WORKER')) {
+      workerCalls += 1
+      return sseReply(response, model, { content: `Override worker #${workerCalls} done.` }, 'stop', usage)
+    }
+    if (sys.includes('OVERRIDE_LEADER')) {
+      if (tr.length === 0) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_ov_1',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Override Worker', task: 'Step 1' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      if (tr.length === 1) {
+        return sseReply(response, model, {
+          tool_calls: [{
+            index: 0,
+            id: 'call_ov_2',
+            type: 'function',
+            function: { name: 'delegate_agent', arguments: JSON.stringify({ agent: 'Override Worker', task: 'Step 2' }) },
+          }],
+        }, 'tool_calls', usage)
+      }
+      return sseReply(response, model, { content: 'OVERRIDE_SOFT_LANDED' }, 'stop', usage)
+    }
+    return sseReply(response, model, { content: 'Unexpected.' }, 'stop', usage)
+  })
+  endpoint.listen(0, '127.0.0.1')
+  await once(endpoint, 'listening')
+
+  try {
+    let host = await temporary.start()
+    const catalog = await json(host, '/models/custom-provider', {
+      body: {
+        name: 'Composer Budget Mock',
+        api: 'openai-completions',
+        baseUrl: `http://127.0.0.1:${endpoint.address().port}/v1`,
+        models: [{ id: 'mock-cb', name: 'Mock CB', contextWindow: 8192, maxTokens: 512 }],
+      },
+    })
+    const provider = catalog.providers.find(item => item.name === 'Composer Budget Mock').id
+    const model = { provider, modelId: 'mock-cb' }
+    const { workspaces } = await json(host, '/settings')
+
+    const leader = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Override Chief', description: 'Leader', instructions: 'OVERRIDE_LEADER', tools: ['list_agents', 'delegate_agent'], skillIds: [], mcpServers: [] },
+    })
+    const worker = await json(host, '/profiles', {
+      status: 201,
+      body: { name: 'Override Worker', description: 'Worker', instructions: 'OVERRIDE_WORKER', tools: ['read'], skillIds: [], mcpServers: [] },
+    })
+    const team = await json(host, '/teams', {
+      status: 201,
+      body: {
+        name: 'Composer Budget Squad',
+        workflow: 'Override test.',
+        mode: 'orchestrator',
+        leaderProfileId: leader.id,
+        members: [{ profileId: worker.id, role: 'Worker', artifact: 'out.md', handoff: '' }],
+        budget: { maxDurationMs: 1_800_000, maxTotalTokens: 10_000_000, maxDelegations: 10, maxChildTurns: 100 },
+      },
+    })
+
+    // Non-team sessions reject teamBudget
+    await json(host, '/sessions', {
+      status: 400,
+      body: { workspace: workspaces[0].id, model, teamBudget: { maxTotalTokens: 500_000 } },
+    })
+    const regularSession = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, model },
+    })
+    await json(host, `/sessions/${regularSession.id}/team-budget`, {
+      status: 400,
+      body: { budget: { maxTotalTokens: 500_000 } },
+    })
+
+    // Create team session with default budget, then override ONLY this session to 150 tokens
+    const session = await json(host, '/sessions', {
+      status: 201,
+      body: { workspace: workspaces[0].id, team: team.id, model },
+    })
+    assert.deepEqual(session.teamBudget, team.budget)
+
+    const overridden = await json(host, `/sessions/${session.id}/team-budget`, {
+      body: { budget: { maxDurationMs: 900_000, maxTotalTokens: 150, maxDelegations: 10, maxChildTurns: 100 } },
+    })
+    assert.deepEqual(overridden.teamBudget, { maxDurationMs: 900_000, maxTotalTokens: 150, maxDelegations: 10, maxChildTurns: 100 })
+
+    // Team template itself must stay unchanged
+    const teamAfter = (await json(host, '/teams')).find(item => item.id === team.id)
+    assert.equal(teamAfter.budget.maxTotalTokens, 10_000_000)
+
+    // Persists across Host restart
+    await host.stop()
+    host = await temporary.start()
+    const listed = (await json(host, '/sessions')).find(item => item.id === session.id)
+    assert.deepEqual(listed.teamBudget, { maxDurationMs: 900_000, maxTotalTokens: 150, maxDelegations: 10, maxChildTurns: 100 })
+
+    // Runtime actually enforces the overridden 150-token cap (not the template's 10M)
+    await json(host, `/sessions/${session.id}/messages`, {
+      status: 202,
+      body: { text: 'Run with override.', requestId: randomUUID() },
+    })
+    const done = await eventUntil(host, session.id, frame =>
+      !frame.busy && frame.messages.some(message => message.kind === 'assistant' && message.final),
+    'overridden budget soft landing finished')
+    assert.equal(workerCalls, 1, 'runtime should enforce per-session overridden maxTotalTokens=150')
+    assert.ok(done.teamProgress?.budgetExceededReason?.includes('Total token budget reached'))
+
+    // Chrome UI: hidden on regular Agent draft, shown left of Model picker on Team draft & Team session
+    browser = await chromium.launch({ executablePath })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 840 } })
+    await page.goto(host.url)
+    await page.locator('.composer-toolbar').waitFor()
+    assert.equal(await page.locator('.team-budget-trigger').count(), 0, 'budget picker must be hidden for normal Agent draft')
+
+    // Switch draft to Team
+    await page.getByRole('combobox', { name: 'Agent' }).click()
+    await page.getByRole('option', { name: 'Composer Budget Squad' }).click()
+    const budgetTrigger = page.locator('.team-budget-trigger')
+    await budgetTrigger.waitFor()
+    assert.match(await budgetTrigger.textContent() ?? '', /30m · 10M tok/)
+
+    const budgetBox = await budgetTrigger.boundingBox()
+    const modelBox = await page.locator('.model-trigger').boundingBox()
+    assert.ok(budgetBox && modelBox && budgetBox.x + budgetBox.width <= modelBox.x + 2, 'budget picker must sit left of model picker')
+
+    // Open popover, inspect sliders & progressive disclosure, adjust with keyboard, reset
+    await budgetTrigger.click()
+    const popover = page.locator('.team-budget-popover')
+    await popover.waitFor()
+    const durationSlider = popover.getByRole('slider', { name: 'Max duration (minutes)' })
+    const tokensSlider = popover.getByRole('slider', { name: 'Max total tokens' })
+    assert.equal(await durationSlider.getAttribute('aria-valuetext'), '30m')
+    assert.equal(await tokensSlider.getAttribute('aria-valuetext'), '10M tok')
+    assert.equal(await popover.getByRole('slider', { name: 'Max delegations' }).count(), 0, 'advanced sliders collapsed by default')
+
+    await durationSlider.focus()
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await durationSlider.getAttribute('aria-valuetext'), '20m')
+    assert.match(await budgetTrigger.textContent() ?? '', /20m · 10M tok/)
+    await popover.getByText(/Team default:/).waitFor()
+
+    await popover.getByRole('button', { name: /More limits/ }).click()
+    await popover.getByRole('slider', { name: 'Max delegations' }).waitFor()
+    await popover.getByRole('slider', { name: 'Max turns per worker' }).waitFor()
+
+    await popover.getByRole('button', { name: 'Reset' }).click()
+    assert.equal(await durationSlider.getAttribute('aria-valuetext'), '30m')
+    assert.equal(await popover.getByRole('button', { name: 'Reset' }).isDisabled(), true)
+
+    // Adjust to 45m & switch to zh-CN + 390px + dark mode overflow check
+    await durationSlider.focus()
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await durationSlider.getAttribute('aria-valuetext'), '45m')
+    await page.evaluate(() => { localStorage.setItem('ohmyagent.locale', 'zh-CN'); localStorage.setItem('ohmyagent.theme', 'dark') })
+    await page.reload()
+    await page.goto(`${host.url}/?session=${session.id}`)
+    const sessionTrigger = page.locator('.team-budget-trigger')
+    await sessionTrigger.waitFor()
+    assert.match(await sessionTrigger.textContent() ?? '', /15m · 150 tok/)
+
+    // 390px narrow mobile check + popover stays inside viewport
+    await page.setViewportSize({ width: 390, height: 844 })
+    await sessionTrigger.click()
+    await page.locator('.team-budget-popover').waitFor()
+    const mobileCheck = await page.evaluate(() => {
+      const pop = document.querySelector('.team-budget-popover')
+      const rect = pop?.getBoundingClientRect()
+      return {
+        noScroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        popLeftOk: rect ? rect.left >= 0 : false,
+        popRightOk: rect ? rect.right <= document.documentElement.clientWidth + 1 : false,
+      }
+    })
+    assert.deepEqual(mobileCheck, { noScroll: true, popLeftOk: true, popRightOk: true })
+
+    // Verify all 3 palettes have no overflow
+    for (const palette of ['meta', 'pinterest', 'apple']) {
+      await page.evaluate(p => document.documentElement.setAttribute('data-palette', p), palette)
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+        true,
+        `palette ${palette} must not overflow at 390px`,
+      )
+    }
+
+    // Clear budget to No limit via UI/API on idle session
+    const cleared = await json(host, `/sessions/${session.id}/team-budget`, { body: { budget: null } })
+    assert.equal(cleared.teamBudget, undefined)
+    assert.equal((await json(host, '/sessions')).find(item => item.id === session.id).teamBudget, undefined)
+  } finally {
+    await browser?.close()
     endpoint.closeAllConnections()
     endpoint.close()
     await temporary.close()

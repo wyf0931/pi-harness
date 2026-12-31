@@ -8,23 +8,8 @@ import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
 import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+import { formatTeamBudgetSummary } from './TeamBudgetPicker.tsx'
 import { useToast } from './Toast.tsx'
-
-function formatBudgetSummary(budget?: TeamBudget) {
-  if (!budget) return undefined
-  const parts: string[] = []
-  if (budget.maxDurationMs !== undefined) {
-    const mins = Math.round(budget.maxDurationMs / 60_000)
-    parts.push(mins >= 1 ? `${mins}m` : `${Math.max(1, Math.round(budget.maxDurationMs / 1000))}s`)
-  }
-  if (budget.maxTotalTokens !== undefined) {
-    const tok = budget.maxTotalTokens
-    parts.push(tok >= 1_000_000 ? `${(tok / 1_000_000).toFixed(1)}M tok` : tok >= 1000 ? `${Math.round(tok / 1000)}k tok` : `${tok} tok`)
-  }
-  if (budget.maxDelegations !== undefined) parts.push(`${budget.maxDelegations} del`)
-  if (budget.maxChildTurns !== undefined) parts.push(`${budget.maxChildTurns} turns`)
-  return parts.length ? parts.join(' · ') : undefined
-}
 
 export function TeamsPage({ teams, profiles, added, removed, changed, startChat }: {
   teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
@@ -96,8 +81,8 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
             {' · '}{t('teams.membersCount', { count: team.members.length })}
           </p>
           <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
-          {formatBudgetSummary(team.budget) && (
-            <p className="control-muted">{t('teams.budgetSummary', { summary: formatBudgetSummary(team.budget)! })}</p>
+          {formatTeamBudgetSummary(team.budget) && (
+            <p className="control-muted">{t('teams.budgetSummary', { summary: formatTeamBudgetSummary(team.budget)! })}</p>
           )}
           <details className="profile-details">
             <summary>{t('teams.workflow')} <ChevronDown size={14} aria-hidden="true" /></summary>
@@ -272,8 +257,8 @@ function TeamDialog({ initial, profiles, externalEngines, close, saved }: {
               <span>{t('teams.budgetSectionTitle')}</span>
               <span className="control-muted">
                 {initial
-                  ? (formatBudgetSummary(initial.budget) ?? t('teams.budgetUnlimitedSummary'))
-                  : (formatBudgetSummary(DEFAULT_TEAM_BUDGET) ?? t('teams.budgetDefaultSummary'))}
+                  ? (formatTeamBudgetSummary(initial.budget) ?? t('teams.budgetUnlimitedSummary'))
+                  : (formatTeamBudgetSummary(DEFAULT_TEAM_BUDGET) ?? t('teams.budgetDefaultSummary'))}
               </span>
             </span>
             <ChevronDown size={16} aria-hidden="true" />

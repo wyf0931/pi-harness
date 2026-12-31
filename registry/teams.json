@@ -7,8 +7,8 @@
       "name": "Product Delivery Studio",
       "description": "完整 0→1 通用产品与软件全生命周期交付团队（总参 Orchestrator 模式）：面向 Web、macOS/桌面、后端、CLI 与 AI 系统；按需挂载垂直领域技能（Researcher → PM → UI/UX → Project Manager → coder → QA & Eval Engineer）。",
       "maintainer": "wyf0931",
-      "version": "2.0.0",
-      "installRef": "official/team-product-delivery-studio@2.0.0",
+      "version": "2.0.1",
+      "installRef": "official/team-product-delivery-studio@2.0.1",
       "tags": [
         "orchestrator",
         "product",
@@ -76,9 +76,9 @@
         ],
         "budget": {
           "maxDurationMs": 1800000,
-          "maxTotalTokens": 4000000,
+          "maxTotalTokens": 10000000,
           "maxDelegations": 16,
-          "maxChildTurns": 40
+          "maxChildTurns": 100
         }
       }
     },
@@ -86,8 +86,8 @@
       "name": "Engineering Squad",
       "description": "精简高密 3 人通用工程小队（总参 Orchestrator 模式）：面向 Web、macOS/桌面、Python、Node、Java/Groovy、CLI 与 AI 系统的功能迭代、架构重构与 UAT 修复闭环（Chief of Staff + coder + QA & Eval Engineer）。",
       "maintainer": "wyf0931",
-      "version": "2.0.0",
-      "installRef": "official/team-engineering-squad@2.0.0",
+      "version": "2.0.1",
+      "installRef": "official/team-engineering-squad@2.0.1",
       "tags": [
         "orchestrator",
         "engineering",
@@ -122,10 +122,10 @@
           "QA & Eval Engineer"
         ],
         "budget": {
-          "maxDurationMs": 1200000,
-          "maxTotalTokens": 2000000,
+          "maxDurationMs": 1800000,
+          "maxTotalTokens": 10000000,
           "maxDelegations": 10,
-          "maxChildTurns": 35
+          "maxChildTurns": 100
         }
       }
     }
