@@ -47,8 +47,65 @@ function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Works
     value={selected} fallbackLabel={unavailable} groups={[{ options }]} onSelect={onSelect} />
 }
 
+function DelegationToolCard({ message }: { message: ToolMessage }) {
+  const { t } = useI18n()
+  const status = t(toolStatusKey[message.status])
+  const delegation = message.delegation
+  const titleLabel = formatToolSummary(message, t)
+  return <details className="tool-card delegation-tool-card">
+    <summary>
+      <span className="tool-label">{titleLabel}</span>
+      {delegation?.role && (
+        <span className="badge badge-xs badge-soft delegation-role-badge">{delegation.role}</span>
+      )}
+      {delegation?.external && (
+        <span className="badge badge-xs badge-soft team-progress-ext-badge">{t('externalAgents.cliBadge')}</span>
+      )}
+      {message.status !== 'done' && <span className="tool-status" data-status={message.status}>· {status}</span>}
+      <ChevronDown size={13} aria-hidden="true" />
+    </summary>
+    <div className="tool-detail delegation-tool-detail">
+      {delegation?.taskSummary && (
+        <p className="delegation-detail-line">
+          <span className="delegation-detail-label">{t('delegation.taskLabel')}</span>
+          <span>{delegation.taskSummary}</span>
+        </p>
+      )}
+      {delegation?.resultSummary && (
+        <p className="delegation-detail-line">
+          <span className="delegation-detail-label">{t('delegation.resultLabel')}</span>
+          <span>{delegation.resultSummary}</span>
+        </p>
+      )}
+      {!delegation?.resultSummary && message.status === 'running' && (
+        <p className="delegation-detail-hint">{t('delegation.runningInProgressHint')}</p>
+      )}
+      {!delegation?.resultSummary && message.status !== 'running' && !message.text && (
+        <p className="delegation-detail-hint">{t('chat.noOutput')}</p>
+      )}
+      <div className="delegation-raw-group">
+        {message.input && (
+          <details className="delegation-raw-disclosure">
+            <summary>{t('delegation.viewParameters')}</summary>
+            <pre>{message.input}</pre>
+          </details>
+        )}
+        {message.text && (
+          <details className="delegation-raw-disclosure">
+            <summary>{t('delegation.viewOutput')}</summary>
+            <pre>{message.text}</pre>
+          </details>
+        )}
+      </div>
+    </div>
+  </details>
+}
+
 function ToolCard({ message }: { message: ToolMessage }) {
   const { t } = useI18n()
+  if (message.name === 'delegate_agent') {
+    return <DelegationToolCard message={message} />
+  }
   const status = t(toolStatusKey[message.status])
   return <details className="tool-card">
     <summary>

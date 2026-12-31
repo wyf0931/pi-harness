@@ -914,6 +914,17 @@ export const en = {
   'teams.toggleMemberDetails': 'Toggle recent activity for {name}',
   'teams.stepsShort': 'steps',
 
+  // Single-agent delegation progress
+  'delegation.panelTitle': 'Subtasks',
+  'delegation.panelAria': 'Delegated subtasks execution progress',
+  'delegation.liveStatus': '{done} of {total} subtasks completed',
+  'delegation.toggleTree': 'Toggle subtasks progress',
+  'delegation.taskLabel': 'Task',
+  'delegation.resultLabel': 'Result',
+  'delegation.runningInProgressHint': 'Subtask is running. Follow live progress in the subtasks panel below.',
+  'delegation.viewParameters': 'View parameters',
+  'delegation.viewOutput': 'View output',
+
   // Extensions, Skills, MCP, Commands
   'extensions.title': 'Extensions',
   'extensions.heading': 'Available extensions',
