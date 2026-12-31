@@ -1,3 +1,23 @@
+## 2026-12-31 · #230 全量 Dialog 渐进披露审查与逐个优化（以 Registry Discover 安装/升级确认对话框为核心）
+
+任务分支 `wyf0931/feat-ui-registry-agent-discover`（`58c8582`）已以 `git merge --no-ff` 合入本地 `develop`（`4ac4ff6`）。
+
+- **全量审查**：盘点 `apps/web/src/` 下 28 个 `Overlay` / `<dialog>` 弹窗，复用共享 `.surface-disclosure` 原语（零裸 hex、零新增 `<select>`/`<dialog>`）并补齐 `.control-dialog .surface-disclosure` 嵌套控件表面对比规则（[controls.css](file:///Users/scott/orca/projects/pi-harness/apps/web/src/styles/controls.css)）。
+- **P0 · #230 Registry 确认对话框与 Discover 卡片（[RegistryDiscover.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/RegistryDiscover.tsx)、[DiscoverCatalogPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/DiscoverCatalogPage.tsx)）**：
+  - **第一层（始终可见）**：标题、安全提示 `registry-security-notice`、冲突警告、force 确认、`ambiguous` 选择器、`unresolved` 确认与 `requiredEnv` 凭据提示；移除 `ambig-skill` 下与选择提示重复的 `unresolved` 说明。
+  - **第二层（2 列紧凑网格，`<=520px` 单列）**：`registry-confirm-meta` 单行省略 + `title` + 可点击/Enter/Space 切换完整文本（`aria-expanded`），不再仅依赖 hover；推荐依赖顶部展示实时统计摘要（总数/已安装/将安装/需确认），简单依赖 2 列图标化（绿色 `--success` `CheckCircle2`、蓝色 `--accent` `Download`、`aria-label`/`title` 保留完整说明），可操作项（`ambiguous`/`unresolved`/`conflict`/`requiredEnv`）跨全宽展开并补齐下拉框表面对比。
+  - **第三层（默认折叠 `<details>`）**：「将写入的内容」默认收起并展示 `N 行 · X B/KB` 摘要，展开后限高内部滚动；同步收敛 `RegistryDiscover` 与 `DiscoverCatalogPage` 卡片的 `skill-installed-tag`（语义绿色图标 + 短版本号 / `aria-label`）与紧凑依赖提示。
+- **P1 / P2 对话框渐进披露收敛**：
+  - [TeamsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/TeamsPage.tsx)（`TeamDialog`）：4 项执行预算字段收进 `.surface-disclosure`（新建默认折叠并显示默认上限摘要，编辑已设预算团队时自动展开）。
+  - [EvaluationsPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvaluationsPage.tsx)（`StartRunDialog`、`CaseDialog`）：运行高级参数（试验次数/隔离/裁判模型/并发/Token 上限，含隔离需求时自动展开）与用例可选详情（上下文/期望输出/Split/Severity，有非默认值时自动展开）改为可折叠区并带实时摘要。
+  - [EvalImportDialogs.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/EvalImportDialogs.tsx)（`HuggingFaceImportDialog`、`FileImportDialog`）：子集/切片/偏移/行数与列映射收进可折叠区（拉取 splits 后自动展开），JSONL/CSV 字段映射折叠并展示当前映射摘要。
+  - [LibraryPages.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/LibraryPages.tsx)（`AutomationDialog`）：`daily`/`cron` 的可选 IANA 时区折叠（已配置时自动展开）。
+  - [McpPage.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/McpPage.tsx)（`McpDialog`）：保留 `stdio` 命令与参数可见，可选 `env` / `headers` 折叠（编辑且已存密钥时自动展开）。
+  - [SidebarPanels.tsx](file:///Users/scott/orca/projects/pi-harness/apps/web/src/SidebarPanels.tsx)（`DeleteSessionDialog`）：托管 worktree 分支底部操作栏补齐 `dialog-actions` 类统一视觉。
+- **双语 i18n 与测试**：同步更新 [en.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/en.ts)、[zh-CN.ts](file:///Users/scott/orca/projects/pi-harness/apps/web/src/i18n/zh-CN.ts)、[tests/skills-discover.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/skills-discover.test.mjs) 与 [tests/mcp-edit-delete.test.mjs](file:///Users/scott/orca/projects/pi-harness/tests/mcp-edit-delete.test.mjs)。
+
+验证：任务分支通过 `npm run check`、`npm run lint`（284 files，0 warnings / 0 errors，UI quality check PASS）、`npm run build`、`git diff --check`；定向测试 `i18n`（**11/11 PASS**）、`evaluations` + `evaluations-lifecycle`（**5/5 PASS**）、`team-budget`（**2/2 PASS**）、`Chrome Agents Discover`（**1/1 PASS**，覆盖默认折叠预览、2 列/1 列切换、展开交互、状态图标与 `--success` 语义色、zh-CN/390px 零溢出）、`Chrome Plugins -> MCP servers`（**1/1 PASS**），以及隔离 Chrome 视觉脚本校验 `meta`/`pinterest`/`apple` 三套 palette × 明暗主题与 1280px/390px 截图审查。`develop`（`4ac4ff6`）无冲突合入并复跑 `npm run check`、`npm run lint`（285 files，0 warnings / 0 errors，UI quality check PASS）、`git diff --check` 通过。既有无关失败（均确认未涉及本次改动）：`automation-edit.test.mjs`（`.automation-agent-field` 与 `New automation` strict-mode 双元素）、`mcp-edit-delete.test.mjs` 后端用例（`beforeTools.includes('mcp__local_files__read_fixture')`）、`skills-discover.test.mjs` 首用例与 `surface-cards.test.mjs`（`Discover` tab strict-mode 双元素及 `Edit agent` 旧弹窗断言）。未验证条件：按默认不打包策略未执行 `build:sidecar` / `build:desktop` / `test:desktop`；待用户在 `develop` 进行人工 UAT。
+
 ## 2026-12-31 · #229 单 Agent 会话委派统一子任务进度树与紧凑 `delegate_agent` 工具卡
 
 任务分支 `wyf0931/feat-ui-delegation-agent-teamprogresstree`（`73a2593`，已先快进至含 `#227`/`#228` 的 `7ecd2be`）已以 `git merge --no-ff` 合入本地 `develop`（`184fb3a`）。
