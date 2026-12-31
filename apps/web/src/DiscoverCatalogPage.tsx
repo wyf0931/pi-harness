@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowUpCircle, Check, Download, Globe, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, CheckCircle2, Download, Globe, RefreshCw, Search } from 'lucide-react'
 import type {
   RegistryCatalogEntry,
   RegistryCatalogResponse,
@@ -307,9 +307,14 @@ export function DiscoverCatalogPage({
                           <ArrowUpCircle size={13} aria-hidden="true" />{t('registry.upgradeTo', { version: entry.version })}
                         </button>
                       ) : (
-                        <span className="skill-installed-tag">
-                          <Check size={13} aria-hidden="true" />
-                          {entry.installedVersion ? `v${entry.installedVersion}` : t('common.installed')}
+                        <span
+                          className="skill-installed-tag"
+                          data-status="installed"
+                          title={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
+                          aria-label={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
+                        >
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          {entry.installedVersion ? `v${entry.installedVersion}` : <span className="sr-only">{t('common.installed')}</span>}
                         </span>
                       )}
                       <button
