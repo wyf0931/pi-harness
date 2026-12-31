@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { AlertTriangle, ArrowUpCircle, BookOpen, Check, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound, UsersRound } from 'lucide-react'
+import type { FormEvent, ReactNode } from 'react'
+import { AlertTriangle, ArrowUpCircle, Ban, BookOpen, CheckCircle2, ChevronDown, Download, Globe, Plug, Plus, Puzzle, RefreshCw, Search, ShieldAlert, Terminal, Trash2, UserRound, UsersRound } from 'lucide-react'
 import type {
   RegistryAgentDependency,
   RegistryCatalogEntry,
@@ -304,16 +304,21 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
               : t('registry.localSameNameConflictHint', { path: entry.sameNameConflict.path })}
           </p>
         )}
-        {entry.dependencies && entry.dependencies.length > 0 && !entry.installed && (
-          <p className="control-muted registry-deps-hint">
-            {t('registry.recommendedDepsAuto', { count: entry.dependencies.length })}
-            {entry.dependencies.some(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict')
-              ? ' ' + t('registry.depsNeedsReview', {
-                count: entry.dependencies.filter(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict').length,
-              })
-              : ''}
-          </p>
-        )}
+        {entry.dependencies && entry.dependencies.length > 0 && !entry.installed && (() => {
+          const reviewCount = entry.dependencies.filter(dep => dep.status === 'unresolved' || dep.status === 'ambiguous' || dep.status === 'conflict').length
+          return (
+            <p className="control-muted registry-deps-hint">
+              <span>{t('registry.depsCountCompact', { count: entry.dependencies.length })}</span>
+              {reviewCount > 0 && (
+                <span className="registry-deps-review-flag">
+                  {' · '}
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  {t('registry.depsNeedsReviewCompact', { count: reviewCount })}
+                </span>
+              )}
+            </p>
+          )
+        })()}
         <div className="skill-discover-footer">
           <code className="control-muted registry-install-ref" title={entry.installRef}>{entry.installRef}</code>
           {entry.installed ? <div className="skill-discover-actions">
@@ -324,9 +329,14 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
                 <ArrowUpCircle size={13} aria-hidden="true" />{t('registry.upgradeTo', { version: entry.version })}
               </button>
             ) : (
-              <span className="skill-installed-tag">
-                <Check size={13} aria-hidden="true" />
-                {entry.installedVersion ? `v${entry.installedVersion}` : t('common.installed')}
+              <span
+                className="skill-installed-tag"
+                data-status="installed"
+                title={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
+                aria-label={entry.installedVersion ? t('registry.installedWithVersionAria', { version: entry.installedVersion }) : t('common.installed')}
+              >
+                <CheckCircle2 size={13} aria-hidden="true" />
+                {entry.installedVersion ? `v${entry.installedVersion}` : <span className="sr-only">{t('common.installed')}</span>}
               </span>
             )}
             <button className="btn btn-ghost btn-xs destructive-trigger" type="button"
@@ -378,6 +388,32 @@ export function RegistryDiscover({ controller }: { controller: RegistryDiscoverC
   </div>
 }
 
+function formatPreviewMeta(preview: string) {
+  const lines = preview.length === 0 ? 0 : preview.split(/\r?\n/).length
+  const bytes = new TextEncoder().encode(preview).length
+  const size = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(bytes >= 10_240 ? 0 : 1)} KB`
+  return { lines, size }
+}
+
+function TruncatedMetaValue({ label, fullText, children }: { label: string; fullText: string; children: ReactNode }) {
+  const { t } = useI18n()
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <button
+      type="button"
+      className="registry-meta-value"
+      title={fullText}
+      aria-label={`${label}: ${fullText}`}
+      aria-expanded={expanded}
+      data-expanded={expanded ? 'true' : undefined}
+      onClick={() => setExpanded(current => !current)}
+    >
+      <span className="registry-meta-value-text" title={fullText}>{children}</span>
+      <span className="sr-only">{t('registry.expandFullValueAria', { label })}</span>
+    </button>
+  )
+}
+
 export function RegistryConfirmDialog({
   kind,
   entry,
@@ -402,6 +438,16 @@ export function RegistryConfirmDialog({
   const dependencyKey = (dep: RegistryAgentDependency) => `${dep.kind}:${dep.name}`
   const hasDecision = dependencies.some(dep => dep.status === 'unresolved' || dep.status === 'conflict')
     || dependencies.some(dep => dep.status === 'ambiguous' && !selections[dependencyKey(dep)])
+  const installedCount = dependencies.filter(dep => dep.status === 'installed').length
+  const autoCount = dependencies.filter(dep => dep.status === 'available' || (dep.status === 'ambiguous' && selections[dependencyKey(dep)])).length
+  const reviewCount = dependencies.filter(dep => dep.status === 'unresolved' || dep.status === 'conflict' || (dep.status === 'ambiguous' && !selections[dependencyKey(dep)])).length
+  const depSummaryParts = [
+    t('registry.depsMetaSummary', { total: dependencies.length }),
+    installedCount > 0 ? t('registry.depsInstalledCount', { count: installedCount }) : '',
+    autoCount > 0 ? t('registry.depsAutoCount', { count: autoCount }) : '',
+    reviewCount > 0 ? t('registry.depsNeedsReviewCompact', { count: reviewCount }) : '',
+  ].filter(Boolean)
+  const previewMeta = formatPreviewMeta(entry.preview)
   const conflict = mode === 'install' ? entry.sameNameConflict : undefined
   const conflictSource = conflict?.managed
     ? (conflict.installRef ?? conflict.source ?? t('registry.unknownSource'))
@@ -413,6 +459,8 @@ export function RegistryConfirmDialog({
   const title = mode === 'upgrade'
     ? t('registry.confirmUpgradeTitle', { name: displayName })
     : t('registry.confirmInstallTitle', { name: displayName })
+  const sourceText = `${entry.source} (${entry.sourceKind})`
+  const versionText = mode === 'upgrade' && entry.installedVersion ? `v${entry.installedVersion} → v${entry.version}` : `v${entry.version}`
 
   async function submit() {
     setError('')
@@ -435,36 +483,82 @@ export function RegistryConfirmDialog({
       </div>
 
       <dl className="registry-confirm-meta">
-        <div><dt>{t('registry.metaSource')}</dt><dd>{entry.source} ({entry.sourceKind})</dd></div>
-        {entry.maintainer && <div><dt>{t('registry.metaMaintainer')}</dt><dd>{entry.maintainer}</dd></div>}
+        <div>
+          <dt>{t('registry.metaSource')}</dt>
+          <dd><TruncatedMetaValue label={t('registry.metaSource')} fullText={sourceText}>{sourceText}</TruncatedMetaValue></dd>
+        </div>
+        {entry.maintainer && <div>
+          <dt>{t('registry.metaMaintainer')}</dt>
+          <dd><TruncatedMetaValue label={t('registry.metaMaintainer')} fullText={entry.maintainer}>{entry.maintainer}</TruncatedMetaValue></dd>
+        </div>}
         <div>
           <dt>{t('registry.metaVersion')}</dt>
-          <dd>{mode === 'upgrade' && entry.installedVersion ? `v${entry.installedVersion} → v${entry.version}` : `v${entry.version}`}</dd>
+          <dd><TruncatedMetaValue label={t('registry.metaVersion')} fullText={versionText}>{versionText}</TruncatedMetaValue></dd>
         </div>
-        <div><dt>{t('registry.metaReference')}</dt><dd><code>{entry.installRef}</code></dd></div>
-        <div><dt>{t('registry.metaDestination')}</dt><dd><code>{entry.destination}</code></dd></div>
+        <div>
+          <dt>{t('registry.metaReference')}</dt>
+          <dd><TruncatedMetaValue label={t('registry.metaReference')} fullText={entry.installRef}><code>{entry.installRef}</code></TruncatedMetaValue></dd>
+        </div>
+        <div className={entry.maintainer ? 'registry-meta-wide' : undefined}>
+          <dt>{t('registry.metaDestination')}</dt>
+          <dd><TruncatedMetaValue label={t('registry.metaDestination')} fullText={entry.destination}><code>{entry.destination}</code></TruncatedMetaValue></dd>
+        </div>
       </dl>
 
       {dependencies.length > 0 && (
         <div className="registry-dependency-list" role="status">
-          <p className="control-muted">{t('registry.depsTitle')}</p>
+          <div className="registry-dependency-header">
+            <span className="registry-dependency-title">{t('registry.depsTitle')}</span>
+            <span className="control-muted registry-dependency-summary">{depSummaryParts.join(' · ')}</span>
+          </div>
           {(['skill', 'mcp', 'extension'] as const).map(depKind => {
             const group = dependencies.filter(dep => dep.kind === depKind)
             if (group.length === 0) return null
             const groupKey = depKind === 'skill' ? 'registry.depsGroupSkills' : depKind === 'mcp' ? 'registry.depsGroupMcp' : 'registry.depsGroupExtensions'
             return <div key={depKind} className="registry-dependency-group">
-              <strong>{t(groupKey)}</strong>
-              <ul>
+              <strong className="registry-dependency-group-label">{t(groupKey)}</strong>
+              <ul className="registry-dependency-grid">
                 {group.map(dep => {
                   const key = dependencyKey(dep)
                   const selected = selections[key]
-                  return <li key={key} className="registry-dependency-item" data-status={selected ? 'available' : dep.status}>
-                    <span className="registry-dependency-name">{dep.name}</span>
-                    {dep.status === 'installed' && <span className="control-muted">{t('registry.depStatusInstalled')}</span>}
-                    {dep.status === 'available' && <span className="control-muted">{t('registry.depStatusAvailable', { source: dep.source ?? t('registry.unknownSource') })}</span>}
+                  const effectiveStatus = selected ? 'available' : dep.status
+                  const hasEnv = Boolean(dep.requiredEnv && dep.requiredEnv.length > 0)
+                  const isActionable = dep.status === 'ambiguous' || dep.status === 'unresolved' || dep.status === 'conflict' || hasEnv
+                  const statusTip = effectiveStatus === 'installed'
+                    ? t('registry.depStatusInstalled')
+                    : effectiveStatus === 'available'
+                      ? t('registry.depStatusAvailable', { source: selected ? (dep.candidates?.find(c => c.installRef === selected.installRef && c.sourceId === selected.sourceId)?.source ?? t('registry.unknownSource')) : (dep.source ?? t('registry.unknownSource')) })
+                      : effectiveStatus === 'ambiguous'
+                        ? t('registry.depStatusAmbiguous')
+                        : effectiveStatus === 'conflict'
+                          ? t('registry.depStatusConflict', { source: dep.existingSource ?? t('registry.unknownSource') })
+                          : t('registry.depStatusUnresolved', { reason: dep.reason ?? t('registry.unknownSource') })
+                  return <li key={key} className="registry-dependency-item" data-status={effectiveStatus} data-wide={isActionable ? 'true' : undefined}>
+                    <div className="registry-dependency-row">
+                      <span className="registry-dep-status-icon" data-status={effectiveStatus} title={statusTip} aria-label={statusTip}>
+                        {effectiveStatus === 'installed' && <CheckCircle2 size={14} aria-hidden="true" />}
+                        {effectiveStatus === 'available' && <Download size={14} aria-hidden="true" />}
+                        {effectiveStatus === 'ambiguous' && <AlertTriangle size={14} aria-hidden="true" />}
+                        {effectiveStatus === 'unresolved' && <AlertTriangle size={14} aria-hidden="true" />}
+                        {effectiveStatus === 'conflict' && <Ban size={14} aria-hidden="true" />}
+                      </span>
+                      <span className="registry-dependency-name" title={`${dep.name} — ${statusTip}`}>{dep.name}</span>
+                      {effectiveStatus === 'available' && !isActionable && (
+                        <span className="registry-dep-pill" data-status="available" title={statusTip}>{t('registry.depStatusAutoCompact')}</span>
+                      )}
+                      {effectiveStatus === 'ambiguous' && (
+                        <span className="registry-dep-pill" data-status="ambiguous">{t('registry.depStatusAmbiguousCompact')}</span>
+                      )}
+                      {effectiveStatus === 'unresolved' && (
+                        <span className="registry-dep-pill" data-status="unresolved">{t('registry.depStatusUnresolvedCompact')}</span>
+                      )}
+                      {effectiveStatus === 'conflict' && (
+                        <span className="registry-dep-pill" data-status="conflict">{t('registry.depStatusConflictCompact')}</span>
+                      )}
+                    </div>
                     {dep.status === 'ambiguous' && <div className="registry-dependency-choice">
-                      <span className="control-muted">{t('registry.depStatusAmbiguous')}</span>
-                      <Select ariaLabel={t('registry.depChooseSource')} value={selected ? String(dep.candidates?.findIndex(candidate => candidate.installRef === selected.installRef && candidate.sourceId === selected.sourceId && candidate.sourceKind === selected.sourceKind) ?? -1) : ''}
+                      <span className="control-muted registry-dependency-detail">{t('registry.depStatusAmbiguous')}</span>
+                      <Select size="sm" ariaLabel={t('registry.depChooseSource')} value={selected ? String(dep.candidates?.findIndex(candidate => candidate.installRef === selected.installRef && candidate.sourceId === selected.sourceId && candidate.sourceKind === selected.sourceKind) ?? -1) : ''}
                         onChange={value => {
                           const next = { ...selections }
                           if (value === '') delete next[key]
@@ -478,14 +572,14 @@ export function RegistryConfirmDialog({
                         {(dep.candidates ?? []).map((candidate, index) => <option key={`${candidate.installRef}:${index}`} value={String(index)}>{candidate.installRef} ({candidate.source})</option>)}
                       </Select>
                     </div>}
-                    {(dep.status === 'unresolved' || (dep.status === 'ambiguous' && !selected)) && (
-                      <span className="control-muted">{t('registry.depStatusUnresolved', { reason: dep.reason ?? t('registry.unknownSource') })}</span>
+                    {dep.status === 'unresolved' && (
+                      <span className="control-muted registry-dependency-detail">{t('registry.depStatusUnresolved', { reason: dep.reason ?? t('registry.unknownSource') })}</span>
                     )}
                     {dep.status === 'conflict' && (
-                      <span className="control-muted">{t('registry.depStatusConflict', { source: dep.existingSource ?? t('registry.unknownSource') })}</span>
+                      <span className="control-muted registry-dependency-detail">{t('registry.depStatusConflict', { source: dep.existingSource ?? t('registry.unknownSource') })}</span>
                     )}
-                    {dep.requiredEnv && dep.requiredEnv.length > 0 && (
-                      <span className="control-muted">{t('registry.depRequiresEnv', { vars: dep.requiredEnv.join(', ') })}</span>
+                    {hasEnv && (
+                      <span className="registry-dependency-env">{t('registry.depRequiresEnv', { vars: dep.requiredEnv!.join(', ') })}</span>
                     )}
                   </li>
                 })}
@@ -527,10 +621,18 @@ export function RegistryConfirmDialog({
         </label>
       )}
 
-      <div className="registry-preview-wrap">
-        <p className="control-muted">{t('registry.contentPreviewLabel')}</p>
-        <pre className="skill-preview">{entry.preview}</pre>
-      </div>
+      <details className="surface-disclosure registry-preview-disclosure">
+        <summary className="surface-disclosure-summary registry-preview-summary">
+          <span className="surface-disclosure-heading">
+            <span>{t('registry.previewDisclosureTitle')}</span>
+            <span className="control-muted">{t('registry.previewMeta', { lines: previewMeta.lines, size: previewMeta.size })}</span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="surface-disclosure-body registry-preview-body">
+          <pre className="skill-preview">{entry.preview}</pre>
+        </div>
+      </details>
 
       {error && <p role="alert" className="control-message">{error}</p>}
 

@@ -266,37 +266,50 @@ function TeamDialog({ initial, profiles, externalEngines, close, saved }: {
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
           <textarea className="textarea" name="workflow" rows={2} maxLength={8000} defaultValue={initial?.workflow ?? ''} />
         </label>
-        <div className="team-budget-fields profile-basic-wide">
-          <div className="team-budget-grid">
-            <label>{t('teams.budgetMaxDuration')}
-              <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial
-                  ? (initial.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : '')
-                  : Math.round((DEFAULT_TEAM_BUDGET.maxDurationMs ?? 0) / 60_000)} />
-            </label>
-            <label>{t('teams.budgetMaxTokens')}
-              <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxTotalTokens ?? '') : (DEFAULT_TEAM_BUDGET.maxTotalTokens ?? '')} />
-            </label>
-            <label>{t('teams.budgetMaxDelegations')}
-              <input className="input" type="number" name="maxDelegations" min={1} max={100} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxDelegations ?? '') : (DEFAULT_TEAM_BUDGET.maxDelegations ?? '')} />
-            </label>
-            <label>{t('teams.budgetMaxChildTurns')}
-              <input className="input" type="number" name="maxChildTurns" min={1} max={200} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxChildTurns ?? '') : (DEFAULT_TEAM_BUDGET.maxChildTurns ?? '')} />
-            </label>
+        <details className="surface-disclosure profile-basic-wide team-budget-disclosure" open={Boolean(initial?.budget)}>
+          <summary className="surface-disclosure-summary">
+            <span className="surface-disclosure-heading">
+              <span>{t('teams.budgetSectionTitle')}</span>
+              <span className="control-muted">
+                {initial
+                  ? (formatBudgetSummary(initial.budget) ?? t('teams.budgetUnlimitedSummary'))
+                  : (formatBudgetSummary(DEFAULT_TEAM_BUDGET) ?? t('teams.budgetDefaultSummary'))}
+              </span>
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="surface-disclosure-body team-budget-fields">
+            <div className="team-budget-grid">
+              <label>{t('teams.budgetMaxDuration')}
+                <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial
+                    ? (initial.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : '')
+                    : Math.round((DEFAULT_TEAM_BUDGET.maxDurationMs ?? 0) / 60_000)} />
+              </label>
+              <label>{t('teams.budgetMaxTokens')}
+                <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxTotalTokens ?? '') : (DEFAULT_TEAM_BUDGET.maxTotalTokens ?? '')} />
+              </label>
+              <label>{t('teams.budgetMaxDelegations')}
+                <input className="input" type="number" name="maxDelegations" min={1} max={100} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxDelegations ?? '') : (DEFAULT_TEAM_BUDGET.maxDelegations ?? '')} />
+              </label>
+              <label>{t('teams.budgetMaxChildTurns')}
+                <input className="input" type="number" name="maxChildTurns" min={1} max={200} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxChildTurns ?? '') : (DEFAULT_TEAM_BUDGET.maxChildTurns ?? '')} />
+              </label>
+            </div>
+            <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
           </div>
-          <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
-        </div>
+        </details>
       </div>
       <section className="team-members" aria-labelledby="team-members-title">
         <h3 id="team-members-title">{t('teams.members')}</h3>

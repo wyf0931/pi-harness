@@ -312,25 +312,51 @@ function McpDialog({ initial, close, saved }: {
             defaultValue={initial?.transport === 'stdio' ? initial.command : ''} /></label>
           <label>{t('mcp.args')}<textarea className="textarea" name="args" rows={2} placeholder={t('mcp.argsPlaceholder')}
             defaultValue={initial?.transport === 'stdio' ? initial.args.join('\n') : ''} /></label>
-          <label>{t('mcp.env')}
-            <textarea className="textarea" name="env" rows={2}
-              placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"TOKEN":"${MY_TOKEN}"}'} />
-          </label>
-          {secretKeys.length > 0 && <label className="check-field">
-            <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
-            {t('mcp.clearEnv')}
-          </label>}
+          <details className="surface-disclosure" open={isEdit && secretKeys.length > 0}>
+            <summary className="surface-disclosure-summary">
+              <span className="surface-disclosure-heading">
+                <span>{t('mcp.advancedEnvTitle')}</span>
+                <span className="control-muted">
+                  {secretKeys.length > 0 ? t('mcp.optionalConfigured', { count: secretKeys.length }) : t('mcp.optionalNone')}
+                </span>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="surface-disclosure-body">
+              <label>{t('mcp.env')}
+                <textarea className="textarea" name="env" rows={2}
+                  placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"TOKEN":"${MY_TOKEN}"}'} />
+              </label>
+              {secretKeys.length > 0 && <label className="check-field">
+                <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
+                {t('mcp.clearEnv')}
+              </label>}
+            </div>
+          </details>
         </> : <>
           <label>{t('mcp.url')}<input className="input" name="url" type="url" required
             defaultValue={initial?.transport === 'http' ? initial.url : ''} /></label>
-          <label>{t('mcp.headers')}
-            <textarea className="textarea" name="headers" rows={2}
-              placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"Authorization":"Bearer ${MY_TOKEN}"}'} />
-          </label>
-          {secretKeys.length > 0 && <label className="check-field">
-            <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
-            {t('mcp.clearHeaders')}
-          </label>}
+          <details className="surface-disclosure" open={isEdit && secretKeys.length > 0}>
+            <summary className="surface-disclosure-summary">
+              <span className="surface-disclosure-heading">
+                <span>{t('mcp.advancedHeadersTitle')}</span>
+                <span className="control-muted">
+                  {secretKeys.length > 0 ? t('mcp.optionalConfigured', { count: secretKeys.length }) : t('mcp.optionalNone')}
+                </span>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="surface-disclosure-body">
+              <label>{t('mcp.headers')}
+                <textarea className="textarea" name="headers" rows={2}
+                  placeholder={secretKeys.length ? t('mcp.configuredKeepExisting', { keys: secretKeys.join(', ') }) : '{"Authorization":"Bearer ${MY_TOKEN}"}'} />
+              </label>
+              {secretKeys.length > 0 && <label className="check-field">
+                <input className="checkbox checkbox-sm" type="checkbox" checked={clearSecret} onChange={event => setClearSecret(event.target.checked)} />
+                {t('mcp.clearHeaders')}
+              </label>}
+            </div>
+          </details>
         </>}
       </form>
     </div>

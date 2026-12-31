@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type {
   EvalBenchmarkTemplate,
   EvalDataset,
@@ -35,6 +36,7 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
   const [newDatasetName, setNewDatasetName] = useState('')
   const [busy, setBusy] = useState(false)
   const [loadingPreview, setLoadingPreview] = useState(false)
+  const [mappingOpen, setMappingOpen] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -50,6 +52,7 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
       if (list.length) {
         setConfig(list[0].config)
         setSplit(list[0].split)
+        setMappingOpen(true)
       }
     } catch (cause) {
       setError(errorText(cause))
@@ -137,48 +140,61 @@ export function HuggingFaceImportDialog({ datasets, close, imported }: {
         </div>
       </div>
 
-      <div className="eval-inline-fields">
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.hf.subsetConfig')}</span>
-          {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.subsetConfig')} value={config}
-            onChange={value => setConfig(value)}>
-            {[...new Set(splits.map(s => s.config))].map(c => <option key={c} value={c}>{c}</option>)}
-          </Select> : <input className="input input-sm" aria-label={t('evals.hf.subsetConfig')} value={config} required onChange={event => setConfig(event.target.value)} />}
-        </div>
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.hf.split')}</span>
-          {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.split')} value={split}
-            onChange={value => setSplit(value)}>
-            {splits.filter(s => s.config === config).map(s => <option key={s.split} value={s.split}>{s.split}</option>)}
-          </Select> : <input className="input input-sm" aria-label={t('evals.hf.split')} value={split} required onChange={event => setSplit(event.target.value)} />}
-        </div>
-        <label>{t('evals.hf.offset')}
-          <input className="input input-sm" type="number" min={0} value={offset} onChange={event => setOffset(Number(event.target.value) || 0)} />
-        </label>
-        <label>{t('evals.hf.rowsToImport')}
-          <input className="input input-sm" type="number" min={1} max={100} value={limit}
-            onChange={event => setLimit(Math.max(1, Math.min(100, Number(event.target.value) || 10)))} />
-        </label>
-      </div>
+      <details className="surface-disclosure" open={mappingOpen} onToggle={event => setMappingOpen(event.currentTarget.open)}>
+        <summary className="surface-disclosure-summary">
+          <span className="surface-disclosure-heading">
+            <span>{t('evals.hf.mappingTitle')}</span>
+            <span className="control-muted">
+              {`${config} / ${split} · ${offset}–${offset + limit} · ${promptCol}${expectedCol ? ` → ${expectedCol}` : ''}`}
+            </span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="surface-disclosure-body">
+          <div className="eval-inline-fields">
+            <div className="control-form-field">
+              <span className="control-form-label">{t('evals.hf.subsetConfig')}</span>
+              {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.subsetConfig')} value={config}
+                onChange={value => setConfig(value)}>
+                {[...new Set(splits.map(s => s.config))].map(c => <option key={c} value={c}>{c}</option>)}
+              </Select> : <input className="input input-sm" aria-label={t('evals.hf.subsetConfig')} value={config} required onChange={event => setConfig(event.target.value)} />}
+            </div>
+            <div className="control-form-field">
+              <span className="control-form-label">{t('evals.hf.split')}</span>
+              {splits.length > 0 ? <Select size="sm" ariaLabel={t('evals.hf.split')} value={split}
+                onChange={value => setSplit(value)}>
+                {splits.filter(s => s.config === config).map(s => <option key={s.split} value={s.split}>{s.split}</option>)}
+              </Select> : <input className="input input-sm" aria-label={t('evals.hf.split')} value={split} required onChange={event => setSplit(event.target.value)} />}
+            </div>
+            <label>{t('evals.hf.offset')}
+              <input className="input input-sm" type="number" min={0} value={offset} onChange={event => setOffset(Number(event.target.value) || 0)} />
+            </label>
+            <label>{t('evals.hf.rowsToImport')}
+              <input className="input input-sm" type="number" min={1} max={100} value={limit}
+                onChange={event => setLimit(Math.max(1, Math.min(100, Number(event.target.value) || 10)))} />
+            </label>
+          </div>
 
-      <div className="eval-inline-fields">
-        <label>{t('evals.hf.promptCol')}
-          <input className="input input-sm" value={promptCol} required placeholder="question"
-            onChange={event => setPromptCol(event.target.value)} />
-        </label>
-        <label>{t('evals.hf.expectedCol')}
-          <input className="input input-sm" value={expectedCol} placeholder={t('evals.hf.expectedPlaceholder')}
-            onChange={event => setExpectedCol(event.target.value)} />
-        </label>
-        <label>{t('evals.hf.titleCol')}
-          <input className="input input-sm" value={titleCol} placeholder={t('evals.hf.titlePlaceholder')}
-            onChange={event => setTitleCol(event.target.value)} />
-        </label>
-        <label>{t('evals.hf.contextCol')}
-          <input className="input input-sm" value={contextCol} placeholder={t('evals.hf.contextPlaceholder')}
-            onChange={event => setContextCol(event.target.value)} />
-        </label>
-      </div>
+          <div className="eval-inline-fields">
+            <label>{t('evals.hf.promptCol')}
+              <input className="input input-sm" value={promptCol} required placeholder="question"
+                onChange={event => setPromptCol(event.target.value)} />
+            </label>
+            <label>{t('evals.hf.expectedCol')}
+              <input className="input input-sm" value={expectedCol} placeholder={t('evals.hf.expectedPlaceholder')}
+                onChange={event => setExpectedCol(event.target.value)} />
+            </label>
+            <label>{t('evals.hf.titleCol')}
+              <input className="input input-sm" value={titleCol} placeholder={t('evals.hf.titlePlaceholder')}
+                onChange={event => setTitleCol(event.target.value)} />
+            </label>
+            <label>{t('evals.hf.contextCol')}
+              <input className="input input-sm" value={contextCol} placeholder={t('evals.hf.contextPlaceholder')}
+                onChange={event => setContextCol(event.target.value)} />
+            </label>
+          </div>
+        </div>
+      </details>
 
       {preview && <div className="eval-hf-preview">
         <span className="control-muted">
@@ -246,29 +262,40 @@ export function FileImportDialog({ datasetId, close, imported }: {
 
   return <Overlay title={t('evals.file.title')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
-      <div className="eval-inline-fields">
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.file.format')}</span>
-          <Select size="sm" ariaLabel={t('evals.file.format')} value={format} onChange={value => setFormat(value as 'jsonl' | 'csv')}>
-            <option value="jsonl">{t('evals.file.formatJsonl')}</option>
-            <option value="csv">{t('evals.file.formatCsv')}</option>
-          </Select>
-        </div>
-        <label>{t('evals.file.promptField')}
-          <input className="input input-sm" value={promptCol} required onChange={event => setPromptCol(event.target.value)} />
-        </label>
-        <label>{t('evals.file.titleField')}
-          <input className="input input-sm" value={titleCol} onChange={event => setTitleCol(event.target.value)} />
-        </label>
-        <label>{t('evals.file.expectedField')}
-          <input className="input input-sm" value={expectedCol} onChange={event => setExpectedCol(event.target.value)} />
-        </label>
+      <div className="control-form-field">
+        <span className="control-form-label">{t('evals.file.format')}</span>
+        <Select size="sm" ariaLabel={t('evals.file.format')} value={format} onChange={value => setFormat(value as 'jsonl' | 'csv')}>
+          <option value="jsonl">{t('evals.file.formatJsonl')}</option>
+          <option value="csv">{t('evals.file.formatCsv')}</option>
+        </Select>
       </div>
       <label>{t('evals.file.pasteContent', { format: format.toUpperCase() })}
         <textarea className="textarea" rows={6} required value={content}
           placeholder={format === 'jsonl' ? '{"title":"Case 1","prompt":"Say hello","expectedOutput":"hello"}' : 'title,prompt,expectedOutput\nCase 1,Say hello,hello'}
           onChange={event => setContent(event.target.value)} />
       </label>
+      <details className="surface-disclosure">
+        <summary className="surface-disclosure-summary">
+          <span className="surface-disclosure-heading">
+            <span>{t('evals.file.mappingTitle')}</span>
+            <span className="control-muted">{[promptCol, titleCol, expectedCol].filter(Boolean).join(' · ')}</span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="surface-disclosure-body">
+          <div className="eval-inline-fields">
+            <label>{t('evals.file.promptField')}
+              <input className="input input-sm" value={promptCol} required onChange={event => setPromptCol(event.target.value)} />
+            </label>
+            <label>{t('evals.file.titleField')}
+              <input className="input input-sm" value={titleCol} onChange={event => setTitleCol(event.target.value)} />
+            </label>
+            <label>{t('evals.file.expectedField')}
+              <input className="input input-sm" value={expectedCol} onChange={event => setExpectedCol(event.target.value)} />
+            </label>
+          </div>
+        </div>
+      </details>
       {error && <p role="alert">{error}</p>}
       <DialogActions close={close} action="Add" busy={busy} disabled={busy || !content.trim()} />
     </form>

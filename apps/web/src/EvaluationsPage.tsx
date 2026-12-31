@@ -882,6 +882,20 @@ function CaseDialog({ datasetId, initial, close, saved }: {
     }
   }
 
+  const hasExtraCaseOptions = Boolean(
+    initial && (
+      initial.context?.trim()
+      || initial.expectedOutput?.trim()
+      || (initial.split && initial.split !== 'dev')
+      || (initial.severity && initial.severity !== 'normal')
+    ),
+  )
+  const caseOptionsSummary = [
+    split === 'holdout' ? t('evals.splitHoldout') : t('evals.splitDev'),
+    severity === 'core' ? t('evals.severityCore') : t('evals.severityNormal'),
+    ...(context.trim() || expectedOutput.trim() ? [t('evals.caseOptionsHasExtra')] : []),
+  ].join(' · ')
+
   return <Overlay title={initial ? t('evals.caseDialogEdit') : t('evals.caseDialogAdd')} close={close} className="eval-case-dialog">
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <label>{t('evals.caseTitleLabel')}
@@ -892,34 +906,45 @@ function CaseDialog({ datasetId, initial, close, saved }: {
         <textarea className="textarea" rows={3} value={prompt} required disabled={busy}
           placeholder={t('evals.casePromptPlaceholder')} onChange={event => setPrompt(event.target.value)} />
       </label>
-      <label>{t('evals.caseContextOptional')}
-        <textarea className="textarea" rows={2} value={context} disabled={busy}
-          placeholder={t('evals.caseContextPlaceholder')}
-          onChange={event => setContext(event.target.value)} />
-      </label>
-      <label>{t('evals.caseExpectedOptional')}
-        <textarea className="textarea" rows={2} value={expectedOutput} disabled={busy}
-          placeholder={t('evals.caseExpectedPlaceholder')}
-          onChange={event => setExpectedOutput(event.target.value)} />
-      </label>
-      <div className="eval-inline-fields">
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.caseSplitLabel')}</span>
-          <Select size="sm" ariaLabel={t('evals.caseSplitLabel')} value={split}
-            onChange={value => setSplit(value === 'holdout' ? 'holdout' : 'dev')}>
-            <option value="dev">{t('evals.splitDev')}</option>
-            <option value="holdout">{t('evals.splitHoldout')}</option>
-          </Select>
+      <details className="surface-disclosure" open={hasExtraCaseOptions}>
+        <summary className="surface-disclosure-summary">
+          <span className="surface-disclosure-heading">
+            <span>{t('evals.caseOptionsTitle')}</span>
+            <span className="control-muted">{caseOptionsSummary}</span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="surface-disclosure-body">
+          <label>{t('evals.caseContextOptional')}
+            <textarea className="textarea" rows={2} value={context} disabled={busy}
+              placeholder={t('evals.caseContextPlaceholder')}
+              onChange={event => setContext(event.target.value)} />
+          </label>
+          <label>{t('evals.caseExpectedOptional')}
+            <textarea className="textarea" rows={2} value={expectedOutput} disabled={busy}
+              placeholder={t('evals.caseExpectedPlaceholder')}
+              onChange={event => setExpectedOutput(event.target.value)} />
+          </label>
+          <div className="eval-inline-fields">
+            <div className="control-form-field">
+              <span className="control-form-label">{t('evals.caseSplitLabel')}</span>
+              <Select size="sm" ariaLabel={t('evals.caseSplitLabel')} value={split}
+                onChange={value => setSplit(value === 'holdout' ? 'holdout' : 'dev')}>
+                <option value="dev">{t('evals.splitDev')}</option>
+                <option value="holdout">{t('evals.splitHoldout')}</option>
+              </Select>
+            </div>
+            <div className="control-form-field">
+              <span className="control-form-label">{t('evals.caseSeverityLabel')}</span>
+              <Select size="sm" ariaLabel={t('evals.caseSeverityLabel')} value={severity}
+                onChange={value => setSeverity(value === 'core' ? 'core' : 'normal')}>
+                <option value="normal">{t('evals.severityNormal')}</option>
+                <option value="core">{t('evals.severityCore')}</option>
+              </Select>
+            </div>
+          </div>
         </div>
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.caseSeverityLabel')}</span>
-          <Select size="sm" ariaLabel={t('evals.caseSeverityLabel')} value={severity}
-            onChange={value => setSeverity(value === 'core' ? 'core' : 'normal')}>
-            <option value="normal">{t('evals.severityNormal')}</option>
-            <option value="core">{t('evals.severityCore')}</option>
-          </Select>
-        </div>
-      </div>
+      </details>
 
       <div className="eval-graders-section">
         <div className="eval-graders-head">
@@ -1293,6 +1318,15 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
     }
   }
 
+  const isolationLabel = isolation === 'temp_copy'
+    ? t('evals.isolationTempCopy')
+    : isolation === 'git_worktree'
+      ? t('evals.isolationGitWorktree')
+      : t('evals.isolationNone')
+  const advancedSummary = maxTotalTokens.trim()
+    ? t('evals.runAdvancedSummaryTokens', { trials, isolation: isolationLabel, concurrency: maxConcurrency, tokens: maxTotalTokens.trim() })
+    : t('evals.runAdvancedSummary', { trials, isolation: isolationLabel, concurrency: maxConcurrency })
+
   return <Overlay title={t('evals.startRunTitle')} close={close}>
     <form className="control-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="control-form-field">
@@ -1314,52 +1348,63 @@ function StartRunDialog({ datasets, initialDatasetId, workspace, workspaces, pro
           </optgroup>}
         </Select>
       </div>
-      <div className="control-form-field">
-        <span className="control-form-label">{t('chat.model')}</span>
-        <Select ariaLabel={t('chat.model')} value={modelKey} disabled={busy || availableModels.length === 0} onChange={setModelKey}>
-          {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-        </Select>
-      </div>
       <div className="eval-inline-fields">
+        <div className="control-form-field">
+          <span className="control-form-label">{t('chat.model')}</span>
+          <Select ariaLabel={t('chat.model')} value={modelKey} disabled={busy || availableModels.length === 0} onChange={setModelKey}>
+            {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </Select>
+        </div>
         <div className="control-form-field">
           <span className="control-form-label">{t('sidebar.workspaceLabel')}</span>
           <Select ariaLabel={t('sidebar.workspaceLabel')} value={selectedWorkspace} required disabled={busy} onChange={setSelectedWorkspace}>
             {workspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </Select>
         </div>
-        <label>{t('evals.trialsPerCase')}
-          <input className="input" type="number" min={1} max={10} value={trials} disabled={busy}
-            onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />
-        </label>
       </div>
-      <div className="eval-inline-fields">
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.judgeOverrideOptional')}</span>
-          <Select size="sm" ariaLabel={t('evals.judgeOverrideOptional')} value={judgeKey} disabled={busy} onChange={setJudgeKey}>
-            <option value="">{t('evals.judgeOverrideDefault')}</option>
-            {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </Select>
+      <details className="surface-disclosure" open={needsIsolation}>
+        <summary className="surface-disclosure-summary">
+          <span className="surface-disclosure-heading">
+            <span>{t('evals.runAdvancedTitle')}</span>
+            <span className="control-muted">{advancedSummary}</span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="surface-disclosure-body">
+          <div className="eval-inline-fields">
+            <label>{t('evals.trialsPerCase')}
+              <input className="input" type="number" min={1} max={10} value={trials} disabled={busy}
+                onChange={event => setTrials(Math.max(1, Math.min(10, Number(event.target.value) || 1)))} />
+            </label>
+            <div className="control-form-field">
+              <span className="control-form-label">{t('evals.workspaceIsolation')}</span>
+              <Select size="sm" ariaLabel={t('evals.workspaceIsolation')} value={isolation} disabled={busy}
+                onChange={value => setIsolation(value as EvalIsolationMode)}>
+                <option value="none">{t('evals.isolationNone')}</option>
+                <option value="temp_copy">{t('evals.isolationTempCopy')}</option>
+                <option value="git_worktree">{t('evals.isolationGitWorktree')}</option>
+              </Select>
+            </div>
+          </div>
+          <div className="control-form-field">
+            <span className="control-form-label">{t('evals.judgeOverrideOptional')}</span>
+            <Select size="sm" ariaLabel={t('evals.judgeOverrideOptional')} value={judgeKey} disabled={busy} onChange={setJudgeKey}>
+              <option value="">{t('evals.judgeOverrideDefault')}</option>
+              {availableModels.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </Select>
+          </div>
+          <div className="eval-inline-fields">
+            <label>{t('evals.maxConcurrency')}
+              <input className="input input-sm" type="number" min={1} max={4} value={maxConcurrency} disabled={busy}
+                onChange={event => setMaxConcurrency(Math.max(1, Math.min(4, Number(event.target.value) || 1)))} />
+            </label>
+            <label>{t('evals.tokenBudgetCap')}
+              <input className="input input-sm" type="number" min={1} placeholder={t('settings.unlimited')} value={maxTotalTokens} disabled={busy}
+                onChange={event => setMaxTotalTokens(event.target.value)} />
+            </label>
+          </div>
         </div>
-        <div className="control-form-field">
-          <span className="control-form-label">{t('evals.workspaceIsolation')}</span>
-          <Select size="sm" ariaLabel={t('evals.workspaceIsolation')} value={isolation} disabled={busy}
-            onChange={value => setIsolation(value as EvalIsolationMode)}>
-            <option value="none">{t('evals.isolationNone')}</option>
-            <option value="temp_copy">{t('evals.isolationTempCopy')}</option>
-            <option value="git_worktree">{t('evals.isolationGitWorktree')}</option>
-          </Select>
-        </div>
-      </div>
-      <div className="eval-inline-fields">
-        <label>{t('evals.maxConcurrency')}
-          <input className="input input-sm" type="number" min={1} max={4} value={maxConcurrency} disabled={busy}
-            onChange={event => setMaxConcurrency(Math.max(1, Math.min(4, Number(event.target.value) || 1)))} />
-        </label>
-        <label>{t('evals.tokenBudgetCap')}
-          <input className="input input-sm" type="number" min={1} placeholder={t('settings.unlimited')} value={maxTotalTokens} disabled={busy}
-            onChange={event => setMaxTotalTokens(event.target.value)} />
-        </label>
-      </div>
+      </details>
       {error && <p role="alert">{error}</p>}
       <DialogActions close={close} action="Create" busy={busy} disabled={busy || !datasetId} />
     </form>

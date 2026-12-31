@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
+import { BookOpen, ChevronDown, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, Automation, AutomationSchedule, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
@@ -386,11 +386,27 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
             defaultValue={initialSchedule?.kind === 'cron' ? initialSchedule.expression : '0 8 * * *'} required />
         </label>}
       </div>
-      {scheduleKind !== 'interval' && <label className="control-form-field">
-        <span className="control-form-label">{t('automations.timezoneOptional')}</span>
-        <input className="input" type="text" name="timezone" placeholder={t('automations.timezonePlaceholder')}
-          defaultValue={initialSchedule && 'timezone' in initialSchedule ? (initialSchedule.timezone ?? '') : ''} />
-      </label>}
+      {scheduleKind !== 'interval' && (() => {
+        const savedTz = initialSchedule && 'timezone' in initialSchedule ? (initialSchedule.timezone ?? '') : ''
+        return (
+          <details className="surface-disclosure" open={Boolean(savedTz)}>
+            <summary className="surface-disclosure-summary">
+              <span className="surface-disclosure-heading">
+                <span>{t('automations.timezoneDisclosureTitle')}</span>
+                <span className="control-muted">{savedTz || t('automations.timezoneLocalSummary')}</span>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="surface-disclosure-body">
+              <label className="control-form-field">
+                <span className="control-form-label">{t('automations.timezoneOptional')}</span>
+                <input className="input" type="text" name="timezone" placeholder={t('automations.timezonePlaceholder')}
+                  defaultValue={savedTz} />
+              </label>
+            </div>
+          </details>
+        )
+      })()}
       {profilesError && <p role="alert">{profilesError}</p>}
       <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} defaultValue={initial?.prompt} required /></label>
       <p className="control-muted">{t('automations.localHostHint')}</p>
