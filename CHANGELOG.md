@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
 ### Added
 
 - **Team Composer run-budget popover ([#231](https://github.com/wyf0931/pi-harness/issues/231))**: added a compact budget trigger chip immediately left of the Provider/Model picker in Team drafts and Team sessions (hidden for regular Agent chats) with slider controls for max duration and max total tokens, a collapsed **More limits** section for max delegations and max turns per worker, `No limit` stops, one-click **Reset** to team defaults, per-session override persistence via `POST /api/sessions` (`teamBudget`) and `POST /api/sessions/:id/team-budget`, read-only lock notice while a run is active, and responsive 390px layout.
@@ -423,7 +425,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Initial standalone macOS arm64 distribution archive, CLI installer, and self-updater (#54, F29).
 - Mermaid diagram preview with zoom/copy (#56, F30), chat file uploads and Library previews/downloads (#42–#44, #55).
 
-[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/wyf0931/pi-harness/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/wyf0931/pi-harness/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wyf0931/pi-harness/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wyf0931/pi-harness/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wyf0931/pi-harness/compare/v0.10.1...v0.11.0
