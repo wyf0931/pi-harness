@@ -6,42 +6,20 @@ import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, IconAction, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
+import { formatTeamBudgetSummary } from './TeamBudgetPicker.tsx'
 import { useToast } from './Toast.tsx'
 
-function formatBudgetSummary(budget?: TeamBudget) {
-  if (!budget) return undefined
-  const parts: string[] = []
-  if (budget.maxDurationMs !== undefined) {
-    const mins = Math.round(budget.maxDurationMs / 60_000)
-    parts.push(mins >= 1 ? `${mins}m` : `${Math.max(1, Math.round(budget.maxDurationMs / 1000))}s`)
-  }
-  if (budget.maxTotalTokens !== undefined) {
-    const tok = budget.maxTotalTokens
-    parts.push(tok >= 1_000_000 ? `${(tok / 1_000_000).toFixed(1)}M tok` : tok >= 1000 ? `${Math.round(tok / 1000)}k tok` : `${tok} tok`)
-  }
-  if (budget.maxDelegations !== undefined) parts.push(`${budget.maxDelegations} del`)
-  if (budget.maxChildTurns !== undefined) parts.push(`${budget.maxChildTurns} turns`)
-  return parts.length ? parts.join(' · ') : undefined
-}
-
-export function TeamsPage({ teams, profiles, added, removed, changed, startChat }: {
-  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; changed?: () => void; startChat?: (id: string) => void
+export function TeamsPage({ teams, profiles, added, removed, startChat, openDiscover }: {
+  teams: AgentTeam[]; profiles: AgentProfile[]; added: (team: AgentTeam) => void; removed?: (id: string) => void; startChat?: (id: string) => void; openDiscover?: () => void
 }) {
   const { t } = useI18n()
   const toast = useToast()
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [editor, setEditor] = useState<'new' | AgentTeam>()
   const [deleting, setDeleting] = useState<AgentTeam>()
   const loadExternal = useCallback(() => controls.externalAgents(false), [])
   const externalOverview = useLoad(loadExternal)
   const externalEngines = externalOverview.data?.engines ?? []
-  const registry = useRegistryDiscover({
-    kind: 'team',
-    enabled: view === 'discover',
-    onChanged: async () => { changed?.() },
-  })
   const profileName = (id: string) => {
     const builtin = profiles.find(profile => profile.id === id)
     if (builtin) return builtin.name
@@ -51,25 +29,23 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
   }
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('registry.discoverTeams') : t('teams.heading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('registry.teamsViewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
+      <h2>{t('teams.heading')}</h2>
+      <div className="control-actions">
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
+        <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />
       </div>
-      {view === 'discover'
-        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : <CollectionAction item="team" ariaLabel={t('teams.newTeam')} onClick={() => setEditor('new')} />}
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : <>
-      {!teams.length && <EmptyState
-        icon={<UsersRound size={22} />}
-        title={t('empty.teamsTitle')}
-        description={t('empty.teamsDesc')}
-        primaryAction={{ label: t('teams.newTeam'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setEditor('new') }}
-        secondaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
-      />}
+    {!teams.length && <EmptyState
+      icon={<UsersRound size={22} />}
+      title={t('empty.teamsTitle')}
+      description={t('empty.teamsDesc')}
+      primaryAction={{ label: t('teams.newTeam'), icon: <Plus size={15} aria-hidden="true" />, onClick: () => setEditor('new') }}
+      secondaryAction={openDiscover ? { label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: openDiscover } : undefined}
+    />}
       <div className="control-grid">
         {teams.map(team => <article className="control-card surface-card profile-card" key={team.id}>
           <div className="control-row">
@@ -96,8 +72,8 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
             {' · '}{t('teams.membersCount', { count: team.members.length })}
           </p>
           <p>{t('teams.leader')} · {profileName(team.leaderProfileId)}</p>
-          {formatBudgetSummary(team.budget) && (
-            <p className="control-muted">{t('teams.budgetSummary', { summary: formatBudgetSummary(team.budget)! })}</p>
+          {formatTeamBudgetSummary(team.budget) && (
+            <p className="control-muted">{t('teams.budgetSummary', { summary: formatTeamBudgetSummary(team.budget)! })}</p>
           )}
           <details className="profile-details">
             <summary>{t('teams.workflow')} <ChevronDown size={14} aria-hidden="true" /></summary>
@@ -109,7 +85,6 @@ export function TeamsPage({ teams, profiles, added, removed, changed, startChat 
           </details>
         </article>)}
       </div>
-    </>}
     {editor && <TeamDialog initial={editor === 'new' ? undefined : editor} profiles={profiles} externalEngines={externalEngines} close={() => setEditor(undefined)}
       saved={team => { added(team); setEditor(undefined); toast.success(t('toast.teamSaved')) }} />}
     {deleting && <DeleteDialog title={t('teams.deleteTeamTitle')} action="Delete"
@@ -266,37 +241,50 @@ function TeamDialog({ initial, profiles, externalEngines, close, saved }: {
         <label className="profile-basic-wide">{t('teams.workflowInstructions')}
           <textarea className="textarea" name="workflow" rows={2} maxLength={8000} defaultValue={initial?.workflow ?? ''} />
         </label>
-        <div className="team-budget-fields profile-basic-wide">
-          <div className="team-budget-grid">
-            <label>{t('teams.budgetMaxDuration')}
-              <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial
-                  ? (initial.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : '')
-                  : Math.round((DEFAULT_TEAM_BUDGET.maxDurationMs ?? 0) / 60_000)} />
-            </label>
-            <label>{t('teams.budgetMaxTokens')}
-              <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxTotalTokens ?? '') : (DEFAULT_TEAM_BUDGET.maxTotalTokens ?? '')} />
-            </label>
-            <label>{t('teams.budgetMaxDelegations')}
-              <input className="input" type="number" name="maxDelegations" min={1} max={100} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxDelegations ?? '') : (DEFAULT_TEAM_BUDGET.maxDelegations ?? '')} />
-            </label>
-            <label>{t('teams.budgetMaxChildTurns')}
-              <input className="input" type="number" name="maxChildTurns" min={1} max={200} step={1}
-                placeholder={t('teams.budgetOptionalPlaceholder')}
-                aria-describedby="team-budget-hint"
-                defaultValue={initial ? (initial.budget?.maxChildTurns ?? '') : (DEFAULT_TEAM_BUDGET.maxChildTurns ?? '')} />
-            </label>
+        <details className="surface-disclosure profile-basic-wide team-budget-disclosure" open={Boolean(initial?.budget)}>
+          <summary className="surface-disclosure-summary">
+            <span className="surface-disclosure-heading">
+              <span>{t('teams.budgetSectionTitle')}</span>
+              <span className="control-muted">
+                {initial
+                  ? (formatTeamBudgetSummary(initial.budget) ?? t('teams.budgetUnlimitedSummary'))
+                  : (formatTeamBudgetSummary(DEFAULT_TEAM_BUDGET) ?? t('teams.budgetDefaultSummary'))}
+              </span>
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="surface-disclosure-body team-budget-fields">
+            <div className="team-budget-grid">
+              <label>{t('teams.budgetMaxDuration')}
+                <input className="input" type="number" name="maxDurationMinutes" min={1} max={1440} step="any"
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial
+                    ? (initial.budget?.maxDurationMs !== undefined ? Math.round(initial.budget.maxDurationMs / 60_000) : '')
+                    : Math.round((DEFAULT_TEAM_BUDGET.maxDurationMs ?? 0) / 60_000)} />
+              </label>
+              <label>{t('teams.budgetMaxTokens')}
+                <input className="input" type="number" name="maxTotalTokens" min={1} max={100000000} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxTotalTokens ?? '') : (DEFAULT_TEAM_BUDGET.maxTotalTokens ?? '')} />
+              </label>
+              <label>{t('teams.budgetMaxDelegations')}
+                <input className="input" type="number" name="maxDelegations" min={1} max={100} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxDelegations ?? '') : (DEFAULT_TEAM_BUDGET.maxDelegations ?? '')} />
+              </label>
+              <label>{t('teams.budgetMaxChildTurns')}
+                <input className="input" type="number" name="maxChildTurns" min={1} max={200} step={1}
+                  placeholder={t('teams.budgetOptionalPlaceholder')}
+                  aria-describedby="team-budget-hint"
+                  defaultValue={initial ? (initial.budget?.maxChildTurns ?? '') : (DEFAULT_TEAM_BUDGET.maxChildTurns ?? '')} />
+              </label>
+            </div>
+            <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
           </div>
-          <p className="control-muted" id="team-budget-hint">{t('teams.budgetHint')}</p>
-        </div>
+        </details>
       </div>
       <section className="team-members" aria-labelledby="team-members-title">
         <h3 id="team-members-title">{t('teams.members')}</h3>

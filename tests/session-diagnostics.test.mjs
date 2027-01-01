@@ -246,7 +246,7 @@ test('Phase 1 (#200): session diagnostics, Failure Inbox anomalies, Harness Anal
   }
 })
 
-test('#204: inspect_session_trace reports Session Time & failed tool details, and delegate_agent blocks self-delegation', async () => {
+test('#204: inspect_session_trace reports Session Time & failed tool details, and #227 enforces delegation depth limit', async () => {
   // 1. Unit check: failedTools + Session Time in markdown
   const diag = analyzeSessionDiagnostics({
     sessionId: 99,
@@ -305,8 +305,8 @@ test('#204: inspect_session_trace reports Session Time & failed tool details, an
   assert.match(md, /## Failed Tool Calls \(1 shown of 1\)/)
   assert.match(md, /grep foo ~\/\.pi\/agent/)
 
-  // 2. Runtime check: delegate_agent blocks non-team self-delegation
-  const dir = await mkdtemp(join(tmpdir(), 'oma-self-del-'))
+  // 2. Runtime check: maxDelegationDepth=0 enforces hard depth limit before creating any child
+  const dir = await mkdtemp(join(tmpdir(), 'oma-depth-limit-'))
   const wsPath = join(dir, 'ws')
   await mkdir(wsPath, { recursive: true })
   await writeFile(join(wsPath, 'a.txt'), 'ok\n')
@@ -318,11 +318,20 @@ test('#204: inspect_session_trace reports Session Time & failed tool details, an
   })
   const profiles = manageProfiles(store)
   const modelManager = await configureModels(store)
-  const pi = await openPi(join(dir, 'state.sqlite'), () => [workspace], true, modelManager, store, async () => [], () => workspace.id)
+  const pi = await openPi(
+    join(dir, 'state.sqlite'),
+    () => [workspace],
+    true,
+    modelManager,
+    store,
+    async () => [],
+    () => workspace.id,
+    { maxDelegationDepth: 0 },
+  )
   try {
     const selfProfile = await profiles.add({
       name: 'Solo Agent',
-      description: 'Tries to self-delegate',
+      description: 'Hits delegation depth limit',
       instructions: 'Solo',
       skillIds: [],
       extensionIds: [],
@@ -336,12 +345,12 @@ test('#204: inspect_session_trace reports Session Time & failed tool details, an
     const delegateTool = agent.callable.find(tool => tool.name === 'delegate_agent')
     assert.ok(delegateTool)
     const res = await delegateTool.execute(
-      { agent: 'Solo Agent', task: 'Recurse onto myself' },
+      { agent: 'Solo Agent', task: 'Exceed max depth' },
       { conversationId: session.id, taskId: 1 },
       BACKGROUND_CONTEXT,
     )
     assert.equal(res.isError, true)
-    assert.match(res.output[0].text, /Self-delegation blocked/i)
+    assert.match(res.output[0].text, /Delegation depth limit reached \(0\/0\)/i)
   } finally {
     await pi.close()
     await rm(dir, { recursive: true, force: true })

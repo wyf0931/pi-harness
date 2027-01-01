@@ -4,7 +4,7 @@ import type { GitPanelProps, TopbarGitBadgeProps, WorktreePickerProps } from './
 import { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
-import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoice, ReplyUsage, Session, SessionStats, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
+import type { AgentProfile, AgentTeam, AssistantMessage, ContextUsage, ModelChoice, RegistryResourceKind, ReplyUsage, Session, SessionStats, ToolMessage, Workspace } from '../../../packages/protocol/index.ts'
 
 export type ControlPage = 'library' | 'teams' | 'profiles' | 'evaluations' | 'settings' | 'plugins' | 'automations'
 export type PluginTab = 'extensions' | 'skills' | 'integrations' | 'commands' | 'discover'
@@ -13,7 +13,10 @@ export type SettingsSection = 'general' | 'notifications' | 'conversation' | 'sa
 export type ControlProps = {
   page: ContentPage
   pluginTab: PluginTab
-  choosePluginTab: (tab: PluginTab) => void
+  discoverKind?: RegistryResourceKind
+  choosePluginTab: (tab: PluginTab, kind?: RegistryResourceKind) => void
+  openDiscover: (kind?: RegistryResourceKind) => void
+  openControlPage: (page: ContentPage, tab?: PluginTab) => void
   workspace: string
   workspaces: Workspace[]
   profiles: AgentProfile[]
@@ -60,7 +63,7 @@ type Slots = {
   'control.page': ControlProps
   'settings.dialog': { profiles: AgentProfile[]; workspaces: Workspace[]; turnLimits: TurnLimits; retryPolicy: RetryPolicy; guardrailPolicy: GuardrailPolicy; sandboxPolicy: SandboxPolicy; sandboxStatus: SandboxStatus; telemetry: TelemetrySettings; notifications: NotificationSettings; notificationsChanged: (next: NotificationSettings) => void; keepAwake: KeepAwakeSettings; keepAwakeChanged: (next: KeepAwakeSettings) => void; hostPlatform: string; busyEnter: BusyInputMode; busyEnterChanged: (mode: BusyInputMode) => void; canChooseWorkspaceFolder: boolean; initialSection?: SettingsSection; activeSessionsCount?: number; updateFocusNonce?: number; changed: () => void; skillDiscoveryChanged: () => void; close: () => void }
   'control.section': ControlProps
-  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill'> & { tab: Exclude<PluginTab, 'extensions' | 'commands' | 'discover'> }
+  'plugins.section': Pick<ControlProps, 'workspace' | 'skillDiscoveryRevision' | 'useSkill' | 'openDiscover'> & { tab: Exclude<PluginTab, 'extensions' | 'commands' | 'discover'> }
   'transcript.tool': { message: ToolMessage }
   'transcript.reply-actions': {
     sessionId: number

@@ -208,8 +208,12 @@ test('Chrome E2E: W1-4 Command Palette, W1-5 Studio vs Harness Lab & Settings, W
   const editor = page.locator('section.profile-full-editor')
   await editor.waitFor()
   assert.equal(await page.locator('dialog.profile-editor').count(), 0)
-  // Core Capabilities has 4 crisp tabs (not 8-tab modal)
-  assert.deepEqual(await editor.locator('.profile-cap-tabs').getByRole('tab').allTextContents(), ['Tools', 'Skills', 'MCP', 'Extensions'])
+  // Core Capabilities has 4 crisp tabs (with live selection counts from #225)
+  const capTabLabels = await editor.locator('.profile-cap-tabs').getByRole('tab').allTextContents()
+  assert.deepEqual(
+    capTabLabels.map(text => text.replace(/\d+$/, '').trim()),
+    ['Tools', 'Skills', 'MCP', 'Extensions'],
+  )
   await editor.getByLabel('Name', { exact: true }).fill('W1 Fullpage Agent')
   await editor.getByLabel('Description', { exact: true }).fill('Created in full-page editor')
   await editor.getByLabel('Agent instructions').fill('Be concise and accurate.')
@@ -267,6 +271,28 @@ test('Chrome E2E: W1-4 Command Palette, W1-5 Studio vs Harness Lab & Settings, W
   assert.ok(agentCards.length > 0 && agentCards.every(kind => kind === 'agent'), `Expected only agent cards, got ${JSON.stringify(agentCards)}`)
 
   await filterBar.getByRole('button', { name: /^All/ }).click()
+
+  // Registries button is accessible on All view with a resource-type switcher
+  const registriesBtn = discover.getByRole('button', { name: 'Registries', exact: true })
+  await registriesBtn.waitFor()
+  await registriesBtn.click()
+  const sourcesDialog = page.getByRole('dialog', { name: 'Manage registries', exact: true })
+  await sourcesDialog.waitFor()
+  await sourcesDialog.getByRole('combobox', { name: 'Resource type', exact: true }).waitFor()
+  await sourcesDialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await sourcesDialog.waitFor({ state: 'hidden' })
+
+  // Category pages have no duplicate Discover sub-tabs (Agents retains only Installed / Local CLIs)
+  await page.goto(host.url + '/?page=profiles')
+  const agentTabs = page.getByRole('tablist', { name: 'Agents views' })
+  await agentTabs.waitFor()
+  assert.deepEqual(await agentTabs.getByRole('tab').allTextContents(), ['Installed', 'Local CLIs'])
+  await page.goto(host.url + '/?page=teams')
+  await page.getByRole('heading', { name: 'Teams', exact: true }).waitFor()
+  assert.equal(await page.getByRole('tab', { name: 'Discover', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Browse Discover', exact: true }).first().click()
+  await discover.locator('.discover-filter-pill[data-kind="team"][aria-pressed="true"]').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('kind'), 'team')
 
   // 390px narrow screen check on Unified Discover Catalog & Command Palette
   await page.setViewportSize({ width: 390, height: 844 })

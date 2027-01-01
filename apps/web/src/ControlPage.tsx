@@ -98,7 +98,7 @@ const pluginTabs: readonly { id: PluginTab; labelKey: MessageKey }[] = [
   { id: 'discover', labelKey: 'plugins.tabDiscover' },
 ] as const
 
-function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, choosePluginTab, changed }: ControlProps) {
+function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, discoverKind, choosePluginTab, openDiscover, openControlPage, changed }: ControlProps) {
   const { t } = useI18n()
   const plugins = useUiPlugins()
   const id = useId()
@@ -123,13 +123,27 @@ function PluginPanels({ workspace, skillDiscoveryRevision, useSkill, pluginTab, 
     {tabs.map(({ id: tab }) => <div role="tabpanel" key={tab} id={`${id}-${tab}-panel`}
       aria-labelledby={`${id}-${tab}-tab`} hidden={tab !== active} tabIndex={0}>
       {tab === active && (tab === 'extensions' ? <Suspense fallback={<div className="control-list"><SkeletonList count={4} label={t('plugins.loadingExtensions')} /></div>}>
-          <ExtensionsPage workspace={workspace} />
+          <ExtensionsPage workspace={workspace} openDiscover={() => openDiscover('extension')} />
         </Suspense>
-        : tab === 'commands' ? <CommandsPage workspace={workspace} />
+        : tab === 'commands' ? <CommandsPage workspace={workspace} openDiscover={() => openDiscover('command')} />
         : tab === 'discover' ? <Suspense fallback={<div className="control-list"><SkeletonList count={4} label={t('discover.loading')} /></div>}>
-          <DiscoverCatalogPage workspace={workspace} onChanged={changed} />
+          <DiscoverCatalogPage
+            workspace={workspace}
+            initialKind={discoverKind}
+            revision={skillDiscoveryRevision}
+            onSelectKind={kind => choosePluginTab('discover', kind === 'all' ? undefined : kind)}
+            onOpenManage={kind => {
+              if (kind === 'agent') openControlPage('profiles')
+              else if (kind === 'team') openControlPage('teams')
+              else if (kind === 'mcp') openControlPage('plugins', 'integrations')
+              else if (kind === 'skill') openControlPage('plugins', 'skills')
+              else if (kind === 'extension') openControlPage('plugins', 'extensions')
+              else openControlPage('plugins', 'commands')
+            }}
+            onChanged={changed}
+          />
         </Suspense>
-        : <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill }} />)}
+        : <Slot name="plugins.section" props={{ tab, workspace, skillDiscoveryRevision, useSkill, openDiscover }} />)}
     </div>)}
   </>
 }

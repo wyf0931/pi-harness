@@ -1,5 +1,43 @@
 # 设计决策
 
+## 2026-12-31 · 收敛为单一统一 Discover 中心并消除分类页重复子标签页（#233）
+
+`261e0a9` 新增了聚合 6 类资源的顶层 `Plugins → Discover`（`DiscoverCatalogPage.tsx`），但保留了 `Extensions` / `Skills` / `MCP servers` / `Commands` / `Teams` / `Agents` 六个管理页内各自的 `Installed / Discover` 子标签页与双份状态机，导致导航层级重叠以及 `#230` 式的功能漂移（顶层缺少 `repo`、`installedNewer`、同名冲突提示、依赖摘要、`warnings/requiredEnv/skipped` 提示与 `skillDiscoveryRevision` 刷新，且 `All` 视图隐藏 `Registries` 按钮）。
+
+据此做出以下决策：
+
+1. **单一发现入口 + 管理页只管已安装**：保留 `Plugins → Discover` 作为 `agent / team / skill / mcp / extension / command` 六类资源的唯一发现/安装/升级/卸载/来源管理入口，支持 `?page=plugins&tab=discover&kind=<kind>` URL 深链预筛选；移除 6 个分类页内重复的 `Installed / Discover` 子标签页（`Agents` 仅保留语义独立的 `Installed / Local CLIs`），各页头与空态统一提供次级入口「浏览发现 / Browse Discover」跳转并预筛对应类型。
+2. **单一共享实现（零双份状态机）**：`RegistryDiscover.tsx` 收敛为共享卡片（`RegistryCatalogCard`）、状态提示格式化（`formatRegistryActionNotice`）、渐进披露确认弹窗（`RegistryConfirmDialog`）与来源管理弹窗（`RegistrySourcesDialog`）；`DiscoverCatalogPage.tsx` 作为唯一目录状态机（含竞态保护 `requestIdRef`、`skillDiscoveryRevision` 联动刷新），彻底移除未再使用的单页 `useRegistryDiscover` / `RegistryDiscover` / `RegistryDiscoverToolbar`。
+3. **来源管理全局可达与安装回环**：`All` 视图下同样始终显示 `Registries` 按钮，`RegistrySourcesDialog` 支持在 `All` 视图内按资源类型切换管理源；安装/升级成功后刷新管理状态，并在提示条内提供「前往{类型}」直达按钮。
+
+## 2026-12-31 · 拒绝将 `program.md` 平台化，收敛为按需实验循环技能 `autonomous-experiment-loop@1.0.0` 并修复官方角色路由漂移（#228）
+
+基于对官方 2 个 Team、`registry/agents.json` 全部相关成员、`registry/skills.json`、运行时护栏（`guardrails.ts`、`team.ts`、`evals.ts`）以及调研会话 `e8000749-3dc0-4986-aa00-6f5cb6fe0d7a`（`ai-one-person-lab`）的第一性原理审查，做出以下决策：
+
+1. **明确拒绝引入平台级 `program.md` 层（Non-Goal）**：仓库与工作台已有 `AGENTS.md`（协作规范）、`HANDBOOK.md`（项目事实源，`/handbook` 生成）、`PROGRESS.md`（单写入进度账本）、`teams.json`（流程/预算契约）、`guardrails.ts` / `team.ts`（代码级死循环与软着陆预算护栏）以及 **Evaluations / Harness² / GEPA**（Agent 指令/工具/预算优化闭环）。若再新增第 6 层项目根 `program.md`（及 UI 展示/只读保护/注入逻辑），将制造跨层重复漂移并与 GEPA 冲突，且 95% 的 `Chat`、常规缺陷修复与 0→1 交付用不上自治实验循环。
+2. **证据校准（调研会话复盘）**：`e8000749-3dc0-4986-aa00-6f5cb6fe0d7a` 的核心结论“可验证性决定自主闭环边界”成立（且红队子代理有效拦截了定义张力与二手混标），但会话实际未抓取 `karpathy/autoresearch` 的 `program.md` 原文；已抓取的 `README.md` 与 `sankalp` 博客均表明 `program.md` 本质上只是面向单一可自动评分目标的轻量 `"skill"` / 实验说明书，不应神化或泛化为通用元提示。
+3. **只补唯一真缺口——新增按需技能 `autonomous-experiment-loop@1.0.0`（Option B）**：
+   - 不改 `Product Delivery Studio@2.0.0` 与 `Engineering Squad@2.0.0` 的默认 workflow、预算与版本，也不污染 `/handbook`。
+   - 技能仅用于有自动评分指标的多轮实验优化（RAG 调参、性能/Bundle/延迟瘦身、ML 实验、警告清零等）；前置硬门禁要求先备齐自动评估器、可改/冻结边界与 Git 回滚分支。
+   - 内置 6 字段极简 `program.md` 模板（目标指标与防作弊护栏、Mutable vs Frozen 范围、预算与停止条件、Keep/Revert 与简单性准则、非入库 `results.tsv` 实验日志、探索阶段与完整性规则），链接而非复制 `AGENTS.md`/`HANDBOOK.md`/`PROGRESS.md`。
+   - 诚实边界：长循环存在指令漂移风险（Markdown 无法保证只读），必须配合 `git diff --name-only` 范围门禁、Host 沙箱/护栏与独立 Verifier（`QA & Eval Engineer`，Builder ≠ Verifier）。
+4. **顺手修复审查发现的 3 处 Registry 真实漂移（并同步 `teams.json` refs）**：
+   - `UI/UX Designer@1.4.1`：移除正文技能路由中残留的 `` `daisyui` ``；
+   - `Chief of Staff@2.0.1`：补齐 `recommendedSkills` 的按需路由节；
+   - `Inspector@1.3.1`：补齐 `recommendedSkills` 的按需路由节，并显式标明 Agent 优化走 **Evaluations / GEPA**；
+   - `coder@2.0.1`、`QA & Eval Engineer@2.0.1`、`Researcher@1.1.1`：按需挂载 `autonomous-experiment-loop`（`recommendedSkills` + 单行路由触发）。
+5. **Tier 2 平台化演进触发器（暂不实施）**：仅当使用 `autonomous-experiment-loop@1.0.0` 跑通 ≥2–3 个真实优化任务，并实证出现高频无人值守循环需求或 Agent 反复篡改冻结评估脚本时，才按 Shift-Left 原则在代码层补齐冻结文件 checksum 硬校验或 Automations 编排支持。
+
+## 2026-12-31 · 非 Team 受控自委派与 Depth-2 递归（保持 Team Hub-and-Spoke 单协调者不变式）（#227）
+
+1. **放开非 Team 自委派与受限递归**：`delegate_agent` 移除 #204 对非 Team 同 Profile 的一刀切封禁，改为对已启用 `delegate_agent` 的非 Team Profile 默认支持并行自委派与受限递归，消除“提示词允许并行子研究员但运行时拒绝”的契约撕裂，且不新增冗余 Profile 开关。
+2. **三道平台硬护栏替代无限递归风险**：
+   - 深度硬上限 `DEFAULT_MAX_DELEGATION_DEPTH = 2`（`Root 0 → Child 1 → Grandchild 2` 叶子，达到上限后不挂载 `delegate_agent`/`list_agents` 并在工具入口二次校验拒绝）；
+   - 原子每轮总委派数上限 `DEFAULT_MAX_SUBAGENT_DELEGATIONS = 12`（根会话 `SubagentDelegationBudget` 按 `LiveDoc.run.taskId` 分轮重置并按 `taskId` 幂等，防并行竞态与 `N^2` 扇出失控）；
+   - 子代理默认单分支轮次上限 `DEFAULT_SUBAGENT_MAX_TURNS = 40`（`turnLimits.team` 更小时取较小值），防止用户未配置全局 `turnLimits` 时单分支空转。
+3. **Team Worker 保持 Leaf-Only（防绕过 `teamRoster` 与 `teamBudget`）**：`configureChild` 通过 `isTeamContext = mode === 'team' || Boolean(parentInfo.teamLeader || parentInfo.teamRoster)` 强制 Team 成员及其由 Leader 派生的 Worker 不获得委派工具，守住 Hub-and-Spoke 单协调者不变式（需要并行多个 `Researcher` 时由 Leader 直接扇出，统一受 `teamBudget` 与 `TeamProgressTree` 管控）。
+4. **可观测性一致性**：`trace.ts` 跨递归层级共享 `usedSeats` 集合分配唯一 seat（`Researcher`、`Researcher (#2)`、`Researcher (#3)`），避免深层同名子会话碰撞丢汇总；Token 统计保持每条 Entry 仅计一次，产物归属复用 `session-files.ts` BFS 回溯链。
+
 ## 2026-12-29 · 陪伴式学习导师 `Learning Buddy`：三档自适应教学门禁、ZPD 认知盲区简报与零歧义一键安装（#223）
 
 1. **起点分级门禁优先于统一苏格拉底追问（Expertise Reversal Effect）**：对完全陌生的新领域（L0–L1）直接运行苏格拉底式猜谜会无限放大搜索空间与认知负荷。`adaptive-learning-companion@1.0.0` 强制先查 Memory / `learning/` 并诊断起点等级：新手走 **Primer 科普模式**（心智模型、核心流程、术语表、底层原则、Worked Examples、温和封闭校验），进阶走引导式练习 + `InteractiveCanvas`（强化 Storage Strength），熟手才进入严格苏格拉底与对抗性追问（ASCII 技能图、一次一问、严格升级、零阿谀）。

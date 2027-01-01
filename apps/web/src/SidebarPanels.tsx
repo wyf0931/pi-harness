@@ -329,7 +329,7 @@ function DeleteSessionDialog({ session, close, remove }: {
         <p className="control-muted">{t('git.deleteKeepWorktree', { path: session.worktree.path })}</p>
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="control-actions">
+      <div className="control-actions dialog-actions">
         <button className="btn btn-ghost" type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
         <button
           className="btn btn-error"

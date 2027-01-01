@@ -2,17 +2,24 @@ import type { Context } from '@earendil-works/chord/context'
 import { AgentDoc, defineExtension, defineTool } from '@earendil-works/pi-durable'
 import type { ConversationId, EntryRecord, ModelRef, Tx } from '@earendil-works/pi-durable'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { DEFAULT_PROFILE_TOOLS, parseExternalEngineId } from '../protocol/index.ts'
+import { DEFAULT_PROFILE_TOOLS, DEFAULT_TEAM_BUDGET, parseExternalEngineId } from '../protocol/index.ts'
 import type { AgentProfile, ExternalEngineId, StageModelChoice } from '../protocol/index.ts'
 import { appendRuntimeContext, buildRuntimeContextBlock } from './runtime-context.ts'
 import type { RuntimeClock } from './runtime-context.ts'
 
 export type DelegationMode = 'team' | 'subagent'
 
+/** Default maximum recursion depth for non-Team `delegate_agent` calls (0 = root, 1 = child, 2 = leaf grandchild). */
+export const DEFAULT_MAX_DELEGATION_DEPTH = 2
+/** Default maximum total delegated conversations per root turn/run for non-Team `delegate_agent` calls. */
+export const DEFAULT_MAX_SUBAGENT_DELEGATIONS = DEFAULT_TEAM_BUDGET.maxDelegations ?? 12
+/** Default max LLM turns per delegated subagent when no lower global/team limit is configured. */
+export const DEFAULT_SUBAGENT_MAX_TURNS = DEFAULT_TEAM_BUDGET.maxChildTurns ?? 40
+
 export type ChildConversationOptions = {
   /** Allow `ask_user` in an authorized Team orchestrator leader (forwarded to parent chat). */
   allowAskUser?: boolean
-  /** Allow `list_agents` and `delegate_agent` in an authorized Team orchestrator leader. */
+  /** Allow `list_agents` and `delegate_agent` in an authorized Team orchestrator leader or non-Team subagent below max depth. */
   allowSubagents?: boolean
   /** Never enabled for child/team/subagent sessions (defense in depth against privilege escalation). */
   allowAgentAdmin?: boolean
@@ -22,6 +29,8 @@ export type ChildConversationOptions = {
   allowedProfiles?: string[]
   /** Optional per-worker max LLM turns cap inherited from team budget. */
   maxChildTurns?: number
+  /** Optional max recursion depth cap for non-Team `delegate_agent` children. */
+  maxDelegationDepth?: number
   /**
    * Optional pre-validated `profile.defaultModel` override resolved before entering `tx`.
    * - `StageModelChoice`: use this model & optional thinkingLevel for the child conversation.
@@ -218,9 +227,16 @@ export function delegationExtension(
   resolveRoster?: (conversationId: ConversationId, context: Context) => Promise<readonly string[] | undefined>,
   resolveProfileModel?: (profile: AgentProfile) => Promise<StageModelChoice | null>,
   checkBudget?: (conversationId: ConversationId, taskId: number, context: Context) => Promise<string | undefined>,
-  resolveCaller?: (conversationId: ConversationId, context: Context) => Promise<{ profileId?: string; teamLeader?: boolean } | undefined>,
+  resolveCaller?: (conversationId: ConversationId, context: Context) => Promise<{
+    profileId?: string
+    teamLeader?: boolean
+    delegationDepth?: number
+    inTeam?: boolean
+  } | undefined>,
   externalBridge?: ExternalDelegationBridge,
+  options?: { maxDelegationDepth?: number },
 ) {
+  const maxDelegationDepth = options?.maxDelegationDepth ?? DEFAULT_MAX_DELEGATION_DEPTH
   async function scopedProfiles(conversationId: ConversationId, context: Context): Promise<AgentProfile[]> {
     const all = listProfiles()
     if (!resolveRoster) return all
@@ -260,7 +276,7 @@ export function delegationExtension(
       }),
       defineTool({
         name: 'delegate_agent',
-        description: 'Delegate a self-contained subtask to a specialized agent profile or an enabled local external CLI agent (e.g. Antigravity, Codex, Claude Code, Pi) in an isolated child session. Issue multiple delegate_agent calls in one turn to collaborate in parallel. Pass concise context packs and workspace file pointers instead of pasting full upstream documents.',
+        description: 'Delegate a self-contained subtask to a specialized agent profile, another isolated instance of the same agent profile (self-delegation for genuinely independent parallel branches or isolated context — never for trivial single-step tasks), or an enabled local external CLI agent (e.g. Antigravity, Codex, Claude Code, Pi). Issue multiple delegate_agent calls in one turn to collaborate in parallel. Recursion is bounded by depth and per-run delegation limits. Pass concise context packs and workspace file pointers instead of pasting full upstream documents.',
         parameters: obj({
           agent: str({ description: 'Target agent profile name/ID or enabled local CLI agent (e.g. "codex", "claude-code", "antigravity", "pi", or "external:codex"). Call list_agents first if unsure.' }),
           task: str({ description: 'Clear, self-contained task instructions, acceptance criteria, and expected deliverable for the subagent.' }),
@@ -270,6 +286,17 @@ export function delegationExtension(
         }),
         replay: 'safe',
         execute: async (args, api, context) => {
+          const caller = await resolveCaller?.(api.conversationId, context)
+          const callerDepth = caller?.delegationDepth ?? 0
+          if (!caller?.teamLeader && callerDepth >= maxDelegationDepth) {
+            return {
+              isError: true,
+              output: [{
+                type: 'text',
+                text: `Delegation depth limit reached (${callerDepth}/${maxDelegationDepth}). Complete this task directly without further delegation.`,
+              }],
+            }
+          }
           const budgetNotice = await checkBudget?.(api.conversationId, api.taskId, context)
           if (budgetNotice) {
             return {
@@ -391,17 +418,8 @@ export function delegationExtension(
               output: [{ type: 'text', text: `Unknown agent profile "${args.agent}". Available agents: ${available || 'none'}.` }],
             }
           }
-          const caller = await resolveCaller?.(api.conversationId, context)
-          if (caller?.profileId && caller.profileId === profile.id && !caller.teamLeader) {
-            return {
-              isError: true,
-              output: [{
-                type: 'text',
-                text: `Self-delegation blocked: agent "${profile.name}" cannot delegate to itself. Complete the task directly or delegate to a different specialized agent profile.`,
-              }],
-            }
-          }
           const role = args.role?.trim() || profile.name
+          const canChildDelegate = !caller?.teamLeader && !caller?.inTeam && callerDepth + 1 < maxDelegationDepth
           await prepareProfile?.(profile)
           const resolvedModel = resolveProfileModel ? await resolveProfileModel(profile) : undefined
           const child = await api.commit(async tx => {
@@ -409,7 +427,11 @@ export function delegationExtension(
             if (existing !== undefined) return existing.id
             const parentAgent = await tx.doc(AgentDoc, api.conversationId)
             const created = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } })
-            await configureChild(tx, api.conversationId, created.id, profile, parentAgent.model, role, 'subagent', { resolvedModel })
+            await configureChild(tx, api.conversationId, created.id, profile, parentAgent.model, role, 'subagent', {
+              resolvedModel,
+              allowSubagents: canChildDelegate,
+              maxDelegationDepth,
+            })
             return created.id
           }, context)
 

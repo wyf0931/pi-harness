@@ -274,7 +274,7 @@ test('Chrome Plugins → Extensions tab and Profile Extensions selector work end
     await page.goto(`${host.url}/?page=plugins`)
     const pluginTabs = page.getByRole('tablist', { name: 'Plugin sections' })
     await page.getByRole('heading', { name: 'Available extensions' }).waitFor()
-    assert.deepEqual(await pluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands'])
+    assert.deepEqual(await pluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands', 'Discover'])
     assert.equal(await pluginTabs.getByRole('tab', { name: 'Extensions', exact: true }).getAttribute('aria-selected'), 'true')
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'extensions')
     assert.equal(await page.getByRole('heading', { name: 'Management pages' }).count(), 0)

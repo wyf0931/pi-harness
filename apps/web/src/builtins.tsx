@@ -47,8 +47,65 @@ function WorkspacePicker({ workspaces, selected, onSelect }: { workspaces: Works
     value={selected} fallbackLabel={unavailable} groups={[{ options }]} onSelect={onSelect} />
 }
 
+function DelegationToolCard({ message }: { message: ToolMessage }) {
+  const { t } = useI18n()
+  const status = t(toolStatusKey[message.status])
+  const delegation = message.delegation
+  const titleLabel = formatToolSummary(message, t)
+  return <details className="tool-card delegation-tool-card">
+    <summary>
+      <span className="tool-label">{titleLabel}</span>
+      {delegation?.role && (
+        <span className="badge badge-xs badge-soft delegation-role-badge">{delegation.role}</span>
+      )}
+      {delegation?.external && (
+        <span className="badge badge-xs badge-soft team-progress-ext-badge">{t('externalAgents.cliBadge')}</span>
+      )}
+      {message.status !== 'done' && <span className="tool-status" data-status={message.status}>· {status}</span>}
+      <ChevronDown size={13} aria-hidden="true" />
+    </summary>
+    <div className="tool-detail delegation-tool-detail">
+      {delegation?.taskSummary && (
+        <p className="delegation-detail-line">
+          <span className="delegation-detail-label">{t('delegation.taskLabel')}</span>
+          <span>{delegation.taskSummary}</span>
+        </p>
+      )}
+      {delegation?.resultSummary && (
+        <p className="delegation-detail-line">
+          <span className="delegation-detail-label">{t('delegation.resultLabel')}</span>
+          <span>{delegation.resultSummary}</span>
+        </p>
+      )}
+      {!delegation?.resultSummary && message.status === 'running' && (
+        <p className="delegation-detail-hint">{t('delegation.runningInProgressHint')}</p>
+      )}
+      {!delegation?.resultSummary && message.status !== 'running' && !message.text && (
+        <p className="delegation-detail-hint">{t('chat.noOutput')}</p>
+      )}
+      <div className="delegation-raw-group">
+        {message.input && (
+          <details className="delegation-raw-disclosure">
+            <summary>{t('delegation.viewParameters')}</summary>
+            <pre>{message.input}</pre>
+          </details>
+        )}
+        {message.text && (
+          <details className="delegation-raw-disclosure">
+            <summary>{t('delegation.viewOutput')}</summary>
+            <pre>{message.text}</pre>
+          </details>
+        )}
+      </div>
+    </div>
+  </details>
+}
+
 function ToolCard({ message }: { message: ToolMessage }) {
   const { t } = useI18n()
+  if (message.name === 'delegate_agent') {
+    return <DelegationToolCard message={message} />
+  }
   const status = t(toolStatusKey[message.status])
   return <details className="tool-card">
     <summary>
@@ -127,11 +184,11 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'profiles', name: 'Agents', description: 'Create and manage reusable custom agents.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'profiles', props => props.page === 'profiles'
-      ? <ProfilesPage profiles={props.profiles} workspace={props.workspace} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} /> : null))
+      ? <ProfilesPage profiles={props.profiles} added={props.profileAdded} changed={props.changed} startChat={id => props.useProfile(id)} openDiscover={() => props.openDiscover('agent')} /> : null))
   } },
   { id: 'teams', name: 'Teams', description: 'Configure agents, handoffs, and team workflows.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'teams', props => props.page === 'teams'
-      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} changed={props.changed} startChat={id => props.useProfile('team:' + id)} /> : null))
+      ? <TeamsPage teams={props.teams} profiles={props.profiles} added={props.teamAdded} removed={props.teamRemoved} startChat={id => props.useProfile('team:' + id)} openDiscover={() => props.openDiscover('team')} /> : null))
   } },
   { id: 'evaluations', name: 'Evaluations', description: 'Manage evaluation datasets, graders, and persistent batch runs.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'evaluations', props => props.page === 'evaluations'
@@ -143,13 +200,13 @@ export const builtins: UiPluginDefinition[] = [
   } },
   { id: 'skills', name: 'Skills', description: 'Browse and load installed Pi and workspace skills.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('plugins.section', 'skills', props =>
-      props.tab === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} /> : null))
+      props.tab === 'skills' ? <SkillsPage workspace={props.workspace} revision={props.skillDiscoveryRevision} useSkill={props.useSkill} openDiscover={() => props.openDiscover('skill')} /> : null))
   } },
   { id: 'automations', name: 'Automation panel', description: 'Manage scheduled tasks.', apply(ctx) {
     ctx.effect(() => ctx.uiSlots.register('control.section', 'automations', props =>
       props.page === 'automations' ? <AutomationsPage workspace={props.workspace} workspaces={props.workspaces} profiles={props.profiles} openSession={props.openSession} changed={props.changed} /> : null))
   } },
   { id: 'integrations', name: 'Integrations panel', description: 'Manage MCP server configurations.', apply(ctx) {
-    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage /> : null))
+    ctx.effect(() => ctx.uiSlots.register('plugins.section', 'integrations', props => props.tab === 'integrations' ? <McpPage openDiscover={() => props.openDiscover('mcp')} /> : null))
   } },
 ]

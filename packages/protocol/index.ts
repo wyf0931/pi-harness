@@ -349,6 +349,7 @@ export type WorkspaceFilePreview = {
 }
 export type Session = {
   team?: ProfileRef
+  teamBudget?: TeamBudget
   profile?: ProfileRef
   id: number
   title: string
@@ -384,6 +385,16 @@ export type DesktopActivity = {
   total: number
   items: DesktopActivityItem[]
 }
+export type ToolMessageDelegation = {
+  agent: string
+  role?: string
+  taskSummary?: string
+  resultSummary?: string
+  conversationId?: number
+  external?: true
+  engineId?: ExternalEngineId
+  externalSessionId?: string
+}
 export type ToolMessage = {
   id: string
   kind: 'tool'
@@ -395,6 +406,7 @@ export type ToolMessage = {
   artifactId?: number
   input?: string
   text: string
+  delegation?: ToolMessageDelegation
 }
 /**
  * Token usage for one reply turn or a whole conversation.
@@ -583,13 +595,18 @@ export type TeamProgressNode = {
   kind: 'member' | 'leader'
   role: string
   profileName: string
-  status: 'waiting' | 'running' | 'done' | 'failed'
+  status: 'waiting' | 'running' | 'done' | 'failed' | 'aborted'
+  parentId?: string
+  depth?: number
+  conversationId?: number
   external?: true
   engineId?: ExternalEngineId
   deliverable?: string
   currentTool?: string
   currentActivity?: string
   taskSummary?: string
+  resultSummary?: string
+  error?: string
   steps?: number
   startedAt?: number
   finishedAt?: number
@@ -611,6 +628,14 @@ export type TeamProgress = {
   budgetExceededReason?: string
   nodes: TeamProgressNode[]
 }
+export type DelegationProgress = {
+  status: 'working' | 'finished' | 'failed' | 'aborted'
+  traceRunId?: string
+  startedAt?: number
+  lastActivityAt?: number
+  totalTokens?: number
+  nodes: TeamProgressNode[]
+}
 export type Snapshot = {
   queue: QueuedInput[]
   messages: Message[]
@@ -620,6 +645,7 @@ export type Snapshot = {
   stats?: SessionStats
   stageRouting?: SessionStageRouting
   teamProgress?: TeamProgress
+  delegationProgress?: DelegationProgress
   before?: number
   busy: boolean
   partial: string
@@ -1274,10 +1300,10 @@ export type TeamBudget = {
   maxChildTurns?: number
 }
 export const DEFAULT_TEAM_BUDGET: TeamBudget = {
-  maxDurationMs: 20 * 60_000,
-  maxTotalTokens: 2_000_000,
+  maxDurationMs: 30 * 60_000,
+  maxTotalTokens: 10_000_000,
   maxDelegations: 12,
-  maxChildTurns: 40,
+  maxChildTurns: 100,
 }
 export type TeamMember = { profileId: string; role: string; artifact: string; handoff: string }
 export type TeamInput = {

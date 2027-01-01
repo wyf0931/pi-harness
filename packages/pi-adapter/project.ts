@@ -3,7 +3,9 @@ import { ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ConversationView, EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import { TeamArtifactEntry, TeamRunEntry } from './team.ts'
 import { DEFAULT_RETRY_POLICY } from '../protocol/index.ts'
-import type { CommandRun, ContextUsage, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, TeamProgress, ToolApprovalMessage, ToolMessage } from '../protocol/index.ts'
+import type { CommandRun, ContextUsage, DelegationProgress, Message, QueuedInput, ReplyUsage, SessionStageRouting, SessionStats, Snapshot, TeamProgress, ToolApprovalMessage, ToolMessage, ToolMessageDelegation } from '../protocol/index.ts'
+import { delegationDetailsOf } from './delegation.ts'
+import type { DelegationDetails } from './delegation.ts'
 import { redactOutput, redactToolInput, redactTextFields, sensitiveField } from './redaction.ts'
 import { modelUsage } from './trace.ts'
 import { artifactFrom } from './artifacts.ts'
@@ -41,6 +43,61 @@ const toolActions: Record<string, readonly [string, string?]> = {
   search_memory: ['Search memory', 'query'], read_memory: ['Read memory', 'id'],
   save_memory: ['Save memory', 'title'], delete_memory: ['Delete memory', 'id'],
   list_agents: ['List agents'], delegate_agent: ['Delegate to', 'agent'], ask_user: ['Ask user'],
+}
+
+function extractDelegationLine(raw: unknown, maxLen = 140): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const cleaned = raw.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/gi, '')
+  const line = cleaned
+    .split(/\r?\n/)
+    .map(item => item.trim())
+    .find(item => item.length > 0 && !/^(Context from parent|Assigned task:|Return your result|\[External CLI:)/i.test(item))
+  if (!line) return undefined
+  const redacted = redactTextFields(line).replace(/\s+/g, ' ').trim()
+  if (!redacted) return undefined
+  return redacted.length > maxLen ? redacted.slice(0, maxLen - 1) + '…' : redacted
+}
+
+function buildToolDelegation(args: Record<string, unknown>, details?: DelegationDetails): ToolMessageDelegation {
+  const rawAgent = details?.profileName ?? (typeof args.agent === 'string' ? args.agent : '')
+  const agent = extractDelegationLine(rawAgent, 80) ?? 'Agent'
+  const rawRole = details?.role ?? (typeof args.role === 'string' ? args.role : '')
+  const roleCandidate = extractDelegationLine(rawRole, 80)
+  const role = roleCandidate && roleCandidate !== agent ? roleCandidate : undefined
+  const taskSummary = extractDelegationLine(args.task, 140)
+  return {
+    agent,
+    ...(role ? { role } : {}),
+    ...(taskSummary ? { taskSummary } : {}),
+    ...(details?.conversationId !== undefined ? { conversationId: details.conversationId } : {}),
+    ...(details?.external ? { external: true as const } : {}),
+    ...(details?.engineId ? { engineId: details.engineId } : {}),
+    ...(details?.externalSessionId ? { externalSessionId: details.externalSessionId } : {}),
+  }
+}
+
+function mergeToolDelegation(
+  existing: ToolMessageDelegation | undefined,
+  details: DelegationDetails | undefined,
+  resultText: string,
+): ToolMessageDelegation | undefined {
+  if (!existing && !details) return undefined
+  const agent = details?.profileName
+    ? (extractDelegationLine(details.profileName, 80) ?? existing?.agent ?? 'Agent')
+    : (existing?.agent ?? 'Agent')
+  const roleCandidate = details?.role ? extractDelegationLine(details.role, 80) : existing?.role
+  const role = roleCandidate && roleCandidate !== agent ? roleCandidate : undefined
+  const resultSummary = extractDelegationLine(resultText, 160) ?? existing?.resultSummary
+  return {
+    agent,
+    ...(role ? { role } : {}),
+    ...(existing?.taskSummary ? { taskSummary: existing.taskSummary } : {}),
+    ...(resultSummary ? { resultSummary } : {}),
+    ...(details?.conversationId !== undefined ? { conversationId: details.conversationId } : existing?.conversationId !== undefined ? { conversationId: existing.conversationId } : {}),
+    ...(details?.external || existing?.external ? { external: true as const } : {}),
+    ...(details?.engineId ? { engineId: details.engineId } : existing?.engineId ? { engineId: existing.engineId } : {}),
+    ...(details?.externalSessionId ? { externalSessionId: details.externalSessionId } : existing?.externalSessionId ? { externalSessionId: existing.externalSessionId } : {}),
+  }
 }
 
 function toolSummary(name: string, args: Record<string, unknown>) {
@@ -231,6 +288,9 @@ export function projectEntries(
           // Omit internal reasoning/thinking blocks and noisy shell tool steps from the chat transcript.
           if (call.type !== 'toolCall' || isHiddenTranscriptTool(call.name)) continue
           const progress = live?.tools?.find(slot => slot.callId === call.id)
+          const liveDetails = call.name === 'delegate_agent'
+            ? delegationDetailsOf((progress as { details?: unknown } | undefined)?.details)
+            : undefined
           const tool: ToolMessage = {
             id: `${id}:${call.id}`, kind: 'tool', name: call.name, callId: call.id,
             summary: toolSummary(call.name, call.arguments),
@@ -241,6 +301,7 @@ export function projectEntries(
               : progress?.status === 'waiting' || progress?.status === 'sleeping' ? 'waiting'
               : live?.runFailure?.reason === 'aborted' && live.runFailure.first !== undefined && entry.id >= live.runFailure.first
                 ? 'stopped' : 'unknown',
+            ...(call.name === 'delegate_agent' ? { delegation: buildToolDelegation(call.arguments, liveDetails) } : {}),
           }
           messages.push(tool)
           tools.set(call.id, tool)
@@ -249,15 +310,32 @@ export function projectEntries(
       if (message.role === 'toolResult') {
         if (isHiddenTranscriptTool(message.toolName)) continue
         const stopped = ToolResultEntry.is(entry) && entry.data?.diagnostics.some(item => item.code === 'aborted')
+        const rawText = textOf(message.content)
+        const resultDetails = message.toolName === 'delegate_agent'
+          ? delegationDetailsOf((message as { details?: unknown }).details)
+          : undefined
         const result = {
           kind: 'tool' as const, name: message.toolName,
           status: stopped ? 'stopped' as const : message.isError ? 'error' as const : 'done' as const,
-          text: redactOutput(textOf(message.content), true),
+          text: redactOutput(rawText, true),
           artifactId: artifactFrom(entry) ? entry.id : undefined,
         }
         const call = tools.get(message.toolCallId)
-        if (call) Object.assign(call, result)
-        else messages.push({ id, ...result, callId: message.toolCallId, resultOnly: true, summary: toolSummary(message.toolName, {}) })
+        if (call) {
+          Object.assign(call, result)
+          if (message.toolName === 'delegate_agent') {
+            call.delegation = mergeToolDelegation(call.delegation, resultDetails, rawText)
+          }
+        } else {
+          const delegation = message.toolName === 'delegate_agent'
+            ? mergeToolDelegation(undefined, resultDetails, rawText)
+            : undefined
+          messages.push({
+            id, ...result, callId: message.toolCallId, resultOnly: true,
+            summary: toolSummary(message.toolName, {}),
+            ...(delegation ? { delegation } : {}),
+          })
+        }
       }
     }
   }
@@ -291,6 +369,7 @@ export function projectView(
   teamProgress?: TeamProgress,
   usageOverride?: ReplyUsage,
   toolApprovals?: ReadonlyMap<string, Readonly<ToolApprovalRecord>>,
+  delegationProgress?: DelegationProgress,
 ): Snapshot {
   const live = view.docs['pi.live'] as LiveState | undefined
   const retry = live?.generation?.retry
@@ -308,6 +387,7 @@ export function projectView(
     ...(stats ? { stats } : {}),
     ...(stageRouting ? { stageRouting } : {}),
     ...(teamProgress ? { teamProgress } : {}),
+    ...(delegationProgress ? { delegationProgress } : {}),
     queue: projectInbox(view.docs['pi.inbox'] as InboxState | undefined),
     before: view.before,
     busy: Boolean(live?.run) || team === 'working',

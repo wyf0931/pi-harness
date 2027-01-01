@@ -602,24 +602,24 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     assert.doesNotMatch(await presetDialog.innerText(), /\bevals\.[a-zA-Z]+\b/)
     await presetDialog.getByRole('button', { name: '关闭对话框' }).click()
 
-    // Check Plugin tabs in Chinese: concise outer tabs and Available/Discover headings on all four pages
+    // Check Plugin tabs in Chinese: 5 outer tabs (with unified Discover), no duplicate inner Installed/Discover tabs
     await page.getByRole('navigation', { name: '功能导航' }).getByRole('button', { name: '插件', exact: true }).click()
     const zhPluginTabs = page.getByRole('tablist', { name: '插件分区' })
     assert.deepEqual(await zhPluginTabs.getByRole('tab').allTextContents(), ['扩展', '技能', 'MCP 服务器', '命令', '发现'])
-    for (const [tabLabel, installedHeading, discoverHeading] of [
-      ['扩展', '可用扩展', '发现扩展'],
-      ['技能', '可用技能', '发现技能'],
-      ['MCP 服务器', '可用 MCP 服务器', '发现 MCP 服务器'],
-      ['命令', '可用命令', '发现命令'],
+    for (const [tabLabel, installedHeading] of [
+      ['扩展', '可用扩展'],
+      ['技能', '可用技能'],
+      ['MCP 服务器', '可用 MCP 服务器'],
+      ['命令', '可用命令'],
     ]) {
       await zhPluginTabs.getByRole('tab', { name: tabLabel, exact: true }).click()
       const panel = page.getByRole('tabpanel', { name: tabLabel })
       await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
-      await panel.getByRole('tab', { name: '发现', exact: true }).click()
-      await panel.getByRole('heading', { name: discoverHeading, exact: true }).waitFor()
-      await panel.getByRole('tab', { name: '已安装', exact: true }).click()
-      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
+      assert.equal(await panel.getByRole('tab', { name: '发现', exact: true }).count(), 0)
+      assert.equal(await panel.getByRole('button', { name: '浏览发现', exact: true }).count() >= 1, true)
     }
+    await zhPluginTabs.getByRole('tab', { name: '发现', exact: true }).click()
+    await page.getByRole('tabpanel', { name: '发现' }).getByRole('heading', { name: '发现目录', exact: true }).waitFor()
 
     // Verify 390px narrow layout in Chinese has no horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 })
@@ -637,20 +637,20 @@ test('Chrome switches i18n between English (default) and Simplified Chinese with
     await settingsRestored.getByRole('button', { name: 'Close dialog' }).click()
     const enPluginTabs = page.getByRole('tablist', { name: 'Plugin sections' })
     assert.deepEqual(await enPluginTabs.getByRole('tab').allTextContents(), ['Extensions', 'Skills', 'MCP servers', 'Commands', 'Discover'])
-    for (const [tabLabel, installedHeading, discoverHeading] of [
-      ['Extensions', 'Available extensions', 'Discover extensions'],
-      ['Skills', 'Available skills', 'Discover skills'],
-      ['MCP servers', 'Available MCP servers', 'Discover MCP servers'],
-      ['Commands', 'Available commands', 'Discover commands'],
+    for (const [tabLabel, installedHeading] of [
+      ['Extensions', 'Available extensions'],
+      ['Skills', 'Available skills'],
+      ['MCP servers', 'Available MCP servers'],
+      ['Commands', 'Available commands'],
     ]) {
       await enPluginTabs.getByRole('tab', { name: tabLabel, exact: true }).click()
       const panel = page.getByRole('tabpanel', { name: tabLabel })
       await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
-      await panel.getByRole('tab', { name: 'Discover', exact: true }).click()
-      await panel.getByRole('heading', { name: discoverHeading, exact: true }).waitFor()
-      await panel.getByRole('tab', { name: 'Installed', exact: true }).click()
-      await panel.getByRole('heading', { name: installedHeading, exact: true }).waitFor()
+      assert.equal(await panel.getByRole('tab', { name: 'Discover', exact: true }).count(), 0)
+      assert.equal(await panel.getByRole('button', { name: 'Browse Discover', exact: true }).count() >= 1, true)
     }
+    await enPluginTabs.getByRole('tab', { name: 'Discover', exact: true }).click()
+    await page.getByRole('tabpanel', { name: 'Discover' }).getByRole('heading', { name: 'Discover catalog', exact: true }).waitFor()
     await page.getByRole('button', { name: 'Back to chat' }).click()
     assert.equal(await page.locator('.welcome').textContent(), 'What shall we work on?')
   } finally {

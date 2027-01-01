@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { ArrowLeft, Brain, ChevronDown, MessageSquarePlus, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, Brain, ChevronDown, Compass, MessageSquarePlus, Pencil, RotateCcw, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID, NEW_AGENT_DEFAULT_TOOLS, PROFILE_TOOLS } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, MemoryDiscoveryMode, ProfileTool, ProfileWorktreeDefault, SandboxSettingsResponse, StageModelChoice } from '../../../packages/protocol/index.ts'
 import { api } from './api.ts'
@@ -12,7 +12,6 @@ import { ExternalAgentsTab } from './ExternalAgentsTab.tsx'
 import { useHarnessLab } from './plugins.tsx'
 import { groupProfileExtensions, groupProfileMcpServers, groupProfileSkills, groupProfileTools, profileToolLabelKey } from './profile-tools.ts'
 import type { ProfileExtensionGroupId, ProfileMcpGroupId, ProfileSkillGroupId, ProfileToolGroupId } from './profile-tools.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select } from './SelectMenu.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { useToast } from './Toast.tsx'
@@ -60,22 +59,16 @@ function routingSummaryKey(profile: AgentProfile): MessageKey {
   return profile.stageRouting?.enabled ? 'profiles.summaryRoutingOn' : 'profiles.summaryRoutingOff'
 }
 
-export function ProfilesPage({ profiles, workspace, added, changed, startChat }: {
-  profiles: AgentProfile[]; workspace?: string; added: (profile: AgentProfile) => void; changed?: () => void; startChat?: (id: string) => void
+export function ProfilesPage({ profiles, added, changed, startChat, openDiscover }: {
+  profiles: AgentProfile[]; added: (profile: AgentProfile) => void; changed?: () => void; startChat?: (id: string) => void; openDiscover?: () => void
 }) {
   const { t } = useI18n()
   const toast = useToast()
-  const [view, setView] = useState<'installed' | 'local' | 'discover'>('installed')
+  const [view, setView] = useState<'installed' | 'local'>('installed')
   const [editor, setEditor] = useState<'new' | AgentProfile>()
   const [memoryProfile, setMemoryProfile] = useState<AgentProfile>()
   const [deleting, setDeleting] = useState<AgentProfile>()
   const sandbox = useLoad(api.sandboxSettings)
-  const registry = useRegistryDiscover({
-    kind: 'agent',
-    workspace,
-    enabled: view === 'discover',
-    onChanged: async () => { changed?.() },
-  })
   if (editor) {
     return <div className="control-list">
       <ProfileFullEditor
@@ -93,11 +86,9 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
     </div>
   }
 
-  const heading = view === 'discover'
-    ? t('registry.discoverAgents')
-    : view === 'local'
-      ? t('externalAgents.heading')
-      : t('profiles.heading')
+  const heading = view === 'local'
+    ? t('externalAgents.heading')
+    : t('profiles.heading')
   return <div className="control-list">
     <div className="control-heading">
       <div className="skills-heading-group">
@@ -105,16 +96,20 @@ export function ProfilesPage({ profiles, workspace, added, changed, startChat }:
         <div className="app-tabs" role="tablist" aria-label={t('registry.profilesViewsAria')}>
           <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
           <button type="button" role="tab" aria-selected={view === 'local'} onClick={() => setView('local')}>{t('externalAgents.tabLocalClis')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
         </div>
       </div>
-      {view === 'discover'
-        ? <div className="control-actions"><RegistryDiscoverToolbar controller={registry} /></div>
-        : view === 'installed'
-          ? <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />
-          : null}
+      {view === 'installed' && (
+        <div className="control-actions">
+          {openDiscover && (
+            <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+              <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+            </button>
+          )}
+          <CollectionAction item="profile" ariaLabel={t('profiles.newProfile')} onClick={() => setEditor('new')} />
+        </div>
+      )}
     </div>
-    {view === 'discover' ? <RegistryDiscover controller={registry} /> : view === 'local' ? <ExternalAgentsTab /> : <div className="control-grid">
+    {view === 'local' ? <ExternalAgentsTab /> : <div className="control-grid">
       {profiles.map(profile => {
         const sandboxSummary = formatSandboxOverrideSummary(sandbox.data?.policy.profileOverrides[profile.id], t)
         return <article className="control-card surface-card profile-card" key={profile.id}>

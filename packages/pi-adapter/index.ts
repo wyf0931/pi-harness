@@ -9,14 +9,14 @@ import type { Context } from '@earendil-works/chord/context'
 import {
   AgentDoc, configure, InboxDoc, LiveDoc, createRegistry, defineDoc, defineDocFamily, defineExtension, defineTool, GenerationTask, Harness, hook, section,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, DocumentReader, EntryId, EntryRecord, LiveState, SubmissionId, TaskGraph, UserInput } from '@earendil-works/pi-durable'
 import { obj, oneOf, opt } from '@earendil-works/pi-schema'
 import { openSqliteStorage } from './sqlite.ts'
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode'
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search'
 import { CodingTools } from '@earendil-works/pi-durable/tools'
 import { AGENT_ADMIN_TOOLS, AUXILIARY_MODEL_KINDS, DEFAULT_AGENT_PROFILE, DEFAULT_GUARDRAIL_POLICY, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_TOOLS, DEFAULT_RETRY_POLICY, DEFAULT_TOOL_APPROVAL_MODE, THINKING_LEVELS } from '../protocol/index.ts'
-import type { AgentProfile, AnomalySessionSummary, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
+import type { AgentProfile, AnomalySessionSummary, DelegationProgress, DesktopNotificationEvent, DesktopNotificationEventKind, ExternalEngineId, ProjectCostReport, ReplyUsage, SessionDiagnosticReport, StageModelChoice, ChatUpload, CreateSessionWorktreeInput, DesktopActivityItem, EvalFeedbackCandidate, EvalHarnessSnapshot, QueueAction, ReplyFeedback, ReplyVote, RetryPolicy, Session, SessionActivity, SessionModelChoice, SessionGitPushResult, SessionGitStatus, SessionStats, Skill, Snapshot, TeamBudget, TeamProgress, ToolApprovalDecisionInput, UsageDimension, UsageRange, UsageReport, UserQuestionReplyInput, WorkspaceDetails, WorkspaceGitInfo, WorktreeRemovalResult } from '../protocol/index.ts'
 import { redactTextFields } from './redaction.ts'
 import { createEvalManager } from './evals.ts'
 import type { EvalManager, EvalRuntimeBridge } from './evals.ts'
@@ -31,7 +31,13 @@ import { artifactExtension } from './artifacts.ts'
 import { agentManagementExtension } from './agent-management.ts'
 import { automationToolsExtension, type AutomationToolsController } from './automation-tools.ts'
 import { createBuiltinToolExtensions } from './builtin-tools.ts'
-import { delegationDetailsFrom, delegationExtension } from './delegation.ts'
+import {
+  DEFAULT_MAX_DELEGATION_DEPTH,
+  DEFAULT_MAX_SUBAGENT_DELEGATIONS,
+  DEFAULT_SUBAGENT_MAX_TURNS,
+  delegationDetailsFrom,
+  delegationExtension,
+} from './delegation.ts'
 import type { ChildConversationSetup, ExternalDelegationBridge } from './delegation.ts'
 import { ExternalAgentRunEntry, ExternalAgentStepEntry, ExternalAgentsManager } from './external-agents/index.ts'
 import type { ExternalAgentDriver, LiveExternalChildState } from './external-agents/index.ts'
@@ -50,7 +56,7 @@ import type { UsageConversationInput } from './usage-stats.ts'
 import { analyzeSessionDiagnostics, summarizeAnomalySession } from './session-diagnostics.ts'
 import type { DiagnosticConversationInput } from './session-diagnostics.ts'
 import { createSessionFiles, createWorktreeValidationCache } from './session-files.ts'
-import { createTeamTelemetryProjector } from './team-telemetry.ts'
+import { createTeamTelemetryProjector, hasDelegationCall } from './team-telemetry.ts'
 import { estimateContextUsage } from './context-usage.ts'
 import { trackModelTiming } from './model-timing.ts'
 import { uploadedFiles } from './chat-uploads.ts'
@@ -103,6 +109,8 @@ export type PiRuntimeOptions = {
   }
   clock?: RuntimeClock
   toolApprovalTtlMs?: number
+  maxDelegationDepth?: number
+  maxSubagentDelegations?: number
   externalAgentDrivers?: readonly ExternalAgentDriver[]
   externalAgentsEnv?: NodeJS.ProcessEnv
   externalAgentsHomeDir?: string
@@ -151,11 +159,20 @@ type SessionInfoData = Omit<Session, 'id' | 'originalWorkspace'> & {
   teamRoster?: string[]
   teamMaxChildTurns?: number
   maxChildTurns?: number
+  delegationDepth?: number
   externalEngineId?: ExternalEngineId
 }
 const SessionInfo = defineDoc<SessionInfoData>({
   kind: 'app.session', scope: 'conversation', version: 1, history: 'latest',
   fork: 'initial', checkpointWhen: () => false, initial: () => ({ workspace: '', title: 'New session' }),
+})
+
+const SubagentDelegationBudget = defineDoc<{
+  rootRunTaskId?: number
+  delegationTaskIds: number[]
+}>({
+  kind: 'app.subagent-budget', scope: 'conversation', version: 1, history: 'latest',
+  fork: 'initial', checkpointWhen: () => false, initial: () => ({ delegationTaskIds: [] }),
 })
 
 const MessageFeedback = defineDocFamily<{ record?: ReplyFeedback }, null>({
@@ -474,6 +491,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (!choice) return null
     return await modelManager.available(choice) ? choice : null
   }
+  const maxDelegationDepth = runtime?.maxDelegationDepth ?? DEFAULT_MAX_DELEGATION_DEPTH
+  const maxSubagentDelegations = runtime?.maxSubagentDelegations ?? DEFAULT_MAX_SUBAGENT_DELEGATIONS
   const configureChild: ChildConversationSetup = async (tx, parent, child, profile, model, role, mode, options) => {
     const parentInfo = await tx.doc(SessionInfo, parent)
     const childInfo = await tx.doc(SessionInfo, child)
@@ -488,9 +507,18 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const thinkingLevel = effectiveModel ? modelManager.thinkingLevel(effectiveModel, preferredThinking) : 'off'
     const workspacePath = parentInfo.worktree?.path ?? sessionWorkspaces().find(item => item.id === parentInfo.workspace)?.path
     const isTeamLeader = Boolean(mode === 'team' && options?.teamLeader)
+    const isTeamContext = mode === 'team' || Boolean(parentInfo.teamLeader || parentInfo.teamRoster)
+    const parentDepth = parentInfo.delegationDepth ?? (parentInfo.internal && !parentInfo.teamLeader ? 1 : 0)
+    const childDepth = isTeamLeader ? 0 : parentDepth + 1
+    const effectiveMaxDepth = options?.maxDelegationDepth ?? maxDelegationDepth
     const allowAskUser = Boolean(isTeamLeader && options?.allowAskUser)
-    const allowSubagents = Boolean(isTeamLeader && options?.allowSubagents)
-    const inheritedChildTurns = options?.maxChildTurns ?? (mode === 'subagent' ? parentInfo.teamMaxChildTurns : undefined)
+    const allowSubagents = isTeamLeader
+      ? Boolean(options?.allowSubagents)
+      : !isTeamContext && mode === 'subagent' && childDepth < effectiveMaxDepth && options?.allowSubagents !== false
+    const inheritedChildTurns = options?.maxChildTurns
+      ?? (mode === 'subagent'
+        ? (parentInfo.teamMaxChildTurns ?? parentInfo.maxChildTurns ?? DEFAULT_SUBAGENT_MAX_TURNS)
+        : undefined)
     Object.assign(childInfo, {
       workspace: parentInfo.workspace,
       ...(parentInfo.worktree ? { worktree: { ...parentInfo.worktree } } : {}),
@@ -502,6 +530,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       ...(options?.allowedProfiles ? { teamRoster: [...options.allowedProfiles] } : {}),
       ...(isTeamLeader && options?.maxChildTurns !== undefined ? { teamMaxChildTurns: options.maxChildTurns } : {}),
       ...(!isTeamLeader && inheritedChildTurns !== undefined ? { maxChildTurns: inheritedChildTurns } : {}),
+      delegationDepth: childDepth,
     })
     const scope = await tx.doc(ProfileScope, child)
     scope.profileId = profile.id
@@ -509,11 +538,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     if (profile.id !== DEFAULT_PROFILE_ID || profile.inheritSkills === false) {
       scope.skillIds = [...profile.skillIds]
     }
+    const profileHasDelegate = (profile.tools ?? DEFAULT_PROFILE_TOOLS).includes('delegate_agent')
+    const subagentRecursionHint = allowSubagents && profileHasDelegate
+      ? ` You may delegate genuinely independent parallel sub-branches via delegate_agent (depth ${childDepth}/${effectiveMaxDepth}; self-delegation is allowed for isolated branches), or complete the task directly.`
+      : !isTeamContext && mode === 'subagent' && childDepth >= effectiveMaxDepth && profileHasDelegate
+        ? ` You are at the maximum delegation depth (${childDepth}/${effectiveMaxDepth}); complete this task directly without further delegation.`
+        : ''
     const roleGuidance = isTeamLeader
       ? `Team role: ${role} (orchestrator)\nCoordinate your authorized team roster using delegate_agent and list_agents. Use ask_user only for high-value unresolved business decisions. Never assume workers share hidden state; pass concise context packs and workspace file pointers.`
       : mode === 'team'
         ? `Team role: ${role}\nUse tools and skill discovery only when they are needed for this assigned deliverable. For a self-contained handoff, answer directly.`
-        : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.`
+        : `Delegated role: ${role}\nYou are running as a focused subagent delegated by a parent conversation. Complete the assigned task thoroughly and return a concise, self-contained result.${subagentRecursionHint}`
     await configure(tx, child, {
       model: effectiveModel, thinkingLevel,
       // Reset modelTools so delegated/team children never inherit deferred tools loaded in the parent conversation.
@@ -788,7 +823,32 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     resolveProfileModel,
     async (conversationId, taskId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
-      if (!info?.teamLeader || info.parent === undefined) return undefined
+      if (!info?.teamLeader || info.parent === undefined) {
+        return await harness.commit(async tx => {
+          let rootId = conversationId
+          const visited = new Set<ConversationId>()
+          for (let depth = 0; depth < 16; depth += 1) {
+            if (visited.has(rootId)) break
+            visited.add(rootId)
+            const currentInfo = await tx.doc(SessionInfo, rootId)
+            if (!currentInfo.internal || currentInfo.parent === undefined) break
+            rootId = currentInfo.parent
+          }
+          const rootLive = await tx.doc(LiveDoc, rootId)
+          const rootRunTaskId = rootLive.run?.taskId
+          const doc = await tx.doc(SubagentDelegationBudget, rootId)
+          const tracked = rootRunTaskId !== undefined && doc.rootRunTaskId !== rootRunTaskId
+            ? []
+            : doc.delegationTaskIds
+          if (tracked.includes(taskId)) return undefined
+          if (tracked.length >= maxSubagentDelegations) {
+            return `Delegation budget reached (${tracked.length} / ${maxSubagentDelegations} delegations in this run). Stop spawning new subagents and synthesize your answer from completed results.`
+          }
+          if (rootRunTaskId !== undefined) doc.rootRunTaskId = rootRunTaskId
+          doc.delegationTaskIds = [...tracked, taskId]
+          return undefined
+        }, context)
+      }
       const state = await harness.snapshot(TeamState, info.parent, context)
       const budget = normalizeTeamBudget(state?.team?.budget)
       if (!budget || !state?.active) return undefined
@@ -841,9 +901,17 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     },
     async (conversationId, context) => {
       const info = await harness.snapshot(SessionInfo, conversationId, context)
-      return info ? { profileId: info.profile?.id, teamLeader: info.teamLeader } : undefined
+      return info
+        ? {
+            profileId: info.profile?.id,
+            teamLeader: info.teamLeader,
+            delegationDepth: info.delegationDepth ?? (info.internal && !info.teamLeader ? 1 : 0),
+            inTeam: Boolean(info.teamLeader || info.teamRoster),
+          }
+        : undefined
     },
     externalBridge,
+    { maxDelegationDepth },
   )
   const listAgentsExt = defineExtension({
     name: 'profile-tool-list_agents',
@@ -981,9 +1049,9 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
     const hasListAgents = selection.has('list_agents')
     const hasDelegateAgent = selection.has('delegate_agent')
     const delegationGuidance = hasListAgents && hasDelegateAgent
-      ? 'When a request benefits from specialized agent profiles or parallel subtasks, use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks.'
+      ? 'When a request benefits from specialized agent profiles or genuinely independent parallel subtasks (including isolated parallel branches of the same profile), use list_agents to inspect available profiles and delegate_agent to delegate self-contained subtasks. Never self-delegate trivial single-step tasks.'
       : hasDelegateAgent
-        ? 'When a request benefits from specialized agent profiles or parallel subtasks, use delegate_agent to delegate self-contained subtasks.'
+        ? 'When a request benefits from specialized agent profiles or genuinely independent parallel subtasks (including isolated parallel branches of the same profile), use delegate_agent to delegate self-contained subtasks. Never self-delegate trivial single-step tasks.'
         : hasListAgents
           ? 'Use list_agents to inspect available agent profiles.'
           : ''
@@ -1787,12 +1855,14 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ])
           const modelChoice = info.modelChoice ?? agent?.model
           const busy = Boolean(live?.run || team?.active)
+          const teamBudget = info.team ? normalizeTeamBudget(team?.team?.budget) : undefined
           const stageRouting = sessionStageRouting(stage)
           return {
             id: record.id,
             ...info,
             modelChoice,
             thinkingLevel: info.thinkingLevel ?? (modelChoice ? modelManager.thinkingLevel(modelChoice, agent?.thinkingLevel) : 'off'),
+            ...(teamBudget ? { teamBudget } : {}),
             ...(stageRouting ? { stageRouting } : {}),
             ...(worktreeValidity ? { worktreeStatus: worktreeValidity.status } : {}),
             ...(busy ? { busy: true } : {}),
@@ -1974,6 +2044,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ? sessionStageRouting({ enabled: true, stage: 'plan', plan: stageConfig.plan, execute: stageConfig.execute,
           ...(stageConfig.verify ? { verify: stageConfig.verify } : {}), maxReplans: stageConfig.maxReplans, replans: 0 })
         : undefined
+      const teamBudget = team ? normalizeTeamBudget(team.budget) : undefined
       return {
         id: conversation.id,
         title: 'New session',
@@ -1985,6 +2056,7 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         ...(stageRouting ? { stageRouting } : {}),
         profile: selectedProfile,
         team: teamRef,
+        ...(teamBudget ? { teamBudget } : {}),
       }
     },
     async fork(
@@ -2338,11 +2410,13 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
         const team = info.team ? { id: info.team.id, name: info.team.name } : undefined
+        const teamBudget = info.team ? normalizeTeamBudget((await teamState(tx, conversation.id)).team?.budget) : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
         const stageRouting = sessionStageRouting(await tx.doc(StageRoutingDoc, conversation.id))
         return {
           id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
           modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt, team,
+          ...(teamBudget ? { teamBudget } : {}),
           ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
       }, ctx)
@@ -2389,7 +2463,8 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
         const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
         const worktree = info.worktree ? { ...info.worktree } : undefined
         const stageRouting = sessionStageRouting(stage)
-        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}) }
+        const teamBudget = info.team ? normalizeTeamBudget((await teamState(tx, conversation.id)).team?.budget) : undefined
+        return { id: conversation.id, title: info.title, workspace: info.workspace, model: info.model, modelChoice: model, thinkingLevel, profile, pinnedAt: info.pinnedAt, team: info.team ? { id: info.team.id, name: info.team.name } : undefined, ...(teamBudget ? { teamBudget } : {}), ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}) }
       }, ctx)
       return session && groupedSession(session)
     },
@@ -2453,6 +2528,35 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
           ...(stageRouting ? { stageRouting } : {}), ...(worktree ? { worktree } : {}),
         }
         return session
+      }, ctx)
+      if (!result) return undefined
+      if (typeof result === 'string') return result
+      return groupedSession(result)
+    },
+    async setTeamBudget(conversation: NonNullable<Awaited<ReturnType<typeof find>>>, nextBudget?: TeamBudget) {
+      const result = await conversation.commit(async tx => {
+        const info = await tx.doc(SessionInfo, conversation.id)
+        if (info.deleted) return undefined
+        if (!info.team) return 'unsupported' as const
+        const state = await teamState(tx, conversation.id)
+        if (!state.team) return 'unsupported' as const
+        const live = await tx.doc(LiveDoc, conversation.id)
+        if (live.run || state.active) return 'busy' as const
+        const budget = normalizeTeamBudget(nextBudget)
+        const updatedTeam: TeamConfiguration = { ...state.team }
+        if (budget) updatedTeam.budget = budget
+        else delete updatedTeam.budget
+        state.team = updatedTeam
+        const profile = info.profile ? { id: info.profile.id, name: info.profile.name } : undefined
+        const worktree = info.worktree ? { ...info.worktree } : undefined
+        const modelChoice = info.modelChoice ? { provider: info.modelChoice.provider, modelId: info.modelChoice.modelId } : undefined
+        return {
+          id: conversation.id, title: info.title, workspace: info.workspace, model: info.model,
+          modelChoice, thinkingLevel: info.thinkingLevel, profile, pinnedAt: info.pinnedAt,
+          team: { id: info.team.id, name: info.team.name },
+          ...(budget ? { teamBudget: budget } : {}),
+          ...(worktree ? { worktree } : {}),
+        }
       }, ctx)
       if (!result) return undefined
       if (typeof result === 'string') return result
@@ -2548,14 +2652,21 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
       const privateCode = hasAuxiliaryModels(await harness.snapshot(AgentDoc, conversation.id, ctx))
       const watch = await conversation.watch(ctx, { min: 100, max: 200 })
       let revision = 0
-      let statsCache: { tail: number | undefined; stats?: SessionStats } | undefined
-      const projectTeamTelemetry = createTeamTelemetryProjector({
+      let statsCache: { tail: number | undefined; stats?: SessionStats; hasDelegation?: boolean } | undefined
+      const isoRunIdPattern = /^[0-9a-f-]{36}$/i
+      const telemetryProjector = createTeamTelemetryProjector({
         harness,
         conversationId: conversation.id,
         models,
         modelManager,
         getParentModelChoice: async () => (await harness.snapshot(SessionInfo, conversation.id, ctx))?.modelChoice,
         getChildExternalEngineId: async childId => (await harness.snapshot(SessionInfo, childId, ctx))?.externalEngineId,
+        getLatestTraceRunId: async () => {
+          const recent = await storage.scanSubmissions({ conversationId: conversation.id, order: 'descending' }, 5, undefined, ctx)
+          const latest = recent.items.find(item => item.type === 'input')
+          if (!latest) return undefined
+          return latest.requestId && isoRunIdPattern.test(latest.requestId) ? latest.requestId : `input-${latest.id}`
+        },
         externalLiveTracker: externalAgents.liveTracker,
         collectConversationEntriesAscending,
       })
@@ -2603,27 +2714,34 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             // Non-fatal: fall back to entry metadata.
           }
           const tail = value.entries.at(-1)?.id
+          const parentLive = value.docs['pi.live'] as Readonly<LiveState> | undefined
           let stats: SessionStats | undefined
           let parentEntries: EntryRecord[] | undefined
+          let singleAgentEntries: EntryRecord[] | undefined
+          let hasDelegation = hasDelegationCall(value.entries, parentLive)
           const teamDoc = (value.docs['app.team'] as { team?: TeamConfiguration; active?: unknown } | undefined)
             ?? await harness.snapshot(TeamState, conversation.id, ctx)
           if (teamDoc?.team) {
             parentEntries = await collectConversationEntriesAscending(conversation)
           } else if (statsCache && statsCache.tail === tail) {
             stats = statsCache.stats
+            hasDelegation = hasDelegation || Boolean(statsCache.hasDelegation)
           } else {
             try {
-              stats = projectSessionStats(await collectConversationEntriesAscending(conversation))
+              singleAgentEntries = await collectConversationEntriesAscending(conversation)
+              stats = projectSessionStats(singleAgentEntries)
+              hasDelegation = hasDelegation || hasDelegationCall(singleAgentEntries, parentLive)
             } catch {
               stats = undefined
             }
-            if (current === revision) statsCache = { tail, stats }
+            if (current === revision) statsCache = { tail, stats, hasDelegation }
           }
           let teamProgress: TeamProgress | undefined
+          let delegationProgress: DelegationProgress | undefined
           let usageOverride: ReplyUsage | undefined
           if (parentEntries) {
             try {
-              const teamTelemetry = await projectTeamTelemetry(parentEntries)
+              const teamTelemetry = await telemetryProjector.projectTeamTelemetry(parentEntries)
               if (teamTelemetry) {
                 teamProgress = teamTelemetry.teamProgress
                 usageOverride = teamTelemetry.usage
@@ -2634,11 +2752,24 @@ export async function openPi(file: string, workspaces: () => HostWorkspace[], co
             } catch {
               syncTeamPoll(false)
             }
+          } else if (hasDelegation) {
+            try {
+              const entriesForDelegation = singleAgentEntries ?? await collectConversationEntriesAscending(conversation)
+              const delegationTelemetry = await telemetryProjector.projectDelegationTelemetry(entriesForDelegation, parentLive)
+              if (delegationTelemetry) {
+                delegationProgress = delegationTelemetry.delegationProgress
+                syncTeamPoll(delegationTelemetry.active)
+              } else {
+                syncTeamPoll(false)
+              }
+            } catch {
+              syncTeamPoll(false)
+            }
           } else {
             syncTeamPoll(false)
           }
           if (current !== revision) return
-          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride, toolApprovals))
+          publish(projectView(value, privateCode, retryPolicy().maxRetries, contextUsage, stats, stageRouting, userQuestions, teamProgress, usageOverride, toolApprovals, delegationProgress))
         } finally {
           projecting = false
         }

@@ -1,4 +1,4 @@
-import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, KeepAwakeSettings, Message, NotificationSettings, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceFilePreview, WorkspaceGitInfo, WorkspaceTreeResponse, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
+import type { BusyInputMode, ChatFile, ChatFilePreview, ChatUpload, CommandCatalog, CommandSave, CustomCommand, CommandExecution, CommandInfo, CreateSessionWorktreeInput, FileRevealTarget, GuardrailPolicy, KeepAwakeSettings, Message, NotificationSettings, SessionBranchSendInput, SessionModelChoice, QueueAction, ReplyFeedback, ReplyFeedbackUpdate, RetryPolicy, SandboxPolicy, SandboxScopeOverride, SandboxSettingsResponse, SandboxTestResult, Session, SessionGitPushResult, SessionGitStatus, SessionPin, SessionPinUpdate, SessionRename, Settings, TeamBudget, TelemetrySettings, TelemetrySettingsInput, ToolApprovalDecisionInput, ToolApprovalDecisionResult, TracePage, TurnLimits, UserQuestionReplyInput, UserQuestionReplyResult, WorkspaceFileList, WorkspaceFilePreview, WorkspaceGitInfo, WorkspaceTreeResponse, WorktreeRemovalResult } from '../../../packages/protocol/index.ts'
 
 export async function request<T>(path: string, body?: object, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, body === undefined ? { signal, ...init } : {
@@ -59,8 +59,8 @@ export const api = {
   workspaceFileLocation: (workspaceId: string, path: string) =>
     request<FileRevealTarget>(`/workspaces/${encodeURIComponent(workspaceId)}/location?${new URLSearchParams({ path })}`),
   sessions: () => request<Session[]>('/sessions'),
-  create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }) =>
-    request<Session>('/sessions', { workspace, model, profile, team, ...(worktree ? { worktree } : {}), ...(stageRouting ? { stageRouting } : {}) }),
+  create: (workspace: string, model?: SessionModelChoice, profile?: string, team?: string, worktree?: CreateSessionWorktreeInput, stageRouting?: { enabled: boolean }, teamBudget?: TeamBudget | null) =>
+    request<Session>('/sessions', { workspace, model, profile, team, ...(team && teamBudget !== undefined ? { teamBudget } : {}), ...(worktree ? { worktree } : {}), ...(stageRouting ? { stageRouting } : {}) }),
   deleteSession: (id: number, options?: { removeWorktree?: boolean; forceRemoveWorktree?: boolean }) =>
     request<{ deleted: boolean; worktree?: WorktreeRemovalResult }>(`/sessions/${id}/delete`, options ?? {}),
   sessionGit: (id: number, signal?: AbortSignal) => request<SessionGitStatus>(`/sessions/${id}/git`, undefined, signal),
@@ -76,6 +76,7 @@ export const api = {
     request<{ feedback: ReplyFeedback | null }>(`/sessions/${id}/messages/${encodeURIComponent(messageId)}/feedback`, body),
   setModel: (id: number, choice: SessionModelChoice) => request<Session>(`/sessions/${id}/model`, choice),
   setStageRouting: (id: number, enabled: boolean) => request<Session>(`/sessions/${id}/stage-routing`, { enabled }),
+  setTeamBudget: (id: number, budget: TeamBudget | null) => request<Session>(`/sessions/${id}/team-budget`, { budget }),
   send: (id: number, text: string, requestId: string, whenBusy?: BusyInputMode, files?: ChatUpload[]) =>
     request(`/sessions/${id}/messages`, { text, requestId, whenBusy, files }),
   chatFiles: (id: number, signal?: AbortSignal) => request<ChatFile[]>(`/sessions/${id}/files`, undefined, signal),

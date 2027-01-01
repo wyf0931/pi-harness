@@ -1,36 +1,25 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
+import { BookOpen, ChevronDown, Clock, Compass, Eye, EyeOff, History, Pause, Pencil, Play, PlayCircle, Plus, RefreshCw, Search, Trash2, UserRound } from 'lucide-react'
 import { DEFAULT_PROFILE_ID } from '../../../packages/protocol/index.ts'
 import type { AgentProfile, Automation, AutomationSchedule, Skill, Workspace } from '../../../packages/protocol/index.ts'
 import { controls } from './control-api.ts'
 import { capture, CollectionAction, DeleteDialog, DialogActions, errorText, fieldValue, Overlay, useLoad } from './control-ui.tsx'
 import { EmptyState } from './EmptyState.tsx'
 import { useI18n } from './i18n/index.ts'
-import { RegistryDiscover, RegistryDiscoverToolbar, useRegistryDiscover } from './RegistryDiscover.tsx'
 import { Select, SelectMenu } from './SelectMenu.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { useToast } from './Toast.tsx'
 const AutomationHistory = lazy(() => import('./AutomationHistory.tsx').then(module => ({ default: module.AutomationHistory })))
 
-export function SkillsPage({ workspace, revision, useSkill }: { workspace: string; revision: number; useSkill: (content: string) => void }) {
+export function SkillsPage({ workspace, revision, useSkill, openDiscover }: { workspace: string; revision: number; useSkill: (content: string) => void; openDiscover?: () => void }) {
   const { t } = useI18n()
   const load = useCallback(() => controls.skills(workspace, true), [workspace, revision])
   const { data, setData, error, setError } = useLoad(load)
-  const [view, setView] = useState<'installed' | 'discover'>('installed')
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [reloading, setReloading] = useState(false)
   const [pendingId, setPendingId] = useState('')
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof controls.skill>>>()
-  const registry = useRegistryDiscover({
-    kind: 'skill',
-    workspace,
-    query,
-    onQueryChange: setQuery,
-    revision,
-    enabled: view === 'discover',
-    onChanged: async () => { setData(await controls.skills(workspace, true)) },
-  })
 
   const hiddenCount = data?.filter(item => item.hidden).length ?? 0
   const items = data
@@ -64,16 +53,8 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
 
   return <div className="control-list">
     <div className="control-heading">
-      <div className="skills-heading-group">
-        <h2>{view === 'discover' ? t('skills.discoverHeading') : t('skills.availableHeading')}</h2>
-        <div className="app-tabs" role="tablist" aria-label={t('skills.viewsAria')}>
-          <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('skills.tabInstalled')}</button>
-          <button type="button" role="tab" aria-selected={view === 'discover'} onClick={() => setView('discover')}>{t('skills.tabDiscover')}</button>
-        </div>
-      </div>
-      {view === 'discover' ? <div className="control-actions">
-        <RegistryDiscoverToolbar controller={registry} />
-      </div> : <div className="control-actions">
+      <h2>{t('skills.availableHeading')}</h2>
+      <div className="control-actions">
         <label className="control-search"><Search size={15} /><input aria-label={t('skills.searchPlaceholder')} placeholder={t('skills.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <button className="btn btn-ghost btn-sm" type="button" disabled={reloading} onClick={() => void reload()}>
           <RefreshCw size={14} aria-hidden="true" /> {reloading ? t('common.reloading') : t('common.reload')}
@@ -84,32 +65,35 @@ export function SkillsPage({ workspace, revision, useSkill }: { workspace: strin
             checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
           <span>{t('common.showHidden')}{hiddenCount > 0 ? ` (${hiddenCount})` : ''}</span>
         </label>
-      </div>}
+        {openDiscover && (
+          <button className="btn btn-ghost btn-sm" type="button" onClick={openDiscover}>
+            <Compass size={14} aria-hidden="true" /> {t('empty.browseDiscover')}
+          </button>
+        )}
+      </div>
     </div>
-    {view === 'installed' ? <>
-      {error && <p role="alert">{error}</p>}
-      {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
-      {items?.length === 0 && (query.trim()
-        ? <EmptyState
-          icon={<Search size={20} />}
-          title={t('skills.empty')}
-          description={t('empty.skillsDesc')}
-          primaryAction={{ label: t('empty.clearFilters'), variant: 'secondary', onClick: () => setQuery('') }}
-        />
-        : <EmptyState
-          icon={<BookOpen size={22} />}
-          title={t('empty.skillsTitle')}
-          description={t('empty.skillsDesc')}
-          primaryAction={{ label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: () => setView('discover') }}
-        />)}
-      {items && items.length > 0 && <div className="control-grid">
-        {items.map(skill => <SkillCard key={skill.id} skill={skill} busy={pendingId === skill.id}
-          toggleHidden={() => void toggleHidden(skill.id, !skill.hidden)}
-          open={async () => {
-            try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
-          }} />)}
-      </div>}
-    </> : <RegistryDiscover controller={registry} />}
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <SkeletonList count={4} label={t('common.loading')} />}
+    {items?.length === 0 && (query.trim()
+      ? <EmptyState
+        icon={<Search size={20} />}
+        title={t('skills.empty')}
+        description={t('empty.skillsDesc')}
+        primaryAction={{ label: t('empty.clearFilters'), variant: 'secondary', onClick: () => setQuery('') }}
+      />
+      : <EmptyState
+        icon={<BookOpen size={22} />}
+        title={t('empty.skillsTitle')}
+        description={t('empty.skillsDesc')}
+        primaryAction={openDiscover ? { label: t('empty.browseDiscover'), icon: <Compass size={15} aria-hidden="true" />, onClick: openDiscover } : undefined}
+      />)}
+    {items && items.length > 0 && <div className="control-grid">
+      {items.map(skill => <SkillCard key={skill.id} skill={skill} busy={pendingId === skill.id}
+        toggleHidden={() => void toggleHidden(skill.id, !skill.hidden)}
+        open={async () => {
+          try { setOpened(await controls.skill(skill.id, workspace)) } catch (cause) { setError(errorText(cause)) }
+        }} />)}
+    </div>}
     {opened && <Overlay title={opened.name} close={() => setOpened(undefined)}>
       <pre className="skill-preview">{opened.content}</pre>
       <div className="control-actions dialog-actions"><button className="btn btn-primary" type="button"
@@ -386,11 +370,27 @@ function AutomationDialog({ workspace, workspaces, profiles, profilesError, init
             defaultValue={initialSchedule?.kind === 'cron' ? initialSchedule.expression : '0 8 * * *'} required />
         </label>}
       </div>
-      {scheduleKind !== 'interval' && <label className="control-form-field">
-        <span className="control-form-label">{t('automations.timezoneOptional')}</span>
-        <input className="input" type="text" name="timezone" placeholder={t('automations.timezonePlaceholder')}
-          defaultValue={initialSchedule && 'timezone' in initialSchedule ? (initialSchedule.timezone ?? '') : ''} />
-      </label>}
+      {scheduleKind !== 'interval' && (() => {
+        const savedTz = initialSchedule && 'timezone' in initialSchedule ? (initialSchedule.timezone ?? '') : ''
+        return (
+          <details className="surface-disclosure" open={Boolean(savedTz)}>
+            <summary className="surface-disclosure-summary">
+              <span className="surface-disclosure-heading">
+                <span>{t('automations.timezoneDisclosureTitle')}</span>
+                <span className="control-muted">{savedTz || t('automations.timezoneLocalSummary')}</span>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="surface-disclosure-body">
+              <label className="control-form-field">
+                <span className="control-form-label">{t('automations.timezoneOptional')}</span>
+                <input className="input" type="text" name="timezone" placeholder={t('automations.timezonePlaceholder')}
+                  defaultValue={savedTz} />
+              </label>
+            </div>
+          </details>
+        )
+      })()}
       {profilesError && <p role="alert">{profilesError}</p>}
       <label>{t('automations.prompt')}<textarea className="textarea" name="prompt" rows={4} defaultValue={initial?.prompt} required /></label>
       <p className="control-muted">{t('automations.localHostHint')}</p>
